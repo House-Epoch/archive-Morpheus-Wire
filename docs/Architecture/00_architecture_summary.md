@@ -1,25 +1,25 @@
 # Architecture Summary
 
-- Generated at: `2026-05-07T03:51:44.788006+00:00`
+- Generated at: `2026-05-07T04:09:09.650037+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
 - Files scanned: `481`
 - Python modules indexed: `136`
-- Internal dependency edges: `304`
+- Internal dependency edges: `306`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `apps`: `136` files, `4762853` bytes
+- `apps`: `136` files, `4764121` bytes
 - `supabase`: `50` files, `225637` bytes
 - `.`: `47` files, `2113385` bytes
-- `graph`: `34` files, `1484665` bytes
+- `graph`: `34` files, `1484691` bytes
 - `skills`: `31` files, `188495` bytes
-- `tests`: `31` files, `236136` bytes
+- `tests`: `31` files, `237315` bytes
 - `agent_prompts`: `27` files, `315511` bytes
-- `.test-artifacts`: `26` files, `1880564` bytes
+- `.test-artifacts`: `26` files, `1880958` bytes
 - `AGENT_READ_HERE_FIRST`: `18` files, `293667` bytes
 - `src`: `16` files, `116954` bytes
 - `scripts`: `11` files, `143861` bytes
@@ -64,11 +64,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260507T035142Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260507T035142Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260507T035142Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260507T035142Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260507T035142Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260507T040907Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260507T040907Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260507T040907Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260507T040907Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260507T040907Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T03:51:44.679282+00:00`
+- Generated at: `2026-05-07T04:09:09.566929+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `481`
 - Text files embedded: `443`
 - Binary files summarized: `38`
-- Total bytes scanned: `12761311`
+- Total bytes scanned: `12764178`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -547,6 +547,7 @@ repos:
 {"ts": "2026-05-07T02:54:18.621269+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "PipelineGate", "message": "artifact_complete_manifest_healed", "event": "artifact_complete_manifest_healed", "fields": {"phase_number": 4, "next_phase_number": 5, "reason": "test", "timestamp_utc": "2026-05-07T02:54:18.620628+00:00", "service_origin": "web"}, "project_id": "project-test"}
 {"ts": "2026-05-07T02:54:18.631760+00:00", "level": "WARNING", "service": "screenwire-runtime", "logger": "screenwire-worker", "message": "worker_job_stale_requeued", "event": "worker_job_stale_requeued", "fields": {"job_key": "frame_generation", "prior_worker_name": "old-worker:1", "stale_age_seconds": 1200, "worker_name": "devin-box:13832", "timestamp_utc": "2026-05-07T02:54:18.630828+00:00", "service_origin": "worker"}, "project_id": "project_1"}
 {"ts": "2026-05-07T03:12:37.711483+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "PipelineGate", "message": "artifact_complete_manifest_healed", "event": "artifact_complete_manifest_healed", "fields": {"phase_number": 4, "next_phase_number": 5, "reason": "test", "timestamp_utc": "2026-05-07T03:12:37.710822+00:00", "service_origin": "web"}, "project_id": "project-test"}
+{"ts": "2026-05-07T03:52:35.706963+00:00", "level": "INFO", "service": "screenwire-runtime", "logger": "PipelineGate", "message": "artifact_complete_manifest_healed", "event": "artifact_complete_manifest_healed", "fields": {"phase_number": 4, "next_phase_number": 5, "reason": "test", "timestamp_utc": "2026-05-07T03:52:35.706125+00:00", "service_origin": "web"}, "project_id": "project-test"}
 ```
 
 ## `.test-artifacts/pr50-after-stop.png`
@@ -37063,7 +37064,12 @@ export function DetailPanel() {
     (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
     timelineFrames.find((frame) => frame.videoUrl) ??
     null;
-  const useFinalExportForPreview = videoPlaybackMode === 'playthrough' && Boolean(reports.finalExport);
+  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+  const useFinalExportForPreview = (
+    videoPlaybackMode !== 'playthrough' &&
+    !previewVideoFrame?.videoUrl &&
+    Boolean(reports.finalExport)
+  );
   const previewVideoUrl = useFinalExportForPreview
     ? reports.finalExport || null
     : previewVideoFrame?.videoUrl || reports.finalExport || null;
@@ -37082,7 +37088,6 @@ export function DetailPanel() {
       : reports.finalExport
         ? currentProject?.name || 'Final export'
         : 'Render output pending';
-  const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
   // framePositionBlockTokens retired alongside the deleted detail-editor-bar.
   const selectedFrameIds = new Set(
     selectedItems
@@ -37246,6 +37251,15 @@ export function DetailPanel() {
       setSelectedFrameId(isolatedPlayableFrames[0].id);
     }
   }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
+
+  useEffect(() => {
+    if (videoPlaybackMode !== 'playthrough' || playableTimelineFrames.length === 0) {
+      return;
+    }
+    if (!previewVideoFrame || !playableTimelineFrames.some((frame) => frame.id === previewVideoFrame.id)) {
+      setSelectedFrameId(playableTimelineFrames[0].id);
+    }
+  }, [playableTimelineFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
     if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
@@ -37476,6 +37490,17 @@ export function DetailPanel() {
     void player.play().catch((error) => {
       console.error('Failed to start video preview:', error);
     });
+  };
+
+  const handleVideoPlaybackModeToggle = () => {
+    const nextMode = videoPlaybackMode === 'playthrough' ? 'isolate' : 'playthrough';
+    setVideoPlaybackMode(nextMode);
+    setShouldAutoplayQueuedVideo(false);
+    setIsVideoPreviewPlaying(false);
+    if (nextMode === 'playthrough' && playableTimelineFrames[0]) {
+      setSelectedFrameId(playableTimelineFrames[0].id);
+      setActiveVideoSlot(0);
+    }
   };
 
   const handleVideoPreviewEnded = () => {
@@ -38025,7 +38050,7 @@ export function DetailPanel() {
                           ? 'Play through the full clip queue'
                           : 'Isolate playback to the selected clips'
                       }
-                      onClick={() => setVideoPlaybackMode((mode) => (mode === 'playthrough' ? 'isolate' : 'playthrough'))}
+                      onClick={handleVideoPlaybackModeToggle}
                     >
                       <span className="video-panel-mode-track" aria-hidden="true">
                         <span className="video-panel-mode-slot video-panel-mode-slot-left">
@@ -48727,6 +48752,18 @@ export function TimelineBar() {
     setActiveClipFrameId(nextFrame.id);
   }, [activePlayableIndex, playableFrames, setTimelineSelection]);
 
+  const continuePlayableClip = useCallback(() => {
+    if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
+      return;
+    }
+    const nextFrame = playableFrames[activePlayableIndex + 1];
+    if (!nextFrame) {
+      return;
+    }
+    setTimelineSelection(nextFrame.id);
+    setActiveClipFrameId(nextFrame.id);
+  }, [activePlayableIndex, playableFrames, setTimelineSelection]);
+
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;
     if (isShiftClick) {
@@ -49412,7 +49449,7 @@ export function TimelineBar() {
                   <span className="timeline-clip-modal-kicker">Timeline Clip</span>
                   <h3>Frame {activeClipFrame.sequence}</h3>
                   <p>
-                    Use left/right arrow keys or click another clip in the timeline to keep browsing.
+                    Clips continue in timeline order. Use left/right arrow keys or click another clip to browse manually.
                   </p>
                 </div>
                 <div className="timeline-clip-modal-actions">
@@ -49453,6 +49490,7 @@ export function TimelineBar() {
                   autoPlay
                   playsInline
                   preload="auto"
+                  onEnded={continuePlayableClip}
                 />
               </div>
             </div>
@@ -87481,6 +87519,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "shotDescription",
         "lighting",
         "emotion",
+        "repVideoPrompt",
         "promptNode",
         "castBibleSnapshot",
         "continuityChain",
@@ -173820,9 +173859,12 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
 
 ```python
 import asyncio
+import json
 
 from graph import frame_prompt_refiner
 from graph.frame_prompt_refiner import refine_rep_video_prompt
+from graph.materializer import materialize_manifest
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from video_prompt_projection import build_video_request_projection
 
 
@@ -173872,6 +173914,32 @@ def test_rep_video_prompt_skip_missing_api_key_with_image(tmp_path, monkeypatch)
 
     assert result["refined_by"] == "skipped:no_api_key"
     assert result["rep_video_prompt_status"] == "skipped:no_api_key"
+
+
+def test_materialize_manifest_projects_rep_video_prompt_over_existing_empty_runtime_field(tmp_path):
+    graph = build_live_smoke_graph(tmp_path)
+    graph.frames["f_002"].rep_video_prompt = (
+        "REP prompt for Nova preserving the current frame image, exact dialogue, "
+        "tone delivery, rooftop SFX, and adjacent-frame continuity."
+    )
+
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["frames"] = [
+        {
+            "frameId": "f_002",
+            "repVideoPrompt": "",
+            "runtimeOnly": "preserve-me",
+        }
+    ]
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    materialize_manifest(graph, manifest_path)
+
+    rematerialized = json.loads(manifest_path.read_text(encoding="utf-8"))
+    frame = next(item for item in rematerialized["frames"] if item["frameId"] == "f_002")
+    assert frame["repVideoPrompt"].startswith("REP prompt for Nova")
+    assert frame["runtimeOnly"] == "preserve-me"
 ```
 
 ## `tests/test_run_pipeline_prerequisites.py`
