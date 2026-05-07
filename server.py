@@ -5643,14 +5643,19 @@ def _run_morpheus_chat(
         mode_hint = (
             "Mode: execute. The user wants the work actually performed, end-to-end. "
             "Available tool families: "
-            "(a) text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
-            "the prior version), then reassemble_creative_output, then mark_text_dirty to trigger graph "
-            "rehydration. "
-            "(b) media regeneration — regenerate_frame_image / regenerate_video_clip / regenerate_cast_composite / "
+            "(a) current-schema graph edits — update_graph_node for frame/entity/detail changes, "
+            "create_graph_node/delete_graph_node for explicit cast/location/prop adds or removals, then "
+            "refresh_manifest_projection when the UI should immediately reflect the graph. "
+            "(b) storyboard continuity — audit_storyboard_continuity before deciding whether to patch fields "
+            "or regenerate only selected panels. "
+            "(c) legacy text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
+            "the prior version), then reassemble_creative_output and mark_text_dirty when those legacy files exist. "
+            "(d) media regeneration — regenerate_frame_image / regenerate_cast_composite / "
+            "regenerate_location_reference / regenerate_prop_reference / regenerate_video_clip / "
             "generate_image_with_nanobanana / edit_image_with_nanobanana / generate_video_with_grok / "
             "extend_video_with_grok. "
             "Pick the right tool family based on the user's ask. If they want a wardrobe change reflected in "
-            "rendered media, do BOTH: edit the cast wardrobe text first, then regenerate the composite."
+            "rendered media, do BOTH: update the cast/state graph fields first, then regenerate the composite."
         )
     elif mode_normalized == "regenerate":
         # Legacy mode kept for back-compat with any caller still on the
