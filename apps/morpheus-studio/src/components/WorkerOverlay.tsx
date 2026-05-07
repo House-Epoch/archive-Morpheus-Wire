@@ -475,7 +475,9 @@ export function WorkerOverlay() {
                 the fill below so we render a flat placeholder track with
                 an animated stripe via CSS. */}
             {isQueuedOnly ? (
-              primaryWorker?.queuePosition && primaryWorker.queuePosition > 1 ? (
+              (primaryWorker?.queuePosition ?? null) !== null && (primaryWorker?.queuePosition ?? 0) <= 0 ? (
+                <span className="worker-row-progress">Slot open</span>
+              ) : primaryWorker?.queuePosition && primaryWorker.queuePosition > 1 ? (
                 <span className="worker-row-progress">
                   #{primaryWorker.queuePosition} in queue
                 </span>

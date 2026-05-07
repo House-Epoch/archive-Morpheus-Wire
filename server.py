@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -35,6 +36,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from tenacity import (
     retry,
     retry_if_exception,
@@ -563,6 +565,7 @@ def _resolve_worker_origin() -> str:
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+WORKER_HEALTH_TABLE = "worker_health_signals"
 
 
 def _queue_job_worker_origin(job: dict[str, Any]) -> str:
@@ -580,6 +583,91 @@ def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
     if current in DEPLOY_WORKER_ORIGIN_ALIASES:
         return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
     return job_origin == current
+
+
+def _positive_int_env(*names: str, default: int) -> int:
+    for name in names:
+        raw = str(os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    return default
+
+
+def _configured_worker_queue_capacity() -> int:
+    return _positive_int_env(
+        "SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
+        "SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        default=4,
+    )
+
+
+async def _current_worker_queue_capacity(persistence: Any) -> int:
+    """Return live queue capacity from worker heartbeats when available.
+
+    The web process often does not share every worker-only Railway env var,
+    so reading `worker_health_signals.concurrency_level` prevents the UI from
+    assuming serial execution and calling a claimable job "waiting in queue".
+    Falls back to env/default capacity when heartbeats are absent or stale.
+    """
+    configured = _configured_worker_queue_capacity()
+    stale_seconds = _positive_int_env("SCREENWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
+    threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            WORKER_HEALTH_TABLE,
+            columns="worker_name,concurrency_level,updated_at",
+            filters={
+                "service_name": "eq.worker",
+                "updated_at": f"gte.{threshold}",
+                "limit": "100",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_exception_with_context(
+            "SupabasePersistence",
+            "worker_capacity_lookup_failed",
+            exc,
+            level=logging.WARNING,
+        )
+        return configured
+    capacity = 0
+    for row in rows:
+        try:
+            capacity += max(1, int(row.get("concurrency_level") or 0))
+        except (TypeError, ValueError):
+            continue
+    return capacity if capacity > 0 else configured
+
+
+def _compute_queue_positions(
+    running_rows: list[dict[str, Any]],
+    queued_rows: list[dict[str, Any]],
+    *,
+    worker_capacity: int,
+) -> dict[str, int]:
+    """Compute visible queue positions with parallel worker slots.
+
+    `0` means a worker slot is already available and the row is waiting only
+    for the next claim poll. `1` means next after capacity frees. Older code
+    added every running row ahead of every queued row, which was only correct
+    for a serial worker.
+    """
+    running_count = len(running_rows)
+    available_slots = max(int(worker_capacity or 1) - running_count, 0)
+    queue_positions: dict[str, int] = {}
+    for idx, queued_row in enumerate(queued_rows):
+        row_id = str(queued_row.get("id") or "")
+        if not row_id:
+            continue
+        queue_positions[row_id] = 0 if idx < available_slots else idx - available_slots + 1
+    return queue_positions
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -2639,9 +2727,10 @@ def _supabase_job_to_worker_payload(
     queue_position: int | None = None,
 ) -> dict[str, Any]:
     """Map a screenwire_pipeline_jobs row onto the WorkerStatus shape the
-    UI consumes. `queue_position` (1-based) is the number of jobs the
-    worker must finish before this one starts — 1 means "next up" after
-    the currently-running job. Pass None for non-queued jobs.
+    UI consumes. For queued rows, `queue_position=0` means an empty worker
+    slot is available and the row is waiting only for the next claim poll;
+    `queue_position=1` means next after capacity frees. Pass None for
+    non-queued jobs.
     """
     status = str(row.get("status") or "queued").strip().lower()
 
@@ -2688,8 +2777,10 @@ def _supabase_job_to_worker_payload(
         sub_stage = None
         current_activity = None
         last_completed = None
-        if queue_position is None or queue_position <= 1:
-            message = "Waiting in queue — next up when the current job finishes"
+        if queue_position is not None and queue_position <= 0:
+            message = "Starting shortly — a worker slot is available"
+        elif queue_position is None or queue_position == 1:
+            message = "Waiting in queue — next up when a worker slot frees up"
         else:
             ahead = queue_position - 1
             message = (
@@ -2811,9 +2902,9 @@ def _supabase_job_to_worker_payload(
             or row.get("created_at")
             or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         ),
-        # Position in the global queue. 1 = next up once the current
-        # running job finishes. None if the job isn't queued. The UI uses
-        # this to render "Waiting in queue — 2 jobs ahead" etc.
+        # Position in the global queue. 0 = a worker slot is already
+        # available; 1 = next after capacity frees. None if the job isn't
+        # queued.
         "queuePosition": queue_position,
         "workerName": worker_name,
         "workerOrigin": worker_origin,
@@ -2848,11 +2939,10 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
         ) from exc
     rows = [row for row in rows if _queue_job_matches_current_worker_origin(row)]
 
-    # Queue-position lookup. The worker claim RPC orders by created_at ASC
-    # and claims one job at a time, so a job's position is:
-    #    1 + (# running jobs globally) + (# queued jobs created before it)
-    # We pull a minimal global slice of queued/running rows to compute it
-    # without making a separate RPC per job. One query for the whole list.
+    # Queue-position lookup. The claim RPC orders queued rows by created_at
+    # ASC, but the worker can claim several jobs in parallel. Use fresh
+    # worker heartbeat capacity so rows inside currently-free slots render
+    # as "starting shortly" instead of "waiting behind N running jobs."
     queue_positions: dict[str, int] = {}
     try:
         running_rows = await persistence.select_rows(
@@ -2886,10 +2976,12 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
 
     running_rows = [row for row in running_rows if _queue_job_matches_current_worker_origin(row)]
     queued_rows = [row for row in queued_rows if _queue_job_matches_current_worker_origin(row)]
-    running_count = len(running_rows)
-    for idx, queued_row in enumerate(queued_rows):
-        # Position = running jobs already claimed + queued jobs ahead + 1
-        queue_positions[str(queued_row.get("id") or "")] = running_count + idx + 1
+    worker_capacity = await _current_worker_queue_capacity(persistence)
+    queue_positions = _compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=worker_capacity,
+    )
 
     workers = [
         _supabase_job_to_worker_payload(
@@ -7236,6 +7328,136 @@ async def upload_entity_image(
 @app.get("/api/projects/{project_id}/storyboard")
 async def get_project_storyboard(project_id: str):
     return _workspace_snapshot(project_id)["storyboardFrames"]
+
+
+def _zip_safe_name(value: Any, fallback: str) -> str:
+    text = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("._-")
+    return (text or fallback)[:90]
+
+
+def _cleanup_temp_file(path: Path) -> None:
+    with suppress(OSError):
+        path.unlink(missing_ok=True)
+
+
+async def _read_project_export_asset(
+    project_dir: Path,
+    rel_path: str | None,
+    persistence: Any,
+) -> bytes | None:
+    if not rel_path:
+        return None
+    normalized = Path(str(rel_path).split("?", 1)[0]).as_posix().lstrip("./")
+    if not normalized or normalized.startswith(("http://", "https://", "data:", "blob:")):
+        return None
+    target = (project_dir / normalized).resolve()
+    if not str(target).startswith(str(project_dir.resolve())):
+        return None
+    if target.exists() and target.is_file():
+        return target.read_bytes()
+    if persistence is None or not should_persist_rel_path(normalized):
+        return None
+    try:
+        row = await persistence.get_asset_by_rel_path(project_dir.name, normalized)
+        if not row:
+            return None
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        if not bucket or not object_path:
+            return None
+        return await persistence.download_storage_object(bucket, object_path)
+    except Exception as exc:  # noqa: BLE001
+        log_exception_with_context(
+            "StoryboardExport",
+            "storyboard_export_asset_read_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_dir.name,
+            asset_path=normalized,
+        )
+        return None
+
+
+@app.get("/api/projects/{project_id}/storyboard/images.zip")
+async def download_project_storyboard_images(project_id: str):
+    project_dir = _assert_project(project_id)
+    await _refresh_project_scaffold(project_id, force=True)
+    snapshot = _workspace_snapshot(project_id)
+    frames = sorted(
+        [
+            frame
+            for frame in (snapshot.get("storyboardFrames") or [])
+            if isinstance(frame, dict)
+        ],
+        key=lambda item: int(item.get("sequence") or 0),
+    )
+    persistence = get_supabase_persistence(http_client)
+    tmp = tempfile.NamedTemporaryFile(
+        prefix=f"{_zip_safe_name(project_id, 'project')}_storyboard_",
+        suffix=".zip",
+        delete=False,
+    )
+    tmp_path = Path(tmp.name)
+    tmp.close()
+
+    index_rows: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    image_count = 0
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for idx, frame in enumerate(frames, start=1):
+            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+            image_rel = _timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
+            data = await _read_project_export_asset(project_dir, image_rel, persistence)
+            ext = Path(image_rel or "").suffix.lower()
+            if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+                ext = ".png"
+            entry_name = f"storyboard/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+            row = {
+                "sequence": frame.get("sequence") or idx,
+                "frameId": frame_id,
+                "sceneId": frame.get("sceneId") or "",
+                "shotType": frame.get("shotType") or "",
+                "description": frame.get("description") or "",
+                "imagePath": entry_name if data else None,
+                "sourceImageRel": image_rel,
+            }
+            index_rows.append(row)
+            if not data:
+                missing.append(row)
+                continue
+            archive.writestr(entry_name, data)
+            image_count += 1
+
+        archive.writestr(
+            "storyboard_index.json",
+            json.dumps(
+                {
+                    "projectId": project_id,
+                    "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+                    "generatedAt": datetime.now(timezone.utc).isoformat(),
+                    "imageCount": image_count,
+                    "missingCount": len(missing),
+                    "frames": index_rows,
+                    "missing": missing,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+        )
+
+    if image_count <= 0:
+        _cleanup_temp_file(tmp_path)
+        raise HTTPException(status_code=404, detail="No storyboard images are available to export yet.")
+
+    project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+    return FileResponse(
+        tmp_path,
+        media_type="application/zip",
+        filename=f"{project_name}_storyboard_images.zip",
+        background=BackgroundTask(_cleanup_temp_file, tmp_path),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/api/projects/{project_id}/storyboard/generate")

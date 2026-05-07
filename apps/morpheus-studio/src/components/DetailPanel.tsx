@@ -1166,8 +1166,30 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',
         }));
+        const storyboardZipUrl = currentProject
+          ? API.storyboard.downloadImagesZipUrl(currentProject.id)
+          : '#';
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="storyboard-toolbar">
+              <span className="storyboard-toolbar-count">
+                {storyboardFrames.length} panel{storyboardFrames.length === 1 ? '' : 's'}
+              </span>
+              <a
+                className={`storyboard-download-link${!currentProject || storyboardFrames.length === 0 ? ' is-disabled' : ''}`.trim()}
+                href={storyboardZipUrl}
+                download
+                aria-disabled={!currentProject || storyboardFrames.length === 0}
+                onClick={(event) => {
+                  if (!currentProject || storyboardFrames.length === 0) {
+                    event.preventDefault();
+                  }
+                }}
+              >
+                <Download size={15} />
+                Download ZIP
+              </a>
+            </div>
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);

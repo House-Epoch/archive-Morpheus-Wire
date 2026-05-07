@@ -130,7 +130,9 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
       : primaryWorker?.status === 'running'
         ? 'In progress'
         : primaryWorker?.status === 'queued'
-          ? 'Waiting in queue'
+          ? (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
+            ? 'Starting shortly'
+            : 'Waiting in queue'
           : primaryWorker?.status === 'idle'
             ? 'Queued'
             : primaryWorker?.status === 'paused'
@@ -149,7 +151,9 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   let supportingMessage: string;
   if (primaryWorker?.status === 'queued') {
     const pos = primaryWorker.queuePosition ?? null;
-    if (pos && pos > 1) {
+    if (pos !== null && pos <= 0) {
+      supportingMessage = 'A worker slot is available; this build should start on the next worker poll.';
+    } else if (pos && pos > 1) {
       const ahead = pos - 1;
       // Copy is deliberately vague about *how many* workers run in
       // parallel — the cap lives in SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS

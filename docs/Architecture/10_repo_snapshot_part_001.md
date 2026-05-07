@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T00:06:34.881974+00:00`
+- Generated at: `2026-05-07T02:23:53.833463+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `518`
-- Text files embedded: `484`
+- Included files: `521`
+- Text files embedded: `487`
 - Binary files summarized: `34`
-- Total bytes scanned: `11177575`
+- Total bytes scanned: `11210160`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -28951,6 +28951,49 @@ if __name__ == "__main__":
   gap: 16px;
 }
 
+.storyboard-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.storyboard-toolbar-count {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.storyboard-download-link {
+  min-height: 36px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 16, 24, 0.28);
+  color: rgba(255, 255, 255, 0.96);
+  text-decoration: none;
+  font-size: 12px;
+  backdrop-filter: blur(18px) saturate(130%);
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.storyboard-download-link:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 204, 204, 0.32);
+  background: rgba(255, 184, 184, 0.16);
+}
+
+.storyboard-download-link.is-disabled {
+  pointer-events: none;
+  opacity: 0.48;
+}
+
 .storyboard-panel {
   position: relative;
   border-radius: 22px;
@@ -39398,8 +39441,30 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',
         }));
+        const storyboardZipUrl = currentProject
+          ? API.storyboard.downloadImagesZipUrl(currentProject.id)
+          : '#';
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="storyboard-toolbar">
+              <span className="storyboard-toolbar-count">
+                {storyboardFrames.length} panel{storyboardFrames.length === 1 ? '' : 's'}
+              </span>
+              <a
+                className={`storyboard-download-link${!currentProject || storyboardFrames.length === 0 ? ' is-disabled' : ''}`.trim()}
+                href={storyboardZipUrl}
+                download
+                aria-disabled={!currentProject || storyboardFrames.length === 0}
+                onClick={(event) => {
+                  if (!currentProject || storyboardFrames.length === 0) {
+                    event.preventDefault();
+                  }
+                }}
+              >
+                <Download size={15} />
+                Download ZIP
+              </a>
+            </div>
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);
@@ -53088,7 +53153,9 @@ export function WorkerOverlay() {
                 the fill below so we render a flat placeholder track with
                 an animated stripe via CSS. */}
             {isQueuedOnly ? (
-              primaryWorker?.queuePosition && primaryWorker.queuePosition > 1 ? (
+              (primaryWorker?.queuePosition ?? null) !== null && (primaryWorker?.queuePosition ?? 0) <= 0 ? (
+                <span className="worker-row-progress">Slot open</span>
+              ) : primaryWorker?.queuePosition && primaryWorker.queuePosition > 1 ? (
                 <span className="worker-row-progress">
                   #{primaryWorker.queuePosition} in queue
                 </span>
@@ -64279,7 +64346,9 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
       : primaryWorker?.status === 'running'
         ? 'In progress'
         : primaryWorker?.status === 'queued'
-          ? 'Waiting in queue'
+          ? (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
+            ? 'Starting shortly'
+            : 'Waiting in queue'
           : primaryWorker?.status === 'idle'
             ? 'Queued'
             : primaryWorker?.status === 'paused'
@@ -64298,7 +64367,9 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   let supportingMessage: string;
   if (primaryWorker?.status === 'queued') {
     const pos = primaryWorker.queuePosition ?? null;
-    if (pos && pos > 1) {
+    if (pos !== null && pos <= 0) {
+      supportingMessage = 'A worker slot is available; this build should start on the next worker poll.';
+    } else if (pos && pos > 1) {
       const ahead = pos - 1;
       // Copy is deliberately vague about *how many* workers run in
       // parallel — the cap lives in SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS
@@ -71747,7 +71818,9 @@ function shouldAttachAccessToken(parsed: URL): boolean {
   return (
     path.startsWith('/bridge/projects/') ||
     /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
-    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path)
+    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
+    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path) ||
+    /^\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path)
   );
 }
 
@@ -72831,6 +72904,9 @@ export const StoryboardAPI = {
       headers: {},
     }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
+
+  downloadImagesZipUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/storyboard/images.zip`) || `/api/projects/${projectId}/storyboard/images.zip`,
 };
 
 // ============================================================================
@@ -75093,7 +75169,8 @@ export interface WorkerStatus {
   // rows; terminal complete/error rows can be historical without
   // meaning the live progress feed is stalled.
   statusAsOf?: string | null;
-  // 1-based position in the global worker queue. 1 means "next up".
+  // Position in the global worker queue. 0 means a worker slot is open
+  // and the row is waiting for the next claim poll; 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
   queuePosition?: number | null;
   // Deployment comparison fields. Local parity workers are named local-...
@@ -147290,6 +147367,7 @@ import sys
 import tempfile
 import time
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -147304,6 +147382,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from tenacity import (
     retry,
     retry_if_exception,
@@ -147832,6 +147911,7 @@ def _resolve_worker_origin() -> str:
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+WORKER_HEALTH_TABLE = "worker_health_signals"
 
 
 def _queue_job_worker_origin(job: dict[str, Any]) -> str:
@@ -147849,6 +147929,91 @@ def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
     if current in DEPLOY_WORKER_ORIGIN_ALIASES:
         return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
     return job_origin == current
+
+
+def _positive_int_env(*names: str, default: int) -> int:
+    for name in names:
+        raw = str(os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    return default
+
+
+def _configured_worker_queue_capacity() -> int:
+    return _positive_int_env(
+        "SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
+        "SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        default=4,
+    )
+
+
+async def _current_worker_queue_capacity(persistence: Any) -> int:
+    """Return live queue capacity from worker heartbeats when available.
+
+    The web process often does not share every worker-only Railway env var,
+    so reading `worker_health_signals.concurrency_level` prevents the UI from
+    assuming serial execution and calling a claimable job "waiting in queue".
+    Falls back to env/default capacity when heartbeats are absent or stale.
+    """
+    configured = _configured_worker_queue_capacity()
+    stale_seconds = _positive_int_env("SCREENWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
+    threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            WORKER_HEALTH_TABLE,
+            columns="worker_name,concurrency_level,updated_at",
+            filters={
+                "service_name": "eq.worker",
+                "updated_at": f"gte.{threshold}",
+                "limit": "100",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_exception_with_context(
+            "SupabasePersistence",
+            "worker_capacity_lookup_failed",
+            exc,
+            level=logging.WARNING,
+        )
+        return configured
+    capacity = 0
+    for row in rows:
+        try:
+            capacity += max(1, int(row.get("concurrency_level") or 0))
+        except (TypeError, ValueError):
+            continue
+    return capacity if capacity > 0 else configured
+
+
+def _compute_queue_positions(
+    running_rows: list[dict[str, Any]],
+    queued_rows: list[dict[str, Any]],
+    *,
+    worker_capacity: int,
+) -> dict[str, int]:
+    """Compute visible queue positions with parallel worker slots.
+
+    `0` means a worker slot is already available and the row is waiting only
+    for the next claim poll. `1` means next after capacity frees. Older code
+    added every running row ahead of every queued row, which was only correct
+    for a serial worker.
+    """
+    running_count = len(running_rows)
+    available_slots = max(int(worker_capacity or 1) - running_count, 0)
+    queue_positions: dict[str, int] = {}
+    for idx, queued_row in enumerate(queued_rows):
+        row_id = str(queued_row.get("id") or "")
+        if not row_id:
+            continue
+        queue_positions[row_id] = 0 if idx < available_slots else idx - available_slots + 1
+    return queue_positions
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -149908,9 +150073,10 @@ def _supabase_job_to_worker_payload(
     queue_position: int | None = None,
 ) -> dict[str, Any]:
     """Map a screenwire_pipeline_jobs row onto the WorkerStatus shape the
-    UI consumes. `queue_position` (1-based) is the number of jobs the
-    worker must finish before this one starts — 1 means "next up" after
-    the currently-running job. Pass None for non-queued jobs.
+    UI consumes. For queued rows, `queue_position=0` means an empty worker
+    slot is available and the row is waiting only for the next claim poll;
+    `queue_position=1` means next after capacity frees. Pass None for
+    non-queued jobs.
     """
     status = str(row.get("status") or "queued").strip().lower()
 
@@ -149957,8 +150123,10 @@ def _supabase_job_to_worker_payload(
         sub_stage = None
         current_activity = None
         last_completed = None
-        if queue_position is None or queue_position <= 1:
-            message = "Waiting in queue — next up when the current job finishes"
+        if queue_position is not None and queue_position <= 0:
+            message = "Starting shortly — a worker slot is available"
+        elif queue_position is None or queue_position == 1:
+            message = "Waiting in queue — next up when a worker slot frees up"
         else:
             ahead = queue_position - 1
             message = (
@@ -150080,9 +150248,9 @@ def _supabase_job_to_worker_payload(
             or row.get("created_at")
             or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         ),
-        # Position in the global queue. 1 = next up once the current
-        # running job finishes. None if the job isn't queued. The UI uses
-        # this to render "Waiting in queue — 2 jobs ahead" etc.
+        # Position in the global queue. 0 = a worker slot is already
+        # available; 1 = next after capacity frees. None if the job isn't
+        # queued.
         "queuePosition": queue_position,
         "workerName": worker_name,
         "workerOrigin": worker_origin,
@@ -150117,11 +150285,10 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
         ) from exc
     rows = [row for row in rows if _queue_job_matches_current_worker_origin(row)]
 
-    # Queue-position lookup. The worker claim RPC orders by created_at ASC
-    # and claims one job at a time, so a job's position is:
-    #    1 + (# running jobs globally) + (# queued jobs created before it)
-    # We pull a minimal global slice of queued/running rows to compute it
-    # without making a separate RPC per job. One query for the whole list.
+    # Queue-position lookup. The claim RPC orders queued rows by created_at
+    # ASC, but the worker can claim several jobs in parallel. Use fresh
+    # worker heartbeat capacity so rows inside currently-free slots render
+    # as "starting shortly" instead of "waiting behind N running jobs."
     queue_positions: dict[str, int] = {}
     try:
         running_rows = await persistence.select_rows(
@@ -150155,10 +150322,12 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
 
     running_rows = [row for row in running_rows if _queue_job_matches_current_worker_origin(row)]
     queued_rows = [row for row in queued_rows if _queue_job_matches_current_worker_origin(row)]
-    running_count = len(running_rows)
-    for idx, queued_row in enumerate(queued_rows):
-        # Position = running jobs already claimed + queued jobs ahead + 1
-        queue_positions[str(queued_row.get("id") or "")] = running_count + idx + 1
+    worker_capacity = await _current_worker_queue_capacity(persistence)
+    queue_positions = _compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=worker_capacity,
+    )
 
     workers = [
         _supabase_job_to_worker_payload(
@@ -154505,6 +154674,136 @@ async def upload_entity_image(
 @app.get("/api/projects/{project_id}/storyboard")
 async def get_project_storyboard(project_id: str):
     return _workspace_snapshot(project_id)["storyboardFrames"]
+
+
+def _zip_safe_name(value: Any, fallback: str) -> str:
+    text = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("._-")
+    return (text or fallback)[:90]
+
+
+def _cleanup_temp_file(path: Path) -> None:
+    with suppress(OSError):
+        path.unlink(missing_ok=True)
+
+
+async def _read_project_export_asset(
+    project_dir: Path,
+    rel_path: str | None,
+    persistence: Any,
+) -> bytes | None:
+    if not rel_path:
+        return None
+    normalized = Path(str(rel_path).split("?", 1)[0]).as_posix().lstrip("./")
+    if not normalized or normalized.startswith(("http://", "https://", "data:", "blob:")):
+        return None
+    target = (project_dir / normalized).resolve()
+    if not str(target).startswith(str(project_dir.resolve())):
+        return None
+    if target.exists() and target.is_file():
+        return target.read_bytes()
+    if persistence is None or not should_persist_rel_path(normalized):
+        return None
+    try:
+        row = await persistence.get_asset_by_rel_path(project_dir.name, normalized)
+        if not row:
+            return None
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        if not bucket or not object_path:
+            return None
+        return await persistence.download_storage_object(bucket, object_path)
+    except Exception as exc:  # noqa: BLE001
+        log_exception_with_context(
+            "StoryboardExport",
+            "storyboard_export_asset_read_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_dir.name,
+            asset_path=normalized,
+        )
+        return None
+
+
+@app.get("/api/projects/{project_id}/storyboard/images.zip")
+async def download_project_storyboard_images(project_id: str):
+    project_dir = _assert_project(project_id)
+    await _refresh_project_scaffold(project_id, force=True)
+    snapshot = _workspace_snapshot(project_id)
+    frames = sorted(
+        [
+            frame
+            for frame in (snapshot.get("storyboardFrames") or [])
+            if isinstance(frame, dict)
+        ],
+        key=lambda item: int(item.get("sequence") or 0),
+    )
+    persistence = get_supabase_persistence(http_client)
+    tmp = tempfile.NamedTemporaryFile(
+        prefix=f"{_zip_safe_name(project_id, 'project')}_storyboard_",
+        suffix=".zip",
+        delete=False,
+    )
+    tmp_path = Path(tmp.name)
+    tmp.close()
+
+    index_rows: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    image_count = 0
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for idx, frame in enumerate(frames, start=1):
+            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+            image_rel = _timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
+            data = await _read_project_export_asset(project_dir, image_rel, persistence)
+            ext = Path(image_rel or "").suffix.lower()
+            if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+                ext = ".png"
+            entry_name = f"storyboard/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+            row = {
+                "sequence": frame.get("sequence") or idx,
+                "frameId": frame_id,
+                "sceneId": frame.get("sceneId") or "",
+                "shotType": frame.get("shotType") or "",
+                "description": frame.get("description") or "",
+                "imagePath": entry_name if data else None,
+                "sourceImageRel": image_rel,
+            }
+            index_rows.append(row)
+            if not data:
+                missing.append(row)
+                continue
+            archive.writestr(entry_name, data)
+            image_count += 1
+
+        archive.writestr(
+            "storyboard_index.json",
+            json.dumps(
+                {
+                    "projectId": project_id,
+                    "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+                    "generatedAt": datetime.now(timezone.utc).isoformat(),
+                    "imageCount": image_count,
+                    "missingCount": len(missing),
+                    "frames": index_rows,
+                    "missing": missing,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+        )
+
+    if image_count <= 0:
+        _cleanup_temp_file(tmp_path)
+        raise HTTPException(status_code=404, detail="No storyboard images are available to export yet.")
+
+    project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+    return FileResponse(
+        tmp_path,
+        media_type="application/zip",
+        filename=f"{project_name}_storyboard_images.zip",
+        background=BackgroundTask(_cleanup_temp_file, tmp_path),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/api/projects/{project_id}/storyboard/generate")
@@ -171523,6 +171822,101 @@ end;
 $$;
 ```
 
+## `supabase/migrations/20260507003500_extend_running_job_reclaim_grace.sql`
+
+```
+-- Migration: extend running job reclaim grace (2026-05-07)
+--
+-- Long image/frame phases can spend several minutes syncing large project
+-- trees to Supabase. If a sync path misses heartbeats, the previous 5-minute
+-- running-row reclaim window can re-claim a job that is still alive, burn the
+-- attempt counter, and dead-letter with attempts_exhausted even though no
+-- subprocess error occurred. Keep queued jobs immediate, but treat running
+-- rows as orphaned only after a longer no-heartbeat window.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text default null
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and coalesce(
+        nullif((payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      and (
+        p_worker_origin is null
+        or coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        (
+          status = 'queued'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+        or (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '30 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -183065,8 +183459,10 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
                 },
             ]
 
-        async def select_rows(self, table, *, filters):
-            assert table == server.SCREENWIRE_PIPELINE_JOBS_TABLE
+        async def select_rows(self, table, *, filters, columns="*"):
+            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            if table == server.WORKER_HEALTH_TABLE:
+                return []
             if filters.get("status") == "eq.running":
                 return [
                     {"id": "deploy-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
@@ -183082,6 +183478,94 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
 
     assert [worker["id"] for worker in workers] == ["frame_generation"]
     assert workers[0]["queuePosition"] is None
+
+
+def test_queue_positions_respect_parallel_worker_capacity() -> None:
+    running_rows = [
+        {"id": "running-1", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+    ]
+    queued_rows = [
+        {"id": "queued-1", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-2", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-3", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+        {"id": "queued-4", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+    ]
+
+    positions = server._compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=3,
+    )
+
+    assert positions == {
+        "queued-1": 0,
+        "queued-2": 0,
+        "queued-3": 1,
+        "queued-4": 2,
+    }
+
+
+def test_queued_worker_payload_uses_slot_available_copy() -> None:
+    worker = server._supabase_job_to_worker_payload(
+        {
+            "id": "job-row-1",
+            "project_id": "project_1",
+            "job_key": "preproduction_build",
+            "status": "queued",
+            "target_phase": 2,
+            "active_phase": 1,
+            "progress": 75,
+            "payload": {"worker_origin": "deploy-hermetic-v2", "subStage": {"label": "stale"}},
+        },
+        queue_position=0,
+    )
+
+    assert worker["status"] == "queued"
+    assert worker["progress"] == 0
+    assert worker["queuePosition"] == 0
+    assert "worker slot is available" in worker["message"]
+    assert worker["subStage"] is None
+
+
+def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
+    monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
+
+    class FakePersistence:
+        async def list_pipeline_jobs(self, project_id, *, include_terminal=True):
+            return [
+                {
+                    "id": "target-queued-row",
+                    "project_id": project_id,
+                    "job_key": "frame_generation",
+                    "status": "queued",
+                    "target_phase": 5,
+                    "active_phase": 5,
+                    "progress": 25,
+                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                },
+            ]
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            if table == server.WORKER_HEALTH_TABLE:
+                return []
+            if filters.get("status") == "eq.running":
+                return [
+                    {"id": "running-row", "created_at": "2026-05-06T00:00:00+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+                ]
+            return [
+                {"id": "target-queued-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
+            ]
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+
+    workers = asyncio.run(server._project_workers_payload_async("project_1"))
+
+    assert workers[0]["queuePosition"] == 0
+    assert "worker slot is available" in workers[0]["message"]
 ```
 
 ## `tests/test_run_pipeline_prerequisites.py`
@@ -183527,6 +184011,173 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     prop_state = graph.prop_frame_states["prop_morpher@f_001"]
     assert prop_state.screen_position == "frame_center"
     assert prop_state.condition == "lit"
+```
+
+## `tests/test_stale_running_repair.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import workers.supabase_pipeline_worker as worker
+
+
+def test_repair_stale_running_jobs_requeues_missing_worker_heartbeat(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "STALE_RUNNING_REQUEUE_SECONDS", 300.0)
+    monkeypatch.setattr(worker, "STALE_RUNNING_REPAIR_LIMIT", 3)
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
+    stale_updated = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+            self.events = []
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == worker.WORKER_HEALTH_TABLE:
+                return []
+            assert table == worker.SCREENWIRE_PIPELINE_JOBS_TABLE
+            return [
+                {
+                    "project_id": "project_1",
+                    "job_key": "frame_generation",
+                    "status": "running",
+                    "progress": 41,
+                    "active_phase": 5,
+                    "target_phase": 5,
+                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                    "updated_at": stale_updated,
+                    "worker_name": "old-worker:1",
+                    "claimed_by": "old-worker:1",
+                    "owner_user_id": "user_1",
+                    "owner_email": "tester@example.com",
+                }
+            ]
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            self.events.append(kwargs)
+
+    persistence = FakePersistence()
+
+    repaired = asyncio.run(worker.repair_stale_running_jobs(persistence))
+
+    assert repaired == 1
+    assert persistence.updates[0]["status"] == "queued"
+    assert persistence.updates[0]["progress"] == 41
+    assert persistence.updates[0]["worker_name"] is None
+    assert persistence.updates[0]["payload"]["stale_requeue_reason"] == "running_without_worker_heartbeat"
+    assert "rehydrate" in persistence.updates[0]["payload"]["rehydrate_hint"].lower()
+    assert persistence.events[0]["event"] == "worker_job_stale_requeued"
+
+
+def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "STALE_RUNNING_REQUEUE_SECONDS", 300.0)
+    monkeypatch.setattr(worker, "STALE_RUNNING_REPAIR_LIMIT", 3)
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
+    stale_updated = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == worker.WORKER_HEALTH_TABLE:
+                return [{"worker_name": "active-worker:1", "updated_at": datetime.now(timezone.utc).isoformat()}]
+            return [
+                {
+                    "project_id": "project_1",
+                    "job_key": "frame_generation",
+                    "status": "running",
+                    "progress": 41,
+                    "active_phase": 5,
+                    "target_phase": 5,
+                    "payload": {"worker_origin": "deploy-hermetic-v2"},
+                    "updated_at": stale_updated,
+                    "worker_name": "active-worker:1",
+                    "claimed_by": "active-worker:1",
+                }
+            ]
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+    persistence = FakePersistence()
+
+    repaired = asyncio.run(worker.repair_stale_running_jobs(persistence))
+
+    assert repaired == 0
+    assert persistence.updates == []
+```
+
+## `tests/test_storyboard_export.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+
+import server
+
+
+def test_read_project_export_asset_reads_local_media(tmp_path) -> None:
+    image = tmp_path / "frames" / "composed" / "frame_001.png"
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"png-bytes")
+
+    data = asyncio.run(
+        server._read_project_export_asset(
+            tmp_path,
+            "frames/composed/frame_001.png",
+            persistence=None,
+        )
+    )
+
+    assert data == b"png-bytes"
+
+
+def test_read_project_export_asset_falls_back_to_storage(tmp_path) -> None:
+    class FakePersistence:
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            assert project_id == tmp_path.name
+            assert rel_path == "frames/composed/frame_001.png"
+            return {
+                "storage_bucket": "project-assets",
+                "storage_object_path": "projects/p1/frames/composed/frame_001.png",
+            }
+
+        async def download_storage_object(self, bucket, object_path):
+            assert bucket == "project-assets"
+            assert object_path == "projects/p1/frames/composed/frame_001.png"
+            return b"remote-png-bytes"
+
+    data = asyncio.run(
+        server._read_project_export_asset(
+            tmp_path,
+            "frames/composed/frame_001.png",
+            persistence=FakePersistence(),
+        )
+    )
+
+    assert data == b"remote-png-bytes"
+
+
+def test_read_project_export_asset_blocks_path_escape(tmp_path) -> None:
+    data = asyncio.run(
+        server._read_project_export_asset(
+            tmp_path,
+            "../outside.png",
+            persistence=None,
+        )
+    )
+
+    assert data is None
 ```
 
 ## `tests/test_supabase_pipeline_jobs.py`
@@ -191880,6 +192531,7 @@ from graph.api import (  # noqa: E402
 from workspace_api import clear_pipeline_invalidations  # noqa: E402
 from circuit_breaker import get_breaker  # noqa: E402
 from rep_health_coordinator import (  # noqa: E402
+    WORKER_HEALTH_TABLE,
     aggregate_health_signals,
     modulate_local_breaker,
     publish_health_signal,
@@ -191955,6 +192607,18 @@ MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "
 # 429s. Each in-flight job spawns a run_pipeline.py subprocess so RAM
 # and CPU scale linearly.
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
+STALE_RUNNING_REQUEUE_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "1200"),
+)
+STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
+    10.0,
+    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_INTERVAL_SECONDS") or "60"),
+)
+STALE_RUNNING_REPAIR_LIMIT = max(
+    1,
+    int(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
+)
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
 REP_HEALTH_PUBLISH_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
@@ -191982,7 +192646,11 @@ LOGGER = configure_logging("screenwire-worker")
 # ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
-from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
+from supabase_persistence import (
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
+    get_supabase_persistence,
+    install_pipeline_event_sink,
+)
 
 
 def _require_env(name: str) -> None:
@@ -192006,6 +192674,203 @@ def _local_queue_claims_blocked() -> bool:
     local-dev claims queue rows.
     """
     return _env_flag("SCREENWIRE_LOCAL_DEV") and not _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+
+
+DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+
+
+def _parse_utc_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _job_worker_origin(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
+    return origin or "deploy-hermetic-v2"
+
+
+def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
+    if WORKER_ORIGIN in DEPLOY_WORKER_ORIGIN_ALIASES:
+        return _job_worker_origin(job) in DEPLOY_WORKER_ORIGIN_ALIASES
+    return _job_worker_origin(job) == WORKER_ORIGIN
+
+
+async def _fresh_worker_names(persistence, *, stale_seconds: float) -> set[str]:
+    cutoff = datetime.fromtimestamp(
+        datetime.now(timezone.utc).timestamp() - max(stale_seconds, 1.0),
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            WORKER_HEALTH_TABLE,
+            columns="worker_name,updated_at",
+            filters={
+                "service_name": "eq.worker",
+                "updated_at": f"gte.{cutoff}",
+                "limit": "200",
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort repair guard
+        log_exception(
+            LOGGER,
+            "stale_running_fresh_worker_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return set()
+    return {str(row.get("worker_name") or "").strip() for row in rows if row.get("worker_name")}
+
+
+async def repair_stale_running_jobs(persistence) -> int:
+    """Requeue orphaned running rows whose claiming worker stopped heartbeating.
+
+    This is a checkpoint repair path, not a phase timeout. A long-running job
+    can keep running indefinitely as long as its worker process continues to
+    publish heartbeats and update the job row. Rows are requeued only when the
+    job heartbeat is stale and the worker that claimed it is no longer fresh.
+    The next claim hydrates the project tree and resumes from existing
+    checkpointed assets instead of looping on a dead `running` row.
+    """
+    if STALE_RUNNING_REQUEUE_SECONDS <= 0:
+        return 0
+    now = datetime.now(timezone.utc)
+    cutoff = datetime.fromtimestamp(
+        now.timestamp() - STALE_RUNNING_REQUEUE_SECONDS,
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,status,progress,message,active_phase,target_phase,"
+                "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
+                "owner_user_id,owner_email"
+            ),
+            filters={
+                "status": "eq.running",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": str(max(STALE_RUNNING_REPAIR_LIMIT * 3, STALE_RUNNING_REPAIR_LIMIT)),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort queue hygiene
+        log_exception(
+            LOGGER,
+            "stale_running_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return 0
+
+    rows = [row for row in rows if _job_matches_worker_origin(row)]
+    if not rows:
+        return 0
+    fresh_names = await _fresh_worker_names(
+        persistence,
+        stale_seconds=max(90.0, STALE_RUNNING_REQUEUE_SECONDS / 2),
+    )
+    repaired = 0
+    now_iso = now.isoformat()
+    for row in rows:
+        if repaired >= STALE_RUNNING_REPAIR_LIMIT:
+            break
+        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        if payload.get("dead_lettered"):
+            continue
+        if bool(row.get("cancel_requested")):
+            continue
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key:
+            continue
+        prior_worker = (
+            str(row.get("worker_name") or "").strip()
+            or str(row.get("claimed_by") or "").strip()
+            or str(payload.get("last_worker_host") or "").strip()
+            or str(payload.get("workerName") or "").strip()
+        )
+        if prior_worker and prior_worker in fresh_names:
+            continue
+        updated_at = _parse_utc_datetime(row.get("updated_at"))
+        stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
+        repair_payload = dict(payload)
+        repair_payload.update(
+            {
+                "worker_origin": (
+                    repair_payload.get("worker_origin")
+                    or repair_payload.get("workerOrigin")
+                    or WORKER_ORIGIN
+                ),
+                "stale_requeued_at": now_iso,
+                "stale_requeued_by": WORKER_NAME,
+                "stale_prior_worker_name": prior_worker or None,
+                "stale_prior_updated_at": row.get("updated_at"),
+                "stale_age_seconds": stale_age_seconds,
+                "stale_requeue_reason": "running_without_worker_heartbeat",
+                "rehydrate_hint": "Next claim will rehydrate saved project state and resume missing checkpoint work.",
+            }
+        )
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=int(row.get("progress") or 0),
+                message="Recovered stale worker claim; queued to hydrate checkpoints and resume.",
+                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
+                target_phase=int(row.get("target_phase") or 0) or None,
+                payload=repair_payload,
+                worker_name=None,
+                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                owner_email=str(row.get("owner_email") or "").strip() or None,
+            )
+            with suppress(Exception):
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_job_stale_requeued",
+                    level="warning",
+                    job_key=job_key,
+                    message="Recovered stale running queue row after worker heartbeat went missing.",
+                    details={
+                        "prior_worker_name": prior_worker or None,
+                        "prior_updated_at": row.get("updated_at"),
+                        "stale_age_seconds": stale_age_seconds,
+                        "worker_origin": repair_payload.get("worker_origin"),
+                    },
+                )
+            repaired += 1
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "worker_job_stale_requeued",
+                project_id=project_id,
+                job_key=job_key,
+                prior_worker_name=prior_worker or None,
+                stale_age_seconds=stale_age_seconds,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:  # pragma: no cover - best-effort repair
+            log_exception(
+                LOGGER,
+                "stale_running_requeue_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                worker_name=WORKER_NAME,
+            )
+    return repaired
 
 
 from usage_tracking import (
@@ -194104,7 +194969,28 @@ async def _run_claimed_job_body(
             if checkpoint_sync_requested or periodic_sync_due:
                 try:
                     progress_state.sync_requested = False
-                    sync_result = await persistence.sync_project_tree(project_dir)
+
+                    async def _mid_phase_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_key,
+                            status="running",
+                            progress=progress,
+                            message=(
+                                "Saving in-progress project state to Supabase "
+                                f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                            ),
+                            active_phase=active_phase,
+                            target_phase=target_phase,
+                            payload=progress_state.snapshot_payload(target_phase=target_phase),
+                            worker_name=WORKER_NAME,
+                        )
+
+                    sync_result = await persistence.sync_project_tree(
+                        project_dir,
+                        heartbeat=_mid_phase_sync_heartbeat,
+                        heartbeat_interval_seconds=30.0,
+                    )
                     log_event(
                         LOGGER,
                         logging.INFO,
@@ -194677,6 +195563,7 @@ async def main() -> None:
 
     last_rep_health_publish = 0.0
     last_worker_heartbeat = 0.0
+    last_stale_running_repair = 0.0
 
     async def _publish_rep_health_if_due() -> None:
         nonlocal last_rep_health_publish
@@ -194882,6 +195769,10 @@ async def main() -> None:
             if not replicate_token or not xai_key:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
+            now = time.monotonic()
+            if now - last_stale_running_repair >= STALE_RUNNING_REPAIR_INTERVAL_SECONDS:
+                last_stale_running_repair = now
+                await repair_stale_running_jobs(persistence)
             await slot_sem.acquire()
             try:
                 # Pass WORKER_ORIGIN to the claim RPC so the filter added in
