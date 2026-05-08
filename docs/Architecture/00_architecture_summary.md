@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-05-08T00:11:36.422533+00:00`
+- Generated at: `2026-05-08T02:09:37.985166+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -14,7 +14,7 @@
 
 - `apps`: `202` files, `5140834` bytes
 - `supabase`: `60` files, `229689` bytes
-- `.`: `47` files, `2121722` bytes
+- `.`: `47` files, `2121781` bytes
 - `graph`: `34` files, `1484745` bytes
 - `skills`: `31` files, `188495` bytes
 - `tests`: `29` files, `235337` bytes
@@ -39,7 +39,7 @@
 
 ## Largest Files
 
-- `run_pipeline.py`: `637758` bytes
+- `run_pipeline.py`: `637817` bytes
 - `server.py`: `411560` bytes
 - `apps/morpheus-studio/package-lock.json`: `334080` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
@@ -62,11 +62,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260508T001135Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260508T001135Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260508T001135Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260508T001135Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260508T001135Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260508T020937Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260508T020937Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260508T020937Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260508T020937Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260508T020937Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

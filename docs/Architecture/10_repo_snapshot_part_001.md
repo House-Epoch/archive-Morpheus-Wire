@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T00:11:36.391822+00:00`
+- Generated at: `2026-05-08T02:09:37.953925+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `524`
 - Text files embedded: `490`
 - Binary files summarized: `34`
-- Total bytes scanned: `11302505`
+- Total bytes scanned: `11302564`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -143102,6 +143102,8 @@ def _extend_dialogue_clip_from_remaining_text(
     dry_run: bool,
 ) -> subprocess.CompletedProcess | None:
     """Extend dialogue by transcribing generated audio and prompting only unsaid text."""
+    from graph.runtime_state import project_relative_path
+
     authored_dialogue = (
         str(extension_plan.get("dialogue_text") or "").strip()
         or str(original_dialogue_text or "").strip()
