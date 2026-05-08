@@ -67,6 +67,7 @@ _add("x-content-type-options", "MORPHEUSWIRE_XCTO", "nosniff")
 _add("x-frame-options", "MORPHEUSWIRE_XFO", "DENY")
 _add("referrer-policy", "MORPHEUSWIRE_REFERRER_POLICY", "strict-origin-when-cross-origin")
 _add("permissions-policy", "MORPHEUSWIRE_PERMISSIONS_POLICY", "camera=(), microphone=(), geolocation=()")
+_HEADERS.append((b"x-api-version", b"1"))
 
 
 class SecurityHeadersMiddleware:

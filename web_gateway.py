@@ -593,6 +593,13 @@ async def supabase_rest_write(
             detail="Upstream persistence error.",
             headers={"x-correlation-id": cid},
         )
+    # Invalidate cached reads for this table after a successful write.
+    try:
+        from supabase_cache import invalidate_table
+        invalidate_table(table)
+    except Exception:  # noqa: bare-except-ok
+        pass
+
     try:
         payload = response.json()
     except ValueError:
@@ -602,9 +609,23 @@ async def supabase_rest_write(
     return payload if isinstance(payload, list) else [payload]
 
 
-async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+async def supabase_rest_select(
+    table: str,
+    params: dict[str, str],
+    *,
+    cache_ttl: float = 0,
+) -> list[dict[str, Any]]:
     if not auth_enabled():
         raise HTTPException(status_code=503, detail="auth_not_configured")
+
+    if cache_ttl > 0:
+        try:
+            from supabase_cache import get_cached
+            hit = get_cached(table, params)
+            if hit is not None:
+                return hit
+        except Exception:  # noqa: bare-except-ok
+            pass
 
     url = f"{SUPABASE_URL}/rest/v1/{table}"
     headers = {
@@ -636,7 +657,16 @@ async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[
         )
 
     payload = response.json()
-    return payload if isinstance(payload, list) else []
+    rows = payload if isinstance(payload, list) else []
+
+    if cache_ttl > 0:
+        try:
+            from supabase_cache import put_cached
+            put_cached(table, params, rows, ttl=cache_ttl)
+        except Exception:  # noqa: bare-except-ok
+            pass
+
+    return rows
 
 
 async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
@@ -652,6 +682,7 @@ async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
             "revoked_at": "is.null",
             "order": "created_at.desc",
         },
+        cache_ttl=30,
     )
     return [grant for grant in grants if is_grant_active(grant)]
 
@@ -1646,6 +1677,14 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
             # are read-only; silently skip the stash — callers re-resolve.
             pass
     return resolved
+
+
+# FastAPI Depends shorthand — use as a route parameter type annotation:
+#     async def my_route(user: AuthUser = Depends(require_authenticated_user)):
+# Existing routes that call `await require_authenticated_user(request)` inline
+# continue to work; new routes should prefer the Depends pattern for cleaner
+# separation of auth from business logic.
+AuthUser = dict[str, Any]
 
 
 def allocate_port() -> int:
@@ -3002,12 +3041,16 @@ _VERSION_COMMIT = (
 _VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())
 
 
+API_VERSION = "1"
+
+
 @app.get("/version")
 async def app_version() -> dict[str, str]:
     return {
         "commit": _VERSION_COMMIT,
         "builtAt": _VERSION_BUILT_AT,
         "service": "screenwire-gateway",
+        "apiVersion": API_VERSION,
     }
 
 

@@ -145,6 +145,39 @@ def _cache_control_for_kind(kind: str) -> str:
     return _DEFAULT_CACHE_CONTROL
 
 
+# Image optimization on upload — strip metadata and re-compress PNGs > 512 KB
+# to WebP (quality 90) for significant storage/egress savings. Only affects
+# PNG files above the threshold; JPEGs/WebPs pass through unchanged since
+# they're already compressed. Pillow is an existing dependency.
+_IMAGE_OPTIMIZE_THRESHOLD = 512 * 1024  # 512 KB
+_IMAGE_OPTIMIZE_QUALITY = 90
+_IMAGE_OPTIMIZE_MAX_DIMENSION = 4096  # don't upscale, just cap
+
+
+def _maybe_optimize_image(data: bytes, mime: str, local_path: Path) -> tuple[bytes, str]:
+    """Optionally compress large PNGs to WebP. Returns (data, mime)."""
+    if len(data) < _IMAGE_OPTIMIZE_THRESHOLD:
+        return data, mime
+    suffix = local_path.suffix.lower()
+    if suffix != ".png":
+        return data, mime
+    try:
+        from PIL import Image
+        import io
+        img = Image.open(io.BytesIO(data))
+        w, h = img.size
+        if w > _IMAGE_OPTIMIZE_MAX_DIMENSION or h > _IMAGE_OPTIMIZE_MAX_DIMENSION:
+            img.thumbnail((_IMAGE_OPTIMIZE_MAX_DIMENSION, _IMAGE_OPTIMIZE_MAX_DIMENSION), Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="WEBP", quality=_IMAGE_OPTIMIZE_QUALITY, method=4)
+        webp_data = buf.getvalue()
+        if len(webp_data) < len(data):
+            return webp_data, "image/webp"
+        return data, mime
+    except Exception:  # noqa: bare-except-ok
+        return data, mime
+
+
 async def upload_media_file(
     owner_user_id: str,
     project_id: str,
@@ -194,6 +227,8 @@ async def upload_media_file(
         "Cache-Control": cache_directive,
     }
     data = local_path.read_bytes()
+    original_size = len(data)
+    data, mime = _maybe_optimize_image(data, mime, local_path)
     response = await _storage_client().post(url, headers=headers, content=data)
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
@@ -204,6 +239,7 @@ async def upload_media_file(
     return {
         "path": path,
         "size": len(data),
+        "originalSize": original_size,
         "contentType": mime,
         "bucket": USER_MEDIA_BUCKET,
         "cacheControl": cache_directive,
@@ -573,7 +609,7 @@ async def upload_project_tree(
                 await _storage_upload_raw(object_key, data, content_type)
                 uploaded += 1
                 total_bytes += len(data)
-            except Exception as exc:  # pragma: no cover - network best-effort
+            except Exception as exc:  # noqa: bare-except-ok
                 failed.append(f"{rel_path}: {type(exc).__name__}: {exc}")
 
     await _asyncio.gather(*(_upload_one(a, r) for a, r in files))
@@ -712,7 +748,7 @@ async def download_project_tree(
         async with semaphore:
             try:
                 data = await _storage_download_raw(object_key)
-            except Exception as exc:  # pragma: no cover - network best-effort
+            except Exception as exc:  # noqa: bare-except-ok
                 failed.append(f"{rel}: {type(exc).__name__}: {exc}")
                 return
             if data is None:
@@ -725,7 +761,7 @@ async def download_project_tree(
                 os.replace(tmp, target)
                 downloaded += 1
                 total_bytes += len(data)
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception as exc:  # noqa: bare-except-ok
                 failed.append(f"{rel}: write failed {type(exc).__name__}: {exc}")
 
     keys = [obj.get("name") or "" for obj in objects if isinstance(obj, dict)]
