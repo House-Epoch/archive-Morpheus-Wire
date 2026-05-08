@@ -172,6 +172,16 @@ WORKER_ORIGIN = str(
         else "deploy-hermetic-v2"
     )
 )
+WORKER_BUILD_REVISION = (
+    str(
+        os.getenv("SCREENWIRE_BUILD_REVISION")
+        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        or os.getenv("GIT_COMMIT_SHA")
+        or os.getenv("SOURCE_COMMIT")
+        or ""
+    ).strip()[:12]
+    or "dev"
+)
 LOGGER = configure_logging("screenwire-worker")
 
 # Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
@@ -199,6 +209,39 @@ def _env_flag(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+_HOSTED_WORKER_ENV_MARKERS = (
+    "RAILWAY_DEPLOYMENT_ID",
+    "RAILWAY_SERVICE_ID",
+    "RAILWAY_SERVICE_NAME",
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_ENVIRONMENT_NAME",
+    "RAILWAY_REPLICA_ID",
+    "K_SERVICE",
+    "FLY_APP_NAME",
+    "RENDER_SERVICE_ID",
+    "AWS_EXECUTION_ENV",
+)
+
+
+def _hosted_worker_runtime_detected() -> bool:
+    return any(str(os.getenv(name) or "").strip() for name in _HOSTED_WORKER_ENV_MARKERS)
+
+
+def _queue_claims_explicitly_allowed() -> bool:
+    return _env_flag("SCREENWIRE_ALLOW_QUEUE_CLAIMS") or _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+
+
+def _queue_claim_block_reason() -> str | None:
+    if _queue_claims_explicitly_allowed():
+        return None
+    if _env_flag("SCREENWIRE_LOCAL_DEV"):
+        return "local_dev_requires_explicit_queue_claims"
+    if not _hosted_worker_runtime_detected():
+        return "non_hosted_runtime_requires_explicit_queue_claims"
+    return None
+
+
 def _local_queue_claims_blocked() -> bool:
     """Protect production queues from accidental local workers.
 
@@ -206,9 +249,9 @@ def _local_queue_claims_blocked() -> bool:
     claiming from a shared production queue from a laptop is a destructive
     action: the local worker can pull a live user's job away from Railway.
     Keep health/observability running, but require an explicit opt-in before
-    local-dev claims queue rows.
+    local-dev or non-hosted processes claim queue rows.
     """
-    return _env_flag("SCREENWIRE_LOCAL_DEV") and not _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+    return _queue_claim_block_reason() is not None
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
@@ -237,6 +280,33 @@ def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
     if WORKER_ORIGIN in DEPLOY_WORKER_ORIGIN_ALIASES:
         return _job_worker_origin(job) in DEPLOY_WORKER_ORIGIN_ALIASES
     return _job_worker_origin(job) == WORKER_ORIGIN
+
+
+def _normalise_revision(value: Any) -> str:
+    return str(value or "").strip()[:12]
+
+
+def _job_dispatch_revision(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    return _normalise_revision(payload.get("dispatch_revision") or payload.get("dispatchRevision"))
+
+
+def _job_matches_worker_revision(job: dict[str, Any]) -> bool:
+    """Return whether a claimed row targets this worker build revision.
+
+    Fresh web enqueues stamp payload.dispatch_revision from the service build.
+    During rolling deploys or accidental local inline workers, an older
+    process can still poll the same origin lane. If both sides have a concrete
+    build revision, refuse to run mismatched rows and release them for the
+    current worker instead of executing stale code.
+    """
+    dispatch_revision = _job_dispatch_revision(job)
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION)
+    if not dispatch_revision or dispatch_revision == "dev":
+        return True
+    if not worker_revision or worker_revision == "dev":
+        return True
+    return dispatch_revision == worker_revision
 
 
 async def _fresh_worker_names(persistence, *, stale_seconds: float) -> set[str]:
@@ -1102,6 +1172,10 @@ CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
 CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
     os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
 )
+REPEATED_FAILURE_ALERT_MIN_COUNT = max(
+    2,
+    int(os.getenv("SCREENWIRE_WORKER_REPEATED_FAILURE_ALERT_MIN_COUNT") or "2"),
+)
 
 
 def _read_circuit_breaker(job: dict) -> dict[str, Any]:
@@ -1119,6 +1193,10 @@ def _read_circuit_breaker(job: dict) -> dict[str, Any]:
     if not isinstance(breaker, dict):
         return {}
     return breaker
+
+
+def _should_alert_repeated_failure(signature: str, same_count: int) -> bool:
+    return bool(signature) and int(same_count or 0) >= REPEATED_FAILURE_ALERT_MIN_COUNT
 
 
 def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
@@ -2019,6 +2097,70 @@ async def _enforce_reclaim_policy_on_claim(
     mutated = dict(job)
     mutated["payload"] = new_payload
     return mutated
+
+
+async def _release_stale_revision_claim(persistence, job: dict) -> None:
+    """Release a claimed row that was dispatched by a different build.
+
+    The claim RPC has already flipped the row to running by the time the
+    Python worker sees it. Requeue immediately and reset claim accounting so a
+    stale process does not burn attempts or execute outdated pipeline code.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        return
+
+    target_phase = int(job.get("target_phase") or 0)
+    active_phase = int(job.get("active_phase") or target_phase or 0)
+    payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
+    dispatch_revision = _job_dispatch_revision(job)
+    release_payload = dict(payload)
+    release_payload["stale_revision_claim_released_at"] = _utc_iso()
+    release_payload["stale_revision_claim_released_by"] = WORKER_NAME
+    release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    release_payload["required_worker_revision"] = dispatch_revision
+    try:
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="queued",
+            progress=int(job.get("progress") or 0),
+            message="Queued for current worker revision",
+            active_phase=active_phase,
+            target_phase=target_phase,
+            cancel_requested=False,
+            payload=release_payload,
+            worker_name=None,
+            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_stale_revision_release_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+            dispatch_revision=dispatch_revision,
+        )
+        return
+    log_event(
+        LOGGER,
+        logging.ERROR,
+        "worker_stale_revision_claim_released",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+        dispatch_revision=dispatch_revision,
+        message=(
+            "Worker released a claimed job because the row was dispatched "
+            "by a different build revision."
+        ),
+    )
 
 
 async def run_claimed_job(job: dict) -> None:
@@ -3153,6 +3295,16 @@ async def _run_claimed_job_body(
                 )
                 if stderr_summary:
                     failure_message = f"{failure_message}: {stderr_summary}"
+            repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
+            if repeated_failure_alert:
+                failure_payload["repeated_failure_alert"] = {
+                    "same_failure_count": same_count,
+                    "alert_threshold": REPEATED_FAILURE_ALERT_MIN_COUNT,
+                    "max_same_failures": CIRCUIT_BREAKER_MAX_SAME_FAILURES,
+                    "stderr_signature": new_signature,
+                    "failure_cause": failure_cause,
+                    "alerted_at": _utc_iso(),
+                }
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -3189,6 +3341,25 @@ async def _run_claimed_job_body(
                 same_failure_count=same_count,
                 failure_cause=failure_cause,
             )
+            if repeated_failure_alert:
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_repeated_failure_detected",
+                    project_id=project_id,
+                    job_key=job_key,
+                    stderr_signature=new_signature,
+                    same_failure_count=same_count,
+                    alert_threshold=REPEATED_FAILURE_ALERT_MIN_COUNT,
+                    max_same_failures=CIRCUIT_BREAKER_MAX_SAME_FAILURES,
+                    failure_cause=failure_cause,
+                    return_code=effective_returncode,
+                    stderr_summary=(stderr_summary or "")[:500],
+                    message=(
+                        "Repeated worker failure detected before the circuit "
+                        "breaker/dead-letter path stops retries."
+                    ),
+                )
             # Pillar 2.4A — mirror the failure into the structured
             # screenwire_pipeline_events table so the UI's Recent Failures
             # strip and operator SQL can see the row without grepping
@@ -3283,6 +3454,7 @@ async def main() -> None:
         "worker_start",
         worker_name=WORKER_NAME,
         worker_origin=WORKER_ORIGIN,
+        worker_revision=WORKER_BUILD_REVISION,
         projects_root=str(PROJECTS_DIR),
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
         max_concurrent_jobs=MAX_CONCURRENT_JOBS,
@@ -3293,6 +3465,7 @@ async def main() -> None:
         sidecar_url=str(os.getenv("SW_SERVER_URL") or f"http://127.0.0.1:{os.getenv('SW_PORT', '8000')}"),
     )
     local_claims_blocked = _local_queue_claims_blocked()
+    claim_block_reason = _queue_claim_block_reason()
     if local_claims_blocked:
         log_event(
             LOGGER,
@@ -3300,10 +3473,13 @@ async def main() -> None:
             "worker_local_queue_claims_blocked",
             worker_name=WORKER_NAME,
             worker_origin=WORKER_ORIGIN,
+            worker_revision=WORKER_BUILD_REVISION,
+            block_reason=claim_block_reason or "unknown",
             message=(
-                "Local-dev worker health is running, but queue claims are disabled. "
-                "Set SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 to consume jobs from "
-                "the configured Supabase queue."
+                "Worker health is running, but queue claims are disabled for this "
+                "local or non-hosted process. Set SCREENWIRE_ALLOW_QUEUE_CLAIMS=1 "
+                "or SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when intentionally "
+                "consuming jobs from the configured Supabase queue."
             ),
         )
 
@@ -3535,6 +3711,11 @@ async def main() -> None:
                 slot_sem.release()
                 raise
             if not job:
+                slot_sem.release()
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            if not _job_matches_worker_revision(job):
+                await _release_stale_revision_claim(persistence, job)
                 slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue

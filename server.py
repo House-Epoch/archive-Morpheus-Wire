@@ -535,6 +535,19 @@ def _queue_execution_enabled() -> bool:
     return SCREENWIRE_EXECUTION_MODE in {"queue", "worker", "supabase"} and get_supabase_persistence(http_client) is not None
 
 
+def _service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
 def _resolve_worker_origin() -> str:
     """Return the `worker_origin` tag stamped onto freshly-queued pipeline jobs.
 
@@ -3045,6 +3058,8 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
                 "phaseNumbers": list(job.get("phaseNumbers") or []),
                 "cancelRequested": bool(job.get("cancelRequested")),
                 "correlation_id": str(job.get("correlationId") or current_correlation_id()),
+                "worker_origin": _resolve_worker_origin(),
+                "dispatch_revision": _service_build_revision(),
             },
             worker_name=str(job.get("workerName") or ""),
             owner_user_id=owner_user_id,
@@ -5880,6 +5895,7 @@ async def _spawn_pipeline_phase_job(
                     # stamp origin so prod workers don't drain local-dev
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
+                    "dispatch_revision": _service_build_revision(),
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -5919,6 +5935,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
+                            "dispatch_revision": _service_build_revision(),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -5947,6 +5964,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "prelaunchError": str(exc),
                             "worker_origin": _resolve_worker_origin(),
+                            "dispatch_revision": _service_build_revision(),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -6001,6 +6019,7 @@ async def _spawn_pipeline_phase_job(
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
                     "worker_origin": _resolve_worker_origin(),
+                    "dispatch_revision": _service_build_revision(),
                 },
                 worker_name="",
                 attempt_count=0,
