@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import socket
 import subprocess
@@ -41,7 +42,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from graph.api import (
     bind_correlation_id,
@@ -228,6 +229,11 @@ _WRITE_LEASE_TTL_SECONDS = max(
     15.0,
     float(os.getenv("SCREENWIRE_WRITE_LEASE_TTL_SECONDS", "60") or 60.0),
 )
+# Jitter range (0–5s) added to each lease renewal to prevent thundering
+# herd when multiple blocked writers retry simultaneously on expiry.
+_WRITE_LEASE_JITTER_MAX_SECONDS = float(
+    os.getenv("SCREENWIRE_WRITE_LEASE_JITTER_MAX_SECONDS", "5") or 5.0
+)
 _WRITE_LEASE_MAX_SIZE = 500
 
 
@@ -388,8 +394,8 @@ def _upsert_write_lease(
             session_id=normalized_session_id,
             claimed_at=now_iso,
             renewed_at=now_iso,
-            expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS),
-            expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS,
+            expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS)),
+            expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS),
         )
         _write_leases[project_id] = next_lease
         _prune_write_lease_cache()
@@ -403,8 +409,8 @@ def _upsert_write_lease(
                 session_id=lease.session_id,
                 claimed_at=lease.claimed_at,
                 renewed_at=now_utc().isoformat(),
-                expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS),
-                expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS,
+                expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS)),
+                expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS),
             )
             _write_leases[project_id] = lease
         return lease
@@ -883,6 +889,11 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
 def bearer_token_from_request(request: Request | WebSocket) -> str | None:
     authorization = request.headers.get("authorization", "")
     if not authorization.lower().startswith("bearer "):
+        # Fallback: accept access_token query param for browser-initiated
+        # requests (img src, file downloads) where Authorization headers
+        # cannot be set. Programmatic fetch() calls should always prefer
+        # the Authorization header — query params leak into logs and
+        # Referer headers.
         query_token = request.query_params.get("access_token")
         return query_token.strip() or None if query_token else None
     return authorization.split(" ", 1)[1].strip() or None
@@ -2313,6 +2324,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# SEC-01: Security headers — CSP, HSTS, X-Content-Type-Options, X-Frame-Options,
+# Referrer-Policy, Permissions-Policy. Pure ASGI, no BaseHTTPMiddleware wrapping.
+try:
+    from security_headers import SecurityHeadersMiddleware
+    app.add_middleware(SecurityHeadersMiddleware)
+except Exception as _sec_headers_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "security_headers_middleware_import_failed: %s", _sec_headers_exc,
+    )
+
+# SEC-02: Request body size limit — rejects payloads exceeding the configured
+# maximum (default 10 MiB) with a 413 response. Protects against memory
+# exhaustion / DoS via oversized POST bodies.
+try:
+    from body_limit import MaxBodySizeMiddleware
+    app.add_middleware(MaxBodySizeMiddleware)
+except Exception as _body_limit_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "body_limit_middleware_import_failed: %s", _body_limit_exc,
+    )
+
 # Request metrics middleware — lightweight in-memory request counters,
 # error rates, and latency percentiles.  Must be added AFTER CORS so
 # CORS preflight responses are still tracked, and BEFORE the
@@ -2353,6 +2385,16 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
         "team_console_router_import_failed: %s", _tc_exc
     )
 
+# RFC 7807 Problem Details — consistent error response format across all
+# endpoints. Handles HTTPException, RequestValidationError, and unhandled
+# exceptions with structured application/problem+json bodies.
+try:
+    from error_responses import install_error_handlers
+    install_error_handlers(app)
+except Exception as _err_handler_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "error_response_handlers_import_failed: %s", _err_handler_exc,
+    )
 
 # Pillar 1.3 + Pillar 3.1 — Cross-service correlation tracing middleware.
 #
@@ -2578,21 +2620,27 @@ if not auth_client_logger.handlers:
     auth_client_logger.propagate = False
 
 
+_EMAIL_MAX_LEN = 320
+_NAME_MAX_LEN = 200
+_TEXT_MAX_LEN = 2000
+_SHORT_TEXT_MAX_LEN = 500
+
+
 class AuthTelemetryEvent(BaseModel):
-    event: str
-    email: str | None = None
-    errorMessage: str | None = None
-    errorCode: str | None = None
-    status: int | None = None
-    path: str | None = None
+    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
+    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
+    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
+    errorCode: str | None = Field(default=None, max_length=100)
+    status: int | None = Field(default=None, ge=100, le=599)
+    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
     context: dict[str, Any] | None = None
 
 
 class AlphaFeedbackEvent(BaseModel):
-    note: str
-    severity: str = "suggestion"
-    project_id: str | None = None
-    surface: str | None = None
+    note: str = Field(max_length=_TEXT_MAX_LEN)
+    severity: str = Field(default="suggestion", max_length=50)
+    project_id: str | None = Field(default=None, max_length=200)
+    surface: str | None = Field(default=None, max_length=100)
     metadata: dict[str, Any] | None = None
 
 
@@ -2603,16 +2651,32 @@ class BetaAccessRequest(BaseModel):
     polls that table; an operator approves by creating an
     `access_grants` row, which the existing whitelist lookup respects.
     """
-    email: str
-    name: str | None = None
-    company: str | None = None
-    interest: str | None = None
-    source_role: str | None = None  # 'director' | 'producer' | etc.
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    name: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    company: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    interest: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
+    source_role: str | None = Field(default=None, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return v
 
 
 class TrialInviteRedeemRequest(BaseModel):
-    email: str
-    token: str
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    token: str = Field(max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return v
 
 
 class ContactRequest(BaseModel):
@@ -2621,11 +2685,19 @@ class ContactRequest(BaseModel):
     Lands in the `contact_requests` table. Same review queue as
     beta_signups; operators triage from the Team Console.
     """
-    email: str
-    name: str | None = None
-    company: str | None = None
-    message: str
-    viewer_role: str | None = None
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    name: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    company: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    message: str = Field(max_length=_TEXT_MAX_LEN)
+    viewer_role: str | None = Field(default=None, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return v
 
 
 # In-process IP rate limiter for the public ingress endpoints. Keeps
@@ -3145,12 +3217,14 @@ async def _probe_supabase_readiness() -> str:
 
 @app.get("/health")
 @app.get("/api/health")
+@app.get("/healthz")
 async def health() -> JSONResponse:
     # Railway liveness endpoint: never blocks on upstream dependencies.
     return JSONResponse(content={"ok": True, **_health_base_payload()})
 
 
 @app.get("/ready")
+@app.get("/readyz")
 async def ready() -> JSONResponse:
     base = _health_base_payload()
     supabase_status = await _probe_supabase_readiness()
@@ -3161,6 +3235,20 @@ async def ready() -> JSONResponse:
             content={"ok": False, "degraded": ["supabase"], **base},
         )
     return JSONResponse(content={"ok": True, **base})
+
+
+@app.get("/ops/metrics")
+async def ops_metrics() -> Response:
+    """Prometheus-compatible metrics endpoint for external scraping."""
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        return Response(
+            content=collector.prometheus_text(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+    except Exception:  # noqa: bare-except-ok
+        return Response(content="# metrics unavailable\n", media_type="text/plain")
 
 
 @app.get("/bridge/projects")
@@ -4527,7 +4615,7 @@ def _bridge_cover_heal_allowed(project_dir: Path) -> bool:
         completion = phase_completion_state(project_dir, manifest)
         if completion.get(4):
             return True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         pass
     return False
 
@@ -4612,7 +4700,7 @@ def _bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     for name in names:
         try:
             return ImageFont.truetype(name, size=size)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return ImageFont.load_default()
 

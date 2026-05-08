@@ -64,7 +64,7 @@ try:
         window_seconds=60.0,
         open_seconds=30.0,
     )
-except Exception:  # pragma: no cover - defensive in case circuit_breaker import fails
+except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in case circuit_breaker import fails
     _REPLICATE_BREAKER = None
     CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
     aggregate_health_signals = None  # type: ignore[assignment]
@@ -78,7 +78,7 @@ try:  # pragma: no cover - exercised via integration
         get_current_context,
         get_usage_tracker,
     )
-except Exception:  # noqa: BLE001
+except Exception:  # noqa: BLE001 bare-except-ok
     estimate_per_call_cost = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
@@ -89,8 +89,13 @@ _LAST_REP_HEALTH_MODULATION_TS = 0.0
 # ── Constants ──────────────────────────────────────────────────────
 
 REPLICATE_API_BASE = "https://api.replicate.com/v1"
-POLL_INTERVAL_S = 5
+POLL_INITIAL_INTERVAL_S = 2
+POLL_MAX_INTERVAL_S = 15
+POLL_BACKOFF_FACTOR = 1.5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+
+# Legacy alias kept for any external references
+POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
 
 
 def _tail_text(value: Any, *, limit: int = 1200) -> str:
@@ -535,7 +540,7 @@ class BaseHandler(ABC):
             except RuntimeError:
                 from usage_tracking import _submit_coroutine  # noqa: WPS433
                 _submit_coroutine(coro)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             # Cost tracking is advisory; never let it break a generation.
             pass
 
@@ -662,8 +667,10 @@ class BaseHandler(ABC):
         """Poll a Replicate prediction until it reaches a terminal state."""
         url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
         headers = self._replicate_headers(extra_headers)
+        interval = POLL_INITIAL_INTERVAL_S
         for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
-            await asyncio.sleep(POLL_INTERVAL_S)
+            await asyncio.sleep(interval)
+            interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
             try:
                 resp = await self.client.get(url, headers=headers)
                 resp.raise_for_status()
@@ -1002,7 +1009,7 @@ class BaseHandler(ABC):
             async with semaphore:
                 try:
                     return await self.generate(inp)
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     return self._make_error_output(inp, exc)
 
         results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))

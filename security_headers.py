@@ -1,0 +1,93 @@
+"""Security headers middleware for the web gateway.
+
+Adds standard HTTP security headers to every response:
+- Content-Security-Policy (CSP)
+- Strict-Transport-Security (HSTS)
+- X-Content-Type-Options
+- X-Frame-Options
+- Referrer-Policy
+- Permissions-Policy
+
+Header values are configurable via environment variables so operators can
+tighten or relax policies without redeploying. Defaults are strict-by-default
+and aligned with OWASP 2025 recommendations.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+
+def _env_or(name: str, default: str) -> str:
+    return (os.getenv(name) or "").strip() or default
+
+
+# Supabase project URL is needed for CSP connect-src so the browser can
+# reach the auth/storage APIs. Stripped to origin only.
+_SUPABASE_ORIGIN = ""
+_raw_sb = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").strip().rstrip("/")
+if _raw_sb:
+    try:
+        from urllib.parse import urlparse
+        _parsed = urlparse(_raw_sb)
+        _SUPABASE_ORIGIN = f"{_parsed.scheme}://{_parsed.netloc}" if _parsed.scheme and _parsed.netloc else ""
+    except Exception:  # noqa: bare-except-ok
+        pass
+
+_DEFAULT_CSP_PARTS = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    f"img-src 'self' data: blob: {_SUPABASE_ORIGIN}".strip(),
+    f"connect-src 'self' {_SUPABASE_ORIGIN} wss://*.supabase.co".strip(),
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+]
+_DEFAULT_CSP = "; ".join(_DEFAULT_CSP_PARTS)
+
+# All header values are resolved once at import time (env vars are stable
+# for the process lifetime). Override any header by setting the env var to
+# an empty string to suppress it entirely.
+_HEADERS: list[tuple[bytes, bytes]] = []
+
+
+def _add(header: str, env_name: str, default: str) -> None:
+    value = _env_or(env_name, default)
+    if value:
+        _HEADERS.append((header.lower().encode(), value.encode()))
+
+
+_add("content-security-policy", "MORPHEUSWIRE_CSP", _DEFAULT_CSP)
+_add("strict-transport-security", "MORPHEUSWIRE_HSTS", "max-age=63072000; includeSubDomains")
+_add("x-content-type-options", "MORPHEUSWIRE_XCTO", "nosniff")
+_add("x-frame-options", "MORPHEUSWIRE_XFO", "DENY")
+_add("referrer-policy", "MORPHEUSWIRE_REFERRER_POLICY", "strict-origin-when-cross-origin")
+_add("permissions-policy", "MORPHEUSWIRE_PERMISSIONS_POLICY", "camera=(), microphone=(), geolocation=()")
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware that appends security headers to every HTTP response.
+
+    Non-HTTP scopes (WebSocket, lifespan) are passed through untouched.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or not _HEADERS:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers") or [])
+                headers.extend(_HEADERS)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
