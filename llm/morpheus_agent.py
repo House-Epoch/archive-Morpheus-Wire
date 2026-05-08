@@ -142,9 +142,12 @@ SCOPE — graph and manifest, per-project:
   regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
   generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
   the visual side needs to refresh.
-- Storyboard continuity work starts with audit_storyboard_continuity. If it finds issues, fix only the
-  affected frame/entity fields or regenerate only the affected images. Do not rerun broad phases when a
-  targeted patch/regeneration is enough.
+- Storyboard continuity work starts with audit_storyboard_continuity. Pass the user's requested fix as
+  user_request and any selected/focused frame ids as frame_ids. Treat its rep_storyboard_audit.fix list
+  as the storyboard REP primer: it identifies explicit user-request matches, inferred continuity fixes,
+  the best anchor image, edit prompts, and target frame reference images. If it finds issues, fix only
+  the affected frame/entity fields or regenerate/edit only the affected images. Do not rerun broad phases
+  when a targeted patch/regeneration is enough.
 
 REFUSAL PROTOCOL:
 - If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
@@ -298,8 +301,8 @@ OPERATIONAL:
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
-            "  - Storyboard continuity: audit_storyboard_continuity first, then patch only the affected "
-            "fields or regenerate only the affected frames.\n"
+            "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
+            "when available, then patch only the affected fields or edit/regenerate only the affected frames.\n"
             "  - Legacy text edits via skill wrappers (auto-stash prior version into "
             "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
             "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"

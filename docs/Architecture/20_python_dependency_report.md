@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-08T09:30:42.680455+00:00`
+- Generated at: `2026-05-08T10:10:00.666906+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `133`
-- Internal dependency edges: `333`
+- Internal dependency edges: `334`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -16,40 +16,40 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `41` internal imports
 - `server` -> `20` internal imports
 - `web_gateway` -> `13` internal imports
-- `workers.supabase_pipeline_worker` -> `8` internal imports
-- `llm.project_tools` -> `8` internal imports
+- `llm.project_tools` -> `9` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
 - `handlers.base` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `handlers` -> `8` internal imports
+- `workers.supabase_pipeline_worker` -> `8` internal imports
 - `graph.frame_enricher` -> `7` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.reference_collector` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
-- `tests.test_video_bundle_planner` -> `5` internal imports
-- `handlers.frame` -> `5` internal imports
 - `tests.test_rep_video_prompt` -> `5` internal imports
-- `handlers.xai_image` -> `5` internal imports
+- `graph.runtime_state` -> `5` internal imports
+- `workspace_api` -> `5` internal imports
+- `tests.test_video_bundle_planner` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `22` internal dependents
 - `media_paths` <- `19` internal dependents
 - `graph.api` <- `17` internal dependents
-- `supabase_persistence` <- `17` internal dependents
 - `graph.store` <- `17` internal dependents
-- `llm.xai_client` <- `13` internal dependents
+- `supabase_persistence` <- `17` internal dependents
+- `llm.xai_client` <- `14` internal dependents
 - `run_pipeline` <- `13` internal dependents
 - `workspace_api` <- `11` internal dependents
-- `usage_tracking` <- `10` internal dependents
 - `graph.prompt_assembler` <- `10` internal dependents
+- `usage_tracking` <- `10` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
 - `handlers.models` <- `8` internal dependents
-- `telemetry` <- `7` internal dependents
 - `graph.cc_parser` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
 - `graph.runtime_state` <- `6` internal dependents
 - `graph.reference_collector` <- `6` internal dependents
@@ -78,9 +78,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `collections` referenced `10` time(s)
 - `subprocess` referenced `10` time(s)
 - `math` referenced `9` time(s)
-- `base64` referenced `8` time(s)
+- `base64` referenced `9` time(s)
+- `mimetypes` referenced `8` time(s)
 - `contextlib` referenced `8` time(s)
-- `mimetypes` referenced `7` time(s)
 - `tempfile` referenced `6` time(s)
 - `threading` referenced `6` time(s)
 - `uuid` referenced `5` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `PIL` referenced `22` time(s)
+- `PIL` referenced `23` time(s)
 - `httpx` referenced `18` time(s)
 - `fastapi` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
@@ -406,6 +406,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `llm.project_tools` -> `graph.prompt_assembler`
 - `llm.project_tools` -> `graph.runtime_state`
 - `llm.project_tools` -> `graph.store`
+- `llm.project_tools` -> `llm.xai_client`
 - `llm.project_tools` -> `media_paths`
 - `llm.project_tools` -> `video_prompt_projection`
 - `llm.project_tools` -> `workspace_api`

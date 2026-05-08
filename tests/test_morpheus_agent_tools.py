@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 
+from PIL import Image
+
 from graph.store import GraphStore
 from llm.morpheus_agent import DEFAULT_MORPHEUS_AGENT_MODEL, MorpheusAgent, extract_visual_references
 from llm.project_tools import build_project_tools, make_project_tool_executor
@@ -25,6 +27,11 @@ def _seed_graph(project_dir: Path) -> None:
     store.save(graph)
 
 
+def _write_test_image(path: Path, color: tuple[int, int, int] = (80, 50, 120)) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 64), color).save(path)
+
+
 def test_agent_tool_list_exposes_current_schema_actions() -> None:
     names = {tool["name"] for tool in build_project_tools()}
 
@@ -36,6 +43,15 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+
+
+def test_storyboard_audit_tool_accepts_rep_context_arguments() -> None:
+    audit_tool = next(tool for tool in build_project_tools() if tool["name"] == "audit_storyboard_continuity")
+    props = audit_tool["parameters"]["properties"]
+
+    assert "user_request" in props
+    assert "frame_ids" in props
+    assert props["max_frames"]["maximum"] == 8
 
 
 def test_read_only_tool_list_excludes_mutations() -> None:
@@ -249,3 +265,94 @@ def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, mon
     assert report["issue_count"] >= 1
     assert any(issue["type"] == "frame_image_missing_or_unresolved" for issue in report["issues"])
     assert any("regenerate_frame_image" in hint for hint in report["repair_hints"])
+    assert report["rep_storyboard_audit"]["status"].startswith("skipped:")
+
+
+def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    graph = build_live_smoke_graph(tmp_path)
+    base = graph.frames["f_001"]
+    graph.frames = {}
+    graph.frame_order = []
+    graph.frame_prompt_nodes = {}
+    for index in range(1, 11):
+        frame_id = f"f_{index:03d}"
+        frame = base.model_copy(deep=True)
+        frame.frame_id = frame_id
+        frame.sequence_index = index - 1
+        frame.scene_id = "scene_01"
+        frame.location_id = "loc_rooftop"
+        frame.composed_image_path = f"frames/{frame_id}.png"
+        frame.shot_description = f"manifest shot intent {index}"
+        graph.frames[frame_id] = frame
+        graph.frame_order.append(frame_id)
+        _write_test_image(tmp_path / "frames" / f"{frame_id}.png", (40 + index, 50, 90))
+    GraphStore(tmp_path).save(graph)
+
+    captured: dict[str, object] = {}
+
+    class FakeXAIClient:
+        def generate_json(self, **kwargs):
+            captured["model"] = kwargs["model"]
+            content = kwargs["messages"][1]["content"]
+            captured["image_count"] = sum(1 for item in content if item.get("type") == "image_url")
+            captured["text"] = next(item["text"] for item in content if item.get("type") == "text")
+            return {
+                "status": "complete",
+                "summary": "REP found a user-requested continuity correction.",
+                "anchor_frame_id": "f_001",
+                "user_request_matches": [
+                    {
+                        "frame_id": "f_008",
+                        "matched_request": "keep Lin downstairs",
+                        "confidence": 0.91,
+                        "reason": "The request targets the selected frame span.",
+                    }
+                ],
+                "fixes": [
+                    {
+                        "target_frame_id": "f_008",
+                        "source": "user_requested",
+                        "severity": "hard",
+                        "issue_type": "user_requested_location_correction",
+                        "anchor_frame_id": "f_001",
+                        "visual_evidence": "The anchor keeps the street-level setup consistent.",
+                        "manifest_mismatch": "The target should not show the upstairs location.",
+                        "edit_prompt": "Edit the target to keep Lin downstairs at street level while preserving frame references.",
+                        "confidence": 0.91,
+                    }
+                ],
+                "global_notes": ["Use edit-image from the anchor before broad regeneration."],
+            }
+
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+    monkeypatch.setattr("llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    report = json.loads(
+        executor(
+            "audit_storyboard_continuity",
+            json.dumps(
+                {
+                    "frame_ids": [f"f_{index:03d}" for index in range(1, 11)],
+                    "user_request": "Frames 8-10 should keep Lin downstairs on the street.",
+                    "max_frames": 8,
+                }
+            ),
+        )
+    )
+
+    rep = report["rep_storyboard_audit"]
+    assert captured["model"] == "grok-4-1-fast-reasoning"
+    assert captured["image_count"] == 8
+    assert "Frames 8-10 should keep Lin downstairs" in captured["text"]
+    assert report["frame_window"] == [f"f_{index:03d}" for index in range(1, 9)]
+    assert rep["model"] == "grok-4-1-fast-reasoning"
+    assert rep["anchor_frame_id"] == "f_001"
+    assert rep["fixes"][0]["target_frame_id"] == "f_008"
+    assert rep["fixes"][0]["input_image_path"] == "frames/f_001.png"
+    assert rep["fixes"][0]["recommended_tool_sequence"]

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T09:30:42.648605+00:00`
+- Generated at: `2026-05-08T10:10:00.636472+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `535`
-- Text files embedded: `501`
+- Included files: `536`
+- Text files embedded: `502`
 - Binary files summarized: `34`
-- Total bytes scanned: `11530540`
+- Total bytes scanned: `11559895`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -125006,9 +125006,12 @@ SCOPE — graph and manifest, per-project:
   regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
   generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
   the visual side needs to refresh.
-- Storyboard continuity work starts with audit_storyboard_continuity. If it finds issues, fix only the
-  affected frame/entity fields or regenerate only the affected images. Do not rerun broad phases when a
-  targeted patch/regeneration is enough.
+- Storyboard continuity work starts with audit_storyboard_continuity. Pass the user's requested fix as
+  user_request and any selected/focused frame ids as frame_ids. Treat its rep_storyboard_audit.fix list
+  as the storyboard REP primer: it identifies explicit user-request matches, inferred continuity fixes,
+  the best anchor image, edit prompts, and target frame reference images. If it finds issues, fix only
+  the affected frame/entity fields or regenerate/edit only the affected images. Do not rerun broad phases
+  when a targeted patch/regeneration is enough.
 
 REFUSAL PROTOCOL:
 - If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
@@ -125162,8 +125165,8 @@ OPERATIONAL:
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
-            "  - Storyboard continuity: audit_storyboard_continuity first, then patch only the affected "
-            "fields or regenerate only the affected frames.\n"
+            "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
+            "when available, then patch only the affected fields or edit/regenerate only the affected frames.\n"
             "  - Legacy text edits via skill wrappers (auto-stash prior version into "
             "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
             "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
@@ -125367,6 +125370,8 @@ from __future__ import annotations
 
 import json
 import logging
+import base64
+import mimetypes
 import os
 import re
 import shlex
@@ -125390,6 +125395,7 @@ from workspace_api import (
     write_context_review_from_graph,
 )
 from video_prompt_projection import build_video_request_projection
+from .xai_client import SyncXAIClient, build_prompt_cache_key
 
 
 _TEXT_EXTENSIONS = {
@@ -125423,6 +125429,110 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "locations/",
     "props/",
 )
+
+STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_SYSTEM_PROMPT = """\
+You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
+You receive up to 8 continuous rendered frame images, frame/manifest facts,
+existing deterministic continuity warnings, and the user's requested fix.
+
+Run a multi-agent REP internally:
+- Visual continuity agent: inspect the actual images for cast identity,
+  wardrobe, pose, location, lighting, prop state, screen geography, and
+  whether adjacent frames flow logically.
+- Manifest truth agent: compare visible pixels against the frame facts and
+  manifest excerpts. The manifest is the source of intent.
+- User-request matcher: identify which fixes are explicitly requested by the
+  user and which are inferred continuity fixes.
+- Anchor selector: choose the most visually consistent anchor image that
+  should be used as the input image for image-edit regeneration.
+- Edit-prompt compiler: write concise edit prompts that can be passed to an
+  image edit tool with the anchor/input image and the target frame reference
+  images.
+- Sensitivity aggregator: only mark a fix high confidence when it remains
+  stable if one visual cue is ambiguous.
+
+Return JSON only. Do not mutate the project. Do not claim generation happened.
+"""
+
+STORYBOARD_REP_CACHE_KEY = [REDACTED]
+    "morpheus-storyboard-rep-audit",
+    STORYBOARD_REP_SYSTEM_PROMPT,
+)
+
+STORYBOARD_REP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "status": {"type": "string"},
+        "summary": {"type": "string"},
+        "anchor_frame_id": {"type": "string"},
+        "user_request_matches": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "matched_request": {"type": "string"},
+                    "confidence": {"type": "number"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["frame_id", "matched_request", "confidence", "reason"],
+            },
+        },
+        "fixes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "target_frame_id": {"type": "string"},
+                    "source": {"type": "string", "enum": ["user_requested", "rep_inferred", "deterministic_warning"]},
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {"type": "string"},
+                    "anchor_frame_id": {"type": "string"},
+                    "visual_evidence": {"type": "string"},
+                    "manifest_mismatch": {"type": "string"},
+                    "edit_prompt": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": [
+                    "target_frame_id",
+                    "source",
+                    "severity",
+                    "issue_type",
+                    "anchor_frame_id",
+                    "visual_evidence",
+                    "manifest_mismatch",
+                    "edit_prompt",
+                    "confidence",
+                ],
+            },
+        },
+        "global_notes": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["status", "summary", "anchor_frame_id", "user_request_matches", "fixes", "global_notes"],
+}
+
+
+def _clip_tool_text(value: Any, max_chars: int) -> str:
+    text = str(value or "").strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + f"\n...[truncated {len(text) - max_chars} chars]"
+
+
+def _image_to_data_url(path: Path) -> str:
+    mime = mimetypes.guess_type(str(path))[0] or "image/png"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
 
@@ -125702,9 +125812,11 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
             "type": "function",
             "name": "audit_storyboard_continuity",
             "description": (
-                "Inspect ordered storyboard/frame graph data for continuity risks: missing images, missing "
-                "entity references, invalid cast states, frame prompt drift, and abrupt adjacent-frame "
-                "position/facing/state jumps. Run this before deciding what to regenerate or patch."
+                "Run the full Morpheus storyboard REP audit. It inspects up to 8 continuous rendered "
+                "frame images with grok-4-1-fast-reasoning, compares them to manifest/frame facts and "
+                "the user's requested fix, chooses the most consistent anchor image, and returns a "
+                "fix list that primes Morpheus for targeted manifest patches or image-edit regeneration. "
+                "Also includes deterministic continuity warnings as fallback context."
             ),
             "parameters": {
                 "type": "object",
@@ -125713,6 +125825,19 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                         "type": "string",
                         "description": "Optional scene id to limit the audit, e.g. scene_01.",
                     },
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional focused frame ids or selected timeline frames. The audit keeps "
+                            "their graph order and caps the continuous image window at 8 frames."
+                        ),
+                    },
+                    "user_request": {
+                        "type": "string",
+                        "description": "The user's requested fix, so the REP pass can identify explicit asks versus inferred fixes.",
+                    },
+                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
                     "max_issues": {"type": "integer", "minimum": 1},
                 },
             },
@@ -126288,6 +126413,294 @@ def make_project_tool_executor(
             return "unresolved"
         return "local" if resolved.exists() else "missing_local"
 
+    def _ordered_frame_ids(graph: Any) -> list[str]:
+        order = list(getattr(graph, "frame_order", None) or [])
+        if order:
+            return [str(frame_id) for frame_id in order if str(frame_id or "").strip()]
+        return [
+            fid
+            for fid, _frame in sorted(
+                (getattr(graph, "frames", None) or {}).items(),
+                key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
+            )
+        ]
+
+    def _manifest_frame_blocks_for(frame_ids: list[str]) -> dict[str, str]:
+        manifest_path = project_root / "creative_output" / "manifest.md"
+        if not manifest_path.exists() or not frame_ids:
+            return {}
+        try:
+            lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:
+            return {}
+        wanted = set(frame_ids)
+        blocks: dict[str, str] = {}
+        for start, end in _manifest_frame_block_spans(lines):
+            block = lines[start:end]
+            frame_id = _manifest_frame_id_for_block(block)
+            if frame_id in wanted:
+                blocks[frame_id] = "\n".join(block)
+        return blocks
+
+    def _resolve_optional_project_path(value: Any) -> Path | None:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        try:
+            return _resolve_read_path(raw)
+        except Exception:
+            return None
+
+    def _frame_image_rel(frame: Any, frame_id: str) -> str:
+        return str(getattr(frame, "composed_image_path", None) or frame_image_path(frame_id) or "").strip()
+
+    def _prompt_reference_images(graph: Any, frame_id: str) -> list[str]:
+        prompt_node = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+        refs: list[str] = []
+        if prompt_node is not None:
+            for mapping_name in ("cast_media_paths", "prop_media_paths", "location_media_paths"):
+                mapping = getattr(prompt_node, mapping_name, None) or {}
+                if isinstance(mapping, dict):
+                    refs.extend(str(value).strip() for value in mapping.values() if str(value or "").strip())
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is not None:
+            for item in getattr(frame, "cast_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+            for item in getattr(frame, "prop_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for ref in refs:
+            if ref in seen:
+                continue
+            seen.add(ref)
+            deduped.append(ref)
+        return deduped
+
+    def _select_rep_frame_window(
+        graph: Any,
+        *,
+        ordered_ids: list[str],
+        checked_ids: list[str],
+        scene_id: str | None,
+        frame_ids: list[str] | None,
+        max_frames: int | None,
+    ) -> list[str]:
+        cap = max(1, min(8, int(max_frames or 8)))
+        available = [fid for fid in ordered_ids if fid in (getattr(graph, "frames", None) or {})]
+        if scene_id:
+            available = [
+                fid
+                for fid in available
+                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "scene_id", "") or "") == str(scene_id)
+            ]
+        focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
+        focused = [fid for fid in focused if fid in available]
+        if focused:
+            indices = [available.index(fid) for fid in focused]
+            start = min(indices)
+            end = max(indices) + 1
+            while end - start < cap and (start > 0 or end < len(available)):
+                if start > 0:
+                    start -= 1
+                if end - start >= cap:
+                    break
+                if end < len(available):
+                    end += 1
+            return available[start:end][:cap]
+        if checked_ids:
+            return [fid for fid in checked_ids if fid in available][:cap]
+        return available[:cap]
+
+    def _frame_rep_fact(graph: Any, frame_id: str, manifest_blocks: dict[str, str]) -> dict[str, Any]:
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is None:
+            return {"frame_id": frame_id}
+        image_rel = _frame_image_rel(frame, frame_id)
+        image_path = _resolve_optional_project_path(image_rel)
+        reference_images = _prompt_reference_images(graph, frame_id)
+        dialogue_turns = []
+        for turn in getattr(frame, "dialogue", None) or []:
+            dialogue_turns.append(
+                {
+                    "cast_id": str(getattr(turn, "cast_id", "") or ""),
+                    "speaker_tag": str(getattr(turn, "speaker_tag", "") or ""),
+                    "tone_delivery": str(getattr(turn, "tone_delivery", "") or ""),
+                    "text": str(getattr(turn, "text", "") or ""),
+                    "text_coordinate": str(getattr(turn, "text_coordinate", "") or ""),
+                }
+            )
+        cast_visible = []
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_visible.append(
+                {
+                    "cast_id": str(getattr(item, "cast_id", "") or ""),
+                    "position": str(getattr(item, "position", "") or ""),
+                    "depth": str(getattr(item, "depth", "") or ""),
+                    "head_facing": str(getattr(item, "head_facing", "") or ""),
+                    "body_facing": str(getattr(item, "body_facing", "") or ""),
+                    "state": str(getattr(item, "state", "") or ""),
+                    "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                    "media_path": str(getattr(item, "media_path", "") or ""),
+                }
+            )
+        return {
+            "frame_id": frame_id,
+            "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+            "scene_id": str(getattr(frame, "scene_id", "") or ""),
+            "location_id": str(getattr(frame, "location_id", "") or ""),
+            "image_path": image_rel,
+            "image_exists": bool(image_path and image_path.exists()),
+            "frame_reference_images": reference_images,
+            "cast_visible": cast_visible,
+            "dialogue": dialogue_turns,
+            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
+            "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
+            "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
+            "shot_description": str(getattr(frame, "shot_description", "") or ""),
+            "lighting": str(getattr(frame, "lighting", "") or ""),
+            "emotion": str(getattr(frame, "emotion", "") or ""),
+            "manifest_block": _clip_tool_text(manifest_blocks.get(frame_id, ""), 4000),
+        }
+
+    def _normalise_rep_storyboard_audit(raw: dict[str, Any], frame_facts: list[dict[str, Any]]) -> dict[str, Any]:
+        frame_ids = {str(fact.get("frame_id") or "") for fact in frame_facts}
+        facts_by_id = {str(fact.get("frame_id") or ""): fact for fact in frame_facts}
+        default_anchor = str(frame_facts[0].get("frame_id") or "") if frame_facts else ""
+        anchor = str(raw.get("anchor_frame_id") or default_anchor).strip()
+        if anchor not in frame_ids:
+            anchor = default_anchor
+        fixes: list[dict[str, Any]] = []
+        for item in raw.get("fixes") or []:
+            if not isinstance(item, dict):
+                continue
+            target = str(item.get("target_frame_id") or "").strip()
+            if target not in frame_ids:
+                continue
+            fix_anchor = str(item.get("anchor_frame_id") or anchor).strip()
+            if fix_anchor not in frame_ids:
+                fix_anchor = anchor
+            target_fact = facts_by_id.get(target, {})
+            anchor_fact = facts_by_id.get(fix_anchor, {})
+            source = str(item.get("source") or "rep_inferred").strip()
+            if source not in {"user_requested", "rep_inferred", "deterministic_warning"}:
+                source = "rep_inferred"
+            severity = str(item.get("severity") or "warn").strip()
+            if severity not in {"info", "warn", "hard"}:
+                severity = "warn"
+            fixes.append(
+                {
+                    "target_frame_id": target,
+                    "source": source,
+                    "severity": severity,
+                    "issue_type": _clip_tool_text(item.get("issue_type"), 120),
+                    "anchor_frame_id": fix_anchor,
+                    "input_image_path": anchor_fact.get("image_path") or "",
+                    "target_image_path": target_fact.get("image_path") or "",
+                    "frame_reference_images": target_fact.get("frame_reference_images") or [],
+                    "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
+                    "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
+                    "edit_prompt": _clip_tool_text(item.get("edit_prompt"), 1400),
+                    "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
+                    "recommended_tool_sequence": [
+                        "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
+                        "Then use edit_image_with_nanobanana with input_image_path plus the edit_prompt, or regenerate_frame_image when the anchor is unusable.",
+                    ],
+                }
+            )
+        return {
+            "status": str(raw.get("status") or "complete"),
+            "model": STORYBOARD_REP_MODEL,
+            "summary": _clip_tool_text(raw.get("summary"), 1200),
+            "anchor_frame_id": anchor,
+            "frame_count": len(frame_facts),
+            "user_request_matches": raw.get("user_request_matches") if isinstance(raw.get("user_request_matches"), list) else [],
+            "fixes": fixes,
+            "global_notes": raw.get("global_notes") if isinstance(raw.get("global_notes"), list) else [],
+        }
+
+    def _run_storyboard_rep_audit(
+        graph: Any,
+        *,
+        frame_window: list[str],
+        deterministic_issues: list[dict[str, Any]],
+        user_request: str,
+    ) -> dict[str, Any]:
+        if not frame_window:
+            return {"status": "skipped:no_frames", "model": STORYBOARD_REP_MODEL, "fixes": []}
+        if not os.getenv("XAI_API_KEY"):
+            return {"status": "skipped:no_api_key", "model": STORYBOARD_REP_MODEL, "frame_ids": frame_window, "fixes": []}
+
+        manifest_blocks = _manifest_frame_blocks_for(frame_window)
+        frame_facts = [_frame_rep_fact(graph, frame_id, manifest_blocks) for frame_id in frame_window]
+        content: list[dict[str, Any]] = []
+        image_labels: list[str] = []
+        for fact in frame_facts:
+            image_path = _resolve_optional_project_path(fact.get("image_path"))
+            if image_path is None or not image_path.exists():
+                continue
+            image_labels.append(str(fact.get("frame_id") or "unknown"))
+            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+        if not image_labels:
+            return {
+                "status": "skipped:no_local_images",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "fixes": [],
+            }
+
+        packet = {
+            "user_request": user_request or "",
+            "image_order": image_labels,
+            "frame_facts": frame_facts,
+            "deterministic_issues": deterministic_issues[:20],
+            "output_contract": {
+                "fixes": (
+                    "Each fix must be actionable for Morpheus. The edit_prompt should describe the desired "
+                    "visual correction relative to anchor_frame_id and the target frame manifest facts."
+                ),
+                "anchor_frame_id": "Choose the most visually consistent image in the provided continuous window.",
+            },
+        }
+        content.append(
+            {
+                "type": "text",
+                "text": (
+                    "Images are provided in this frame-id order: "
+                    + ", ".join(image_labels)
+                    + "\n\nStoryboard REP audit packet:\n"
+                    + _clip_tool_text(json.dumps(packet, ensure_ascii=False, separators=(",", ":")), 50000)
+                ),
+            }
+        )
+        try:
+            raw = SyncXAIClient().generate_json(
+                messages=[
+                    {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
+                    {"role": "user", "content": content},
+                ],
+                schema=STORYBOARD_REP_SCHEMA,
+                model=STORYBOARD_REP_MODEL,
+                task_hint="morpheus_storyboard_rep_audit",
+                temperature=0.2,
+                max_tokens=2200,
+                cache_key=STORYBOARD_REP_CACHE_KEY,
+                schema_name="morpheus_storyboard_rep_audit",
+            )
+        except Exception as exc:
+            return {
+                "status": f"failed:{type(exc).__name__}",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "error": str(exc),
+                "fixes": [],
+            }
+        return _normalise_rep_storyboard_audit(raw, frame_facts)
+
     def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
         tag = str(state_tag or "").strip()
         if not tag or tag == "base":
@@ -126338,7 +126751,13 @@ def make_project_tool_executor(
             }
         return out
 
-    def _audit_storyboard_continuity(scene_id: str | None = None, max_issues: int | None = None) -> str:
+    def _audit_storyboard_continuity(
+        scene_id: str | None = None,
+        max_issues: int | None = None,
+        frame_ids: list[str] | None = None,
+        user_request: str = "",
+        max_frames: int | None = None,
+    ) -> str:
         graph = _load_graph_store()
         max_count = max(1, int(max_issues or 20))
         issues: list[dict[str, Any]] = []
@@ -126347,15 +126766,7 @@ def make_project_tool_executor(
             if len(issues) < max_count:
                 issues.append(issue)
 
-        order = list(getattr(graph, "frame_order", None) or [])
-        if not order:
-            order = [
-                fid
-                for fid, _frame in sorted(
-                    (getattr(graph, "frames", None) or {}).items(),
-                    key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
-                )
-            ]
+        order = _ordered_frame_ids(graph)
         checked_ids: list[str] = []
         previous_frame: Any | None = None
         previous_cast_map: dict[str, dict[str, str]] = {}
@@ -126513,14 +126924,30 @@ def make_project_tool_executor(
             repair_hints.append("Patch the cast state_variants or update the frame cast_visible state to an existing tag.")
         if "frame_prompt_cast_drift" in issue_types:
             repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+        frame_window = _select_rep_frame_window(
+            graph,
+            ordered_ids=order,
+            checked_ids=checked_ids,
+            scene_id=scene_id,
+            frame_ids=frame_ids,
+            max_frames=max_frames,
+        )
+        rep_audit = _run_storyboard_rep_audit(
+            graph,
+            frame_window=frame_window,
+            deterministic_issues=issues,
+            user_request=user_request,
+        )
 
         return json.dumps(
             {
                 "checked_frames": len(checked_ids),
                 "scene_id": scene_id or "",
+                "frame_window": frame_window,
                 "issue_count": len(issues),
                 "issues": issues,
                 "repair_hints": repair_hints,
+                "rep_storyboard_audit": rep_audit,
             },
             ensure_ascii=False,
             indent=2,
@@ -127578,6 +128005,9 @@ def make_project_tool_executor(
         "audit_storyboard_continuity": lambda **kwargs: _audit_storyboard_continuity(
             scene_id=kwargs.get("scene_id"),
             max_issues=kwargs.get("max_issues"),
+            frame_ids=kwargs.get("frame_ids") or [],
+            user_request=kwargs.get("user_request") or "",
+            max_frames=kwargs.get("max_frames"),
         ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
         "read_project_file": lambda **kwargs: _read_text_file(
@@ -177829,6 +178259,71 @@ as $$
 $$;
 ```
 
+## `supabase/migrations/20260508095000_preserve_pipeline_job_payload_metadata.sql`
+
+```
+-- Preserve queue dispatch metadata when older workers replace the progress
+-- payload wholesale. Revision/target routing must survive every non-queued
+-- update so stale-claim guards and operator-scoped rebuilds stay intact.
+
+create or replace function public.screenwire_preserve_pipeline_job_payload_metadata()
+returns trigger
+language plpgsql
+as $$
+declare
+  payload_key text;
+  preserved jsonb := '{}'::jsonb;
+begin
+  if tg_op <> 'UPDATE' then
+    return new;
+  end if;
+
+  if coalesce(new.status, '') = 'queued' then
+    return new;
+  end if;
+
+  if old.payload is null or new.payload is null then
+    return new;
+  end if;
+
+  foreach payload_key in array array[
+    'correlation_id',
+    'correlationId',
+    'dispatch_revision',
+    'dispatchRevision',
+    'required_worker_revision',
+    'requiredWorkerRevision',
+    'worker_origin',
+    'workerOrigin',
+    'target_frames',
+    'targetFrames',
+    'operator_patch',
+    'operatorPatch',
+    'rebuild_source',
+    'rebuildSource'
+  ]
+  loop
+    if old.payload ? payload_key and not new.payload ? payload_key then
+      preserved := jsonb_set(preserved, array[payload_key], old.payload -> payload_key, true);
+    end if;
+  end loop;
+
+  if preserved <> '{}'::jsonb then
+    new.payload := preserved || new.payload;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists preserve_pipeline_job_payload_metadata on public.screenwire_pipeline_jobs;
+
+create trigger preserve_pipeline_job_payload_metadata
+before update of payload, status on public.screenwire_pipeline_jobs
+for each row
+execute function public.screenwire_preserve_pipeline_job_payload_metadata();
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -178762,6 +179257,36 @@ def _current_service_build_revision() -> str:
 
 def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
     return str(payload.get("dispatch_revision") or payload.get("dispatchRevision") or "").strip()[:12]
+
+
+_PIPELINE_PAYLOAD_PRESERVED_KEYS = [REDACTED]
+    "correlation_id",
+    "correlationId",
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+    "worker_origin",
+    "workerOrigin",
+    "target_frames",
+    "targetFrames",
+    "operator_patch",
+    "operatorPatch",
+    "rebuild_source",
+    "rebuildSource",
+)
+
+
+def _preserve_pipeline_payload_metadata(existing: Any, payload_out: dict[str, Any]) -> None:
+    if not isinstance(existing, dict):
+        return
+    for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
+        if key in payload_out:
+            continue
+        value = existing.get(key)
+        if value is None or value == "":
+            continue
+        payload_out[key] = value
 
 
 def allow_local_asset_backfill_on_read() -> bool:
@@ -180936,6 +181461,7 @@ class SupabasePersistence:
         # `dead_lettered_at`/`dead_lettered_by` sentinels so the UI
         # doesn't render a cleared row as still-failed.
         payload_out: dict[str, Any] = dict(payload or {})
+        write_payload = payload is not None or status == "queued"
         if status == "queued":
             for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
                 payload_out.pop(key, None)
@@ -180944,6 +181470,21 @@ class SupabasePersistence:
                 payload_out.setdefault("dispatch_revision", dispatch_revision)
             else:
                 payload_out["dispatch_revision"] = _current_service_build_revision()
+        elif payload is not None:
+            try:
+                existing_rows = await self.select_rows(
+                    SCREENWIRE_PIPELINE_JOBS_TABLE,
+                    columns="payload",
+                    filters={
+                        "project_id": f"eq.{project_id}",
+                        "job_key": f"eq.{job_key}",
+                        "limit": "1",
+                    },
+                )
+            except Exception:
+                existing_rows = []
+            if existing_rows:
+                _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
 
         row = {
             "project_id": project_id,
@@ -180953,13 +181494,14 @@ class SupabasePersistence:
             "message": message,
             "active_phase": active_phase,
             "target_phase": target_phase,
-            "payload": payload_out,
             "result": result or {},
             "worker_name": worker_name,
             "claimed_by": worker_name,
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        if write_payload:
+            row["payload"] = payload_out
         if cancel_requested is not None or status in {"queued", "complete", "error"}:
             row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
         if status == "queued":
@@ -186951,6 +187493,8 @@ import json
 import os
 from pathlib import Path
 
+from PIL import Image
+
 from graph.store import GraphStore
 from llm.morpheus_agent import DEFAULT_MORPHEUS_AGENT_MODEL, MorpheusAgent, extract_visual_references
 from llm.project_tools import build_project_tools, make_project_tool_executor
@@ -186972,6 +187516,11 @@ def _seed_graph(project_dir: Path) -> None:
     store.save(graph)
 
 
+def _write_test_image(path: Path, color: tuple[int, int, int] = (80, 50, 120)) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 64), color).save(path)
+
+
 def test_agent_tool_list_exposes_current_schema_actions() -> None:
     names = {tool["name"] for tool in build_project_tools()}
 
@@ -186983,6 +187532,15 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+
+
+def test_storyboard_audit_tool_accepts_rep_context_arguments() -> None:
+    audit_tool = next(tool for tool in build_project_tools() if tool["name"] == "audit_storyboard_continuity")
+    props = audit_tool["parameters"]["properties"]
+
+    assert "user_request" in props
+    assert "frame_ids" in props
+    assert props["max_frames"]["maximum"] == 8
 
 
 def test_read_only_tool_list_excludes_mutations() -> None:
@@ -187196,6 +187754,97 @@ def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, mon
     assert report["issue_count"] >= 1
     assert any(issue["type"] == "frame_image_missing_or_unresolved" for issue in report["issues"])
     assert any("regenerate_frame_image" in hint for hint in report["repair_hints"])
+    assert report["rep_storyboard_audit"]["status"].startswith("skipped:")
+
+
+def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    graph = build_live_smoke_graph(tmp_path)
+    base = graph.frames["f_001"]
+    graph.frames = {}
+    graph.frame_order = []
+    graph.frame_prompt_nodes = {}
+    for index in range(1, 11):
+        frame_id = f"f_{index:03d}"
+        frame = base.model_copy(deep=True)
+        frame.frame_id = frame_id
+        frame.sequence_index = index - 1
+        frame.scene_id = "scene_01"
+        frame.location_id = "loc_rooftop"
+        frame.composed_image_path = f"frames/{frame_id}.png"
+        frame.shot_description = f"manifest shot intent {index}"
+        graph.frames[frame_id] = frame
+        graph.frame_order.append(frame_id)
+        _write_test_image(tmp_path / "frames" / f"{frame_id}.png", (40 + index, 50, 90))
+    GraphStore(tmp_path).save(graph)
+
+    captured: dict[str, object] = {}
+
+    class FakeXAIClient:
+        def generate_json(self, **kwargs):
+            captured["model"] = kwargs["model"]
+            content = kwargs["messages"][1]["content"]
+            captured["image_count"] = sum(1 for item in content if item.get("type") == "image_url")
+            captured["text"] = next(item["text"] for item in content if item.get("type") == "text")
+            return {
+                "status": "complete",
+                "summary": "REP found a user-requested continuity correction.",
+                "anchor_frame_id": "f_001",
+                "user_request_matches": [
+                    {
+                        "frame_id": "f_008",
+                        "matched_request": "keep Lin downstairs",
+                        "confidence": 0.91,
+                        "reason": "The request targets the selected frame span.",
+                    }
+                ],
+                "fixes": [
+                    {
+                        "target_frame_id": "f_008",
+                        "source": "user_requested",
+                        "severity": "hard",
+                        "issue_type": "user_requested_location_correction",
+                        "anchor_frame_id": "f_001",
+                        "visual_evidence": "The anchor keeps the street-level setup consistent.",
+                        "manifest_mismatch": "The target should not show the upstairs location.",
+                        "edit_prompt": "Edit the target to keep Lin downstairs at street level while preserving frame references.",
+                        "confidence": 0.91,
+                    }
+                ],
+                "global_notes": ["Use edit-image from the anchor before broad regeneration."],
+            }
+
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+    monkeypatch.setattr("llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    report = json.loads(
+        executor(
+            "audit_storyboard_continuity",
+            json.dumps(
+                {
+                    "frame_ids": [f"f_{index:03d}" for index in range(1, 11)],
+                    "user_request": "Frames 8-10 should keep Lin downstairs on the street.",
+                    "max_frames": 8,
+                }
+            ),
+        )
+    )
+
+    rep = report["rep_storyboard_audit"]
+    assert captured["model"] == "grok-4-1-fast-reasoning"
+    assert captured["image_count"] == 8
+    assert "Frames 8-10 should keep Lin downstairs" in captured["text"]
+    assert report["frame_window"] == [f"f_{index:03d}" for index in range(1, 9)]
+    assert rep["model"] == "grok-4-1-fast-reasoning"
+    assert rep["anchor_frame_id"] == "f_001"
+    assert rep["fixes"][0]["target_frame_id"] == "f_008"
+    assert rep["fixes"][0]["input_image_path"] == "frames/f_001.png"
+    assert rep["fixes"][0]["recommended_tool_sequence"]
 ```
 
 ## `tests/test_outline_sections.py`
@@ -191008,7 +191657,11 @@ def _client_with_captured_upserts():
     async def fake_owner(project_id):
         return {}
 
+    async def fake_select(*args, **kwargs):
+        return []
+
     client.upsert_rows = fake_upsert
+    client.select_rows = fake_select
     client._project_owner_fallback = fake_owner
     return client, captured
 
@@ -191030,6 +191683,7 @@ def test_running_job_update_does_not_clear_existing_cancel_request():
     )
 
     assert "cancel_requested" not in captured[0]
+    assert "payload" not in captured[0]
 
 
 def test_terminal_job_update_writes_explicit_cancel_state():
@@ -191089,6 +191743,51 @@ def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
     )
 
     assert captured[0]["payload"]["dispatch_revision"] == "customrev0000"
+
+
+def test_running_job_payload_preserves_dispatch_metadata():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "payload": {
+                    "correlation_id": "cid-123",
+                    "dispatch_revision": "abcdef123456",
+                    "target_frames": ["f_008", "f_009", "f_010"],
+                    "worker_origin": "deploy-hermetic-v2",
+                    "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
+                    "rebuild_source": "creative_output/manifest.md",
+                }
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="running",
+            progress=42,
+            message="Generating final frames",
+            active_phase=5,
+            target_phase=5,
+            payload={
+                "subStage": "generate f_010",
+                "workerOrigin": "deploy-hermetic-v2",
+            },
+            worker_name="worker",
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert payload["subStage"] == "generate f_010"
+    assert payload["workerOrigin"] == "deploy-hermetic-v2"
+    assert payload["dispatch_revision"] == "abcdef123456"
+    assert payload["target_frames"] == ["f_008", "f_009", "f_010"]
+    assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
+    assert payload["rebuild_source"] == "creative_output/manifest.md"
 ```
 
 ## `tests/test_video_bundle_planner.py`
