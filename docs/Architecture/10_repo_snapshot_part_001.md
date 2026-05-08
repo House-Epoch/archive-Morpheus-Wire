@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T12:02:18.272263+00:00`
+- Generated at: `2026-05-08T12:33:58.231211+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `531`
 - Text files embedded: `497`
 - Binary files summarized: `34`
-- Total bytes scanned: `11649934`
+- Total bytes scanned: `11650578`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -568,6 +568,7 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
+!docs/Architecture_Deep_Dive_Report.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
@@ -82087,6 +82088,15 @@ def _build_problem(
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
+    if exc.status_code >= 500:
+        cid = _correlation_id(request)
+        logger.error(
+            "gateway_http_exception_5xx status=%d path=%s method=%s cid=%s",
+            exc.status_code,
+            request.url.path,
+            request.method,
+            cid or "-",
+        )
     return _build_problem(exc.status_code, detail, request)
 
 
@@ -82105,7 +82115,14 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
 
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("unhandled_exception url=%s", request.url)
+    cid = _correlation_id(request)
+    logger.exception(
+        "gateway_unhandled_exception path=%s method=%s error_type=%s cid=%s",
+        request.url.path,
+        request.method,
+        type(exc).__name__,
+        cid or "-",
+    )
     return _build_problem(500, "An unexpected error occurred.", request)
 
 
@@ -156244,7 +156261,7 @@ class TimelineFrameEditRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=None)
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0))
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
     # Forward every WARNING+ log_event from handlers/base, web gateway,
@@ -200426,54 +200443,6 @@ async def correlation_middleware(request: Request, call_next):
     return response
 
 
-# Pillar 1.3 — Exception handlers that guarantee every 5xx response body
-# carries a dedicated `correlation_id` field (NOT embedded inside the
-# user-facing `detail`, where users mistake it for the error cause). The
-# middleware above already echoes the ID on the response header; these
-# handlers extend that contract to the JSON body so the UI can display
-# it alongside the generic error copy ("support code: <cid>").
-@app.exception_handler(StarletteHTTPException)
-async def correlation_http_exception_handler(
-    request: Request, exc: StarletteHTTPException
-) -> Response:
-    cid = current_correlation_id()
-    headers = dict(exc.headers or {})
-    headers.setdefault("x-correlation-id", cid)
-    body: dict[str, Any] = {"detail": exc.detail}
-    if exc.status_code >= 500:
-        body["correlation_id"] = cid
-        gateway_log(
-            logging.ERROR,
-            "gateway_http_exception_5xx",
-            status_code=exc.status_code,
-            path=str(request.url.path),
-            method=request.method,
-            correlation_id=cid,
-        )
-    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
-
-
-@app.exception_handler(Exception)
-async def correlation_unhandled_exception_handler(
-    request: Request, exc: Exception
-) -> Response:
-    cid = current_correlation_id()
-    gateway_log(
-        logging.ERROR,
-        "gateway_unhandled_exception",
-        path=str(request.url.path),
-        method=request.method,
-        error_type=type(exc).__name__,
-        error=str(exc)[:500],
-        correlation_id=cid,
-    )
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error.", "correlation_id": cid},
-        headers={"x-correlation-id": cid},
-    )
-
-
 @app.on_event("startup")
 async def startup_event() -> None:
     get_http_client()
@@ -200707,6 +200676,8 @@ class ContactRequest(BaseModel):
 _RATE_LIMIT_BUCKETS: dict[str, dict[str, list[float]]] = {
     "beta": {},
     "contact": {},
+    "lookup": {},
+    "telemetry": {},
 }
 
 
@@ -200721,6 +200692,12 @@ def _ingress_rate_check(bucket: str, ip: str) -> bool:
     if bucket == "beta":
         max_per_window = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_MAX") or "20")
         window_s = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS") or "3600")
+    elif bucket == "lookup":
+        max_per_window = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_MAX") or "30")
+        window_s = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_WINDOW_SECONDS") or "300")
+    elif bucket == "telemetry":
+        max_per_window = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_MAX") or "60")
+        window_s = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_WINDOW_SECONDS") or "300")
     else:
         max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
         window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
@@ -200902,6 +200879,9 @@ async def submit_contact_request(payload: ContactRequest, request: Request) -> d
 
 @app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("telemetry", ip):
+        raise HTTPException(status_code=429, detail="Too many requests.")
     # Client-side auth failures get surfaced to Railway logs for debugging.
     # Emails are masked to the local-part prefix so logs stay privacy-safe.
     masked_email: str | None = None
@@ -201092,7 +201072,10 @@ async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, An
 
 
 @app.get("/auth/lookup")
-async def auth_lookup(email: str) -> dict[str, Any]:
+async def auth_lookup(email: str, request: Request) -> dict[str, Any]:
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("lookup", ip):
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
     normalized = normalize_email(email)
     if not normalized:
         raise HTTPException(status_code=400, detail="Email is required.")
@@ -201121,13 +201104,13 @@ async def auth_lookup(email: str) -> dict[str, Any]:
 # the email input shows a JSON-parse error. Both aliases proxy straight to
 # auth_lookup so the response shape is identical.
 @app.get("/api/auth/email-status")
-async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
-    return await auth_lookup(email)
+async def api_auth_email_status_alias(email: str, request: Request) -> dict[str, Any]:
+    return await auth_lookup(email, request)
 
 
 @app.get("/api/auth/lookup")
-async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
-    return await auth_lookup(email)
+async def api_auth_lookup_alias(email: str, request: Request) -> dict[str, Any]:
+    return await auth_lookup(email, request)
 
 
 @app.get("/auth/bootstrap")
@@ -201240,8 +201223,27 @@ async def ready() -> JSONResponse:
 
 
 @app.get("/ops/metrics")
-async def ops_metrics() -> Response:
-    """Prometheus-compatible metrics endpoint for external scraping."""
+async def ops_metrics(request: Request) -> Response:
+    """Prometheus-compatible metrics endpoint for external scraping.
+
+    Protected: requires either a MORPHEUSWIRE_OPS_TOKEN bearer token or
+    an authenticated super-admin session. Anonymous access would leak
+    request rates, error rates, and latency distributions.
+    """
+    ops_token = os.getenv("MORPHEUSWIRE_OPS_TOKEN", "").strip()
+    bearer = bearer_token_from_request(request)
+    if ops_token and bearer == ops_token:
+        pass  # static ops token auth — for Prometheus scraper
+    else:
+        try:
+            user = await require_authenticated_user(request)
+            email = normalize_email(str(user.get("email") or ""))
+            if email not in SUPER_ADMIN_EMAILS:
+                raise HTTPException(status_code=403, detail="Admin access required.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=401, detail="Authentication required.")
     try:
         from gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
@@ -203102,7 +203104,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
             target_url,
             headers=headers,
             content=await request.body(),
-            timeout=None,
+            timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0),
         )
     except httpx.HTTPError as exc:
         # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
