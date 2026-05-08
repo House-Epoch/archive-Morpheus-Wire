@@ -121,11 +121,18 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     cid = _correlation_id(request)
-    logger.exception(
+    error_type = type(exc).__name__
+    # ClientDisconnect is benign — the browser closed the connection before
+    # the server finished responding. Log at WARNING to avoid noise.
+    is_client_disconnect = error_type in (
+        "ClientDisconnect", "ConnectionResetError", "BrokenPipeError",
+    )
+    log_fn = logger.warning if is_client_disconnect else logger.exception
+    log_fn(
         "gateway_unhandled_exception path=%s method=%s error_type=%s cid=%s",
         request.url.path,
         request.method,
-        type(exc).__name__,
+        error_type,
         cid or "-",
     )
     return _build_problem(500, "An unexpected error occurred.", request)
