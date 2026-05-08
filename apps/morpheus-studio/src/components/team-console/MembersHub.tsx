@@ -35,6 +35,8 @@ const ROLE_OPTIONS = [
   { value: 'trial', label: 'Trial' },
 ];
 
+const INTERNAL_ROLE_VALUES = new Set(['super_admin', 'admin', 'promoter']);
+
 const PERMISSION_OPTIONS = [
   { id: 'view_directory', label: 'Project hub' },
   { id: 'view_beta_news', label: 'Beta access and news' },
@@ -44,6 +46,8 @@ const PERMISSION_OPTIONS = [
   { id: 'review_requests', label: 'Review requests' },
   { id: 'advertising_trials', label: 'Advertising trials' },
 ];
+
+const MEMBER_TIER_PERMISSION_IDS = new Set(['view_directory', 'view_beta_news']);
 
 function roleColor(role: string): string {
   switch (role) {
@@ -204,6 +208,12 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
 
   const activeMembers = members.filter((m) => !m.revoked_at);
   const revokedMembers = members.filter((m) => m.revoked_at);
+  const assignableRoleOptions = isSuperAdmin
+    ? ROLE_OPTIONS
+    : ROLE_OPTIONS.filter((role) => !INTERNAL_ROLE_VALUES.has(role.value));
+  const assignablePermissionOptions = isSuperAdmin
+    ? PERMISSION_OPTIONS
+    : PERMISSION_OPTIONS.filter((permission) => MEMBER_TIER_PERMISSION_IDS.has(permission.id));
 
   return (
     <div className="team-console-usage-hub">
@@ -211,7 +221,10 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
         <div>
           <p className="team-console-eyebrow">Platform whitelist</p>
           <h3>Member Access Grants</h3>
-          <p>Email-based whitelist for morpheuswire.io. Roles: super_admin · admin · promoter · premium · basic · member · beta_user · trial.</p>
+          <p>
+            Email-based whitelist for morpheuswire.io. Admins assign member tiers and whitelist permissions;
+            super admins assign promoter/admin staff roles.
+          </p>
         </div>
         <div className="team-console-usage-header-controls">
           <select
@@ -232,20 +245,18 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
             <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
             Refresh
           </button>
-          {isSuperAdmin && (
-            <button
-              onClick={() => setShowAddForm(!showAddForm)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                padding: '8px 14px', borderRadius: 8, border: 'none',
-                background: '#0f62fe', color: '#fff', fontSize: 13,
-                fontWeight: 600, cursor: 'pointer',
-              }}
-            >
-              <UserPlus size={14} />
-              Add member
-            </button>
-          )}
+          <button
+            onClick={() => setShowAddForm(!showAddForm)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '8px 14px', borderRadius: 8, border: 'none',
+              background: '#0f62fe', color: '#fff', fontSize: 13,
+              fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            <UserPlus size={14} />
+            Add member
+          </button>
         </div>
       </div>
 
@@ -280,12 +291,12 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
               onChange={(e) => setAddRole(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
             >
-              {ROLE_OPTIONS.map((r) => (
+              {assignableRoleOptions.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
             </select>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {PERMISSION_OPTIONS.map((perm) => (
+              {assignablePermissionOptions.map((perm) => (
                 <label key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                   <input
                     type="checkbox"
@@ -345,7 +356,9 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
           </div>
         ) : (
           <div className="team-console-permission-table">
-            {activeMembers.map((member) => (
+            {activeMembers.map((member) => {
+              const canModifyGrant = isSuperAdmin || !INTERNAL_ROLE_VALUES.has(member.role);
+              return (
               <div className="team-console-permission-row" key={member.id}>
                 {editingId === member.id ? (
                   <div style={{ flex: 1 }}>
@@ -356,13 +369,13 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                         onChange={(e) => setEditRole(e.target.value)}
                         style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 12 }}
                       >
-                        {ROLE_OPTIONS.map((r) => (
+                        {assignableRoleOptions.map((r) => (
                           <option key={r.value} value={r.value}>{r.label}</option>
                         ))}
                       </select>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                      {PERMISSION_OPTIONS.map((perm) => (
+                      {assignablePermissionOptions.map((perm) => (
                         <label key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                           <input
                             type="checkbox"
@@ -435,7 +448,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                       >
                         {member.role.replace(/_/g, ' ')}
                       </span>
-                      {isSuperAdmin && (
+                      {canModifyGrant ? (
                         <>
                           <button
                             onClick={() => startEdit(member)}
@@ -458,12 +471,13 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                             <Trash2 size={14} />
                           </button>
                         </>
-                      )}
+                      ) : null}
                     </div>
                   </>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

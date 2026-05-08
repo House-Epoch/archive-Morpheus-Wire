@@ -26,14 +26,17 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import io
 import logging
 import os
 import re as _re_module
+import secrets
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from pathlib import Path
@@ -52,11 +55,15 @@ router = APIRouter(prefix="/api/team", tags=["team-console"])
 # Valid roles for access_grants (from schema.sql app_role enum).
 # 'promoter' added 2026-05-01 via 20260501020000_add_promoter_role.sql.
 _VALID_GRANT_ROLES = {"super_admin", "admin", "promoter", "premium", "basic", "member", "beta_user", "trial"}
+_INTERNAL_GRANT_ROLES = {"super_admin", "admin", "promoter"}
+_MEMBER_TIER_PERMISSIONS = {"view_directory", "view_beta_news"}
 # Valid permission IDs that can be assigned to a grant.
 _VALID_PERMISSIONS = {
     "view_directory", "view_beta_news", "manage_members",
     "front_house", "manage_projects", "review_requests", "advertising_trials",
 }
+
+_TRIAL_INVITE_TOKEN_PREFIX = "mw-trial-"
 
 # ---------------------------------------------------------------------------
 # Lightweight in-memory TTL cache for the operations snapshot endpoint.
@@ -110,7 +117,7 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=401, detail="unauthenticated")
 
     # Router-wide role gate: every Team Console endpoint must be either
-    # super_admin / admin / premium (aka promoter). Lower-tier accounts
+    # super_admin / admin / promoter. Lower-tier accounts
     # (member / basic / beta_user / trial / locked) hit 403 here, so the
     # console URL can't be opened by an ordinary signed-in member who
     # happens to know the path. Implemented here (not as a router
@@ -179,15 +186,13 @@ async def _require_admin_viewer(request: Request) -> dict[str, Any]:
 # Internal staff roles:
 #   - super_admin : full read + write everywhere
 #   - admin       : full read + write on team + project mutations
-#   - promoter    : read access + community / outreach / trial ops
+#   - promoter    : trial invite creation only
 _CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "promoter"}
 
 
 async def _require_console_viewer(request: Request) -> dict[str, Any]:
     """Router-level gate: any Team Console endpoint must be one of the
-    elevated roles (super_admin / admin / premium aka promoter). Admins
-    and super_admins satisfy this automatically; premium accounts are
-    surfaced through their access_grants role."""
+    elevated roles (super_admin / admin / promoter)."""
     viewer = await _fetch_viewer(request)
     from web_gateway import (
         fetch_access_grants,
@@ -212,6 +217,43 @@ async def _require_console_viewer(request: Request) -> dict[str, Any]:
     viewer["role"] = role
     viewer["email"] = email
     return viewer
+
+
+async def _require_trial_invite_viewer(request: Request) -> dict[str, Any]:
+    """Promoters can create trial invites; admin+ can also create them."""
+    viewer = await _fetch_viewer(request)
+    if viewer.get("role") not in _CONSOLE_ACCESS_ROLES:
+        raise HTTPException(status_code=403, detail="console_access_required")
+    return viewer
+
+
+def _viewer_is_super_admin(viewer: dict[str, Any]) -> bool:
+    return viewer.get("role") == "super_admin"
+
+
+def _assert_member_grant_write_allowed(
+    viewer: dict[str, Any],
+    *,
+    role: str | None = None,
+    permissions: list[str] | None = None,
+    existing_role: str | None = None,
+) -> None:
+    """Admins may manage external member tiers only.
+
+    Super admins are the only role allowed to create, update, or revoke
+    internal staff grants (promoter/admin/super_admin) or elevated console
+    permissions.
+    """
+    if _viewer_is_super_admin(viewer):
+        return
+
+    if existing_role in _INTERNAL_GRANT_ROLES or role in _INTERNAL_GRANT_ROLES:
+        raise HTTPException(status_code=403, detail="super_admin_required_for_internal_roles")
+
+    if permissions is not None:
+        elevated = sorted(set(permissions) - _MEMBER_TIER_PERMISSIONS)
+        if elevated:
+            raise HTTPException(status_code=403, detail="super_admin_required_for_elevated_permissions")
 
 
 def _supabase_config() -> tuple[str, str]:
@@ -345,6 +387,28 @@ def _plain_text(value: Any, *, max_length: int = 4000) -> str:
     return str(value or "").strip()[:max_length]
 
 
+def _new_trial_invite_token() -> str:
+    return f"{_TRIAL_INVITE_TOKEN_PREFIX}{secrets.token_urlsafe(24)}"
+
+
+def _hash_trial_invite_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _request_origin(request: Request) -> str:
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if forwarded_host:
+        proto = (forwarded_proto or request.url.scheme or "https").split(",")[0].strip()
+        host = forwarded_host.split(",")[0].strip()
+        return f"{proto}://{host}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+def _trial_invite_url(request: Request, *, email: str, token: str) -> str:
+    return f"{_request_origin(request)}/?{urlencode({'trial_invite': token, 'email': email})}"
+
+
 def _serialize_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row.get("id"),
@@ -454,18 +518,20 @@ async def list_teams(request: Request) -> JSONResponse:
         "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
         "order": "created_at.asc",
     }
-    # Use service-role read to avoid RLS stack-depth issues on
-    # screenwire_teams.  Non-admin viewers are filtered to their own teams.
+    # Team Console is an internal Morpheus Wire ops tool. Staff roles need
+    # the operating-org id even when they are not the owner row.
     from web_gateway import normalize_email, SUPER_ADMIN_EMAILS, fetch_access_grants, ROLE_PRIORITY
     email = normalize_email(str(viewer["user"].get("email") or ""))
     is_admin = email in SUPER_ADMIN_EMAILS
     if not is_admin:
         grants = await fetch_access_grants(email)
         role = grants[0].get("role", "locked") if grants else "locked"
-        is_admin = ROLE_PRIORITY.get(role, 0) >= ROLE_PRIORITY.get("admin", 6)
+        is_admin = ROLE_PRIORITY.get(role, 0) >= ROLE_PRIORITY.get("promoter", 6)
     if not is_admin:
         params["owner_user_id"] = f"eq.{viewer['user_id']}"
     rows = await _pgrest_service_get("screenwire_teams", params=params)
+    if viewer.get("role") == "promoter":
+        rows = [{**row, "billing_email": None} for row in rows]
     return JSONResponse({"teams": rows})
 
 
@@ -480,7 +546,7 @@ async def create_team(request: Request) -> JSONResponse:
         creator immediately passes `is_screenwire_team_member` on the next
         request.
     """
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     try:
         body = await request.json()
     except Exception:
@@ -541,7 +607,7 @@ async def create_team(request: Request) -> JSONResponse:
 @router.post("/{team_id}/projects/{project_id}/attach")
 async def attach_project_to_team(team_id: str, project_id: str, request: Request) -> JSONResponse:
     """Link an existing project to this team. Admin-only via RLS."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     from supabase_persistence import get_supabase_persistence
@@ -564,7 +630,7 @@ async def attach_project_to_team(team_id: str, project_id: str, request: Request
 
 @router.get("/{team_id}/overview")
 async def team_overview(team_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     team = await _ensure_team_member(team_id, viewer["token"])
 
     mtd_rows = await _pgrest_rpc(
@@ -645,7 +711,7 @@ async def team_jobs(
     project_id: str | None = Query(None),
     job_type: str | None = Query(None),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     params: dict[str, Any] = {
@@ -671,7 +737,7 @@ async def team_tokens(
     request: Request,
     days: int = Query(30, ge=1, le=365),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     since_dt = datetime.now(timezone.utc) - timedelta(days=days)
@@ -744,7 +810,7 @@ async def team_trends(
     request: Request,
     days: int = Query(30, ge=1, le=365),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     since = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
@@ -816,7 +882,7 @@ async def team_trends(
 
 @router.get("/{team_id}/quota")
 async def team_quota(team_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     rows = await _pgrest_rpc(
         "resolve_screenwire_team_quota",
@@ -834,7 +900,7 @@ async def team_alerts(
     include_acknowledged: bool = Query(False),
     limit: int = Query(100, ge=1, le=500),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     params: dict[str, Any] = {
         "team_id": f"eq.{team_id}",
@@ -850,7 +916,7 @@ async def team_alerts(
 
 @router.post("/{team_id}/alerts/{alert_id}/ack")
 async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     url_base, _ = _supabase_config()
     headers = {
@@ -879,7 +945,7 @@ async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONRespon
 
 @router.get("/{team_id}/pricing")
 async def team_pricing(team_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     rows = await _pgrest_get(
         "screenwire_model_pricing",
@@ -904,7 +970,7 @@ async def team_export_csv(
     request: Request,
     days: int = Query(30, ge=1, le=365),
 ) -> Response:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     # Tier gate: only Team + Enterprise can export.
@@ -975,7 +1041,7 @@ async def team_pipeline_reports(
     offset: int = Query(0, ge=0),
 ) -> JSONResponse:
     """List generated pipeline audit reports for projects belonging to this team."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     # Fetch reports scoped to this team's projects via RLS. The pipeline
@@ -1051,7 +1117,7 @@ async def team_operations_snapshot(
     Returns all projects, recent jobs, recent events, and summary stats in a
     single round-trip. Cached for 3 s in-process to keep polling lightweight.
     """
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     cache_key = f"{team_id}:{since or 'all'}:{limit_jobs}:{limit_events}"
@@ -1207,7 +1273,7 @@ async def download_pipeline_report(
     request: Request,
 ) -> FileResponse:
     """Download a pipeline audit report PDF."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     rows = await _pgrest_get(
@@ -1305,6 +1371,8 @@ async def add_member(team_id: str, request: Request) -> JSONResponse:
         from web_gateway import ROLE_PERMISSIONS
         permissions = list(ROLE_PERMISSIONS.get(role, []))
 
+    _assert_member_grant_write_allowed(viewer, role=role, permissions=permissions)
+
     expires_at = (body or {}).get("expires_at") or None
     note = str((body or {}).get("note") or "").strip() or None
     granted_by = viewer.get("email") or "console@morpheuswire.local"
@@ -1343,6 +1411,14 @@ async def update_member(team_id: str, grant_id: str, request: Request) -> JSONRe
     except Exception:
         body = {}
 
+    existing_rows = await _pgrest_service_get(
+        "access_grants",
+        params={"id": f"eq.{grant_id}", "select": "id,role", "limit": "1"},
+    )
+    if not existing_rows:
+        raise HTTPException(status_code=404, detail="grant_not_found")
+    existing_role = str(existing_rows[0].get("role") or "")
+
     patch: dict[str, Any] = {}
     if "role" in (body or {}):
         role = str(body["role"]).strip().lower()
@@ -1364,6 +1440,13 @@ async def update_member(team_id: str, grant_id: str, request: Request) -> JSONRe
     if not patch:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
 
+    _assert_member_grant_write_allowed(
+        viewer,
+        role=str(patch.get("role")) if "role" in patch else None,
+        permissions=patch.get("permissions") if "permissions" in patch else None,
+        existing_role=existing_role,
+    )
+
     rows = await _pgrest_write(
         "PATCH",
         "access_grants",
@@ -1381,6 +1464,17 @@ async def revoke_member(team_id: str, grant_id: str, request: Request) -> JSONRe
     """Soft-revoke an access_grant by setting revoked_at."""
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
+
+    existing_rows = await _pgrest_service_get(
+        "access_grants",
+        params={"id": f"eq.{grant_id}", "select": "id,role", "limit": "1"},
+    )
+    if not existing_rows:
+        raise HTTPException(status_code=404, detail="grant_not_found")
+    _assert_member_grant_write_allowed(
+        viewer,
+        existing_role=str(existing_rows[0].get("role") or ""),
+    )
 
     rows = await _pgrest_write(
         "PATCH",
@@ -1433,8 +1527,8 @@ async def list_all_platform_projects(
     Operator-view counterpart to /admin/projects (which only lists the
     curated marketing directory). Reads from user_projects which carries
     the per-user pipeline rows with owner_email + progress + status. The
-    Projects tab in Team Console renders this so super_admin / admin /
-    promoter can see who built what across morpheuswire.io, including
+    Projects tab in Team Console renders this so super_admin / admin can
+    see who built what across morpheuswire.io, including
     in-flight runs, drafts, and finished exports.
     """
     viewer = await _require_admin_viewer(request)
@@ -1737,8 +1831,13 @@ async def list_trials(
 
 @router.post("/{team_id}/trials")
 async def grant_trial(team_id: str, request: Request) -> JSONResponse:
-    """Grant time-boxed trial access to an email."""
-    viewer = await _require_admin_viewer(request)
+    """Grant time-boxed trial access to an email.
+
+    Promoters can create trial grants, but they cannot list or revoke the
+    wider trial table. Admins and super admins can do both through the
+    separate admin-gated endpoints.
+    """
+    viewer = await _require_trial_invite_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
@@ -1783,7 +1882,44 @@ async def grant_trial(team_id: str, request: Request) -> JSONResponse:
     if not rows:
         raise HTTPException(status_code=500, detail="trial_grant_failed")
     result = rows[0] if isinstance(rows, list) else rows
-    return JSONResponse({"trial": result}, status_code=201)
+    token = _new_trial_invite_token()
+    invite_payload = {
+        "access_grant_id": result.get("id"),
+        "email": email,
+        "token_hash": _hash_trial_invite_token(token),
+        "created_by_email": granted_by,
+        "expires_at": expires_at,
+    }
+    invite_rows = await _pgrest_write(
+        "POST",
+        "trial_invite_tokens",
+        body=invite_payload,
+        prefer="return=representation",
+    )
+    if not invite_rows:
+        raise HTTPException(status_code=500, detail="trial_invite_token_failed")
+    invite = invite_rows[0] if isinstance(invite_rows, list) else invite_rows
+    logger.info(
+        "team_console_trial_granted email=%s granted_by=%s role=%s expires_at=%s invite_id=%s",
+        email,
+        granted_by,
+        viewer.get("role"),
+        expires_at,
+        invite.get("id"),
+    )
+    return JSONResponse(
+        {
+            "trial": result,
+            "invite": {
+                "id": invite.get("id"),
+                "token": token,
+                "url": _trial_invite_url(request, email=email, token=token),
+                "expires_at": invite.get("expires_at") or expires_at,
+                "redeemed_at": invite.get("redeemed_at"),
+            },
+        },
+        status_code=201,
+    )
 
 
 @router.delete("/{team_id}/trials/{grant_id}")
@@ -1815,7 +1951,7 @@ async def team_infra_costs(
     days: int = Query(30, ge=1, le=365),
 ) -> JSONResponse:
     """Daily infra cost breakdown for the last N days."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     cutoff = (date.today() - timedelta(days=days)).isoformat()
@@ -1842,7 +1978,7 @@ async def team_infra_costs_mtd(
     request: Request,
 ) -> JSONResponse:
     """Month-to-date infra cost summary for a team."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
@@ -1875,7 +2011,7 @@ async def team_infra_sessions(
     service_kind: str | None = Query(None),
 ) -> JSONResponse:
     """Recent infra cost sessions (detail rows)."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     params: dict[str, Any] = {
@@ -1901,7 +2037,7 @@ async def team_infra_pricing(
     request: Request,
 ) -> JSONResponse:
     """Current infra pricing rate card."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:

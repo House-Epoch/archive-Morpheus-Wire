@@ -79,7 +79,9 @@ When enabled, local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...`
 and `SCREENWIRE_WORKER_ORIGIN=local-dev` so operators can separate local and
 deployed workers in job rows/logs. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`
 only when you intentionally want live deploy-parity claims. See
-`bin/local-dev.sh` for the full contract.
+`bin/local-dev.sh` for the full contract. Direct non-hosted worker starts are
+also passive by default; set `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` only for an
+intentional queue-consuming worker outside Railway.
 
 Do not reintroduce cloud-to-local permissive fallbacks on authenticated
 project routes. If Supabase project ownership lookup, project row listing, or

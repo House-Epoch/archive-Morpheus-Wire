@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-07T17:48:58.993553+00:00`
+- Generated at: `2026-05-08T03:01:42.056679+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `523`
-- Text files embedded: `489`
+- Included files: `525`
+- Text files embedded: `491`
 - Binary files summarized: `34`
-- Total bytes scanned: `11277259`
+- Total bytes scanned: `11315340`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -2848,6 +2848,8 @@ loop" ticket, grep these events first:
 | Event | Emitted by | Meaning |
 |---|---|---|
 | `worker_job_dead_lettered` | `supabase_pipeline_worker._enforce_reclaim_policy_on_claim` | Worker's reclaim cap fired (`attempt_count >= WORKER_MAX_ATTEMPTS=5`). The job row now carries `payload.dead_lettered=true` and `payload.failure_cause='attempts_exhausted'`. |
+| `worker_repeated_failure_detected` | `supabase_pipeline_worker._run_claimed_job_body` | The same stderr/stdout signature repeated before the breaker cap. Treat this as an early warning that the next retry is likely to quarantine or dead-letter unless the underlying traceback is fixed. |
+| `worker_stale_revision_claim_released` | `supabase_pipeline_worker._release_stale_revision_claim` | A worker claimed a row dispatched by a different build revision and immediately requeued it. This protects live jobs from stale local/rolling-deploy workers; inspect `details.worker_revision` vs `details.dispatch_revision`. |
 | `worker_phase_blocked` (via `details.failure_cause='phase_3_references_blocked'`) | `run_pipeline.block_phase` → worker classifier | Phase 3's reference-asset gate partial-checkpointed the run. `manifest.phases.phase_3.status='blocked'` with a `blockedReason` + `blockedDetails.reference_ready`/`reference_expected`. **UI must not auto-retry.** |
 | `worker_hydrate_incomplete` | `supabase_persistence.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
 | `worker_job_failure_cleared` | `server.clear_worker_failure` endpoint | Operator called `POST /clear-failure`. Row now has `attempt_count=0`, `payload.dead_lettered` removed, and `payload.prior_failure_cause` stamped for audit. `/retry` is unblocked. |
@@ -3749,7 +3751,9 @@ When enabled, local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...`
 and `SCREENWIRE_WORKER_ORIGIN=local-dev` so operators can separate local and
 deployed workers in job rows/logs. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`
 only when you intentionally want live deploy-parity claims. See
-`bin/local-dev.sh` for the full contract.
+`bin/local-dev.sh` for the full contract. Direct non-hosted worker starts are
+also passive by default; set `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` only for an
+intentional queue-consuming worker outside Railway.
 
 Do not reintroduce cloud-to-local permissive fallbacks on authenticated
 project routes. If Supabase project ownership lookup, project row listing, or
@@ -4116,6 +4120,7 @@ Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C.
 - **Phase 2 completion requires enrichment, not just frames.** `workspace_api.phase_completion_state()` now requires every frame in `narrative_graph.json` to carry a non-empty `cinematic_tag.tag`. Previously the phase flipped complete as soon as the parser wrote frames, before Phase 2d enrichment — causing UI/worker to leap to Phase 3 against unenriched frames.
 - **Pre-flight hydrate asserts required scaffolds.** `supabase_persistence.hydrate_project_tree` now asserts `project_manifest.json` + `source_files/onboarding_config.json` landed, retries any missing file by `logical_path`, and emits `worker_hydrate_incomplete` if still absent. The worker pre-flight raises a classified `failure_cause='worker_hydrate_incomplete'` error before the subprocess launches — no more "Phase 3 dying at a downstream step from a silently-missing config".
 - **Use `bin/local-dev.sh` to reproduce queue/claim bugs locally.** Running `python3 server.py` alone does NOT exercise the worker's claim-RPC / reclaim / dead-letter surface. The script mirrors Railway's 3-role split (sidecar + worker + gateway) so local testing gives the same coverage as the deployed environment.
+- **Local/non-hosted workers are passive unless explicitly allowed.** Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` for `bin/local-dev.sh` or `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` for a direct non-hosted worker only when intentionally consuming Supabase queue rows from localhost; otherwise the process publishes health but does not claim jobs.
 
 **Operator recovery playbook:** `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter Recovery". SQL + event vocabulary: `AGENT_READ_HERE_FIRST/OBSERVABILITY.md` §1.2. Roadmap cross-reference: `CONCURRENCY_ROADMAP.md` `OBJ-022`.
 ```
@@ -24472,6 +24477,30 @@ if __name__ == "__main__":
   gap: 22px;
 }
 
+.team-console-internal-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid rgba(185, 28, 28, 0.22);
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #7f1d1d;
+}
+
+.team-console-internal-banner strong {
+  flex: 0 0 auto;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.team-console-internal-banner span {
+  color: #7c2d12;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
 .team-console-header {
   display: flex;
   justify-content: space-between;
@@ -25241,6 +25270,47 @@ if __name__ == "__main__":
   font-size: 12px;
 }
 
+.team-console-invite-link {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.team-console-invite-link code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #0f172a;
+  font-size: 0.82rem;
+}
+
+.team-console-invite-link button {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  color: #0f172a;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.team-console-invite-meta {
+  margin-top: 2px;
+  color: #64748b;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.72rem;
+}
+
 .team-console-alerts {
   border-left: 3px solid #f59e0b;
 }
@@ -25368,6 +25438,7 @@ if __name__ == "__main__":
   .access-credential-actions,
   .team-console-header,
   .team-console-header-actions,
+  .team-console-internal-banner,
   .invitation-actions {
     flex-direction: column;
     align-items: stretch;
@@ -35406,6 +35477,7 @@ import {
   isPasswordRecoveryEvent,
   lookupWhitelistAccess,
   requestBetaAccess,
+  redeemTrialInvite,
   reportAuthTelemetry,
 } from './lib/auth';
 import {
@@ -35544,6 +35616,29 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   } else {
     window.history.pushState({}, document.title, next);
   }
+}
+
+function readTrialInviteFromLocation(): { email: string; token: string } | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('trial_invite')?.trim();
+  const email = url.searchParams.get('email')?.trim().toLowerCase();
+  if (!token || !email) {
+    return null;
+  }
+  return { email, token };
+}
+
+function clearTrialInviteFromLocation() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.delete('trial_invite');
+  url.searchParams.delete('email');
+  window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 }
 
 function AccessLoadingScreen({ message }: { message: string }) {
@@ -35898,8 +35993,36 @@ function App() {
         const client = createBrowserSupabaseClient(config);
         setSupabaseClient(client);
 
+        let trialInviteStatusMessage: string | null = null;
+        const trialInvite = readTrialInviteFromLocation();
+        if (trialInvite) {
+          try {
+            const redeemed = await redeemTrialInvite(trialInvite);
+            if (cancelled) {
+              return;
+            }
+            setLookup({
+              email: redeemed.email,
+              hasGrant: true,
+              hasAccount: redeemed.hasAccount,
+              role: 'trial',
+              grantExpiresAt: redeemed.grantExpiresAt,
+              recommendedFlow: 'credentials',
+            });
+            setEmail(redeemed.email);
+            setAccessMode('credentials');
+            trialInviteStatusMessage = redeemed.hasAccount
+              ? 'Trial invite activated. Sign in with the invited email to continue.'
+              : 'Trial invite activated. Create a password with the invited email to continue.';
+          } catch (error) {
+            trialInviteStatusMessage = error instanceof Error ? error.message : 'Unable to redeem this trial invite.';
+          } finally {
+            clearTrialInviteFromLocation();
+          }
+        }
+
         const location = readAuthLocationState();
-        let resolvedStatusMessage = formatAuthRedirectError();
+        let resolvedStatusMessage = formatAuthRedirectError() || trialInviteStatusMessage;
         const { data } = await client.auth.getSession();
         let resolvedSession = data.session;
 
@@ -36134,6 +36257,7 @@ function App() {
       setLookup(payload);
       setEmail(payload.email);
       if (payload.recommendedFlow === 'invite_only') {
+        const trialEnded = payload.role === 'trial' && Boolean(payload.grantExpiresAt);
         // Non-whitelisted email: capture the request into beta_signups
         // so an operator can review + invite. The previous behavior
         // routed to InvitationPage with a "see the demo" walkthrough
@@ -36143,7 +36267,9 @@ function App() {
         try {
           await requestBetaAccess({ email: normalized });
           setStatusMessage(
-            "Thanks — we’ve logged your request. Invitations usually go out within a week.",
+            trialEnded
+              ? "Your trial window has ended. We’ve logged your BETA access request for review."
+              : "Thanks — we’ve logged your request. Invitations usually go out within a week.",
           );
         } catch {
           // Don't block the user-facing flow on a persistence error;
@@ -42084,7 +42210,7 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
           <h1 className="invitation-title">Bring a script. Leave with a production.</h1>
           <p className="invitation-body">
             {email
-              ? `${email} is not on the active whitelist yet. Preview the Morpheus Wire journey while we review access.`
+              ? `${email} is not on the active whitelist yet. If a trial invite brought you here, apply for BETA access while we review continued access.`
               : 'Morpheus Wire is invite-only while the natural-language video engine is in private beta.'}
           </p>
 
@@ -49391,6 +49517,8 @@ interface TeamConsoleTabDefinition {
   label: string;
   description: string;
   capability?: ConsoleCapability;
+  adminOnly?: boolean;
+  superAdminOnly?: boolean;
   icon: typeof LayoutDashboard;
 }
 
@@ -49408,12 +49536,14 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     id: 'usage',
     label: 'Usage & cost',
     description: 'Per-model spend, Railway compute, and the morpheuswire.io operating bill.',
+    adminOnly: true,
     icon: Gauge,
   },
   {
     id: 'reports',
     label: 'Operations',
     description: 'Live platform pipeline: projects in flight, worker jobs, events, and errors.',
+    adminOnly: true,
     icon: FileText,
   },
   {
@@ -49421,13 +49551,15 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'System Health',
     description: 'Service health, circuit breakers, traffic, and worker observability across the site.',
     capability: 'canManageMembers',
+    adminOnly: true,
     icon: Heart,
   },
   {
     id: 'members',
     label: 'Members',
-    description: 'Whitelisted accounts and role grants — super_admin · admin · promoter · premium · basic · member · beta_user · trial.',
+    description: 'Whitelist member tiers and role grants. Admins handle member tiers; super admins handle staff roles.',
     capability: 'canManageMembers',
+    adminOnly: true,
     icon: Users,
   },
   {
@@ -49435,6 +49567,7 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Projects',
     description: 'Every project on the platform — directory curation, publishing controls, and metadata.',
     capability: 'canManageProjects',
+    adminOnly: true,
     icon: BriefcaseBusiness,
   },
   {
@@ -49442,6 +49575,7 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'News & More',
     description: 'Publish release notes, rich graphics, and live HTML/CSS update blocks.',
     capability: 'canManageProjects',
+    adminOnly: true,
     icon: Newspaper,
   },
   {
@@ -49449,32 +49583,35 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Requests',
     description: 'Inbound access requests across the platform — review, approve, follow up.',
     capability: 'canReviewRequests',
+    adminOnly: true,
     icon: Inbox,
   },
   {
     id: 'trials',
     label: 'Trials',
-    description: 'Time-boxed trial grants and promoter-issued previews.',
+    description: 'Special trial invite creation for time-boxed one-time preview links.',
     capability: 'canGrantTrialAccess',
     icon: Megaphone,
   },
   {
     id: 'permissions',
     label: 'Permissions',
-    description: 'Operator role checklist and console tool exposure across super_admin / admin / promoter.',
-    capability: 'canEditPermissions',
+    description: 'Internal role checklist and console exposure across super_admin / admin / promoter.',
+    adminOnly: true,
     icon: SlidersHorizontal,
   },
   {
     id: 'security',
     label: 'Security',
     description: 'Credential flow, recovery, and account protection posture for the operating org.',
+    adminOnly: true,
     icon: LockKeyhole,
   },
   {
     id: 'web',
     label: 'Web Exposure',
     description: 'Public host visibility, certificate posture, and exposed routes for app.morpheuswire.io.',
+    adminOnly: true,
     icon: Globe2,
   },
 ];
@@ -49491,10 +49628,19 @@ export function TeamConsoleWorkspace({
   onOpenLanding,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
+  const canViewSiteMetrics = viewer.isAdmin || viewer.isSuperAdmin;
   const availableTabs = useMemo(
     () =>
-      CONSOLE_TABS.filter((tab) => !tab.capability || viewer[tab.capability]),
-    [viewer],
+      CONSOLE_TABS.filter((tab) => {
+        if (tab.superAdminOnly && !viewer.isSuperAdmin) {
+          return false;
+        }
+        if (tab.adminOnly && !canViewSiteMetrics) {
+          return false;
+        }
+        return !tab.capability || viewer[tab.capability];
+      }),
+    [canViewSiteMetrics, viewer],
   );
   const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
 
@@ -49511,6 +49657,39 @@ export function TeamConsoleWorkspace({
     ...permission,
     enabled: viewer.permissions.includes(permission.id),
   }));
+  const isPromoterMode = viewer.role === 'promoter' && !canViewSiteMetrics;
+  const sessionLabel = viewer.isSuperAdmin
+    ? 'Super admin session'
+    : canViewSiteMetrics
+      ? 'Admin metrics session'
+      : 'Promoter invite session';
+  const roleAccessRows = [
+    {
+      role: 'Member tiers',
+      console: 'No console',
+      access: 'News & More updates, studio access when whitelisted.',
+    },
+    {
+      role: 'Promoter',
+      console: 'Trials only',
+      access: 'Create special trial invite links. No metrics, projects, requests, members, or analytics.',
+    },
+    {
+      role: 'Admin',
+      console: 'Ops + members',
+      access: 'Full site analytics, project activity, errors, requests, member roles, and whitelist permissions.',
+    },
+    {
+      role: 'Super admin',
+      console: 'Full control',
+      access: 'Everything admins see, plus promoter/admin/super-admin assignment and elevated permission edits.',
+    },
+  ];
+  const mockOpsRows = [
+    ['All user projects', 'Live API shape', 'Rendered from platform project and pipeline endpoints when connected.'],
+    ['Website activity', 'Live API shape', 'Traffic, cost, model, worker, and request metrics are admin and higher.'],
+    ['Error logging', 'Live API shape', 'Pipeline events, gateway telemetry, and UI failures surface in operations/error reports.'],
+  ];
 
   return (
     <section className="team-console-shell">
@@ -49566,9 +49745,17 @@ export function TeamConsoleWorkspace({
       </aside>
 
       <div className="team-console-main">
+        <div className="team-console-internal-banner">
+          <strong>Internal operations only</strong>
+          <span>
+            This console is for Morpheus Wire staff workflows. Member, beta, premium, basic, and trial
+            users receive News & More updates from the studio, not Team Console access.
+          </span>
+        </div>
+
         <header className="team-console-header">
           <div>
-            <p className="team-console-eyebrow">Admin workspace</p>
+            <p className="team-console-eyebrow">{isPromoterMode ? 'Promoter lane' : 'Admin workspace'}</p>
             <h2>{currentTab?.label ?? 'Overview'}</h2>
             <p>{currentTab?.description}</p>
           </div>
@@ -49579,7 +49766,7 @@ export function TeamConsoleWorkspace({
             </div>
             <div className="team-console-pill">
               <ShieldCheck size={14} />
-              {viewer.isSuperAdmin ? 'Super admin session' : 'Admin-controlled session'}
+              {sessionLabel}
             </div>
           </div>
         </header>
@@ -49589,27 +49776,28 @@ export function TeamConsoleWorkspace({
             <>
               <div className="team-console-card-grid">
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Access model</p>
-                  <h3>Email and password</h3>
+                  <p className="team-console-eyebrow">Access boundary</p>
+                  <h3>{isPromoterMode ? 'Trial invite console' : 'Internal operations console'}</h3>
                   <p>
-                    Approved operators now use a standard credential flow with forgot-password recovery instead
-                    of passwordless magic links.
+                    {isPromoterMode
+                      ? 'Promoter sessions expose only the trial invite lane. Analytics, project activity, requests, members, and site metrics stay hidden.'
+                      : 'Admins and super admins use this workspace for full website operations, all user project activity, and live platform metrics.'}
                   </p>
                 </article>
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Whitelist posture</p>
-                  <h3>{viewer.allowed ? 'Approved member' : 'Invite only'}</h3>
+                  <p className="team-console-eyebrow">Data mode</p>
+                  <h3>Mock-ready, live-shaped</h3>
                   <p>
-                    The whitelist still gates access before the console or studio loads. Unregistered visitors
-                    continue into the invitation walkthrough.
+                    Console sections are designed to compile with mocked operational rows and then hydrate from
+                    live API data for website traffic, usage, projects, workers, requests, and errors.
                   </p>
                 </article>
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Web surface</p>
+                  <p className="team-console-eyebrow">Current host</p>
                   <h3>{hostname}</h3>
                   <p>
-                    Public edge traffic lands on {origin}. Team console tools stay hidden unless the matching
-                    permission booleans are true.
+                    Public edge traffic lands on {origin}. Team Console tools stay hidden unless the matching
+                    role and permission booleans are true on both client and API routes.
                   </p>
                 </article>
               </div>
@@ -49630,6 +49818,49 @@ export function TeamConsoleWorkspace({
                   ))}
                 </div>
               </section>
+
+              <section className="team-console-card">
+                <div className="team-console-section-heading">
+                  <div>
+                    <p className="team-console-eyebrow">Role visibility</p>
+                    <h3>Internal permission ladder</h3>
+                  </div>
+                </div>
+                <div className="team-console-permission-table">
+                  {roleAccessRows.map((row) => (
+                    <div className="team-console-permission-row" key={row.role}>
+                      <div>
+                        <strong>{row.role}</strong>
+                        <span>{row.access}</span>
+                      </div>
+                      <div className="team-console-badge is-enabled">{row.console}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {!isPromoterMode ? (
+                <section className="team-console-card">
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Operational coverage</p>
+                      <h3>Live reporting surfaces</h3>
+                    </div>
+                    <span className="team-console-badge is-public">Local mock safe</span>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {mockOpsRows.map(([label, status, detail]) => (
+                      <div className="team-console-permission-row" key={label}>
+                        <div>
+                          <strong>{label}</strong>
+                          <span>{detail}</span>
+                        </div>
+                        <div className="team-console-badge is-enabled">{status}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </>
           ) : null}
 
@@ -49658,16 +49889,19 @@ export function TeamConsoleWorkspace({
           ) : null}
 
           {activeTab === 'trials' ? (
-            <TrialsHub accessToken={accessToken} />
+            <TrialsHub accessToken={accessToken} canReviewTrials={canViewSiteMetrics} />
           ) : null}
 
           {activeTab === 'permissions' ? (
             <section className="team-console-card">
               <div className="team-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Super admin checklist</p>
-                  <h3>Permission booleans mapped into console exposure</h3>
+                  <p className="team-console-eyebrow">Permission checklist</p>
+                  <h3>Booleans mapped into internal console exposure</h3>
                 </div>
+                <span className={`team-console-badge ${viewer.canEditPermissions ? 'is-enabled' : 'is-disabled'}`.trim()}>
+                  {viewer.canEditPermissions ? 'Editable by role' : 'Read only'}
+                </span>
               </div>
               <div className="team-console-permission-table">
                 {permissionRows.map((permission) => (
@@ -53315,6 +53549,8 @@ const ROLE_OPTIONS = [
   { value: 'trial', label: 'Trial' },
 ];
 
+const INTERNAL_ROLE_VALUES = new Set(['super_admin', 'admin', 'promoter']);
+
 const PERMISSION_OPTIONS = [
   { id: 'view_directory', label: 'Project hub' },
   { id: 'view_beta_news', label: 'Beta access and news' },
@@ -53324,6 +53560,8 @@ const PERMISSION_OPTIONS = [
   { id: 'review_requests', label: 'Review requests' },
   { id: 'advertising_trials', label: 'Advertising trials' },
 ];
+
+const MEMBER_TIER_PERMISSION_IDS = new Set(['view_directory', 'view_beta_news']);
 
 function roleColor(role: string): string {
   switch (role) {
@@ -53484,6 +53722,12 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
 
   const activeMembers = members.filter((m) => !m.revoked_at);
   const revokedMembers = members.filter((m) => m.revoked_at);
+  const assignableRoleOptions = isSuperAdmin
+    ? ROLE_OPTIONS
+    : ROLE_OPTIONS.filter((role) => !INTERNAL_ROLE_VALUES.has(role.value));
+  const assignablePermissionOptions = isSuperAdmin
+    ? PERMISSION_OPTIONS
+    : PERMISSION_OPTIONS.filter((permission) => MEMBER_TIER_PERMISSION_IDS.has(permission.id));
 
   return (
     <div className="team-console-usage-hub">
@@ -53491,7 +53735,10 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
         <div>
           <p className="team-console-eyebrow">Platform whitelist</p>
           <h3>Member Access Grants</h3>
-          <p>Email-based whitelist for morpheuswire.io. Roles: super_admin · admin · promoter · premium · basic · member · beta_user · trial.</p>
+          <p>
+            Email-based whitelist for morpheuswire.io. Admins assign member tiers and whitelist permissions;
+            super admins assign promoter/admin staff roles.
+          </p>
         </div>
         <div className="team-console-usage-header-controls">
           <select
@@ -53512,20 +53759,18 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
             <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
             Refresh
           </button>
-          {isSuperAdmin && (
-            <button
-              onClick={() => setShowAddForm(!showAddForm)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                padding: '8px 14px', borderRadius: 8, border: 'none',
-                background: '#0f62fe', color: '#fff', fontSize: 13,
-                fontWeight: 600, cursor: 'pointer',
-              }}
-            >
-              <UserPlus size={14} />
-              Add member
-            </button>
-          )}
+          <button
+            onClick={() => setShowAddForm(!showAddForm)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '8px 14px', borderRadius: 8, border: 'none',
+              background: '#0f62fe', color: '#fff', fontSize: 13,
+              fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            <UserPlus size={14} />
+            Add member
+          </button>
         </div>
       </div>
 
@@ -53560,12 +53805,12 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
               onChange={(e) => setAddRole(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
             >
-              {ROLE_OPTIONS.map((r) => (
+              {assignableRoleOptions.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
             </select>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {PERMISSION_OPTIONS.map((perm) => (
+              {assignablePermissionOptions.map((perm) => (
                 <label key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                   <input
                     type="checkbox"
@@ -53625,7 +53870,9 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
           </div>
         ) : (
           <div className="team-console-permission-table">
-            {activeMembers.map((member) => (
+            {activeMembers.map((member) => {
+              const canModifyGrant = isSuperAdmin || !INTERNAL_ROLE_VALUES.has(member.role);
+              return (
               <div className="team-console-permission-row" key={member.id}>
                 {editingId === member.id ? (
                   <div style={{ flex: 1 }}>
@@ -53636,13 +53883,13 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                         onChange={(e) => setEditRole(e.target.value)}
                         style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 12 }}
                       >
-                        {ROLE_OPTIONS.map((r) => (
+                        {assignableRoleOptions.map((r) => (
                           <option key={r.value} value={r.value}>{r.label}</option>
                         ))}
                       </select>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                      {PERMISSION_OPTIONS.map((perm) => (
+                      {assignablePermissionOptions.map((perm) => (
                         <label key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
                           <input
                             type="checkbox"
@@ -53715,7 +53962,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                       >
                         {member.role.replace(/_/g, ' ')}
                       </span>
-                      {isSuperAdmin && (
+                      {canModifyGrant ? (
                         <>
                           <button
                             onClick={() => startEdit(member)}
@@ -53738,12 +53985,13 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                             <Trash2 size={14} />
                           </button>
                         </>
-                      )}
+                      ) : null}
                     </div>
                   </>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -54349,7 +54597,16 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)', paddingBottom: 4 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 4,
+          marginBottom: 16,
+          borderBottom: '1px solid rgba(15,23,42,0.08)',
+          paddingBottom: 4,
+        }}
+      >
         {TABS.map((tab) => (
           <button
             key={tab.id}
@@ -56088,7 +56345,16 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)', paddingBottom: 4 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 4,
+          marginBottom: 16,
+          borderBottom: '1px solid rgba(15,23,42,0.08)',
+          paddingBottom: 4,
+        }}
+      >
         {TABS.map((tab) => (
           <button
             key={tab.id}
@@ -56608,7 +56874,9 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
+  Copy,
   Info,
+  Link2,
   Megaphone,
   Plus,
   RefreshCw,
@@ -56621,10 +56889,20 @@ import {
   listTeams,
   revokeTrial,
   type TrialGrant,
+  type TrialInviteToken,
 } from '../../lib/teamConsoleApi';
 
 interface TrialsHubProps {
   accessToken: string | null;
+  canReviewTrials: boolean;
+}
+
+interface IssuedInvitePreview {
+  email: string;
+  expiresAt: string | null;
+  token: string;
+  link: string;
+  redeemedAt: string | null;
 }
 
 function trialStatus(trial: TrialGrant): { label: string; bg: string; fg: string } {
@@ -56647,12 +56925,23 @@ function timeRemaining(expiresAt: string | null): string {
   return `${mins}m remaining`;
 }
 
-export function TrialsHub({ accessToken }: TrialsHubProps) {
+function buildIssuedInvitePreview(trial: TrialGrant, invite: TrialInviteToken): IssuedInvitePreview {
+  return {
+    email: trial.email,
+    expiresAt: invite.expires_at || trial.expires_at,
+    token: invite.token,
+    link: invite.url,
+    redeemedAt: invite.redeemed_at,
+  };
+}
+
+export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [trials, setTrials] = useState<TrialGrant[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [includeExpired, setIncludeExpired] = useState(false);
+  const [issuedInvite, setIssuedInvite] = useState<IssuedInvitePreview | null>(null);
 
   const [showGrantForm, setShowGrantForm] = useState(false);
   const [grantEmail, setGrantEmail] = useState('');
@@ -56676,7 +56965,7 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
   }, [accessToken]);
 
   const loadTrials = useCallback(async () => {
-    if (!accessToken || !teamId) return;
+    if (!accessToken || !teamId || !canReviewTrials) return;
     setLoading(true);
     setError(null);
     try {
@@ -56691,32 +56980,35 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, teamId, includeExpired]);
+  }, [accessToken, teamId, includeExpired, canReviewTrials]);
 
   useEffect(() => {
-    if (teamId) void loadTrials();
-  }, [teamId, loadTrials]);
+    if (teamId && canReviewTrials) void loadTrials();
+  }, [teamId, canReviewTrials, loadTrials]);
 
   const handleGrant = useCallback(async () => {
     if (!accessToken || !teamId || !grantEmail.trim()) return;
     setGranting(true);
     try {
-      await grantTrial(teamId, {
+      const result = await grantTrial(teamId, {
         email: grantEmail.trim(),
         hours: grantHours,
         note: grantNote.trim() || undefined,
       }, { accessToken });
+      setIssuedInvite(buildIssuedInvitePreview(result.trial, result.invite));
       setGrantEmail('');
       setGrantNote('');
       setGrantHours(24);
       setShowGrantForm(false);
-      await loadTrials();
+      if (canReviewTrials) {
+        await loadTrials();
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setGranting(false);
     }
-  }, [accessToken, teamId, grantEmail, grantHours, grantNote, loadTrials]);
+  }, [accessToken, teamId, grantEmail, grantHours, grantNote, loadTrials, canReviewTrials]);
 
   const handleRevoke = useCallback(async (grantId: string) => {
     if (!accessToken || !teamId) return;
@@ -56745,26 +57037,34 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
       <div className="team-console-usage-header">
         <div>
           <p className="team-console-eyebrow">Promoter tools</p>
-          <h3>Trial Management</h3>
-          <p>Time-boxed trial grants for demos and promoter-issued previews. Promoters and admins issue; super_admin reviews.</p>
+          <h3>{canReviewTrials ? 'Trial Management' : 'Trial Invite Creation'}</h3>
+          <p>
+            {canReviewTrials
+              ? 'Time-boxed trial grants for demos and previews. Admins and super admins review the active trial roster.'
+              : 'Promoters create one special trial invite at a time. No member lists, project activity, metrics, or request queues are visible in this lane.'}
+          </p>
         </div>
         <div className="team-console-usage-header-controls">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-            <input
-              type="checkbox"
-              checked={includeExpired}
-              onChange={(e) => setIncludeExpired(e.target.checked)}
-            />
-            Show expired
-          </label>
-          <button
-            className="team-console-usage-refresh"
-            onClick={loadTrials}
-            disabled={loading}
-          >
-            <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
-            Refresh
-          </button>
+          {canReviewTrials ? (
+            <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={includeExpired}
+                  onChange={(e) => setIncludeExpired(e.target.checked)}
+                />
+                Show expired
+              </label>
+              <button
+                className="team-console-usage-refresh"
+                onClick={loadTrials}
+                disabled={loading}
+              >
+                <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+                Refresh
+              </button>
+            </>
+          ) : null}
           <button
             onClick={() => setShowGrantForm(!showGrantForm)}
             style={{
@@ -56789,6 +57089,42 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
           </button>
         </div>
       )}
+
+      {issuedInvite ? (
+        <section className="team-console-card">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Special invite link</p>
+              <h3>One-time trial link</h3>
+              <p>
+                Send this invite to {issuedInvite.email}. It is recorded server-side and can be redeemed once.
+                After the trial window, the user should
+                be routed to request BETA access for continued use.
+              </p>
+            </div>
+            <span className="team-console-badge is-public">Promoter safe</span>
+          </div>
+          <div className="team-console-invite-link">
+            <Link2 size={16} />
+            <code>{issuedInvite.link}</code>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                  void navigator.clipboard.writeText(issuedInvite.link);
+                }
+              }}
+            >
+              <Copy size={14} />
+              Copy
+            </button>
+          </div>
+          <p className="team-console-invite-meta">
+            Token {issuedInvite.token} · Expires {issuedInvite.expiresAt ? new Date(issuedInvite.expiresAt).toLocaleString() : 'with the trial grant'}
+            {issuedInvite.redeemedAt ? ` · Redeemed ${new Date(issuedInvite.redeemedAt).toLocaleString()}` : ''}
+          </p>
+        </section>
+      ) : null}
 
       {showGrantForm && (
         <section className="team-console-card" style={{ marginBottom: 16 }}>
@@ -56860,60 +57196,62 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
         </section>
       )}
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
-          <div>
-            <p className="team-console-eyebrow">Active trials</p>
-            <h3>{activeTrials.length} active trial{activeTrials.length !== 1 ? 's' : ''}</h3>
+      {canReviewTrials ? (
+        <section className="team-console-card">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Active trials</p>
+              <h3>{activeTrials.length} active trial{activeTrials.length !== 1 ? 's' : ''}</h3>
+            </div>
           </div>
-        </div>
-        {activeTrials.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
-            <Megaphone size={20} />
-            <p>No active trials. Use &ldquo;Grant trial&rdquo; to create time-boxed access.</p>
-          </div>
-        ) : (
-          <div className="team-console-permission-table">
-            {activeTrials.map((trial) => {
-              const ts = trialStatus(trial);
-              return (
-                <div className="team-console-permission-row" key={trial.id}>
-                  <div>
-                    <strong>{trial.email}</strong>
-                    <span className="block text-sm text-gray-500">
-                      Granted by {trial.granted_by_email} · {new Date(trial.created_at).toLocaleDateString()}
-                    </span>
-                    <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>
-                      <Clock size={10} style={{ display: 'inline', verticalAlign: 'middle' }} />{' '}
-                      {timeRemaining(trial.expires_at)}
-                    </span>
-                    {trial.note && (
-                      <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>{trial.note}</span>
-                    )}
+          {activeTrials.length === 0 && !loading ? (
+            <div className="team-console-usage-empty">
+              <Megaphone size={20} />
+              <p>No active trials. Use &ldquo;Grant trial&rdquo; to create time-boxed access.</p>
+            </div>
+          ) : (
+            <div className="team-console-permission-table">
+              {activeTrials.map((trial) => {
+                const ts = trialStatus(trial);
+                return (
+                  <div className="team-console-permission-row" key={trial.id}>
+                    <div>
+                      <strong>{trial.email}</strong>
+                      <span className="block text-sm text-gray-500">
+                        Granted by {trial.granted_by_email} · {new Date(trial.created_at).toLocaleDateString()}
+                      </span>
+                      <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>
+                        <Clock size={10} style={{ display: 'inline', verticalAlign: 'middle' }} />{' '}
+                        {timeRemaining(trial.expires_at)}
+                      </span>
+                      {trial.note && (
+                        <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>{trial.note}</span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <span className="team-console-badge" style={{ background: ts.bg, color: ts.fg }}>
+                        {ts.label}
+                      </span>
+                      <button
+                        onClick={() => handleRevoke(trial.id)}
+                        title="Revoke trial"
+                        style={{
+                          padding: '4px', borderRadius: 4, border: 'none',
+                          background: 'rgba(239,68,68,0.1)', color: '#dc2626', cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span className="team-console-badge" style={{ background: ts.bg, color: ts.fg }}>
-                      {ts.label}
-                    </span>
-                    <button
-                      onClick={() => handleRevoke(trial.id)}
-                      title="Revoke trial"
-                      style={{
-                        padding: '4px', borderRadius: 4, border: 'none',
-                        background: 'rgba(239,68,68,0.1)', color: '#dc2626', cursor: 'pointer',
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
 
-      {inactiveTrials.length > 0 && (
+      {canReviewTrials && inactiveTrials.length > 0 && (
         <section className="team-console-card" style={{ marginTop: 16, opacity: 0.7 }}>
           <div className="team-console-section-heading">
             <div>
@@ -57254,7 +57592,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         <div>
           <p className="team-console-eyebrow">Platform operations</p>
           <h3>morpheuswire.io cost & budget</h3>
-          <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin, admin, and promoter roles.</p>
+          <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin and admin roles.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <label className="team-console-usage-team-picker">
@@ -57263,7 +57601,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               value={selectedTeamId ?? ''}
               onChange={(event) => setSelectedTeamId(event.target.value || null)}
               disabled={loading || teams.length === 0}
-              title="The morpheuswire.io operating org. Future iteration aggregates platform-wide for super_admin / admin / promoter without a picker."
+              title="The morpheuswire.io operating org. Future iteration aggregates platform-wide for super_admin / admin without a picker."
             >
               {teams.length === 0 && <option value="">No operating org configured</option>}
               {teams.map((team) => (
@@ -66901,6 +67239,27 @@ export async function lookupWhitelistAccess(email: string): Promise<AuthEmailLoo
   return fetchJson<AuthEmailLookup>(`/auth/lookup?${params.toString()}`);
 }
 
+export interface TrialInviteRedeemPayload {
+  email: string;
+  token: string;
+}
+
+export interface TrialInviteRedeemResult {
+  ok: boolean;
+  email: string;
+  role: 'trial';
+  grantExpiresAt: string | null;
+  hasAccount: boolean;
+}
+
+export async function redeemTrialInvite(payload: TrialInviteRedeemPayload): Promise<TrialInviteRedeemResult> {
+  return fetchJson<TrialInviteRedeemResult>('/auth/trial-invite/redeem', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 export interface BetaAccessRequestPayload {
   email: string;
   name?: string | null;
@@ -67717,8 +68076,8 @@ export const permissionCatalog: PermissionDefinition[] = [
   },
   {
     id: 'advertising_trials',
-    label: 'Advertising trials',
-    description: 'Grant short-lived trial access for demos and promotional previews.',
+    label: 'Trial invite creation',
+    description: 'Create short-lived trial invites; does not grant metrics, projects, members, or requests visibility.',
   },
 ];
 
@@ -67731,6 +68090,9 @@ export function formatRoleLabel(role: string) {
   }
   if (role === 'super_admin') {
     return 'super admin';
+  }
+  if (role === 'promoter') {
+    return 'promoter';
   }
   return role.replace(/_/g, ' ');
 }
@@ -68711,8 +69073,7 @@ export async function fetchAdminProjects(
 // Every pipeline project on the platform (operator view) — comes from
 // user_projects, not the curated `projects` directory the marketing
 // page reads. Carries owner_email + progress + status so the Team
-// Console can render a who-made-what table for super_admin / admin /
-// promoter roles.
+// Console can render a who-made-what table for super_admin / admin roles.
 export interface PlatformProject {
   id: string;
   name: string;
@@ -68912,6 +69273,14 @@ export interface TrialGrant {
   updated_at: string;
 }
 
+export interface TrialInviteToken {
+  id: string;
+  token: string;
+  url: string;
+  expires_at: string | null;
+  redeemed_at: string | null;
+}
+
 export async function fetchTrials(
   teamId: string,
   opts: TeamConsoleApiOptions & { includeExpired?: boolean; limit?: number; offset?: number },
@@ -68928,7 +69297,7 @@ export async function grantTrial(
   teamId: string,
   payload: { email: string; hours?: number; note?: string },
   opts: TeamConsoleApiOptions,
-): Promise<{ trial: TrialGrant }> {
+): Promise<{ trial: TrialGrant; invite: TrialInviteToken }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/trials`, opts, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -74603,6 +74972,7 @@ export type AuthViewerRole =
   | 'member'
   | 'basic'
   | 'premium'
+  | 'promoter'
   | 'admin'
   | 'super_admin';
 
@@ -75858,16 +76228,13 @@ export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
 export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
 export SCREENWIRE_LOCAL_DEV=1
-# Default ON: migration 20260429030000_claim_rpc_worker_origin_filter.sql
-# teaches the claim RPC to filter on `payload.worker_origin`, so a local
-# worker (origin=local-dev) physically cannot claim production jobs
-# (origin=deploy) and vice versa. The earlier "default OFF" guarded
-# against a pre-migration cross-environment race that no longer exists.
-# Without claims=1 the local stack queues phase jobs and never
-# progresses, which manifests as "phase tracking stuck". Opt out only
-# if you are deliberately running a passive local worker:
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-1}"
+# Default OFF: local workers may point at the shared Supabase project for
+# deploy-parity reads, but they must not consume queue rows unless the
+# operator explicitly opts in. This prevents stale local checkouts from
+# pulling live jobs away from the Railway worker lane. Opt in only when
+# intentionally testing worker claims from localhost:
+#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"
 export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
 export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
 export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
@@ -142755,6 +143122,8 @@ def _extend_dialogue_clip_from_remaining_text(
     dry_run: bool,
 ) -> subprocess.CompletedProcess | None:
     """Extend dialogue by transcribing generated audio and prompting only unsaid text."""
+    from graph.runtime_state import project_relative_path
+
     authored_dialogue = (
         str(extension_plan.get("dialogue_text") or "").strip()
         or str(original_dialogue_text or "").strip()
@@ -148920,6 +149289,19 @@ def _queue_execution_enabled() -> bool:
     return SCREENWIRE_EXECUTION_MODE in {"queue", "worker", "supabase"} and get_supabase_persistence(http_client) is not None
 
 
+def _service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
 def _resolve_worker_origin() -> str:
     """Return the `worker_origin` tag stamped onto freshly-queued pipeline jobs.
 
@@ -151430,6 +151812,8 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
                 "phaseNumbers": list(job.get("phaseNumbers") or []),
                 "cancelRequested": bool(job.get("cancelRequested")),
                 "correlation_id": str(job.get("correlationId") or current_correlation_id()),
+                "worker_origin": _resolve_worker_origin(),
+                "dispatch_revision": _service_build_revision(),
             },
             worker_name=str(job.get("workerName") or ""),
             owner_user_id=owner_user_id,
@@ -154265,6 +154649,7 @@ async def _spawn_pipeline_phase_job(
                     # stamp origin so prod workers don't drain local-dev
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
+                    "dispatch_revision": _service_build_revision(),
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -154304,6 +154689,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
+                            "dispatch_revision": _service_build_revision(),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -154332,6 +154718,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "prelaunchError": str(exc),
                             "worker_origin": _resolve_worker_origin(),
+                            "dispatch_revision": _service_build_revision(),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -154386,6 +154773,7 @@ async def _spawn_pipeline_phase_job(
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
                     "worker_origin": _resolve_worker_origin(),
+                    "dispatch_revision": _service_build_revision(),
                 },
                 worker_name="",
                 attempt_count=0,
@@ -172961,6 +173349,79 @@ end;
 $$;
 ```
 
+## `supabase/migrations/20260508010000_trial_invite_tokens.sql`
+
+```
+-- Server-side one-time tokens for promoter-created trial invites.
+-- The visible token is returned once by the Team Console API; only its
+-- SHA-256 hash is persisted here. Public redemption marks the row used
+-- before the invited user continues through the normal auth/whitelist flow.
+
+create table if not exists public.trial_invite_tokens (
+  id uuid primary key default gen_random_uuid(),
+  access_grant_id uuid not null references public.access_grants(id) on delete cascade,
+  email citext not null,
+  token_hash text not null unique,
+  created_by_email citext not null,
+  expires_at timestamptz not null,
+  redeemed_at timestamptz,
+  redeemed_by_email citext,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists trial_invite_tokens_email_idx
+  on public.trial_invite_tokens (email, created_at desc);
+
+create index if not exists trial_invite_tokens_active_idx
+  on public.trial_invite_tokens (expires_at, redeemed_at)
+  where redeemed_at is null;
+
+create or replace function public.current_app_role()
+returns text
+language sql
+stable
+as $$
+  select coalesce(
+    (
+      select ag.role::text
+      from public.access_grants ag
+      where ag.email = auth.email()
+        and ag.revoked_at is null
+        and (ag.expires_at is null or ag.expires_at > timezone('utc', now()))
+      order by
+        case ag.role
+          when 'super_admin' then 4
+          when 'admin' then 3
+          when 'promoter' then 2
+          when 'premium' then 2
+          when 'basic' then 2
+          when 'member' then 2
+          when 'beta_user' then 1
+          when 'trial' then 1
+        end desc,
+        ag.created_at desc
+      limit 1
+    ),
+    'locked'
+  );
+$$;
+
+drop trigger if exists trial_invite_tokens_touch_updated_at on public.trial_invite_tokens;
+create trigger trial_invite_tokens_touch_updated_at
+before update on public.trial_invite_tokens
+for each row execute procedure public.touch_updated_at();
+
+alter table public.trial_invite_tokens enable row level security;
+
+drop policy if exists "admins can read trial invite tokens" on public.trial_invite_tokens;
+create policy "admins can read trial invite tokens"
+on public.trial_invite_tokens
+for select
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'));
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -172976,7 +173437,7 @@ begin
     where n.nspname = 'public'
       and t.typname = 'app_role'
   ) then
-    create type public.app_role as enum ('super_admin', 'admin', 'premium', 'basic', 'member', 'beta_user', 'trial');
+    create type public.app_role as enum ('super_admin', 'admin', 'promoter', 'premium', 'basic', 'member', 'beta_user', 'trial');
   end if;
 end $$;
 
@@ -173005,6 +173466,26 @@ create table if not exists public.access_grants (
 
 create unique index if not exists access_grants_email_role_idx
   on public.access_grants (email, role);
+
+create table if not exists public.trial_invite_tokens (
+  id uuid primary key default gen_random_uuid(),
+  access_grant_id uuid not null references public.access_grants(id) on delete cascade,
+  email citext not null,
+  token_hash text not null unique,
+  created_by_email citext not null,
+  expires_at timestamptz not null,
+  redeemed_at timestamptz,
+  redeemed_by_email citext,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists trial_invite_tokens_email_idx
+  on public.trial_invite_tokens (email, created_at desc);
+
+create index if not exists trial_invite_tokens_active_idx
+  on public.trial_invite_tokens (expires_at, redeemed_at)
+  where redeemed_at is null;
 
 create table if not exists public.projects (
   id uuid primary key default gen_random_uuid(),
@@ -173103,6 +173584,11 @@ create trigger access_grants_touch_updated_at
 before update on public.access_grants
 for each row execute procedure public.touch_updated_at();
 
+drop trigger if exists trial_invite_tokens_touch_updated_at on public.trial_invite_tokens;
+create trigger trial_invite_tokens_touch_updated_at
+before update on public.trial_invite_tokens
+for each row execute procedure public.touch_updated_at();
+
 drop trigger if exists projects_touch_updated_at on public.projects;
 create trigger projects_touch_updated_at
 before update on public.projects
@@ -173129,6 +173615,7 @@ as $$
         case ag.role
           when 'super_admin' then 4
           when 'admin' then 3
+          when 'promoter' then 2
           when 'premium' then 2
           when 'basic' then 2
           when 'member' then 2
@@ -173260,6 +173747,7 @@ end;
 $$;
 
 alter table public.access_grants enable row level security;
+alter table public.trial_invite_tokens enable row level security;
 alter table public.projects enable row level security;
 alter table public.project_assets enable row level security;
 alter table public.contact_requests enable row level security;
@@ -173280,6 +173768,13 @@ on public.access_grants
 for select
 to authenticated
 using (email = auth.email());
+
+drop policy if exists "admins can read trial invite tokens" on public.trial_invite_tokens;
+create policy "admins can read trial invite tokens"
+on public.trial_invite_tokens
+for select
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'));
 
 drop policy if exists "approved users can read projects" on public.projects;
 create policy "approved users can read projects"
@@ -176878,14 +177373,17 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import io
 import logging
 import os
 import re as _re_module
+import secrets
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from pathlib import Path
@@ -176904,11 +177402,15 @@ router = APIRouter(prefix="/api/team", tags=["team-console"])
 # Valid roles for access_grants (from schema.sql app_role enum).
 # 'promoter' added 2026-05-01 via 20260501020000_add_promoter_role.sql.
 _VALID_GRANT_ROLES = {"super_admin", "admin", "promoter", "premium", "basic", "member", "beta_user", "trial"}
+_INTERNAL_GRANT_ROLES = {"super_admin", "admin", "promoter"}
+_MEMBER_TIER_PERMISSIONS = {"view_directory", "view_beta_news"}
 # Valid permission IDs that can be assigned to a grant.
 _VALID_PERMISSIONS = {
     "view_directory", "view_beta_news", "manage_members",
     "front_house", "manage_projects", "review_requests", "advertising_trials",
 }
+
+_TRIAL_INVITE_TOKEN_PREFIX = [REDACTED]
 
 # ---------------------------------------------------------------------------
 # Lightweight in-memory TTL cache for the operations snapshot endpoint.
@@ -176962,7 +177464,7 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=401, detail="unauthenticated")
 
     # Router-wide role gate: every Team Console endpoint must be either
-    # super_admin / admin / premium (aka promoter). Lower-tier accounts
+    # super_admin / admin / promoter. Lower-tier accounts
     # (member / basic / beta_user / trial / locked) hit 403 here, so the
     # console URL can't be opened by an ordinary signed-in member who
     # happens to know the path. Implemented here (not as a router
@@ -177031,15 +177533,13 @@ async def _require_admin_viewer(request: Request) -> dict[str, Any]:
 # Internal staff roles:
 #   - super_admin : full read + write everywhere
 #   - admin       : full read + write on team + project mutations
-#   - promoter    : read access + community / outreach / trial ops
+#   - promoter    : trial invite creation only
 _CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "promoter"}
 
 
 async def _require_console_viewer(request: Request) -> dict[str, Any]:
     """Router-level gate: any Team Console endpoint must be one of the
-    elevated roles (super_admin / admin / premium aka promoter). Admins
-    and super_admins satisfy this automatically; premium accounts are
-    surfaced through their access_grants role."""
+    elevated roles (super_admin / admin / promoter)."""
     viewer = await _fetch_viewer(request)
     from web_gateway import (
         fetch_access_grants,
@@ -177064,6 +177564,43 @@ async def _require_console_viewer(request: Request) -> dict[str, Any]:
     viewer["role"] = role
     viewer["email"] = email
     return viewer
+
+
+async def _require_trial_invite_viewer(request: Request) -> dict[str, Any]:
+    """Promoters can create trial invites; admin+ can also create them."""
+    viewer = await _fetch_viewer(request)
+    if viewer.get("role") not in _CONSOLE_ACCESS_ROLES:
+        raise HTTPException(status_code=403, detail="console_access_required")
+    return viewer
+
+
+def _viewer_is_super_admin(viewer: dict[str, Any]) -> bool:
+    return viewer.get("role") == "super_admin"
+
+
+def _assert_member_grant_write_allowed(
+    viewer: dict[str, Any],
+    *,
+    role: str | None = None,
+    permissions: list[str] | None = None,
+    existing_role: str | None = None,
+) -> None:
+    """Admins may manage external member tiers only.
+
+    Super admins are the only role allowed to create, update, or revoke
+    internal staff grants (promoter/admin/super_admin) or elevated console
+    permissions.
+    """
+    if _viewer_is_super_admin(viewer):
+        return
+
+    if existing_role in _INTERNAL_GRANT_ROLES or role in _INTERNAL_GRANT_ROLES:
+        raise HTTPException(status_code=403, detail="super_admin_required_for_internal_roles")
+
+    if permissions is not None:
+        elevated = sorted(set(permissions) - _MEMBER_TIER_PERMISSIONS)
+        if elevated:
+            raise HTTPException(status_code=403, detail="super_admin_required_for_elevated_permissions")
 
 
 def _supabase_config() -> tuple[str, str]:
@@ -177197,6 +177734,28 @@ def _plain_text(value: Any, *, max_length: int = 4000) -> str:
     return str(value or "").strip()[:max_length]
 
 
+def _new_trial_invite_token() -> str:
+    return f"{_TRIAL_INVITE_TOKEN_PREFIX}{secrets.token_urlsafe(24)}"
+
+
+def _hash_trial_invite_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _request_origin(request: Request) -> str:
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if forwarded_host:
+        proto = (forwarded_proto or request.url.scheme or "https").split(",")[0].strip()
+        host = forwarded_host.split(",")[0].strip()
+        return f"{proto}://{host}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+def _trial_invite_url(request: Request, *, email: str, token: str) -> str:
+    return f"{_request_origin(request)}/?{urlencode({'trial_invite': token, 'email': email})}"
+
+
 def _serialize_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row.get("id"),
@@ -177306,18 +177865,20 @@ async def list_teams(request: Request) -> JSONResponse:
         "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
         "order": "created_at.asc",
     }
-    # Use service-role read to avoid RLS stack-depth issues on
-    # screenwire_teams.  Non-admin viewers are filtered to their own teams.
+    # Team Console is an internal Morpheus Wire ops tool. Staff roles need
+    # the operating-org id even when they are not the owner row.
     from web_gateway import normalize_email, SUPER_ADMIN_EMAILS, fetch_access_grants, ROLE_PRIORITY
     email = normalize_email(str(viewer["user"].get("email") or ""))
     is_admin = email in SUPER_ADMIN_EMAILS
     if not is_admin:
         grants = await fetch_access_grants(email)
         role = grants[0].get("role", "locked") if grants else "locked"
-        is_admin = ROLE_PRIORITY.get(role, 0) >= ROLE_PRIORITY.get("admin", 6)
+        is_admin = ROLE_PRIORITY.get(role, 0) >= ROLE_PRIORITY.get("promoter", 6)
     if not is_admin:
         params["owner_user_id"] = f"eq.{viewer['user_id']}"
     rows = await _pgrest_service_get("screenwire_teams", params=params)
+    if viewer.get("role") == "promoter":
+        rows = [{**row, "billing_email": None} for row in rows]
     return JSONResponse({"teams": rows})
 
 
@@ -177332,7 +177893,7 @@ async def create_team(request: Request) -> JSONResponse:
         creator immediately passes `is_screenwire_team_member` on the next
         request.
     """
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     try:
         body = await request.json()
     except Exception:
@@ -177393,7 +177954,7 @@ async def create_team(request: Request) -> JSONResponse:
 @router.post("/{team_id}/projects/{project_id}/attach")
 async def attach_project_to_team(team_id: str, project_id: str, request: Request) -> JSONResponse:
     """Link an existing project to this team. Admin-only via RLS."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     from supabase_persistence import get_supabase_persistence
@@ -177416,7 +177977,7 @@ async def attach_project_to_team(team_id: str, project_id: str, request: Request
 
 @router.get("/{team_id}/overview")
 async def team_overview(team_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     team = await _ensure_team_member(team_id, viewer["token"])
 
     mtd_rows = await _pgrest_rpc(
@@ -177497,7 +178058,7 @@ async def team_jobs(
     project_id: str | None = Query(None),
     job_type: str | None = Query(None),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     params: dict[str, Any] = {
@@ -177523,7 +178084,7 @@ async def team_tokens(
     request: Request,
     days: int = Query(30, ge=1, le=365),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     since_dt = datetime.now(timezone.utc) - timedelta(days=days)
@@ -177596,7 +178157,7 @@ async def team_trends(
     request: Request,
     days: int = Query(30, ge=1, le=365),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     since = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
@@ -177668,7 +178229,7 @@ async def team_trends(
 
 @router.get("/{team_id}/quota")
 async def team_quota(team_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     rows = await _pgrest_rpc(
         "resolve_screenwire_team_quota",
@@ -177686,7 +178247,7 @@ async def team_alerts(
     include_acknowledged: bool = Query(False),
     limit: int = Query(100, ge=1, le=500),
 ) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     params: dict[str, Any] = {
         "team_id": f"eq.{team_id}",
@@ -177702,7 +178263,7 @@ async def team_alerts(
 
 @router.post("/{team_id}/alerts/{alert_id}/ack")
 async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     url_base, _ = _supabase_config()
     headers = {
@@ -177731,7 +178292,7 @@ async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONRespon
 
 @router.get("/{team_id}/pricing")
 async def team_pricing(team_id: str, request: Request) -> JSONResponse:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     rows = await _pgrest_get(
         "screenwire_model_pricing",
@@ -177756,7 +178317,7 @@ async def team_export_csv(
     request: Request,
     days: int = Query(30, ge=1, le=365),
 ) -> Response:
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     # Tier gate: only Team + Enterprise can export.
@@ -177827,7 +178388,7 @@ async def team_pipeline_reports(
     offset: int = Query(0, ge=0),
 ) -> JSONResponse:
     """List generated pipeline audit reports for projects belonging to this team."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     # Fetch reports scoped to this team's projects via RLS. The pipeline
@@ -177903,7 +178464,7 @@ async def team_operations_snapshot(
     Returns all projects, recent jobs, recent events, and summary stats in a
     single round-trip. Cached for 3 s in-process to keep polling lightweight.
     """
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     cache_key = f"{team_id}:{since or 'all'}:{limit_jobs}:{limit_events}"
@@ -178059,7 +178620,7 @@ async def download_pipeline_report(
     request: Request,
 ) -> FileResponse:
     """Download a pipeline audit report PDF."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     rows = await _pgrest_get(
@@ -178157,6 +178718,8 @@ async def add_member(team_id: str, request: Request) -> JSONResponse:
         from web_gateway import ROLE_PERMISSIONS
         permissions = list(ROLE_PERMISSIONS.get(role, []))
 
+    _assert_member_grant_write_allowed(viewer, role=role, permissions=permissions)
+
     expires_at = (body or {}).get("expires_at") or None
     note = str((body or {}).get("note") or "").strip() or None
     granted_by = viewer.get("email") or "console@morpheuswire.local"
@@ -178195,6 +178758,14 @@ async def update_member(team_id: str, grant_id: str, request: Request) -> JSONRe
     except Exception:
         body = {}
 
+    existing_rows = await _pgrest_service_get(
+        "access_grants",
+        params={"id": f"eq.{grant_id}", "select": "id,role", "limit": "1"},
+    )
+    if not existing_rows:
+        raise HTTPException(status_code=404, detail="grant_not_found")
+    existing_role = str(existing_rows[0].get("role") or "")
+
     patch: dict[str, Any] = {}
     if "role" in (body or {}):
         role = str(body["role"]).strip().lower()
@@ -178216,6 +178787,13 @@ async def update_member(team_id: str, grant_id: str, request: Request) -> JSONRe
     if not patch:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
 
+    _assert_member_grant_write_allowed(
+        viewer,
+        role=str(patch.get("role")) if "role" in patch else None,
+        permissions=patch.get("permissions") if "permissions" in patch else None,
+        existing_role=existing_role,
+    )
+
     rows = await _pgrest_write(
         "PATCH",
         "access_grants",
@@ -178233,6 +178811,17 @@ async def revoke_member(team_id: str, grant_id: str, request: Request) -> JSONRe
     """Soft-revoke an access_grant by setting revoked_at."""
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
+
+    existing_rows = await _pgrest_service_get(
+        "access_grants",
+        params={"id": f"eq.{grant_id}", "select": "id,role", "limit": "1"},
+    )
+    if not existing_rows:
+        raise HTTPException(status_code=404, detail="grant_not_found")
+    _assert_member_grant_write_allowed(
+        viewer,
+        existing_role=str(existing_rows[0].get("role") or ""),
+    )
 
     rows = await _pgrest_write(
         "PATCH",
@@ -178285,8 +178874,8 @@ async def list_all_platform_projects(
     Operator-view counterpart to /admin/projects (which only lists the
     curated marketing directory). Reads from user_projects which carries
     the per-user pipeline rows with owner_email + progress + status. The
-    Projects tab in Team Console renders this so super_admin / admin /
-    promoter can see who built what across morpheuswire.io, including
+    Projects tab in Team Console renders this so super_admin / admin can
+    see who built what across morpheuswire.io, including
     in-flight runs, drafts, and finished exports.
     """
     viewer = await _require_admin_viewer(request)
@@ -178589,8 +179178,13 @@ async def list_trials(
 
 @router.post("/{team_id}/trials")
 async def grant_trial(team_id: str, request: Request) -> JSONResponse:
-    """Grant time-boxed trial access to an email."""
-    viewer = await _require_admin_viewer(request)
+    """Grant time-boxed trial access to an email.
+
+    Promoters can create trial grants, but they cannot list or revoke the
+    wider trial table. Admins and super admins can do both through the
+    separate admin-gated endpoints.
+    """
+    viewer = await _require_trial_invite_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
@@ -178635,7 +179229,44 @@ async def grant_trial(team_id: str, request: Request) -> JSONResponse:
     if not rows:
         raise HTTPException(status_code=500, detail="trial_grant_failed")
     result = rows[0] if isinstance(rows, list) else rows
-    return JSONResponse({"trial": result}, status_code=201)
+    token = _new_trial_invite_token()
+    invite_payload = {
+        "access_grant_id": result.get("id"),
+        "email": email,
+        "token_hash": _hash_trial_invite_token(token),
+        "created_by_email": granted_by,
+        "expires_at": expires_at,
+    }
+    invite_rows = await _pgrest_write(
+        "POST",
+        "trial_invite_tokens",
+        body=invite_payload,
+        prefer="return=representation",
+    )
+    if not invite_rows:
+        raise HTTPException(status_code=500, detail="trial_invite_token_failed")
+    invite = invite_rows[0] if isinstance(invite_rows, list) else invite_rows
+    logger.info(
+        "team_console_trial_granted email=%s granted_by=%s role=%s expires_at=%s invite_id=%s",
+        email,
+        granted_by,
+        viewer.get("role"),
+        expires_at,
+        invite.get("id"),
+    )
+    return JSONResponse(
+        {
+            "trial": result,
+            "invite": {
+                "id": invite.get("id"),
+                "token": token,
+                "url": _trial_invite_url(request, email=email, token=token),
+                "expires_at": invite.get("expires_at") or expires_at,
+                "redeemed_at": invite.get("redeemed_at"),
+            },
+        },
+        status_code=201,
+    )
 
 
 @router.delete("/{team_id}/trials/{grant_id}")
@@ -178667,7 +179298,7 @@ async def team_infra_costs(
     days: int = Query(30, ge=1, le=365),
 ) -> JSONResponse:
     """Daily infra cost breakdown for the last N days."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     cutoff = (date.today() - timedelta(days=days)).isoformat()
@@ -178694,7 +179325,7 @@ async def team_infra_costs_mtd(
     request: Request,
 ) -> JSONResponse:
     """Month-to-date infra cost summary for a team."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
@@ -178727,7 +179358,7 @@ async def team_infra_sessions(
     service_kind: str | None = Query(None),
 ) -> JSONResponse:
     """Recent infra cost sessions (detail rows)."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     params: dict[str, Any] = {
@@ -178753,7 +179384,7 @@ async def team_infra_pricing(
     request: Request,
 ) -> JSONResponse:
     """Current infra pricing rate card."""
-    viewer = await _fetch_viewer(request)
+    viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
@@ -185482,6 +186113,106 @@ def test_terminal_job_update_writes_explicit_cancel_state():
     assert captured[0]["cancel_requested"] is True
 ```
 
+## `tests/test_worker_claim_hardening.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+
+import workers.supabase_pipeline_worker as worker
+
+
+def _clear_claim_env(monkeypatch) -> None:
+    for name in worker._HOSTED_WORKER_ENV_MARKERS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("SCREENWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+
+
+def test_non_hosted_worker_claims_blocked_without_explicit_override(monkeypatch) -> None:
+    _clear_claim_env(monkeypatch)
+
+    assert worker._queue_claim_block_reason() == "non_hosted_runtime_requires_explicit_queue_claims"
+    assert worker._local_queue_claims_blocked()
+
+
+def test_hosted_worker_claims_allowed_without_local_override(monkeypatch) -> None:
+    _clear_claim_env(monkeypatch)
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deployment_1")
+
+    assert worker._queue_claim_block_reason() is None
+    assert not worker._local_queue_claims_blocked()
+
+
+def test_explicit_queue_claim_override_allows_non_hosted_worker(monkeypatch) -> None:
+    _clear_claim_env(monkeypatch)
+    monkeypatch.setenv("SCREENWIRE_ALLOW_QUEUE_CLAIMS", "1")
+
+    assert worker._queue_claim_block_reason() is None
+    assert not worker._local_queue_claims_blocked()
+
+
+def test_local_queue_claim_override_remains_supported(monkeypatch) -> None:
+    _clear_claim_env(monkeypatch)
+    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
+    monkeypatch.setenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
+
+    assert worker._queue_claim_block_reason() is None
+    assert not worker._local_queue_claims_blocked()
+
+
+def test_worker_revision_mismatch_is_detected(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "abc123def456")
+
+    assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "abc123def456"}})
+    assert not worker._job_matches_worker_revision({"payload": {"dispatch_revision": "fed654cba321"}})
+    assert worker._job_matches_worker_revision({"payload": {}})
+    assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "dev"}})
+
+
+def test_repeated_failure_alert_threshold(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "REPEATED_FAILURE_ALERT_MIN_COUNT", 2)
+
+    assert not worker._should_alert_repeated_failure("", 9)
+    assert not worker._should_alert_repeated_failure("sig", 1)
+    assert worker._should_alert_repeated_failure("sig", 2)
+
+
+def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "WORKER_NAME", "worker-old")
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "old123")
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+    persistence = FakePersistence()
+    job = {
+        "project_id": "project_1",
+        "job_key": "frame_generation",
+        "status": "running",
+        "progress": 42,
+        "active_phase": 5,
+        "target_phase": 5,
+        "payload": {"dispatch_revision": "new456", "worker_origin": "deploy-hermetic-v2"},
+        "owner_user_id": "user_1",
+        "owner_email": "tester@example.com",
+    }
+
+    asyncio.run(worker._release_stale_revision_claim(persistence, job))
+
+    assert persistence.updates[0]["status"] == "queued"
+    assert persistence.updates[0]["worker_name"] is None
+    assert persistence.updates[0]["payload"]["stale_worker_revision"] == "old123"
+    assert persistence.updates[0]["payload"]["required_worker_revision"] == "new456"
+```
+
 ## `tests/test_worker_pipeline_command.py`
 
 ```python
@@ -188774,6 +189505,7 @@ export default defineConfig({
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -188951,14 +189683,10 @@ ROLE_PERMISSIONS = {
     "basic": ["view_directory", "view_beta_news"],
     "premium": ["view_directory", "view_beta_news"],
     # Promoter — internal community / outreach staff. Gets Team Console
-    # read access (Usage / Operations / Requests / Trials) plus the
-    # advertising_trials grant that lets them activate trial accounts
-    # for beta cohorts. Does NOT get manage_members or manage_projects
-    # by default — those are admin-only mutations.
+    # entry only for trial invite creation. It must not inherit request,
+    # usage, project, member, or site-metric visibility.
     "promoter": [
-        "view_directory",
         "view_beta_news",
-        "review_requests",
         "advertising_trials",
     ],
     "admin": [
@@ -189265,14 +189993,17 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
     resolved_permissions = permissions if role != "locked" else []
     can_access_directory = "view_directory" in resolved_permissions
     can_access_beta_news = "view_beta_news" in resolved_permissions
-    can_manage_members = role == "super_admin" or any(
-        permission in resolved_permissions
-        for permission in ("manage_members", "advertising_trials", "front_house")
-    )
+    can_manage_members = role == "super_admin" or "manage_members" in resolved_permissions
     can_manage_projects = role == "super_admin" or "manage_projects" in resolved_permissions
     can_review_requests = role == "super_admin" or "review_requests" in resolved_permissions
     can_grant_trial_access = role == "super_admin" or "advertising_trials" in resolved_permissions
     can_whitelist_member_tiers = role == "super_admin" or "front_house" in resolved_permissions
+    can_see_admin_panel = role in {"super_admin", "admin", "promoter"} and (
+        can_manage_members
+        or can_manage_projects
+        or can_review_requests
+        or can_grant_trial_access
+    )
     return {
         "permissions": resolved_permissions,
         "canAccessDirectory": can_access_directory,
@@ -189282,19 +190013,23 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
         "canReviewRequests": can_review_requests,
         "canGrantTrialAccess": can_grant_trial_access,
         "canWhitelistMemberTiers": can_whitelist_member_tiers,
-        "canSeeAdminPanel": can_manage_members or can_manage_projects or can_review_requests,
+        "canSeeAdminPanel": can_see_admin_panel,
         "canEditPermissions": role == "super_admin",
     }
 
 
-def build_locked_viewer(email: str = "", locked_reason: str = "awaiting_whitelist") -> dict[str, Any]:
+def build_locked_viewer(
+    email: str = "",
+    locked_reason: str = "awaiting_whitelist",
+    trial_expired_at: str | None = None,
+) -> dict[str, Any]:
     return {
         "email": email,
         "role": "locked",
         "effectiveRole": "locked",
         "grantExpiresAt": None,
-        "trialExpired": False,
-        "trialExpiredAt": None,
+        "trialExpired": locked_reason == "trial_expired",
+        "trialExpiredAt": trial_expired_at,
         "lockedReason": locked_reason,
         "allowed": False,
         "isAdmin": False,
@@ -189417,6 +190152,31 @@ async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
         },
     )
     return [grant for grant in grants if is_grant_active(grant)]
+
+
+async def fetch_latest_expired_trial_grant(email: str) -> dict[str, Any] | None:
+    normalized = normalize_email(email)
+    if not normalized:
+        return None
+
+    grants = await supabase_rest_select(
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "email": f"eq.{normalized}",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "order": "created_at.desc",
+            "limit": "1",
+        },
+    )
+    if not grants:
+        return None
+    grant = grants[0]
+    expires_at = parse_datetime(grant.get("expires_at"))
+    if expires_at and expires_at <= now_utc():
+        return grant
+    return None
 
 
 class SupabaseAuthTransientError(RuntimeError):
@@ -189596,6 +190356,13 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
         effective_role = bootstrap_role
 
     if effective_role == "locked":
+        expired_trial = await fetch_latest_expired_trial_grant(normalized)
+        if expired_trial:
+            return build_locked_viewer(
+                normalized,
+                locked_reason="trial_expired",
+                trial_expired_at=expired_trial.get("expires_at"),
+            )
         return build_locked_viewer(normalized)
 
     permissions = strongest_grant.get("permissions") if strongest_grant else ROLE_PERMISSIONS.get(effective_role, [])
@@ -191347,6 +192114,11 @@ class BetaAccessRequest(BaseModel):
     source_role: str | None = None  # 'director' | 'producer' | etc.
 
 
+class TrialInviteRedeemRequest(BaseModel):
+    email: str
+    token: str
+
+
 class ContactRequest(BaseModel):
     """Public-form payload — anyone asks a question / wants direct contact.
 
@@ -191403,8 +192175,7 @@ def _normalize_email(raw: str) -> str:
 @app.post("/api/feedback/alpha")
 async def submit_alpha_feedback(payload: AlphaFeedbackEvent, request: Request) -> dict[str, Any]:
     """Any authenticated user can drop an alpha-tester note. Internal
-    staff (super_admin / admin / promoter) can read + triage all of
-    them via the Team Console feedback queue. RLS on alpha_feedback
+    admins can read + triage all of them via the Team Console feedback queue. RLS on alpha_feedback
     enforces both rules at the row level.
     """
     user = await require_authenticated_user(request)
@@ -191453,7 +192224,7 @@ async def list_alpha_feedback(
     if email not in SUPER_ADMIN_EMAILS:
         grants = await fetch_access_grants(email)
         role = (grants[0].get("role") if grants else "locked") or "locked"
-        if role not in {"super_admin", "admin", "promoter"}:
+        if role not in {"super_admin", "admin"}:
             raise HTTPException(status_code=403, detail="staff_only")
     params: dict[str, str] = {
         "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at,updated_at",
@@ -191672,6 +192443,84 @@ async def app_version() -> dict[str, str]:
     }
 
 
+@app.post("/auth/trial-invite/redeem")
+async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
+    normalized = normalize_email(payload.email)
+    token = str(payload.token or "").strip()
+    if not normalized or not token:
+        raise HTTPException(status_code=400, detail="Email and invite token are required.")
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    invites = await supabase_rest_select(
+        "trial_invite_tokens",
+        {
+            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
+            "token_hash": f"eq.{token_hash}",
+            "limit": "1",
+        },
+    )
+    if not invites:
+        gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
+        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
+
+    invite = invites[0]
+    if normalize_email(str(invite.get("email") or "")) != normalized:
+        gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
+        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
+
+    if invite.get("redeemed_at"):
+        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
+
+    invite_expires_at = parse_datetime(invite.get("expires_at"))
+    if invite_expires_at and invite_expires_at <= now_utc():
+        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
+
+    grant_id = str(invite.get("access_grant_id") or "")
+    grants = await supabase_rest_select(
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "id": f"eq.{grant_id}",
+            "email": f"eq.{normalized}",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    if not grants or not is_grant_active(grants[0]):
+        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
+
+    grant = grants[0]
+    redeemed_at = datetime.now(timezone.utc).isoformat()
+    redeemed_rows = await supabase_rest_write(
+        "PATCH",
+        "trial_invite_tokens",
+        body={
+            "redeemed_at": redeemed_at,
+            "redeemed_by_email": normalized,
+        },
+        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
+    )
+    if not redeemed_rows:
+        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
+
+    has_account = await supabase_admin_has_user(normalized)
+    gateway_log(
+        logging.INFO,
+        "trial_invite_redeemed",
+        email=normalized,
+        grant_id=grant.get("id"),
+        invite_id=invite.get("id"),
+    )
+    return {
+        "ok": True,
+        "email": normalized,
+        "role": "trial",
+        "grantExpiresAt": grant.get("expires_at"),
+        "hasAccount": has_account,
+    }
+
+
 @app.get("/auth/lookup")
 async def auth_lookup(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)
@@ -191681,6 +192530,7 @@ async def auth_lookup(email: str) -> dict[str, Any]:
     grants = await fetch_access_grants(normalized)
     strongest_grant = grants[0] if grants else None
     has_grant = bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS)
+    expired_trial = None if has_grant else await fetch_latest_expired_trial_grant(normalized)
     # Run the account check only when the email is actually whitelisted —
     # no reason to spend an admin-API call for unknown emails that will
     # be routed to the invitation page regardless.
@@ -191689,8 +192539,8 @@ async def auth_lookup(email: str) -> dict[str, Any]:
         "email": normalized,
         "hasGrant": has_grant,
         "hasAccount": has_account,
-        "role": strongest_grant.get("role") if strongest_grant else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None),
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
+        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None)),
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
         "recommendedFlow": "credentials" if has_grant else "invite_only",
     }
 
@@ -194003,6 +194853,16 @@ WORKER_ORIGIN = str(
         else "deploy-hermetic-v2"
     )
 )
+WORKER_BUILD_REVISION = (
+    str(
+        os.getenv("SCREENWIRE_BUILD_REVISION")
+        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        or os.getenv("GIT_COMMIT_SHA")
+        or os.getenv("SOURCE_COMMIT")
+        or ""
+    ).strip()[:12]
+    or "dev"
+)
 LOGGER = configure_logging("screenwire-worker")
 
 # Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
@@ -194030,6 +194890,39 @@ def _env_flag(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+_HOSTED_WORKER_ENV_MARKERS = (
+    "RAILWAY_DEPLOYMENT_ID",
+    "RAILWAY_SERVICE_ID",
+    "RAILWAY_SERVICE_NAME",
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_ENVIRONMENT_NAME",
+    "RAILWAY_REPLICA_ID",
+    "K_SERVICE",
+    "FLY_APP_NAME",
+    "RENDER_SERVICE_ID",
+    "AWS_EXECUTION_ENV",
+)
+
+
+def _hosted_worker_runtime_detected() -> bool:
+    return any(str(os.getenv(name) or "").strip() for name in _HOSTED_WORKER_ENV_MARKERS)
+
+
+def _queue_claims_explicitly_allowed() -> bool:
+    return _env_flag("SCREENWIRE_ALLOW_QUEUE_CLAIMS") or _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+
+
+def _queue_claim_block_reason() -> str | None:
+    if _queue_claims_explicitly_allowed():
+        return None
+    if _env_flag("SCREENWIRE_LOCAL_DEV"):
+        return "local_dev_requires_explicit_queue_claims"
+    if not _hosted_worker_runtime_detected():
+        return "non_hosted_runtime_requires_explicit_queue_claims"
+    return None
+
+
 def _local_queue_claims_blocked() -> bool:
     """Protect production queues from accidental local workers.
 
@@ -194037,9 +194930,9 @@ def _local_queue_claims_blocked() -> bool:
     claiming from a shared production queue from a laptop is a destructive
     action: the local worker can pull a live user's job away from Railway.
     Keep health/observability running, but require an explicit opt-in before
-    local-dev claims queue rows.
+    local-dev or non-hosted processes claim queue rows.
     """
-    return _env_flag("SCREENWIRE_LOCAL_DEV") and not _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+    return _queue_claim_block_reason() is not None
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
@@ -194068,6 +194961,33 @@ def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
     if WORKER_ORIGIN in DEPLOY_WORKER_ORIGIN_ALIASES:
         return _job_worker_origin(job) in DEPLOY_WORKER_ORIGIN_ALIASES
     return _job_worker_origin(job) == WORKER_ORIGIN
+
+
+def _normalise_revision(value: Any) -> str:
+    return str(value or "").strip()[:12]
+
+
+def _job_dispatch_revision(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    return _normalise_revision(payload.get("dispatch_revision") or payload.get("dispatchRevision"))
+
+
+def _job_matches_worker_revision(job: dict[str, Any]) -> bool:
+    """Return whether a claimed row targets this worker build revision.
+
+    Fresh web enqueues stamp payload.dispatch_revision from the service build.
+    During rolling deploys or accidental local inline workers, an older
+    process can still poll the same origin lane. If both sides have a concrete
+    build revision, refuse to run mismatched rows and release them for the
+    current worker instead of executing stale code.
+    """
+    dispatch_revision = _job_dispatch_revision(job)
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION)
+    if not dispatch_revision or dispatch_revision == "dev":
+        return True
+    if not worker_revision or worker_revision == "dev":
+        return True
+    return dispatch_revision == worker_revision
 
 
 async def _fresh_worker_names(persistence, *, stale_seconds: float) -> set[str]:
@@ -194933,6 +195853,10 @@ CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
 CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
     os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
 )
+REPEATED_FAILURE_ALERT_MIN_COUNT = max(
+    2,
+    int(os.getenv("SCREENWIRE_WORKER_REPEATED_FAILURE_ALERT_MIN_COUNT") or "2"),
+)
 
 
 def _read_circuit_breaker(job: dict) -> dict[str, Any]:
@@ -194950,6 +195874,10 @@ def _read_circuit_breaker(job: dict) -> dict[str, Any]:
     if not isinstance(breaker, dict):
         return {}
     return breaker
+
+
+def _should_alert_repeated_failure(signature: str, same_count: int) -> bool:
+    return bool(signature) and int(same_count or 0) >= REPEATED_FAILURE_ALERT_MIN_COUNT
 
 
 def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
@@ -195850,6 +196778,70 @@ async def _enforce_reclaim_policy_on_claim(
     mutated = dict(job)
     mutated["payload"] = new_payload
     return mutated
+
+
+async def _release_stale_revision_claim(persistence, job: dict) -> None:
+    """Release a claimed row that was dispatched by a different build.
+
+    The claim RPC has already flipped the row to running by the time the
+    Python worker sees it. Requeue immediately and reset claim accounting so a
+    stale process does not burn attempts or execute outdated pipeline code.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        return
+
+    target_phase = int(job.get("target_phase") or 0)
+    active_phase = int(job.get("active_phase") or target_phase or 0)
+    payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
+    dispatch_revision = _job_dispatch_revision(job)
+    release_payload = dict(payload)
+    release_payload["stale_revision_claim_released_at"] = _utc_iso()
+    release_payload["stale_revision_claim_released_by"] = WORKER_NAME
+    release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    release_payload["required_worker_revision"] = dispatch_revision
+    try:
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="queued",
+            progress=int(job.get("progress") or 0),
+            message="Queued for current worker revision",
+            active_phase=active_phase,
+            target_phase=target_phase,
+            cancel_requested=False,
+            payload=release_payload,
+            worker_name=None,
+            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_stale_revision_release_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+            dispatch_revision=dispatch_revision,
+        )
+        return
+    log_event(
+        LOGGER,
+        logging.ERROR,
+        "worker_stale_revision_claim_released",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+        dispatch_revision=dispatch_revision,
+        message=(
+            "Worker released a claimed job because the row was dispatched "
+            "by a different build revision."
+        ),
+    )
 
 
 async def run_claimed_job(job: dict) -> None:
@@ -196984,6 +197976,16 @@ async def _run_claimed_job_body(
                 )
                 if stderr_summary:
                     failure_message = f"{failure_message}: {stderr_summary}"
+            repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
+            if repeated_failure_alert:
+                failure_payload["repeated_failure_alert"] = {
+                    "same_failure_count": same_count,
+                    "alert_threshold": REPEATED_FAILURE_ALERT_MIN_COUNT,
+                    "max_same_failures": CIRCUIT_BREAKER_MAX_SAME_FAILURES,
+                    "stderr_signature": new_signature,
+                    "failure_cause": failure_cause,
+                    "alerted_at": _utc_iso(),
+                }
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -197020,6 +198022,25 @@ async def _run_claimed_job_body(
                 same_failure_count=same_count,
                 failure_cause=failure_cause,
             )
+            if repeated_failure_alert:
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_repeated_failure_detected",
+                    project_id=project_id,
+                    job_key=job_key,
+                    stderr_signature=new_signature,
+                    same_failure_count=same_count,
+                    alert_threshold=REPEATED_FAILURE_ALERT_MIN_COUNT,
+                    max_same_failures=CIRCUIT_BREAKER_MAX_SAME_FAILURES,
+                    failure_cause=failure_cause,
+                    return_code=effective_returncode,
+                    stderr_summary=(stderr_summary or "")[:500],
+                    message=(
+                        "Repeated worker failure detected before the circuit "
+                        "breaker/dead-letter path stops retries."
+                    ),
+                )
             # Pillar 2.4A — mirror the failure into the structured
             # screenwire_pipeline_events table so the UI's Recent Failures
             # strip and operator SQL can see the row without grepping
@@ -197114,6 +198135,7 @@ async def main() -> None:
         "worker_start",
         worker_name=WORKER_NAME,
         worker_origin=WORKER_ORIGIN,
+        worker_revision=WORKER_BUILD_REVISION,
         projects_root=str(PROJECTS_DIR),
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
         max_concurrent_jobs=MAX_CONCURRENT_JOBS,
@@ -197124,6 +198146,7 @@ async def main() -> None:
         sidecar_url=str(os.getenv("SW_SERVER_URL") or f"http://127.0.0.1:{os.getenv('SW_PORT', '8000')}"),
     )
     local_claims_blocked = _local_queue_claims_blocked()
+    claim_block_reason = _queue_claim_block_reason()
     if local_claims_blocked:
         log_event(
             LOGGER,
@@ -197131,10 +198154,13 @@ async def main() -> None:
             "worker_local_queue_claims_blocked",
             worker_name=WORKER_NAME,
             worker_origin=WORKER_ORIGIN,
+            worker_revision=WORKER_BUILD_REVISION,
+            block_reason=claim_block_reason or "unknown",
             message=(
-                "Local-dev worker health is running, but queue claims are disabled. "
-                "Set SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 to consume jobs from "
-                "the configured Supabase queue."
+                "Worker health is running, but queue claims are disabled for this "
+                "local or non-hosted process. Set SCREENWIRE_ALLOW_QUEUE_CLAIMS=1 "
+                "or SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 only when intentionally "
+                "consuming jobs from the configured Supabase queue."
             ),
         )
 
@@ -197366,6 +198392,11 @@ async def main() -> None:
                 slot_sem.release()
                 raise
             if not job:
+                slot_sem.release()
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            if not _job_matches_worker_revision(job):
+                await _release_stale_revision_claim(persistence, job)
                 slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue

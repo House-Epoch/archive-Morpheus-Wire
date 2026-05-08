@@ -23,6 +23,8 @@ queue jobs unless explicitly enabled. Set
 `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` only when intentionally testing live
 deploy-parity claims; those claims are stamped with
 `SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev`.
+Direct non-hosted worker starts are passive unless
+`SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` is set.
 Authenticated project routes must treat Supabase ownership/project rows as the
 source of truth; local project directories are cache only after cloud
 authorization succeeds. The old flat `PROJECTS_ROOT/{project_id}` layout is
