@@ -203,7 +203,16 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid rgba(15,23,42,0.08)', paddingBottom: 4 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 4,
+          marginBottom: 16,
+          borderBottom: '1px solid rgba(15,23,42,0.08)',
+          paddingBottom: 4,
+        }}
+      >
         {TABS.map((tab) => (
           <button
             key={tab.id}
