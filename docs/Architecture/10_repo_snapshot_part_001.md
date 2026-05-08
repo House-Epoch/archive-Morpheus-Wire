@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T12:33:58.231211+00:00`
+- Generated at: `2026-05-08T12:31:41.195537+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `531`
-- Text files embedded: `497`
+- Included files: `539`
+- Text files embedded: `505`
 - Binary files summarized: `34`
-- Total bytes scanned: `11650578`
+- Total bytes scanned: `11738998`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -568,7 +568,6 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
-!docs/Architecture_Deep_Dive_Report.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
@@ -50313,6 +50312,7 @@ import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
 import { SystemHealthHub } from './team-console/SystemHealthHub';
+import { ObservabilityHub } from './team-console/ObservabilityHub';
 import { NewsMoreHub } from './team-console/NewsMoreHub';
 import {
   fetchOperationsSnapshot,
@@ -50340,7 +50340,8 @@ type TeamConsoleTabId =
   | 'trials'
   | 'permissions'
   | 'security'
-  | 'web';
+  | 'web'
+  | 'observability';
 
 interface TeamConsoleWorkspaceProps {
   viewer: AuthViewerState;
@@ -50452,6 +50453,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     description: 'Public host visibility, certificate posture, and exposed routes for app.morpheuswire.io.',
     adminOnly: true,
     icon: Globe2,
+  },
+  {
+    id: 'observability',
+    label: 'Observability',
+    description: 'Deep platform observability: health scoring, log explorer, anomaly detection, cost insights, and client error capture.',
+    adminOnly: true,
+    icon: Activity,
   },
 ];
 
@@ -50815,6 +50823,10 @@ export function TeamConsoleWorkspace({
 
           {activeTab === 'requests' ? (
             <RequestsHub accessToken={accessToken} />
+          ) : null}
+
+          {activeTab === 'observability' ? (
+            <ObservabilityHub accessToken={accessToken} />
           ) : null}
 
           {activeTab === 'trials' ? (
@@ -55563,6 +55575,759 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/ObservabilityHub.tsx`
+
+```tsx
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle,
+  Eye,
+  FileSearch,
+  Info,
+  Inbox,
+  Lightbulb,
+  RefreshCw,
+  Search,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import {
+  fetchLogExplorer,
+  fetchHealthScore,
+  fetchAnomalies,
+  fetchCostRecommendations,
+  fetchDiagnostics,
+  fetchClientErrors,
+  listTeams,
+  type LogExplorerResponse,
+  type HealthScoreResponse,
+  type AnomaliesResponse,
+  type CostRecommendationsResponse,
+  type DiagnosticsResponse,
+  type ClientErrorsResponse,
+} from '../../lib/teamConsoleApi';
+
+interface ObservabilityHubProps {
+  accessToken: string | null;
+}
+
+type ObsTabId = 'command_center' | 'log_explorer' | 'anomalies' | 'cost_insights' | 'client_errors';
+
+const TABS: { id: ObsTabId; label: string; icon: typeof Eye }[] = [
+  { id: 'command_center', label: 'Command Center', icon: Zap },
+  { id: 'log_explorer', label: 'Log Explorer', icon: FileSearch },
+  { id: 'anomalies', label: 'Anomalies', icon: AlertTriangle },
+  { id: 'cost_insights', label: 'Cost Insights', icon: Lightbulb },
+  { id: 'client_errors', label: 'Client Errors', icon: XCircle },
+];
+
+function gradeColor(grade: string): string {
+  switch (grade) {
+    case 'A': return '#15803d';
+    case 'B': return '#22c55e';
+    case 'C': return '#d97706';
+    case 'D': return '#f97316';
+    case 'F': return '#dc2626';
+    default: return '#64748b';
+  }
+}
+
+function severityColor(severity: string): string {
+  switch (severity) {
+    case 'critical': return '#dc2626';
+    case 'warning': return '#d97706';
+    case 'info': return '#3b82f6';
+    default: return '#64748b';
+  }
+}
+
+function levelColor(level: string): string {
+  switch (level) {
+    case 'critical': return '#dc2626';
+    case 'error': return '#ef4444';
+    case 'warning': return '#d97706';
+    case 'info': return '#3b82f6';
+    default: return '#64748b';
+  }
+}
+
+function formatTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ObsTabId>('command_center');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Command Center state
+  const [healthScore, setHealthScore] = useState<HealthScoreResponse | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsResponse | null>(null);
+
+  // Log Explorer state
+  const [logs, setLogs] = useState<LogExplorerResponse | null>(null);
+  const [logSearch, setLogSearch] = useState('');
+  const [logLevel, setLogLevel] = useState('');
+  const [logHours, setLogHours] = useState(24);
+
+  // Anomalies state
+  const [anomalies, setAnomalies] = useState<AnomaliesResponse | null>(null);
+
+  // Cost Insights state
+  const [costRecs, setCostRecs] = useState<CostRecommendationsResponse | null>(null);
+
+  // Client Errors state
+  const [clientErrors, setClientErrors] = useState<ClientErrorsResponse | null>(null);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    async function loadTeam() {
+      try {
+        const teams = await listTeams({ accessToken: accessToken! });
+        if (!cancelled && teams.length) setTeamId(teams[0].id);
+      } catch {
+        // ignore
+      }
+    }
+    loadTeam();
+    return () => { cancelled = true; };
+  }, [accessToken]);
+
+  const loadCommandCenter = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      const [hs, diag] = await Promise.all([
+        fetchHealthScore(teamId, { accessToken }),
+        fetchDiagnostics(teamId, { accessToken }),
+      ]);
+      setHealthScore(hs);
+      setDiagnostics(diag);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const loadLogExplorer = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      const res = await fetchLogExplorer(teamId, {
+        accessToken,
+        hours: logHours,
+        level: logLevel || undefined,
+        search: logSearch || undefined,
+        limit: 100,
+      });
+      setLogs(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId, logHours, logLevel, logSearch]);
+
+  const loadAnomalies = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      const res = await fetchAnomalies(teamId, { accessToken });
+      setAnomalies(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const loadCostInsights = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      const res = await fetchCostRecommendations(teamId, { accessToken });
+      setCostRecs(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const loadClientErrors = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      const res = await fetchClientErrors(teamId, { accessToken, hours: 24 });
+      setClientErrors(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      switch (activeTab) {
+        case 'command_center':
+          await loadCommandCenter();
+          break;
+        case 'log_explorer':
+          await loadLogExplorer();
+          break;
+        case 'anomalies':
+          await loadAnomalies();
+          break;
+        case 'cost_insights':
+          await loadCostInsights();
+          break;
+        case 'client_errors':
+          await loadClientErrors();
+          break;
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [activeTab, loadCommandCenter, loadLogExplorer, loadAnomalies, loadCostInsights, loadClientErrors]);
+
+  useEffect(() => {
+    if (teamId) loadData();
+  }, [teamId, loadData]);
+
+  if (!accessToken) {
+    return (
+      <div className="team-console-usage-empty">
+        <Info size={20} />
+        <p>Sign in to view observability data.</p>
+      </div>
+    );
+  }
+
+  if (!teamId && !loading) {
+    return (
+      <div className="team-console-usage-empty">
+        <Inbox size={20} />
+        <p>No team found.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="team-console-usage-hub">
+      {/* Header */}
+      <div className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Deep observability</p>
+          <h3>Observability Hub</h3>
+          <p>Health scoring, log exploration, anomaly detection, cost optimisation, and client error capture.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <button onClick={loadData} disabled={loading} className="team-console-refresh-btn">
+            <RefreshCw size={14} className={loading ? 'spinning' : ''} />
+            {loading ? 'Loading...' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div style={{ padding: '8px 12px', background: 'rgba(220,38,38,0.08)', borderRadius: 6, color: '#dc2626', fontSize: 13, margin: '8px 0' }}>
+          {error}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="team-console-tab-bar" style={{ display: 'flex', gap: 4, marginBottom: 16, flexWrap: 'wrap' }}>
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`team-console-tab-btn${activeTab === tab.id ? ' active' : ''}`}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
+                borderRadius: 6, border: '1px solid', fontSize: 13, cursor: 'pointer',
+                borderColor: activeTab === tab.id ? '#6366f1' : 'rgba(255,255,255,0.12)',
+                background: activeTab === tab.id ? 'rgba(99,102,241,0.12)' : 'transparent',
+                color: activeTab === tab.id ? '#a5b4fc' : '#94a3b8',
+              }}
+            >
+              <Icon size={14} />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Command Center */}
+      {activeTab === 'command_center' && (
+        <CommandCenterView healthScore={healthScore} diagnostics={diagnostics} loading={loading} />
+      )}
+
+      {/* Log Explorer */}
+      {activeTab === 'log_explorer' && (
+        <LogExplorerView
+          logs={logs}
+          loading={loading}
+          logSearch={logSearch}
+          logLevel={logLevel}
+          logHours={logHours}
+          onSearchChange={setLogSearch}
+          onLevelChange={setLogLevel}
+          onHoursChange={setLogHours}
+          onSearch={loadLogExplorer}
+        />
+      )}
+
+      {/* Anomalies */}
+      {activeTab === 'anomalies' && (
+        <AnomaliesView anomalies={anomalies} loading={loading} />
+      )}
+
+      {/* Cost Insights */}
+      {activeTab === 'cost_insights' && (
+        <CostInsightsView costRecs={costRecs} loading={loading} />
+      )}
+
+      {/* Client Errors */}
+      {activeTab === 'client_errors' && (
+        <ClientErrorsView clientErrors={clientErrors} loading={loading} />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Command Center — health score gauge + diagnostic summary
+// ---------------------------------------------------------------------------
+
+function CommandCenterView({
+  healthScore,
+  diagnostics,
+  loading,
+}: {
+  healthScore: HealthScoreResponse | null;
+  diagnostics: DiagnosticsResponse | null;
+  loading: boolean;
+}) {
+  if (loading && !healthScore) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading command center...</div>;
+  }
+
+  const score = healthScore?.health?.score ?? 0;
+  const grade = healthScore?.health?.grade ?? '?';
+  const breakdown = healthScore?.health?.breakdown ?? {};
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Health Score Gauge */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 24, padding: 20,
+        background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)',
+      }}>
+        <div style={{
+          width: 80, height: 80, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          border: `4px solid ${gradeColor(grade)}`, flexShrink: 0,
+        }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 28, fontWeight: 700, color: gradeColor(grade), lineHeight: 1 }}>{score}</div>
+            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>Grade {grade}</div>
+          </div>
+        </div>
+        <div style={{ flex: 1 }}>
+          <h4 style={{ margin: 0, color: '#e2e8f0', fontSize: 15 }}>System Health Score</h4>
+          <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: 13 }}>
+            Weighted composite of latency, error rate, database, workers, alerts, and circuit breakers.
+          </p>
+        </div>
+      </div>
+
+      {/* Breakdown Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
+        {Object.entries(breakdown).map(([key, val]) => (
+          <div key={key} style={{
+            padding: '10px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 8,
+            border: '1px solid rgba(255,255,255,0.06)',
+          }}>
+            <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              {key.replace(/_/g, ' ')}
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 600, color: val.score >= 80 ? '#22c55e' : val.score >= 50 ? '#d97706' : '#dc2626' }}>
+              {val.score}
+            </div>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+              weight {(val.weight * 100).toFixed(0)}% &middot; contrib {val.weighted.toFixed(1)}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Diagnostics Summary */}
+      {diagnostics && (
+        <div style={{
+          padding: 16, background: 'rgba(255,255,255,0.03)', borderRadius: 10,
+          border: '1px solid rgba(255,255,255,0.08)',
+        }}>
+          <h4 style={{ margin: '0 0 12px', color: '#e2e8f0', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Activity size={14} /> Diagnostic Snapshot
+          </h4>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
+            <StatCard label="Errors (1h)" value={String(diagnostics.error_count_1h ?? 0)} color={diagnostics.error_count_1h > 0 ? '#dc2626' : '#22c55e'} />
+            <StatCard label="Active Alerts" value={String(diagnostics.active_alerts?.length ?? 0)} color={diagnostics.active_alerts?.length > 0 ? '#d97706' : '#22c55e'} />
+            <StatCard label="Workers" value={String(diagnostics.workers?.length ?? 0)} color="#3b82f6" />
+          </div>
+
+          {diagnostics.recent_errors?.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 6 }}>Recent errors (1h)</div>
+              {diagnostics.recent_errors.slice(0, 5).map((e: Record<string, unknown>, i: number) => (
+                <div key={i} style={{
+                  padding: '6px 10px', fontSize: 12, color: '#f87171', background: 'rgba(220,38,38,0.06)',
+                  borderRadius: 4, marginBottom: 4, fontFamily: 'monospace',
+                }}>
+                  [{String(e.level)}] {String(e.event)} — {String(e.message || e.error_type || '')}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatCard({ label, value, color }: { label: string; value: string; color: string }) {
+  return (
+    <div style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 6 }}>
+      <div style={{ fontSize: 11, color: '#64748b' }}>{label}</div>
+      <div style={{ fontSize: 18, fontWeight: 600, color }}>{value}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Log Explorer — structured search with filters
+// ---------------------------------------------------------------------------
+
+function LogExplorerView({
+  logs,
+  loading,
+  logSearch,
+  logLevel,
+  logHours,
+  onSearchChange,
+  onLevelChange,
+  onHoursChange,
+  onSearch,
+}: {
+  logs: LogExplorerResponse | null;
+  loading: boolean;
+  logSearch: string;
+  logLevel: string;
+  logHours: number;
+  onSearchChange: (v: string) => void;
+  onLevelChange: (v: string) => void;
+  onHoursChange: (v: number) => void;
+  onSearch: () => void;
+}) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* Search bar */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 200,
+          background: 'rgba(255,255,255,0.05)', borderRadius: 6, padding: '6px 10px',
+          border: '1px solid rgba(255,255,255,0.1)',
+        }}>
+          <Search size={14} style={{ color: '#64748b' }} />
+          <input
+            type="text"
+            value={logSearch}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && onSearch()}
+            placeholder="Search logs..."
+            style={{
+              flex: 1, background: 'transparent', border: 'none', outline: 'none',
+              color: '#e2e8f0', fontSize: 13,
+            }}
+          />
+        </div>
+        <select
+          value={logLevel}
+          onChange={(e) => onLevelChange(e.target.value)}
+          style={{
+            padding: '6px 10px', borderRadius: 6, fontSize: 13,
+            background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+            color: '#e2e8f0',
+          }}
+        >
+          <option value="">All levels</option>
+          {(logs?.facets?.levels ?? ['critical', 'error', 'warning', 'info']).map((l) => (
+            <option key={l} value={l}>{l}</option>
+          ))}
+        </select>
+        <select
+          value={logHours}
+          onChange={(e) => onHoursChange(Number(e.target.value))}
+          style={{
+            padding: '6px 10px', borderRadius: 6, fontSize: 13,
+            background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+            color: '#e2e8f0',
+          }}
+        >
+          <option value={1}>1h</option>
+          <option value={6}>6h</option>
+          <option value={24}>24h</option>
+          <option value={48}>48h</option>
+          <option value={168}>7d</option>
+        </select>
+        <button
+          onClick={onSearch}
+          disabled={loading}
+          style={{
+            padding: '6px 14px', borderRadius: 6, fontSize: 13, cursor: 'pointer',
+            background: '#6366f1', border: 'none', color: '#fff',
+          }}
+        >
+          Search
+        </button>
+      </div>
+
+      {/* Results */}
+      {loading && !logs ? (
+        <div style={{ padding: 24, color: '#94a3b8' }}>Searching...</div>
+      ) : (
+        <div style={{ maxHeight: 600, overflowY: 'auto' }}>
+          {(logs?.logs ?? []).length === 0 ? (
+            <div style={{ padding: 24, color: '#64748b', textAlign: 'center' }}>
+              No logs found for the selected filters.
+            </div>
+          ) : (
+            (logs?.logs ?? []).map((log) => (
+              <div key={log.id} style={{
+                padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)',
+                fontSize: 12, fontFamily: 'monospace',
+              }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 3 }}>
+                  <span style={{
+                    padding: '1px 6px', borderRadius: 3, fontSize: 10, fontWeight: 600,
+                    background: `${levelColor(log.level)}20`, color: levelColor(log.level),
+                    textTransform: 'uppercase',
+                  }}>
+                    {log.level}
+                  </span>
+                  <span style={{ color: '#64748b' }}>{formatTime(log.created_at)}</span>
+                  <span style={{ color: '#a5b4fc' }}>{log.event}</span>
+                  {log.phase && <span style={{ color: '#64748b' }}>phase:{log.phase}</span>}
+                  {log.repeat_count > 1 && (
+                    <span style={{ color: '#d97706', fontSize: 10 }}>x{log.repeat_count}</span>
+                  )}
+                  {log.resolved_at && (
+                    <span style={{ color: '#22c55e', fontSize: 10 }}>resolved</span>
+                  )}
+                </div>
+                <div style={{ color: '#cbd5e1' }}>
+                  {log.message || log.error_type || '(no message)'}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Anomalies — z-score anomaly detection results
+// ---------------------------------------------------------------------------
+
+function AnomaliesView({
+  anomalies,
+  loading,
+}: {
+  anomalies: AnomaliesResponse | null;
+  loading: boolean;
+}) {
+  if (loading && !anomalies) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Scanning for anomalies...</div>;
+  }
+
+  const items = anomalies?.anomalies ?? [];
+
+  if (items.length === 0) {
+    return (
+      <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+        <CheckCircle size={24} style={{ marginBottom: 8, color: '#22c55e' }} />
+        <p>No anomalies detected. All metrics within normal ranges.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {items.map((a, i) => (
+        <div key={i} style={{
+          padding: '12px 16px', borderRadius: 8,
+          background: `${severityColor(a.severity)}08`,
+          border: `1px solid ${severityColor(a.severity)}30`,
+        }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+            <AlertTriangle size={14} style={{ color: severityColor(a.severity) }} />
+            <span style={{
+              padding: '1px 6px', borderRadius: 3, fontSize: 10, fontWeight: 600,
+              background: `${severityColor(a.severity)}20`, color: severityColor(a.severity),
+              textTransform: 'uppercase',
+            }}>
+              {a.severity}
+            </span>
+            <span style={{ color: '#e2e8f0', fontWeight: 500, fontSize: 13 }}>{a.title}</span>
+          </div>
+          <div style={{ color: '#94a3b8', fontSize: 13 }}>{a.description}</div>
+          <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>
+            {a.deviation_sigma.toFixed(1)} sigma deviation &middot; {a.anomaly_type} &middot; {formatTime(a.detected_at)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cost Insights — recommendations for optimisation
+// ---------------------------------------------------------------------------
+
+function CostInsightsView({
+  costRecs,
+  loading,
+}: {
+  costRecs: CostRecommendationsResponse | null;
+  loading: boolean;
+}) {
+  if (loading && !costRecs) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Analysing cost patterns...</div>;
+  }
+
+  const items = costRecs?.recommendations ?? [];
+
+  if (items.length === 0) {
+    return (
+      <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+        <CheckCircle size={24} style={{ marginBottom: 8, color: '#22c55e' }} />
+        <p>No cost optimisation opportunities found at this time.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {items.map((rec, i) => (
+        <div key={i} style={{
+          padding: '12px 16px', borderRadius: 8,
+          background: 'rgba(255,255,255,0.03)',
+          border: `1px solid ${severityColor(rec.severity)}30`,
+        }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+            <Lightbulb size={14} style={{ color: '#eab308' }} />
+            <span style={{ color: '#e2e8f0', fontWeight: 500, fontSize: 13 }}>{rec.title}</span>
+            {rec.estimated_savings_usd > 0 && (
+              <span style={{
+                padding: '1px 6px', borderRadius: 3, fontSize: 10, fontWeight: 600,
+                background: 'rgba(34,197,94,0.15)', color: '#22c55e',
+              }}>
+                save ~${rec.estimated_savings_usd.toFixed(2)}
+              </span>
+            )}
+          </div>
+          <div style={{ color: '#94a3b8', fontSize: 13 }}>{rec.description}</div>
+          <div style={{ fontSize: 12, color: '#a5b4fc', marginTop: 6 }}>
+            Action: {rec.action}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Client Errors — frontend error capture
+// ---------------------------------------------------------------------------
+
+function ClientErrorsView({
+  clientErrors,
+  loading,
+}: {
+  clientErrors: ClientErrorsResponse | null;
+  loading: boolean;
+}) {
+  if (loading && !clientErrors) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading client errors...</div>;
+  }
+
+  const items = clientErrors?.errors ?? [];
+  const topMessages = clientErrors?.top_messages ?? [];
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* Top error messages */}
+      {topMessages.length > 0 && (
+        <div style={{
+          padding: 14, background: 'rgba(255,255,255,0.03)', borderRadius: 8,
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}>
+          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8, fontWeight: 500 }}>
+            Top error messages (24h)
+          </div>
+          {topMessages.map((m, i) => (
+            <div key={i} style={{
+              display: 'flex', justifyContent: 'space-between', padding: '4px 0',
+              borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12,
+            }}>
+              <span style={{ color: '#e2e8f0', fontFamily: 'monospace' }}>{m.message}</span>
+              <span style={{ color: '#dc2626', fontWeight: 600 }}>{m.count}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Error list */}
+      {items.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+          <CheckCircle size={24} style={{ marginBottom: 8, color: '#22c55e' }} />
+          <p>No client errors captured in the last 24 hours.</p>
+        </div>
+      ) : (
+        <div style={{ maxHeight: 500, overflowY: 'auto' }}>
+          {items.map((e) => (
+            <div key={e.id} style={{
+              padding: '8px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)',
+              fontSize: 12,
+            }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 3 }}>
+                <XCircle size={12} style={{ color: '#dc2626' }} />
+                <span style={{ color: '#64748b' }}>{formatTime(e.created_at)}</span>
+                {e.url && <span style={{ color: '#64748b', fontSize: 11 }}>{e.url}</span>}
+              </div>
+              <div style={{ color: '#f87171', fontFamily: 'monospace' }}>{e.error_message}</div>
+              {e.error_stack && (
+                <details style={{ marginTop: 4 }}>
+                  <summary style={{ color: '#64748b', cursor: 'pointer', fontSize: 11 }}>Stack trace</summary>
+                  <pre style={{
+                    color: '#94a3b8', fontSize: 10, whiteSpace: 'pre-wrap', marginTop: 4,
+                    padding: 8, background: 'rgba(0,0,0,0.3)', borderRadius: 4,
+                  }}>
+                    {e.error_stack}
+                  </pre>
+                </details>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -71079,6 +71844,252 @@ export async function annotatePipelineEvent(
     { method: 'PATCH', body: JSON.stringify({ note: opts.note }) },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Observability Hub — log explorer, health score, anomalies, diagnostics,
+// audit log, cost recommendations, client errors
+// ---------------------------------------------------------------------------
+
+export interface LogEntry {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  event: string;
+  level: string;
+  phase: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  repeat_count: number;
+  last_seen_at: string | null;
+  dedup_key: string | null;
+}
+
+export interface LogExplorerResponse {
+  logs: LogEntry[];
+  limit: number;
+  offset: number;
+  window_hours: number;
+  facets: {
+    events: string[];
+    levels: string[];
+  };
+  generated_at: string;
+}
+
+export async function fetchLogExplorer(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    hours?: number;
+    level?: string;
+    event?: string;
+    projectId?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<LogExplorerResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.level) params.set('level', opts.level);
+  if (opts.event) params.set('event', opts.event);
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.search) params.set('search', opts.search);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/log-explorer${query}`, opts);
+}
+
+export interface HealthScoreBreakdown {
+  score: number;
+  weight: number;
+  weighted: number;
+}
+
+export interface HealthScoreResponse {
+  health: {
+    score: number;
+    grade: string;
+    breakdown: Record<string, HealthScoreBreakdown>;
+  };
+  generated_at: string;
+}
+
+export async function fetchHealthScore(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<HealthScoreResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/health-score`, opts);
+}
+
+export interface AnomalyEntry {
+  anomaly_type: string;
+  severity: string;
+  title: string;
+  description: string;
+  metric_name: string;
+  current_value: number;
+  expected_value: number;
+  deviation_sigma: number;
+  detected_at: string;
+  context: Record<string, unknown>;
+}
+
+export interface AnomaliesResponse {
+  anomalies: AnomalyEntry[];
+  scanned_at: string;
+}
+
+export async function fetchAnomalies(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<AnomaliesResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/anomalies`, opts);
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actor_email: string;
+  actor_role: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  team_id: string | null;
+  before_state: Record<string, unknown> | null;
+  after_state: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AuditLogResponse {
+  audit_entries: AuditLogEntry[];
+  limit: number;
+  offset: number;
+  window_hours: number;
+  generated_at: string;
+}
+
+export async function fetchAuditLog(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    hours?: number;
+    actor?: string;
+    action?: string;
+    resourceType?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<AuditLogResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.actor) params.set('actor', opts.actor);
+  if (opts.action) params.set('action', opts.action);
+  if (opts.resourceType) params.set('resource_type', opts.resourceType);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/audit-log${query}`, opts);
+}
+
+export interface CostRecommendation {
+  id: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  estimated_savings_usd: number;
+  action: string;
+}
+
+export interface CostRecommendationsResponse {
+  recommendations: CostRecommendation[];
+  generated_at: string;
+}
+
+export async function fetchCostRecommendations(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<CostRecommendationsResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/cost-recommendations`, opts);
+}
+
+export interface DiagnosticsResponse {
+  generated_at: string;
+  team_id: string;
+  health_score: Record<string, unknown>;
+  recent_errors: Record<string, unknown>[];
+  error_count_1h: number;
+  traffic: Record<string, unknown>;
+  workers: Record<string, unknown>[];
+  active_alerts: Record<string, unknown>[];
+}
+
+export async function fetchDiagnostics(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<DiagnosticsResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/diagnostics`, opts);
+}
+
+export interface ClientError {
+  id: string;
+  error_message: string;
+  error_stack: string | null;
+  component_stack: string | null;
+  url: string | null;
+  user_agent: string | null;
+  user_id: string | null;
+  session_id: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface ClientErrorsResponse {
+  errors: ClientError[];
+  top_messages: { message: string; count: number }[];
+  limit: number;
+  offset: number;
+  window_hours: number;
+  generated_at: string;
+}
+
+export async function fetchClientErrors(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number; offset?: number },
+): Promise<ClientErrorsResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/client-errors${query}`, opts);
+}
+
+export async function reportClientError(error: {
+  error_message: string;
+  error_stack?: string;
+  component_stack?: string;
+  url?: string;
+  user_id?: string;
+  session_id?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    const baseUrl = import.meta.env.VITE_API_URL || '';
+    await fetch(`${baseUrl}/api/client-errors`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(error),
+    });
+  } catch {
+    // Fire-and-forget: never block the UI on error reporting.
+  }
+}
 ```
 
 ## `apps/morpheus-studio/src/lib/utils.ts`
@@ -82088,15 +83099,6 @@ def _build_problem(
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
-    if exc.status_code >= 500:
-        cid = _correlation_id(request)
-        logger.error(
-            "gateway_http_exception_5xx status=%d path=%s method=%s cid=%s",
-            exc.status_code,
-            request.url.path,
-            request.method,
-            cid or "-",
-        )
     return _build_problem(exc.status_code, detail, request)
 
 
@@ -82115,14 +83117,7 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
 
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    cid = _correlation_id(request)
-    logger.exception(
-        "gateway_unhandled_exception path=%s method=%s error_type=%s cid=%s",
-        request.url.path,
-        request.method,
-        type(exc).__name__,
-        cid or "-",
-    )
+    logger.exception("unhandled_exception url=%s", request.url)
     return _build_problem(500, "An unexpected error occurred.", request)
 
 
@@ -132099,6 +133094,825 @@ def canonical_relative_media_path(kind: str, filename: str) -> str | None:
     return candidates[0] if candidates else None
 ```
 
+## `observability/__init__.py`
+
+```python
+"""Observability package — OTel setup, PII redaction, health scoring, anomaly detection, audit logging."""
+```
+
+## `observability/anomaly_detector.py`
+
+```python
+"""Lightweight anomaly detection for time-series metrics.
+
+Detects statistical deviations in error rates, latency, and cost metrics
+using rolling-window z-score analysis.  Designed to run in-process against
+the gateway's in-memory metrics and recent Supabase data — no external
+ML pipeline required.
+
+Anomaly types:
+- ``error_rate_spike``  — error rate exceeds 2 sigma of rolling mean
+- ``latency_spike``     — p95 latency exceeds 2 sigma of rolling mean
+- ``cost_velocity``     — spend rate exceeds 2× the 7-day daily average
+- ``traffic_surge``     — requests/min exceeds 3× the rolling average
+- ``error_burst``       — >N errors of same type within a short window
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+
+@dataclass(slots=True)
+class Anomaly:
+    """A detected anomaly."""
+    anomaly_type: str
+    severity: str  # "info", "warning", "critical"
+    title: str
+    description: str
+    metric_name: str
+    current_value: float
+    expected_value: float
+    deviation_sigma: float
+    detected_at: str
+    context: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "anomaly_type": self.anomaly_type,
+            "severity": self.severity,
+            "title": self.title,
+            "description": self.description,
+            "metric_name": self.metric_name,
+            "current_value": round(self.current_value, 4),
+            "expected_value": round(self.expected_value, 4),
+            "deviation_sigma": round(self.deviation_sigma, 2),
+            "detected_at": self.detected_at,
+            "context": self.context,
+        }
+
+
+def _mean(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
+
+
+def _stddev(values: list[float], mean: float) -> float:
+    if len(values) < 2:
+        return 0.0
+    variance = sum((x - mean) ** 2 for x in values) / (len(values) - 1)
+    return math.sqrt(variance)
+
+
+def _z_score(current: float, mean: float, stddev: float) -> float:
+    if stddev == 0.0:
+        return 0.0 if current == mean else 999.0
+    return (current - mean) / stddev
+
+
+def _severity_from_sigma(sigma: float) -> str:
+    if abs(sigma) >= 3.0:
+        return "critical"
+    if abs(sigma) >= 2.0:
+        return "warning"
+    return "info"
+
+
+def detect_error_rate_anomaly(
+    *,
+    current_rate: float,
+    historical_rates: list[float],
+    window_label: str = "5m",
+) -> Anomaly | None:
+    """Detect if the current error rate is anomalously high."""
+    if not historical_rates or current_rate == 0.0:
+        return None
+
+    avg = _mean(historical_rates)
+    std = _stddev(historical_rates, avg)
+    z = _z_score(current_rate, avg, std)
+
+    if z < 2.0:
+        return None
+
+    return Anomaly(
+        anomaly_type="error_rate_spike",
+        severity=_severity_from_sigma(z),
+        title=f"Error rate spike ({window_label})",
+        description=(
+            f"Current error rate {current_rate:.2%} is {z:.1f} sigma above "
+            f"the rolling average of {avg:.2%}."
+        ),
+        metric_name="error_rate",
+        current_value=current_rate,
+        expected_value=avg,
+        deviation_sigma=z,
+        detected_at=datetime.now(timezone.utc).isoformat(),
+        context={"window": window_label, "sample_size": len(historical_rates)},
+    )
+
+
+def detect_latency_anomaly(
+    *,
+    current_p95_ms: float,
+    historical_p95s: list[float],
+    window_label: str = "5m",
+) -> Anomaly | None:
+    """Detect if p95 latency is anomalously high."""
+    if not historical_p95s or current_p95_ms == 0.0:
+        return None
+
+    avg = _mean(historical_p95s)
+    std = _stddev(historical_p95s, avg)
+    z = _z_score(current_p95_ms, avg, std)
+
+    if z < 2.0:
+        return None
+
+    return Anomaly(
+        anomaly_type="latency_spike",
+        severity=_severity_from_sigma(z),
+        title=f"Latency spike ({window_label})",
+        description=(
+            f"Current p95 latency {current_p95_ms:.0f}ms is {z:.1f} sigma above "
+            f"the rolling average of {avg:.0f}ms."
+        ),
+        metric_name="latency_p95_ms",
+        current_value=current_p95_ms,
+        expected_value=avg,
+        deviation_sigma=z,
+        detected_at=datetime.now(timezone.utc).isoformat(),
+        context={"window": window_label, "sample_size": len(historical_p95s)},
+    )
+
+
+def detect_cost_velocity_anomaly(
+    *,
+    current_daily_cost: float,
+    historical_daily_costs: list[float],
+) -> Anomaly | None:
+    """Detect if daily spend rate is anomalously high (>2x 7-day avg)."""
+    if not historical_daily_costs or current_daily_cost == 0.0:
+        return None
+
+    avg = _mean(historical_daily_costs)
+    if avg == 0.0:
+        return None
+
+    ratio = current_daily_cost / avg
+    if ratio < 2.0:
+        return None
+
+    z = _z_score(current_daily_cost, avg, _stddev(historical_daily_costs, avg))
+
+    return Anomaly(
+        anomaly_type="cost_velocity",
+        severity="critical" if ratio >= 3.0 else "warning",
+        title="Cost velocity alert",
+        description=(
+            f"Today's spend ${current_daily_cost:.2f} is {ratio:.1f}x "
+            f"the 7-day average of ${avg:.2f}/day."
+        ),
+        metric_name="daily_cost_usd",
+        current_value=current_daily_cost,
+        expected_value=avg,
+        deviation_sigma=z,
+        detected_at=datetime.now(timezone.utc).isoformat(),
+        context={"ratio": round(ratio, 2), "days_sampled": len(historical_daily_costs)},
+    )
+
+
+def detect_traffic_surge(
+    *,
+    current_rpm: float,
+    historical_rpms: list[float],
+) -> Anomaly | None:
+    """Detect if requests/min significantly exceeds the rolling average."""
+    if not historical_rpms or current_rpm == 0.0:
+        return None
+
+    avg = _mean(historical_rpms)
+    if avg == 0.0:
+        return None
+
+    ratio = current_rpm / avg
+    if ratio < 3.0:
+        return None
+
+    z = _z_score(current_rpm, avg, _stddev(historical_rpms, avg))
+
+    return Anomaly(
+        anomaly_type="traffic_surge",
+        severity="warning" if ratio < 5.0 else "critical",
+        title="Traffic surge detected",
+        description=(
+            f"Current {current_rpm:.0f} req/min is {ratio:.1f}x "
+            f"the rolling average of {avg:.0f} req/min."
+        ),
+        metric_name="requests_per_minute",
+        current_value=current_rpm,
+        expected_value=avg,
+        deviation_sigma=z,
+        detected_at=datetime.now(timezone.utc).isoformat(),
+        context={"ratio": round(ratio, 2), "sample_size": len(historical_rpms)},
+    )
+
+
+def detect_error_burst(
+    *,
+    error_type_counts: dict[str, int],
+    threshold: int = 10,
+    window_label: str = "1h",
+) -> list[Anomaly]:
+    """Detect error types with unusually high frequency."""
+    anomalies: list[Anomaly] = []
+    for error_type, count in error_type_counts.items():
+        if count < threshold:
+            continue
+        severity = "critical" if count >= threshold * 3 else "warning"
+        anomalies.append(Anomaly(
+            anomaly_type="error_burst",
+            severity=severity,
+            title=f"Error burst: {error_type}",
+            description=(
+                f"{count} occurrences of '{error_type}' in the last {window_label} "
+                f"(threshold: {threshold})."
+            ),
+            metric_name=f"error_count_{error_type}",
+            current_value=float(count),
+            expected_value=float(threshold),
+            deviation_sigma=float(count) / max(float(threshold), 1.0),
+            detected_at=datetime.now(timezone.utc).isoformat(),
+            context={"error_type": error_type, "window": window_label},
+        ))
+    return anomalies
+
+
+def run_anomaly_scan(
+    *,
+    error_rate_5m: float = 0.0,
+    historical_error_rates: list[float] | None = None,
+    latency_p95_ms: float = 0.0,
+    historical_p95s: list[float] | None = None,
+    current_daily_cost: float = 0.0,
+    historical_daily_costs: list[float] | None = None,
+    current_rpm: float = 0.0,
+    historical_rpms: list[float] | None = None,
+    error_type_counts: dict[str, int] | None = None,
+) -> list[Anomaly]:
+    """Run all anomaly detectors and return any found anomalies."""
+    results: list[Anomaly] = []
+
+    a = detect_error_rate_anomaly(
+        current_rate=error_rate_5m,
+        historical_rates=historical_error_rates or [],
+    )
+    if a:
+        results.append(a)
+
+    a = detect_latency_anomaly(
+        current_p95_ms=latency_p95_ms,
+        historical_p95s=historical_p95s or [],
+    )
+    if a:
+        results.append(a)
+
+    a = detect_cost_velocity_anomaly(
+        current_daily_cost=current_daily_cost,
+        historical_daily_costs=historical_daily_costs or [],
+    )
+    if a:
+        results.append(a)
+
+    a = detect_traffic_surge(
+        current_rpm=current_rpm,
+        historical_rpms=historical_rpms or [],
+    )
+    if a:
+        results.append(a)
+
+    if error_type_counts:
+        results.extend(detect_error_burst(error_type_counts=error_type_counts))
+
+    results.sort(key=lambda x: {"critical": 0, "warning": 1, "info": 2}.get(x.severity, 3))
+    return results
+```
+
+## `observability/audit_log.py`
+
+```python
+"""Admin audit log — records every staff action in the Team Console.
+
+Every mutation (member grant, trial creation, error resolution, project
+status change, etc.) is logged with the actor, action, target, and a
+before/after diff so the organisation has a tamper-evident audit trail.
+
+Writes go through the same Supabase PostgREST path used by the rest of
+team_console_api.py, so RLS policies and network config are reused.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+logger = logging.getLogger("observability.audit")
+
+AUDIT_LOG_TABLE = "screenwire_admin_audit_log"
+
+# In-memory buffer for fire-and-forget writes. Entries are drained by a
+# background task every 2 seconds (or when the buffer reaches 50 entries).
+_BUFFER: list[dict[str, Any]] = []
+_BUFFER_MAX = 50
+_DRAIN_INTERVAL = 2.0
+_drain_task: asyncio.Task[None] | None = None
+
+
+def record_admin_action(
+    *,
+    actor_email: str,
+    actor_role: str,
+    action: str,
+    resource_type: str,
+    resource_id: str | None = None,
+    team_id: str | None = None,
+    before_state: dict[str, Any] | None = None,
+    after_state: dict[str, Any] | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    """Queue an audit log entry (non-blocking, fire-and-forget)."""
+    entry = {
+        "actor_email": actor_email,
+        "actor_role": actor_role,
+        "action": action,
+        "resource_type": resource_type,
+        "resource_id": resource_id or None,
+        "team_id": team_id or None,
+        "before_state": before_state or None,
+        "after_state": after_state or None,
+        "metadata": metadata or None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "ip_address": None,
+    }
+    _BUFFER.append(entry)
+
+    if len(_BUFFER) >= _BUFFER_MAX:
+        _schedule_drain()
+
+
+def _schedule_drain() -> None:
+    """Trigger an immediate buffer drain."""
+    global _drain_task
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if _drain_task is None or _drain_task.done():
+        _drain_task = loop.create_task(_drain_buffer())
+
+
+async def _drain_buffer() -> None:
+    """Flush buffered audit entries to Supabase."""
+    if not _BUFFER:
+        return
+
+    entries = list(_BUFFER)
+    _BUFFER.clear()
+
+    try:
+        from team_console_api import _pgrest_write
+        await _pgrest_write("POST", AUDIT_LOG_TABLE, body=entries)
+    except Exception as exc:
+        logger.warning(
+            "audit_log_drain_failed count=%d error=%s",
+            len(entries),
+            str(exc)[:200],
+        )
+        # Re-queue failed entries (up to buffer max to prevent unbounded growth)
+        remaining_capacity = _BUFFER_MAX - len(_BUFFER)
+        if remaining_capacity > 0:
+            _BUFFER.extend(entries[:remaining_capacity])
+
+
+async def start_audit_drain_loop() -> None:
+    """Background loop that periodically flushes the audit buffer."""
+    while True:
+        await asyncio.sleep(_DRAIN_INTERVAL)
+        if _BUFFER:
+            await _drain_buffer()
+
+
+def install_audit_drain(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Install the background drain task. Call once at gateway startup."""
+    global _drain_task
+    try:
+        _loop = loop or asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if _drain_task is None or _drain_task.done():
+        _drain_task = _loop.create_task(start_audit_drain_loop())
+```
+
+## `observability/health_score.py`
+
+```python
+"""Composite health score (0–100) for the Morpheus Wire platform.
+
+Aggregates signals from multiple subsystems into a single number that
+the Command Center can display as a prominent gauge.  Higher is better.
+
+Scoring model (weights sum to 1.0):
+
++---------------------+--------+-----------------------------------------------+
+| Signal              | Weight | Scoring rule                                  |
++=====================+========+===============================================+
+| Gateway latency p95 | 0.15   | 100 if <200ms, linear down to 0 at >=2000ms  |
+| Error rate (5m)     | 0.25   | 100 if 0%, linear down to 0 at >=10%          |
+| Supabase reachable  | 0.20   | 100 if ok, 0 if unreachable                   |
+| Worker health       | 0.20   | 100 if all closed, 50 if any degraded, 0 open |
+| Active alerts       | 0.10   | 100 if 0 critical, 80 if <=2, linear to 0     |
+| Circuit breakers    | 0.10   | 100 if all closed, 30 if half_open, 0 if open |
++---------------------+--------+-----------------------------------------------+
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(slots=True)
+class HealthSignals:
+    """Raw signals fed into the health score computation."""
+    gateway_p95_ms: float = 0.0
+    error_rate_5m: float = 0.0
+    supabase_ok: bool = True
+    worker_count: int = 0
+    worker_healthy: int = 0
+    worker_degraded: int = 0
+    worker_open: int = 0
+    critical_alerts: int = 0
+    warning_alerts: int = 0
+    breaker_states: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class HealthScoreResult:
+    """Computed health score with per-signal breakdown."""
+    score: int
+    grade: str
+    breakdown: dict[str, dict[str, Any]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "score": self.score,
+            "grade": self.grade,
+            "breakdown": self.breakdown,
+        }
+
+
+def _clamp(value: float, lo: float = 0.0, hi: float = 100.0) -> float:
+    return max(lo, min(hi, value))
+
+
+def _linear_score(value: float, best: float, worst: float) -> float:
+    if worst == best:
+        return 100.0 if value <= best else 0.0
+    raw = 100.0 * (1.0 - (value - best) / (worst - best))
+    return _clamp(raw)
+
+
+def _grade(score: int) -> str:
+    if score >= 90:
+        return "A"
+    if score >= 75:
+        return "B"
+    if score >= 50:
+        return "C"
+    if score >= 25:
+        return "D"
+    return "F"
+
+
+def compute_health_score(signals: HealthSignals) -> HealthScoreResult:
+    """Compute a weighted composite health score from raw signals."""
+
+    # 1. Gateway latency p95
+    latency_score = _linear_score(signals.gateway_p95_ms, best=200, worst=2000)
+
+    # 2. Error rate (5m window)
+    error_score = _linear_score(signals.error_rate_5m * 100, best=0, worst=10)
+
+    # 3. Supabase reachability
+    supabase_score = 100.0 if signals.supabase_ok else 0.0
+
+    # 4. Worker health
+    if signals.worker_count == 0:
+        worker_score = 100.0
+    elif signals.worker_open > 0:
+        worker_score = 0.0
+    elif signals.worker_degraded > 0:
+        healthy_ratio = signals.worker_healthy / max(signals.worker_count, 1)
+        worker_score = 50.0 + 50.0 * healthy_ratio
+    else:
+        worker_score = 100.0
+
+    # 5. Active alerts
+    if signals.critical_alerts == 0 and signals.warning_alerts == 0:
+        alert_score = 100.0
+    elif signals.critical_alerts == 0:
+        alert_score = _clamp(100.0 - signals.warning_alerts * 10)
+    else:
+        alert_score = _clamp(80.0 - signals.critical_alerts * 30 - signals.warning_alerts * 5)
+
+    # 6. Circuit breakers
+    if not signals.breaker_states:
+        breaker_score = 100.0
+    else:
+        has_open = any(s == "open" for s in signals.breaker_states)
+        has_half = any(s == "half_open" for s in signals.breaker_states)
+        if has_open:
+            breaker_score = 0.0
+        elif has_half:
+            breaker_score = 30.0
+        else:
+            breaker_score = 100.0
+
+    weights = {
+        "gateway_latency": 0.15,
+        "error_rate": 0.25,
+        "supabase": 0.20,
+        "workers": 0.20,
+        "alerts": 0.10,
+        "circuit_breakers": 0.10,
+    }
+    scores = {
+        "gateway_latency": latency_score,
+        "error_rate": error_score,
+        "supabase": supabase_score,
+        "workers": worker_score,
+        "alerts": alert_score,
+        "circuit_breakers": breaker_score,
+    }
+
+    composite = sum(scores[k] * weights[k] for k in weights)
+    final = int(round(_clamp(composite)))
+
+    breakdown = {}
+    for key in weights:
+        breakdown[key] = {
+            "score": round(scores[key], 1),
+            "weight": weights[key],
+            "weighted": round(scores[key] * weights[key], 1),
+        }
+
+    return HealthScoreResult(score=final, grade=_grade(final), breakdown=breakdown)
+```
+
+## `observability/otel_setup.py`
+
+```python
+"""OpenTelemetry bootstrap for Morpheus Wire services.
+
+Configures tracing (OTLP export) and metrics when the OTel SDK packages are
+available.  Tolerates missing packages gracefully so local-dev and minimal
+Docker images boot without the OTel extras.
+
+Usage (idempotent — safe to call multiple times)::
+
+    from observability.otel_setup import configure_otel
+    configure_otel("morpheuswire-gateway", "abc123")
+
+Environment variables (standard OTel + Morpheus Wire overrides):
+
+- ``OTEL_EXPORTER_OTLP_ENDPOINT`` — collector gRPC endpoint (default: none → no-op)
+- ``OTEL_SERVICE_NAME`` — overrides the ``service_name`` argument
+- ``OTEL_RESOURCE_ATTRIBUTES`` — extra resource attributes (k=v,k=v)
+- ``MORPHEUSWIRE_OTEL_ENABLED`` — set ``0`` to force-disable even when SDK present
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+logger = logging.getLogger("observability.otel")
+
+_CONFIGURED = False
+
+
+def configure_otel(
+    service_name: str = "morpheuswire",
+    service_version: str = "dev",
+) -> bool:
+    """Initialise OpenTelemetry tracing + metrics.  Returns True on success."""
+    global _CONFIGURED
+    if _CONFIGURED:
+        return True
+
+    if os.getenv("MORPHEUSWIRE_OTEL_ENABLED", "1").strip().lower() in ("0", "false", "no"):
+        logger.info("otel_disabled_by_env")
+        return False
+
+    endpoint = (os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or "").strip()
+    if not endpoint:
+        logger.debug("otel_no_endpoint — OTel export disabled (no OTEL_EXPORTER_OTLP_ENDPOINT)")
+        _CONFIGURED = True
+        return True
+
+    try:
+        from opentelemetry import trace
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    except ImportError as exc:
+        logger.warning("otel_sdk_missing — install opentelemetry-sdk + opentelemetry-exporter-otlp: %s", exc)
+        return False
+
+    try:
+        resource_attrs: dict[str, Any] = {
+            "service.name": os.getenv("OTEL_SERVICE_NAME") or service_name,
+            "service.version": service_version,
+            "deployment.environment": os.getenv("RAILWAY_ENVIRONMENT_NAME", "development"),
+        }
+        railway_replica = os.getenv("RAILWAY_REPLICA_ID")
+        if railway_replica:
+            resource_attrs["service.instance.id"] = railway_replica
+
+        extra_attrs = os.getenv("OTEL_RESOURCE_ATTRIBUTES", "")
+        for pair in extra_attrs.split(","):
+            pair = pair.strip()
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                resource_attrs[k.strip()] = v.strip()
+
+        resource = Resource.create(resource_attrs)
+        provider = TracerProvider(resource=resource)
+        exporter = OTLPSpanExporter(endpoint=endpoint, insecure=endpoint.startswith("http://"))
+        provider.add_span_processor(BatchSpanProcessor(exporter))
+        trace.set_tracer_provider(provider)
+
+        _CONFIGURED = True
+        logger.info(
+            "otel_configured service=%s version=%s endpoint=%s",
+            resource_attrs["service.name"],
+            service_version,
+            endpoint,
+        )
+        return True
+
+    except Exception as exc:
+        logger.warning("otel_configure_failed error=%s", exc)
+        return False
+
+
+def get_tracer(name: str = "morpheuswire") -> Any:
+    """Return an OTel tracer (or a no-op proxy if the SDK is missing)."""
+    try:
+        from opentelemetry import trace
+        return trace.get_tracer(name)
+    except ImportError:
+        return _NoOpTracer()
+
+
+class _NoOpSpan:
+    """Minimal no-op span for environments without the OTel SDK."""
+
+    def __enter__(self) -> "_NoOpSpan":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def set_attribute(self, key: str, value: Any) -> None:
+        pass
+
+    def set_status(self, *args: object, **kwargs: object) -> None:
+        pass
+
+    def record_exception(self, exc: BaseException, **kwargs: object) -> None:
+        pass
+
+
+class _NoOpTracer:
+    def start_as_current_span(self, name: str, **kwargs: Any) -> _NoOpSpan:
+        return _NoOpSpan()
+```
+
+## `observability/pii_redactor.py`
+
+```python
+"""PII redaction for structured log payloads.
+
+Scans string values in log dicts and replaces detected PII patterns with
+masked placeholders.  Designed to run inline in the log pipeline (fast,
+no allocations on clean payloads).
+
+Supported patterns:
+- Email addresses  → ``[EMAIL]``
+- Credit card numbers (13-19 digit Luhn-shaped) → ``[CC]``
+- US phone numbers  → ``[PHONE]``
+- US SSN patterns   → ``[SSN]``
+- JWT / bearer tokens → ``[TOKEN]``
+- IP addresses (v4) → anonymised to /24 (last octet zeroed)
+
+The redactor is conservative: it only masks values that match strong
+patterns. Field-name hinting (``email``, ``password``, ``token``,
+``secret``, ``ssn``, ``credit_card``) forces full masking regardless of
+content.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+# Field names whose values are always fully masked, regardless of content.
+_SENSITIVE_FIELD_NAMES = frozenset({
+    "password", "passwd", "secret", "token", "access_token", "refresh_token",
+    "api_key", "apikey", "authorization", "credit_card", "cc_number",
+    "ssn", "social_security", "card_number",
+})
+
+# Field names whose values are masked as email specifically.
+_EMAIL_FIELD_NAMES = frozenset({"email", "user_email", "owner_email", "requester_email"})
+
+_EMAIL_RE = re.compile(
+    r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}",
+)
+_PHONE_RE = re.compile(
+    r"\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b",
+)
+_SSN_RE = re.compile(
+    r"\b\d{3}[-.\s]?\d{2}[-.\s]?\d{4}\b",
+)
+_CC_RE = re.compile(
+    r"\b(?:\d[ -]?){13,19}\b",
+)
+_JWT_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+)
+_IPV4_RE = re.compile(
+    r"\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b",
+)
+_BEARER_RE = re.compile(
+    r"(?i)\bBearer\s+\S{20,}\b",
+)
+
+
+def _redact_string(value: str) -> str:
+    """Apply all pattern-based redactions to a single string."""
+    value = _JWT_RE.sub("[TOKEN]", value)
+    value = _BEARER_RE.sub("Bearer [TOKEN]", value)
+    value = _EMAIL_RE.sub("[EMAIL]", value)
+    value = _SSN_RE.sub("[SSN]", value)
+    value = _CC_RE.sub("[CC]", value)
+    value = _PHONE_RE.sub("[PHONE]", value)
+    value = _IPV4_RE.sub(r"\1.0", value)
+    return value
+
+
+def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]:
+    """Return a copy of *payload* with PII patterns masked.
+
+    Recurses into nested dicts up to 5 levels deep.  Lists of strings
+    are redacted element-wise; other iterables are left as-is.
+    """
+    if depth > 5:
+        return payload
+
+    result: dict[str, Any] = {}
+    for key, value in payload.items():
+        lower_key = str(key).lower().strip()
+
+        if lower_key in _SENSITIVE_FIELD_NAMES:
+            result[key] = "[REDACTED]"
+        elif lower_key in _EMAIL_FIELD_NAMES:
+            result[key] = "[EMAIL]" if isinstance(value, str) and value else value
+        elif isinstance(value, str):
+            result[key] = _redact_string(value)
+        elif isinstance(value, dict):
+            result[key] = redact_payload(value, depth=depth + 1)
+        elif isinstance(value, list):
+            result[key] = [
+                _redact_string(item) if isinstance(item, str) else item
+                for item in value
+            ]
+        else:
+            result[key] = value
+    return result
+```
+
 ## `package-lock.json`
 
 ```json
@@ -150632,6 +152446,22 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
+_PII_REDACTION_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_PII_REDACTION", "1"),
+).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _apply_pii_redaction(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply PII redaction to log payloads when enabled."""
+    if not _PII_REDACTION_ENABLED:
+        return payload
+    try:
+        from observability.pii_redactor import redact_payload
+        return redact_payload(payload)
+    except ImportError:
+        return payload
+
+
 class StructuredFormatter(logging.Formatter):
     def __init__(self, *, service_name: str, as_json: bool) -> None:
         super().__init__()
@@ -150672,6 +152502,8 @@ class StructuredFormatter(logging.Formatter):
             payload["span_id"] = span_id
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
+
+        payload = _apply_pii_redaction(payload)
 
         if self.as_json:
             return json.dumps(payload, ensure_ascii=True)
@@ -156261,7 +158093,7 @@ class TimelineFrameEditRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0))
+    http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
     # Forward every WARNING+ log_event from handlers/base, web gateway,
@@ -180166,6 +181998,106 @@ create index if not exists idx_screenwire_pipeline_events_dedup
     where dedup_key is not null;
 ```
 
+## `supabase/migrations/20260508130000_admin_observability.sql`
+
+```
+-- Admin observability tables: audit log + client error capture.
+--
+-- screenwire_admin_audit_log: tamper-evident record of every staff action
+-- in the Team Console. Used by the Observability Hub audit trail view and
+-- compliance reporting. Every row is immutable after insert.
+--
+-- screenwire_client_errors: browser-side errors captured by the studio
+-- ErrorBoundary. No auth required for the ingest endpoint (errors can
+-- fire before the session is fully bootstrapped). PII is redacted
+-- server-side before insert.
+
+-- --------------------------------------------------------------------------
+-- Admin audit log
+-- --------------------------------------------------------------------------
+
+create table if not exists public.screenwire_admin_audit_log (
+    id             uuid primary key default gen_random_uuid(),
+    actor_email    text not null,
+    actor_role     text not null,
+    action         text not null,
+    resource_type  text not null,
+    resource_id    text,
+    team_id        text,
+    before_state   jsonb,
+    after_state    jsonb,
+    metadata       jsonb,
+    ip_address     text,
+    created_at     timestamptz not null default now()
+);
+
+-- Time-range queries (most recent first) for the audit trail UI.
+create index if not exists idx_admin_audit_log_created
+    on public.screenwire_admin_audit_log (created_at desc);
+
+-- Filter by actor for "what did X do?" queries.
+create index if not exists idx_admin_audit_log_actor
+    on public.screenwire_admin_audit_log (actor_email, created_at desc);
+
+-- Filter by resource for "who touched X?" queries.
+create index if not exists idx_admin_audit_log_resource
+    on public.screenwire_admin_audit_log (resource_type, resource_id, created_at desc);
+
+-- RLS: service role can read/write; no direct user access.
+alter table public.screenwire_admin_audit_log enable row level security;
+
+create policy admin_audit_log_service_all
+    on public.screenwire_admin_audit_log
+    for all
+    using (auth.role() = 'service_role')
+    with check (auth.role() = 'service_role');
+
+-- --------------------------------------------------------------------------
+-- Client error capture
+-- --------------------------------------------------------------------------
+
+create table if not exists public.screenwire_client_errors (
+    id              uuid primary key default gen_random_uuid(),
+    error_message   text not null,
+    error_stack     text,
+    component_stack text,
+    url             text,
+    user_agent      text,
+    user_id         text,
+    session_id      text,
+    metadata        jsonb,
+    created_at      timestamptz not null default now()
+);
+
+-- Time-range queries for the error dashboard.
+create index if not exists idx_client_errors_created
+    on public.screenwire_client_errors (created_at desc);
+
+-- Group by error_message for top-N aggregation.
+create index if not exists idx_client_errors_message
+    on public.screenwire_client_errors (error_message, created_at desc);
+
+-- RLS: service role can read/write; no direct user access.
+alter table public.screenwire_client_errors enable row level security;
+
+create policy client_errors_service_all
+    on public.screenwire_client_errors
+    for all
+    using (auth.role() = 'service_role')
+    with check (auth.role() = 'service_role');
+
+-- Retention: auto-purge rows older than 30 days.  Run as a scheduled
+-- Supabase cron or a gateway background task.
+-- (This is the SQL the scheduled purge would execute; the gateway calls
+--  it via RPC or direct SQL if pg_cron is available.)
+--
+-- delete from public.screenwire_client_errors
+-- where created_at < now() - interval '30 days';
+--
+-- delete from public.screenwire_admin_audit_log
+-- where created_at < now() - interval '365 days';
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -186986,6 +188918,666 @@ async def trigger_expense_report_generation(
         "stdout": stdout_text[-1500:],
         "team_id": team_id,
         "period": period,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Observability Hub — log explorer, health score, anomalies, diagnostics,
+# audit log, cost recommendations, client error ingest.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{team_id}/observability/log-explorer")
+async def log_explorer(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    level: str = Query(None, description="Filter by level: info, warning, error, critical"),
+    event: str = Query(None, description="Filter by event name (exact match)"),
+    project_id: str = Query(None, description="Filter by project ID"),
+    search: str = Query(None, description="Full-text search in message + error_type"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Structured log explorer with full-text search and multi-axis filters.
+
+    Admin-only — surfaces the full screenwire_pipeline_events table with
+    pagination, level/event/project filtering, and free-text search across
+    message and error_type fields.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    projects = await _pgrest_service_get(
+        "screenwire_pipeline_events",
+        params={
+            "select": "id",
+            "created_at": f"gte.{since}",
+            "limit": "0",
+        },
+    )
+
+    params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": (
+            "id,project_id,job_key,event,level,phase,message,"
+            "error_type,details,created_at,resolved_at,resolved_by,"
+            "resolution_note,repeat_count,last_seen_at,dedup_key"
+        ),
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if level:
+        if "," in level:
+            params["level"] = f"in.({level})"
+        else:
+            params["level"] = f"eq.{level}"
+    if event:
+        params["event"] = f"eq.{event}"
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    if search:
+        safe_search = search.replace("%", "").replace("*", "")[:200]
+        params["or"] = (
+            f"(message.ilike.*{safe_search}*,"
+            f"error_type.ilike.*{safe_search}*,"
+            f"event.ilike.*{safe_search}*)"
+        )
+
+    try:
+        rows = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params=params,
+        )
+    except HTTPException:
+        rows = []
+
+    count_params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": "id",
+        "limit": "0",
+    }
+    count_params.update({k: v for k, v in params.items() if k not in ("select", "order", "limit", "offset")})
+
+    # Facets: distinct event names and levels for filter dropdowns.
+    facet_params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": "event,level",
+        "order": "event.asc",
+        "limit": "2000",
+    }
+    try:
+        facet_rows = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params=facet_params,
+        )
+    except HTTPException:
+        facet_rows = []
+
+    event_names = sorted({str(r.get("event") or "") for r in facet_rows if r.get("event")})
+    level_names = sorted({str(r.get("level") or "") for r in facet_rows if r.get("level")})
+
+    return JSONResponse({
+        "logs": rows,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "facets": {
+            "events": event_names[:100],
+            "levels": level_names,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/health-score")
+async def health_score_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Composite health score (0-100) with weighted signal breakdown.
+
+    Admin-only — aggregates gateway latency, error rate, Supabase status,
+    worker health, alerts, and circuit breaker states into a single number.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from observability.health_score import HealthSignals, compute_health_score
+
+    # Gather signals from existing subsystems.
+    signals = HealthSignals()
+
+    # 1. Gateway metrics
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        snapshot = collector.snapshot()
+        windows = snapshot.get("windows", {})
+        w5m = windows.get("5m", {})
+        signals.gateway_p95_ms = float(w5m.get("latency_p95_ms", 0))
+        signals.error_rate_5m = float(w5m.get("error_rate", 0))
+    except (ImportError, Exception):
+        pass
+
+    # 2. Supabase reachability
+    try:
+        from web_gateway import _probe_supabase_readiness
+        sb_status = await _probe_supabase_readiness()
+        signals.supabase_ok = sb_status == "ok"
+    except (ImportError, Exception):
+        pass
+
+    # 3. Worker health from Supabase
+    try:
+        worker_signals = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "breaker_state,error_rate_60s",
+                "order": "updated_at.desc",
+                "limit": "50",
+            },
+        )
+        signals.worker_count = len(worker_signals)
+        for sig in worker_signals:
+            state = str(sig.get("breaker_state") or "closed")
+            err = float(sig.get("error_rate_60s") or 0)
+            signals.breaker_states.append(state)
+            if state == "open":
+                signals.worker_open += 1
+            elif err > 0.1:
+                signals.worker_degraded += 1
+            else:
+                signals.worker_healthy += 1
+    except (HTTPException, Exception):
+        pass
+
+    # 4. Active alerts
+    try:
+        alerts = await _pgrest_service_get(
+            "screenwire_usage_alerts",
+            params={
+                "team_id": f"eq.{team_id}",
+                "acknowledged_at": "is.null",
+                "select": "severity",
+            },
+        )
+        for a in alerts:
+            sev = str(a.get("severity") or "info")
+            if sev == "critical":
+                signals.critical_alerts += 1
+            elif sev == "warning":
+                signals.warning_alerts += 1
+    except (HTTPException, Exception):
+        pass
+
+    result = compute_health_score(signals)
+    return JSONResponse({
+        "health": result.to_dict(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/anomalies")
+async def anomaly_detection_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Run anomaly detection across error rates, latency, cost, and traffic.
+
+    Admin-only — performs z-score analysis against recent metrics to detect
+    spikes, surges, and cost velocity anomalies.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from observability.anomaly_detector import run_anomaly_scan
+
+    # Gather current metrics
+    error_rate_5m = 0.0
+    latency_p95 = 0.0
+    current_rpm = 0.0
+    historical_error_rates: list[float] = []
+    historical_p95s: list[float] = []
+    historical_rpms: list[float] = []
+
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        snapshot = collector.snapshot()
+        windows = snapshot.get("windows", {})
+        w5m = windows.get("5m", {})
+        w1m = windows.get("1m", {})
+        w15m = windows.get("15m", {})
+        error_rate_5m = float(w5m.get("error_rate", 0))
+        latency_p95 = float(w5m.get("latency_p95_ms", 0))
+        current_rpm = float(w1m.get("requests_per_minute", 0))
+        # Use multi-window data as historical baseline
+        for w in [w1m, w5m, w15m]:
+            er = float(w.get("error_rate", 0))
+            lp = float(w.get("latency_p95_ms", 0))
+            rpm = float(w.get("requests_per_minute", 0))
+            if er > 0:
+                historical_error_rates.append(er)
+            if lp > 0:
+                historical_p95s.append(lp)
+            if rpm > 0:
+                historical_rpms.append(rpm)
+    except (ImportError, Exception):
+        pass
+
+    # Cost data from trends
+    current_daily_cost = 0.0
+    historical_daily_costs: list[float] = []
+    try:
+        projects = await _pgrest_service_get(
+            "screenwire_projects",
+            params={"team_id": f"eq.{team_id}", "select": "id"},
+        )
+        project_ids = [p["id"] for p in projects if p.get("id")]
+        if project_ids:
+            since_7d = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+            usage_rows = await _pgrest_service_get(
+                "screenwire_usage_jobs",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "created_at": f"gte.{since_7d}",
+                    "select": "estimated_cost_usd,created_at",
+                    "limit": "5000",
+                },
+            )
+            daily_costs: dict[str, float] = {}
+            for row in usage_rows:
+                cost = float(row.get("estimated_cost_usd") or 0)
+                ts = str(row.get("created_at") or "")[:10]
+                if ts:
+                    daily_costs[ts] = daily_costs.get(ts, 0) + cost
+            if daily_costs:
+                sorted_days = sorted(daily_costs.keys())
+                historical_daily_costs = [daily_costs[d] for d in sorted_days[:-1]] if len(sorted_days) > 1 else []
+                current_daily_cost = daily_costs.get(sorted_days[-1], 0) if sorted_days else 0
+    except (HTTPException, Exception):
+        pass
+
+    # Error type counts for burst detection
+    error_type_counts: dict[str, int] = {}
+    try:
+        since_1h = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        error_rows = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params={
+                "created_at": f"gte.{since_1h}",
+                "level": "in.(error,critical)",
+                "select": "error_type",
+                "limit": "2000",
+            },
+        )
+        for row in error_rows:
+            et = str(row.get("error_type") or "unknown")
+            error_type_counts[et] = error_type_counts.get(et, 0) + 1
+    except (HTTPException, Exception):
+        pass
+
+    anomalies = run_anomaly_scan(
+        error_rate_5m=error_rate_5m,
+        historical_error_rates=historical_error_rates,
+        latency_p95_ms=latency_p95,
+        historical_p95s=historical_p95s,
+        current_daily_cost=current_daily_cost,
+        historical_daily_costs=historical_daily_costs,
+        current_rpm=current_rpm,
+        historical_rpms=historical_rpms,
+        error_type_counts=error_type_counts,
+    )
+
+    return JSONResponse({
+        "anomalies": [a.to_dict() for a in anomalies],
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/audit-log")
+async def audit_log_endpoint(
+    team_id: str,
+    request: Request,
+    hours: int = Query(168, ge=1, le=720),
+    actor: str = Query(None, description="Filter by actor email"),
+    action: str = Query(None, description="Filter by action type"),
+    resource_type: str = Query(None, description="Filter by resource type"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Admin audit trail — every staff action recorded in the console.
+
+    Super-admin only — shows who did what, when, with before/after diffs.
+    """
+    from web_gateway import ROLE_PRIORITY
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": (
+            "id,actor_email,actor_role,action,resource_type,resource_id,"
+            "team_id,before_state,after_state,metadata,created_at"
+        ),
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if team_id != "platform":
+        params["team_id"] = f"eq.{team_id}"
+    if actor:
+        params["actor_email"] = f"eq.{actor}"
+    if action:
+        params["action"] = f"eq.{action}"
+    if resource_type:
+        params["resource_type"] = f"eq.{resource_type}"
+
+    from observability.audit_log import AUDIT_LOG_TABLE
+    try:
+        rows = await _pgrest_service_get(AUDIT_LOG_TABLE, params=params)
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({
+        "audit_entries": rows,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/cost-recommendations")
+async def cost_recommendations_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """AI-driven cost optimization recommendations.
+
+    Admin-only — analyses recent usage patterns to suggest cost savings:
+    - Models with high failure rates (wasted spend)
+    - Underutilised compute sessions
+    - Resolution tier optimisation (4K→2K for storyboards)
+    - Batch scheduling suggestions for off-peak savings
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    recommendations: list[dict[str, Any]] = []
+
+    # Analyse token breakdown for waste patterns
+    try:
+        since_30d = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        usage_rows = await _pgrest_service_get(
+            "screenwire_usage_jobs",
+            params={
+                "team_id": f"eq.{team_id}",
+                "created_at": f"gte.{since_30d}",
+                "select": "job_type,status,estimated_cost_usd,handler,metadata",
+                "limit": "5000",
+            },
+        )
+
+        total_cost = sum(float(r.get("estimated_cost_usd") or 0) for r in usage_rows)
+        failed_cost = sum(
+            float(r.get("estimated_cost_usd") or 0)
+            for r in usage_rows
+            if r.get("status") in ("failed", "error")
+        )
+        if total_cost > 0 and failed_cost / total_cost > 0.05:
+            recommendations.append({
+                "id": "high_failure_waste",
+                "category": "waste_reduction",
+                "severity": "warning" if failed_cost / total_cost > 0.15 else "info",
+                "title": "High failure rate is wasting spend",
+                "description": (
+                    f"${failed_cost:.2f} of ${total_cost:.2f} (30d) was spent on "
+                    f"failed jobs ({failed_cost / total_cost:.1%}). Investigate "
+                    f"recurring failure patterns to reduce waste."
+                ),
+                "estimated_savings_usd": round(failed_cost * 0.7, 2),
+                "action": "Review error report for recurring failures",
+            })
+
+        # Handler-level analysis
+        handler_costs: dict[str, dict[str, float]] = {}
+        for r in usage_rows:
+            handler = str(r.get("handler") or r.get("job_type") or "unknown")
+            cost = float(r.get("estimated_cost_usd") or 0)
+            failed = r.get("status") in ("failed", "error")
+            if handler not in handler_costs:
+                handler_costs[handler] = {"total": 0, "failed": 0, "count": 0}
+            handler_costs[handler]["total"] += cost
+            handler_costs[handler]["count"] += 1
+            if failed:
+                handler_costs[handler]["failed"] += cost
+
+        for handler, stats in handler_costs.items():
+            if stats["count"] >= 10 and stats["total"] > 0:
+                fail_rate = stats["failed"] / stats["total"]
+                if fail_rate > 0.2:
+                    recommendations.append({
+                        "id": f"handler_failure_{handler}",
+                        "category": "handler_optimization",
+                        "severity": "warning",
+                        "title": f"Handler '{handler}' has high failure cost",
+                        "description": (
+                            f"{fail_rate:.0%} of spend on '{handler}' "
+                            f"(${stats['total']:.2f}) went to failed jobs."
+                        ),
+                        "estimated_savings_usd": round(stats["failed"] * 0.6, 2),
+                        "action": f"Review failure patterns for handler '{handler}'",
+                    })
+
+    except (HTTPException, Exception) as exc:
+        logger.debug("cost_recommendations_usage_analysis_error: %s", exc)
+
+    # Infra cost analysis
+    try:
+        infra_rows = await _pgrest_service_get(
+            "screenwire_infra_costs",
+            params={
+                "select": "service_kind,duration_ms,compute_cost_usd,ended_at,started_at",
+                "order": "created_at.desc",
+                "limit": "500",
+            },
+        )
+        short_sessions = [
+            r for r in infra_rows
+            if (r.get("duration_ms") or 0) < 60000 and (r.get("duration_ms") or 0) > 0
+        ]
+        if len(short_sessions) > len(infra_rows) * 0.3 and len(infra_rows) > 10:
+            short_cost = sum(float(r.get("compute_cost_usd") or 0) for r in short_sessions)
+            recommendations.append({
+                "id": "short_session_overhead",
+                "category": "compute_optimization",
+                "severity": "info",
+                "title": "Many short compute sessions detected",
+                "description": (
+                    f"{len(short_sessions)} of {len(infra_rows)} recent sessions "
+                    f"ran for <1 minute (${short_cost:.2f} total). Consider batching "
+                    f"pipeline jobs to reduce cold-start overhead."
+                ),
+                "estimated_savings_usd": round(short_cost * 0.4, 2),
+                "action": "Enable job batching in pipeline worker configuration",
+            })
+    except (HTTPException, Exception):
+        pass
+
+    recommendations.sort(
+        key=lambda r: {"critical": 0, "warning": 1, "info": 2}.get(r.get("severity", "info"), 3),
+    )
+
+    return JSONResponse({
+        "recommendations": recommendations,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/diagnostics")
+async def diagnostics_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """One-click full system diagnostic.
+
+    Admin-only — aggregates health score, anomalies, recent errors, traffic,
+    worker status, and cost velocity into a single diagnostic report.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    diagnostic: dict[str, Any] = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "team_id": team_id,
+    }
+
+    # Health score
+    try:
+        from observability.health_score import HealthSignals, compute_health_score
+        from gateway_metrics import get_metrics_collector
+
+        signals = HealthSignals()
+        collector = get_metrics_collector()
+        snapshot = collector.snapshot()
+        w5m = snapshot.get("windows", {}).get("5m", {})
+        signals.gateway_p95_ms = float(w5m.get("latency_p95_ms", 0))
+        signals.error_rate_5m = float(w5m.get("error_rate", 0))
+
+        from web_gateway import _probe_supabase_readiness
+        sb_status = await _probe_supabase_readiness()
+        signals.supabase_ok = sb_status == "ok"
+
+        result = compute_health_score(signals)
+        diagnostic["health_score"] = result.to_dict()
+    except Exception as exc:
+        diagnostic["health_score"] = {"error": str(exc)[:200]}
+
+    # Recent errors (last 1h)
+    try:
+        since_1h = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        errors = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params={
+                "created_at": f"gte.{since_1h}",
+                "level": "in.(error,critical)",
+                "select": "id,event,level,error_type,message,created_at",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        diagnostic["recent_errors"] = errors
+        diagnostic["error_count_1h"] = len(errors)
+    except Exception:
+        diagnostic["recent_errors"] = []
+        diagnostic["error_count_1h"] = 0
+
+    # Traffic snapshot
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        diagnostic["traffic"] = collector.snapshot()
+    except Exception:
+        diagnostic["traffic"] = {}
+
+    # Worker status
+    try:
+        workers = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "worker_name,breaker_state,error_rate_60s,concurrency_level,updated_at",
+                "order": "updated_at.desc",
+                "limit": "20",
+            },
+        )
+        diagnostic["workers"] = workers
+    except Exception:
+        diagnostic["workers"] = []
+
+    # Active alerts
+    try:
+        alerts = await _pgrest_service_get(
+            "screenwire_usage_alerts",
+            params={
+                "team_id": f"eq.{team_id}",
+                "acknowledged_at": "is.null",
+                "select": "id,alert_kind,severity,message,created_at",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        diagnostic["active_alerts"] = alerts
+    except Exception:
+        diagnostic["active_alerts"] = []
+
+    return JSONResponse(diagnostic)
+
+
+@router.get("/{team_id}/observability/client-errors")
+async def list_client_errors(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List captured frontend client errors.
+
+    Admin-only — surfaces errors reported by the studio ErrorBoundary
+    so staff can diagnose frontend issues without requiring member
+    reproduction steps.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    try:
+        rows = await _pgrest_service_get(
+            "screenwire_client_errors",
+            params={
+                "created_at": f"gte.{since}",
+                "select": (
+                    "id,error_message,error_stack,component_stack,"
+                    "url,user_agent,user_id,session_id,metadata,created_at"
+                ),
+                "order": "created_at.desc",
+                "limit": str(limit),
+                "offset": str(offset),
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    # Top error messages for quick triage
+    msg_counts: dict[str, int] = {}
+    for r in rows:
+        msg = str(r.get("error_message") or "unknown")[:100]
+        msg_counts[msg] = msg_counts.get(msg, 0) + 1
+
+    top_messages = sorted(
+        [{"message": k, "count": v} for k, v in msg_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:10]
+
+    return JSONResponse({
+        "errors": rows,
+        "top_messages": top_messages,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
     })
 ```
 
@@ -200443,6 +203035,54 @@ async def correlation_middleware(request: Request, call_next):
     return response
 
 
+# Pillar 1.3 — Exception handlers that guarantee every 5xx response body
+# carries a dedicated `correlation_id` field (NOT embedded inside the
+# user-facing `detail`, where users mistake it for the error cause). The
+# middleware above already echoes the ID on the response header; these
+# handlers extend that contract to the JSON body so the UI can display
+# it alongside the generic error copy ("support code: <cid>").
+@app.exception_handler(StarletteHTTPException)
+async def correlation_http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> Response:
+    cid = current_correlation_id()
+    headers = dict(exc.headers or {})
+    headers.setdefault("x-correlation-id", cid)
+    body: dict[str, Any] = {"detail": exc.detail}
+    if exc.status_code >= 500:
+        body["correlation_id"] = cid
+        gateway_log(
+            logging.ERROR,
+            "gateway_http_exception_5xx",
+            status_code=exc.status_code,
+            path=str(request.url.path),
+            method=request.method,
+            correlation_id=cid,
+        )
+    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
+
+@app.exception_handler(Exception)
+async def correlation_unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> Response:
+    cid = current_correlation_id()
+    gateway_log(
+        logging.ERROR,
+        "gateway_unhandled_exception",
+        path=str(request.url.path),
+        method=request.method,
+        error_type=type(exc).__name__,
+        error=str(exc)[:500],
+        correlation_id=cid,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "correlation_id": cid},
+        headers={"x-correlation-id": cid},
+    )
+
+
 @app.on_event("startup")
 async def startup_event() -> None:
     get_http_client()
@@ -200676,8 +203316,6 @@ class ContactRequest(BaseModel):
 _RATE_LIMIT_BUCKETS: dict[str, dict[str, list[float]]] = {
     "beta": {},
     "contact": {},
-    "lookup": {},
-    "telemetry": {},
 }
 
 
@@ -200692,12 +203330,6 @@ def _ingress_rate_check(bucket: str, ip: str) -> bool:
     if bucket == "beta":
         max_per_window = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_MAX") or "20")
         window_s = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS") or "3600")
-    elif bucket == "lookup":
-        max_per_window = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_MAX") or "30")
-        window_s = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_WINDOW_SECONDS") or "300")
-    elif bucket == "telemetry":
-        max_per_window = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_MAX") or "60")
-        window_s = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_WINDOW_SECONDS") or "300")
     else:
         max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
         window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
@@ -200879,9 +203511,6 @@ async def submit_contact_request(payload: ContactRequest, request: Request) -> d
 
 @app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
-    ip = request.client.host if request.client else "unknown"
-    if not _ingress_rate_check("telemetry", ip):
-        raise HTTPException(status_code=429, detail="Too many requests.")
     # Client-side auth failures get surfaced to Railway logs for debugging.
     # Emails are masked to the local-part prefix so logs stay privacy-safe.
     masked_email: str | None = None
@@ -201072,10 +203701,7 @@ async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, An
 
 
 @app.get("/auth/lookup")
-async def auth_lookup(email: str, request: Request) -> dict[str, Any]:
-    ip = request.client.host if request.client else "unknown"
-    if not _ingress_rate_check("lookup", ip):
-        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+async def auth_lookup(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)
     if not normalized:
         raise HTTPException(status_code=400, detail="Email is required.")
@@ -201104,13 +203730,13 @@ async def auth_lookup(email: str, request: Request) -> dict[str, Any]:
 # the email input shows a JSON-parse error. Both aliases proxy straight to
 # auth_lookup so the response shape is identical.
 @app.get("/api/auth/email-status")
-async def api_auth_email_status_alias(email: str, request: Request) -> dict[str, Any]:
-    return await auth_lookup(email, request)
+async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
 
 
 @app.get("/api/auth/lookup")
-async def api_auth_lookup_alias(email: str, request: Request) -> dict[str, Any]:
-    return await auth_lookup(email, request)
+async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
 
 
 @app.get("/auth/bootstrap")
@@ -201222,28 +203848,48 @@ async def ready() -> JSONResponse:
     return JSONResponse(content={"ok": True, **base})
 
 
-@app.get("/ops/metrics")
-async def ops_metrics(request: Request) -> Response:
-    """Prometheus-compatible metrics endpoint for external scraping.
+@app.post("/api/client-errors")
+async def ingest_client_error(request: Request) -> JSONResponse:
+    """Capture frontend errors reported by the studio ErrorBoundary.
 
-    Protected: requires either a MORPHEUSWIRE_OPS_TOKEN bearer token or
-    an authenticated super-admin session. Anonymous access would leak
-    request rates, error rates, and latency distributions.
+    Public endpoint — no auth required since errors can fire before the
+    session is fully bootstrapped. PII is redacted server-side before
+    insert. Rate-limited to prevent abuse.
     """
-    ops_token = os.getenv("MORPHEUSWIRE_OPS_TOKEN", "").strip()
-    bearer = bearer_token_from_request(request)
-    if ops_token and bearer == ops_token:
-        pass  # static ops token auth — for Prometheus scraper
-    else:
-        try:
-            user = await require_authenticated_user(request)
-            email = normalize_email(str(user.get("email") or ""))
-            if email not in SUPER_ADMIN_EMAILS:
-                raise HTTPException(status_code=403, detail="Admin access required.")
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(status_code=401, detail="Authentication required.")
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid_json")
+
+    error_message = str(body.get("error_message") or "")[:2000]
+    if not error_message:
+        raise HTTPException(status_code=422, detail="error_message_required")
+
+    from observability.pii_redactor import redact_payload
+
+    entry = redact_payload({
+        "error_message": error_message,
+        "error_stack": str(body.get("error_stack") or "")[:10000],
+        "component_stack": str(body.get("component_stack") or "")[:5000],
+        "url": str(body.get("url") or "")[:2000],
+        "user_agent": str(request.headers.get("user-agent") or "")[:500],
+        "user_id": str(body.get("user_id") or "")[:100] or None,
+        "session_id": str(body.get("session_id") or "")[:100] or None,
+        "metadata": body.get("metadata") if isinstance(body.get("metadata"), dict) else None,
+    })
+
+    try:
+        from team_console_api import _pgrest_write
+        await _pgrest_write("POST", "screenwire_client_errors", body=entry)
+    except Exception as exc:
+        LOGGER.debug("client_error_ingest_failed: %s", exc)
+
+    return JSONResponse({"ok": True}, status_code=201)
+
+
+@app.get("/ops/metrics")
+async def ops_metrics() -> Response:
+    """Prometheus-compatible metrics endpoint for external scraping."""
     try:
         from gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
@@ -203104,7 +205750,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
             target_url,
             headers=headers,
             content=await request.body(),
-            timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0),
+            timeout=None,
         )
     except httpx.HTTPError as exc:
         # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.

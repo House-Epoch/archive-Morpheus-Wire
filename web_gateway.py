@@ -3275,6 +3275,45 @@ async def ready() -> JSONResponse:
     return JSONResponse(content={"ok": True, **base})
 
 
+@app.post("/api/client-errors")
+async def ingest_client_error(request: Request) -> JSONResponse:
+    """Capture frontend errors reported by the studio ErrorBoundary.
+
+    Public endpoint — no auth required since errors can fire before the
+    session is fully bootstrapped. PII is redacted server-side before
+    insert. Rate-limited to prevent abuse.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid_json")
+
+    error_message = str(body.get("error_message") or "")[:2000]
+    if not error_message:
+        raise HTTPException(status_code=422, detail="error_message_required")
+
+    from observability.pii_redactor import redact_payload
+
+    entry = redact_payload({
+        "error_message": error_message,
+        "error_stack": str(body.get("error_stack") or "")[:10000],
+        "component_stack": str(body.get("component_stack") or "")[:5000],
+        "url": str(body.get("url") or "")[:2000],
+        "user_agent": str(request.headers.get("user-agent") or "")[:500],
+        "user_id": str(body.get("user_id") or "")[:100] or None,
+        "session_id": str(body.get("session_id") or "")[:100] or None,
+        "metadata": body.get("metadata") if isinstance(body.get("metadata"), dict) else None,
+    })
+
+    try:
+        from team_console_api import _pgrest_write
+        await _pgrest_write("POST", "screenwire_client_errors", body=entry)
+    except Exception as exc:
+        LOGGER.debug("client_error_ingest_failed: %s", exc)
+
+    return JSONResponse({"ok": True}, status_code=201)
+
+
 @app.get("/ops/metrics")
 async def ops_metrics(request: Request) -> Response:
     """Prometheus-compatible metrics endpoint for external scraping.

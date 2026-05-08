@@ -1010,3 +1010,249 @@ export async function annotatePipelineEvent(
     { method: 'PATCH', body: JSON.stringify({ note: opts.note }) },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Observability Hub — log explorer, health score, anomalies, diagnostics,
+// audit log, cost recommendations, client errors
+// ---------------------------------------------------------------------------
+
+export interface LogEntry {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  event: string;
+  level: string;
+  phase: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  repeat_count: number;
+  last_seen_at: string | null;
+  dedup_key: string | null;
+}
+
+export interface LogExplorerResponse {
+  logs: LogEntry[];
+  limit: number;
+  offset: number;
+  window_hours: number;
+  facets: {
+    events: string[];
+    levels: string[];
+  };
+  generated_at: string;
+}
+
+export async function fetchLogExplorer(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    hours?: number;
+    level?: string;
+    event?: string;
+    projectId?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<LogExplorerResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.level) params.set('level', opts.level);
+  if (opts.event) params.set('event', opts.event);
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.search) params.set('search', opts.search);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/log-explorer${query}`, opts);
+}
+
+export interface HealthScoreBreakdown {
+  score: number;
+  weight: number;
+  weighted: number;
+}
+
+export interface HealthScoreResponse {
+  health: {
+    score: number;
+    grade: string;
+    breakdown: Record<string, HealthScoreBreakdown>;
+  };
+  generated_at: string;
+}
+
+export async function fetchHealthScore(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<HealthScoreResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/health-score`, opts);
+}
+
+export interface AnomalyEntry {
+  anomaly_type: string;
+  severity: string;
+  title: string;
+  description: string;
+  metric_name: string;
+  current_value: number;
+  expected_value: number;
+  deviation_sigma: number;
+  detected_at: string;
+  context: Record<string, unknown>;
+}
+
+export interface AnomaliesResponse {
+  anomalies: AnomalyEntry[];
+  scanned_at: string;
+}
+
+export async function fetchAnomalies(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<AnomaliesResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/anomalies`, opts);
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actor_email: string;
+  actor_role: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  team_id: string | null;
+  before_state: Record<string, unknown> | null;
+  after_state: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AuditLogResponse {
+  audit_entries: AuditLogEntry[];
+  limit: number;
+  offset: number;
+  window_hours: number;
+  generated_at: string;
+}
+
+export async function fetchAuditLog(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    hours?: number;
+    actor?: string;
+    action?: string;
+    resourceType?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<AuditLogResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.actor) params.set('actor', opts.actor);
+  if (opts.action) params.set('action', opts.action);
+  if (opts.resourceType) params.set('resource_type', opts.resourceType);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/audit-log${query}`, opts);
+}
+
+export interface CostRecommendation {
+  id: string;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  estimated_savings_usd: number;
+  action: string;
+}
+
+export interface CostRecommendationsResponse {
+  recommendations: CostRecommendation[];
+  generated_at: string;
+}
+
+export async function fetchCostRecommendations(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<CostRecommendationsResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/cost-recommendations`, opts);
+}
+
+export interface DiagnosticsResponse {
+  generated_at: string;
+  team_id: string;
+  health_score: Record<string, unknown>;
+  recent_errors: Record<string, unknown>[];
+  error_count_1h: number;
+  traffic: Record<string, unknown>;
+  workers: Record<string, unknown>[];
+  active_alerts: Record<string, unknown>[];
+}
+
+export async function fetchDiagnostics(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<DiagnosticsResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/diagnostics`, opts);
+}
+
+export interface ClientError {
+  id: string;
+  error_message: string;
+  error_stack: string | null;
+  component_stack: string | null;
+  url: string | null;
+  user_agent: string | null;
+  user_id: string | null;
+  session_id: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface ClientErrorsResponse {
+  errors: ClientError[];
+  top_messages: { message: string; count: number }[];
+  limit: number;
+  offset: number;
+  window_hours: number;
+  generated_at: string;
+}
+
+export async function fetchClientErrors(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number; offset?: number },
+): Promise<ClientErrorsResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/client-errors${query}`, opts);
+}
+
+export async function reportClientError(error: {
+  error_message: string;
+  error_stack?: string;
+  component_stack?: string;
+  url?: string;
+  user_id?: string;
+  session_id?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    const baseUrl = import.meta.env.VITE_API_URL || '';
+    await fetch(`${baseUrl}/api/client-errors`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(error),
+    });
+  } catch {
+    // Fire-and-forget: never block the UI on error reporting.
+  }
+}
