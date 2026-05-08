@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1255,8 +1255,13 @@ _FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
     "prediction.error",
 )
 _FAILURE_XAI_MARKERS: tuple[str, ...] = (
-    "xai",
     "openai.apierror",
+    "openai.apitimeouterror",
+    "openai.ratelimiterror",
+    "openai.apiconnectionerror",
+    "xai_client",
+    "xai.error",
+    "grok-imagine",
 )
 _FAILURE_OOM_MARKERS: tuple[str, ...] = (
     "memoryerror",
@@ -1377,6 +1382,11 @@ def _humanize_validator_message(detail: str) -> str:
 # distinguishes a deterministic pipeline-level abort (missing skeleton,
 # unmet prerequisite, etc.) from a random Python exception — operators
 # should treat the message verbatim as the actionable diagnosis.
+_FAILURE_MEDIA_PATH_MARKERS: tuple[str, ...] = (
+    "non-canonical",
+    "validate_graph_media_path",
+    "media path for",
+)
 _FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
     "fail: phase",
     "fail: prerequisite not met",
@@ -1504,8 +1514,9 @@ def _classify_failure_cause(
 
     Returns one of ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
-    ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
-    ``supabase_timeout`` | ``pipeline_fail`` | ``unknown``.
+    ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
+    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
+    ``pipeline_fail`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -1540,6 +1551,8 @@ def _classify_failure_cause(
 
     if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
+    if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):
+        return "media_path_validation"
     if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
         return "replicate_api"
     if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
@@ -2099,12 +2112,16 @@ async def _enforce_reclaim_policy_on_claim(
     return mutated
 
 
+_STALE_REVISION_RELEASE_COOLDOWN_SECONDS = 60
+
+
 async def _release_stale_revision_claim(persistence, job: dict) -> None:
     """Release a claimed row that was dispatched by a different build.
 
     The claim RPC has already flipped the row to running by the time the
-    Python worker sees it. Requeue immediately and reset claim accounting so a
-    stale process does not burn attempts or execute outdated pipeline code.
+    Python worker sees it. Requeue with a cooldown window so a stale
+    worker on the old revision does not immediately re-claim the same row
+    and flood the event log with release events.
     """
     project_id = str(job.get("project_id") or "").strip()
     job_key = str(job.get("job_key") or job.get("id") or "").strip()
@@ -2120,6 +2137,10 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     release_payload["stale_revision_claim_released_by"] = WORKER_NAME
     release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
     release_payload["required_worker_revision"] = dispatch_revision
+    eligible_at = (
+        datetime.now(timezone.utc)
+        + timedelta(seconds=_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
+    ).isoformat()
     try:
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -2134,6 +2155,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
             worker_name=None,
             owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
             owner_email=str(job.get("owner_email") or "").strip() or None,
+            next_eligible_at=eligible_at,
         )
     except Exception as exc:
         log_exception(
@@ -2148,7 +2170,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
         return
     log_event(
         LOGGER,
-        logging.ERROR,
+        logging.WARNING,
         "worker_stale_revision_claim_released",
         project_id=project_id,
         job_key=job_key,

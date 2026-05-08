@@ -2579,6 +2579,8 @@ class SupabasePersistence:
                 "_original_len": len(serialised),
                 "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
             }
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
         row = {
             "project_id": project_id,
             "job_key": job_key,
@@ -2592,23 +2594,12 @@ class SupabasePersistence:
             "message": (message or "")[:2000] or None,
             "error_type": error_type,
             "details": safe_details,
+            "owner_user_id": owner_user_id_clean,
+            "owner_email": owner_email_clean,
+            "repeat_count": int(repeat_count) if repeat_count is not None and int(repeat_count) > 1 else None,
+            "last_seen_at": str(last_seen_at) if last_seen_at else None,
+            "dedup_key": str(dedup_key)[:200] if dedup_key else None,
         }
-        # Owner attribution (CONCURRENCY_ROADMAP A3). Only stamp when
-        # the caller forwarded a non-empty value — keeps worker-side
-        # auto-emitted events (cron catchup, job claim) writable even
-        # when there's no end-user request to attribute to.
-        owner_user_id_clean = (owner_user_id or "").strip() or None
-        owner_email_clean = (owner_email or "").strip() or None
-        if owner_user_id_clean:
-            row["owner_user_id"] = owner_user_id_clean
-        if owner_email_clean:
-            row["owner_email"] = owner_email_clean
-        if repeat_count is not None and int(repeat_count) > 1:
-            row["repeat_count"] = int(repeat_count)
-        if last_seen_at:
-            row["last_seen_at"] = str(last_seen_at)
-        if dedup_key:
-            row["dedup_key"] = str(dedup_key)[:200]
 
         self._EVENT_BUFFER.append(row)
         if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
