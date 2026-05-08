@@ -40,3 +40,24 @@ hermetic manifest writer, which produces `creative_output/manifest.md` from a
 skeleton pass plus per-beat frame waves. Retired outline/prose artifacts are
 compatibility data only and should not be described as the active graph source
 in refreshed architecture reports.
+
+Phase-6 video snapshot rule: describe video generation as bundle-aware. The
+planner writes `video/bundles/vpb_*.json`, freezes dialogue-boundary
+exceptions, may use REP visual-push decisions over rendered frame images, and
+generates one `video/clips/bundles/{bundle_id}.mp4` for multi-frame pushes.
+Phase 7 consumes `manifest.frames[].videoPath` before filename fallbacks and
+de-dupes adjacent repeated bundle clip paths.
+
+Timeline media-view snapshot rule: image and prompt views are frame-indexed,
+but video view is generated-clip-indexed. The workspace API annotates
+contiguous frames that share a clip with `videoPush*` metadata, and the studio
+renders those as one wider video segment instead of forcing clip output to
+align 1:1 with frame thumbnails.
+
+Dialogue-extension snapshot rule: Phase 6 uses Whisper transcription when
+available to verify dialogue completion. The default provider is Replicate
+`vaibhavs10/incredibly-fast-whisper` through `REPLICATE_API_TOKEN`, with OpenAI
+Whisper selectable through `SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER`.
+It subtracts transcribed spoken words from the authored line, extends from the
+last three seconds of the current clip, and repeats until the line or ending
+phrase is complete, capped by `SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS`.

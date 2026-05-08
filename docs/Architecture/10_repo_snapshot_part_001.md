@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T03:01:42.056679+00:00`
+- Generated at: `2026-05-08T05:35:27.966949+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `525`
-- Text files embedded: `491`
+- Included files: `528`
+- Text files embedded: `494`
 - Binary files summarized: `34`
-- Total bytes scanned: `11315340`
+- Total bytes scanned: `11414337`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3776,7 +3776,7 @@ Phase 2  Manifest Reuse Gate             validate the single manifest document; 
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
 Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
 Phase 5  Frame Generation                per-frame nano-banana-pro composition
-Phase 6  Video Generation                per-frame grok-imagine-video clips and extensions
+Phase 6  Video Generation                REP visual-push bundles -> grok-imagine-video clips/extensions
 Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
 ```
 
@@ -3793,6 +3793,37 @@ Morpheus Agent QA is the existing
 `intent == "execute"` tier. Action tools edit `creative_output/` text
 documents and mark Phase 3+ dirty so the graph rehydrates deterministically
 from manifest language. Do not mutate graph JSON directly for story changes.
+
+## Phase-6 Video Bundle Contract
+
+Video generation is no longer strictly one output per frame. Phase 6 now plans
+deterministic `video/bundles/vpb_*.json` records from `frame_order`, dialogue
+spans, continuity markers, and REP visual-push decisions over the rendered
+frame images. Dialogue is the hard boundary rule: continuous frames sharing the
+same dialogue can be bundled, but different dialogue sets split the push.
+
+For multi-frame pushes, Phase 6 generates one clip at
+`video/clips/bundles/{bundle_id}.mp4` and assigns that path back to every frame
+in the bundle. Phase 7 reads `manifest.frames[].videoPath` first and de-dupes
+adjacent identical paths so a shared push is stitched once. The current frame
+image remains the primary video input; bundle reference images include bounded
+neighbor frame refs plus one cast grid/composite instead of a long list of cast
+images.
+
+Workspace timeline data carries the same non-1:1 contract through
+`videoPush*` fields. Image/prompt timeline views remain frame-indexed; video
+view is clip-indexed and groups adjacent frames that share one generated clip
+into a single visible segment.
+
+Dialogue clips are Whisper-verified when transcription credentials are
+available. Phase 6 defaults to Replicate
+`vaibhavs10/incredibly-fast-whisper` via `REPLICATE_API_TOKEN`; set
+`SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER=openai` to use OpenAI
+Whisper instead. It extracts audio, transcribes it, subtracts the spoken prefix
+from the authored dialogue, and extends from the last three seconds of the
+current clip using only the remaining unsaid words. The loop continues until
+the full line or configured ending phrase is green, bounded by
+`SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS`.
 
 ## Replicate Model References
 
@@ -32124,6 +32155,152 @@ button.outline-section-item {
   min-height: 100%;
 }
 
+.timeline-linear-strip.is-video-strip {
+  align-items: stretch;
+  gap: 18px;
+  padding-bottom: 8px;
+}
+
+.timeline-video-segment {
+  position: relative;
+  margin-top: 6px;
+  flex: 0 0 auto;
+}
+
+.timeline-video-segment-card {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+  border: 1px solid rgba(61, 78, 98, 0.9);
+  border-radius: 8px;
+  background: rgba(8, 14, 22, 0.96);
+  color: var(--text-primary);
+  cursor: pointer;
+  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.26);
+}
+
+.timeline-video-segment.compact .timeline-video-segment-card {
+  height: 132px;
+}
+
+.timeline-video-segment.expanded .timeline-video-segment-card {
+  height: 210px;
+}
+
+.timeline-video-segment-card:hover,
+.timeline-video-segment-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(101, 211, 255, 0.24), 0 20px 42px rgba(0, 0, 0, 0.32);
+}
+
+.timeline-video-segment-card.multi-selected {
+  border-color: var(--success);
+  box-shadow: 0 0 0 1px rgba(57, 255, 20, 0.26), 0 20px 42px rgba(0, 0, 0, 0.32);
+}
+
+.timeline-video-segment.bundle .timeline-video-segment-card {
+  border-color: rgba(101, 211, 255, 0.58);
+}
+
+.timeline-video-segment-media {
+  position: relative;
+  min-height: 0;
+  background: linear-gradient(180deg, rgba(10, 18, 34, 0.92), rgba(5, 9, 15, 0.98));
+}
+
+.timeline-video-segment-preview {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  background: rgba(6, 11, 18, 0.92);
+}
+
+.timeline-video-segment-play {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  z-index: 4;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  color: #061019;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
+}
+
+.timeline-video-segment-meta {
+  min-height: 50px;
+  padding: 9px 12px 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  align-items: center;
+  background: rgba(7, 12, 18, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+}
+
+.timeline-video-segment-kicker,
+.timeline-video-segment-detail {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.timeline-video-segment-range {
+  grid-row: span 2;
+  justify-self: end;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+}
+
+.timeline-video-segment-detail {
+  color: var(--text-secondary);
+}
+
+.timeline-video-segment-stills {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 4;
+  display: flex;
+  gap: 4px;
+  max-width: calc(100% - 56px);
+  pointer-events: none;
+}
+
+.timeline-video-segment-still {
+  width: 34px;
+  height: 24px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  background: rgba(6, 11, 18, 0.74);
+}
+
+.timeline-video-segment-still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .timeline-playhead {
   position: absolute;
   left: 200px;
@@ -49995,7 +50172,7 @@ export function TeamConsoleWorkspace({
 ## `apps/morpheus-studio/src/components/TimelineBar.tsx`
 
 ```tsx
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
@@ -50031,6 +50208,8 @@ const TIMELINE_MEDIA_RADIUS = 25;
 const EDGE_HOVER_ZONE_RATIO = 0.15;
 const EDGE_HOVER_MAX_SCROLL_PX_PER_SECOND = 1250;
 const EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND = 80;
+const MIN_VIDEO_SEGMENT_WIDTH = 180;
+const MAX_VIDEO_SEGMENT_WIDTH = 900;
 
 type ResizeSide = 'left' | 'right';
 type EdgeScrollDirection = 'left' | 'right' | null;
@@ -50042,6 +50221,22 @@ interface FrameTimingDraft {
   duration: number;
   trimStart: number;
   trimEnd: number;
+}
+
+interface VideoClipSegment {
+  id: string;
+  frames: TimelineFrame[];
+  anchor: TimelineFrame;
+  frameIds: string[];
+  startIndex: number;
+  endIndex: number;
+  startSequence: number;
+  endSequence: number;
+  span: number;
+  duration: number;
+  videoUrl: string;
+  posterUrl?: string;
+  shape: 'single' | 'bundle';
 }
 
 interface ResizeState {
@@ -50102,6 +50297,70 @@ function getBaseTiming(frame: TimelineFrame): FrameTimingDraft {
     trimStart: clampTrim(frame.trimStart ?? 0),
     trimEnd: clampTrim(frame.trimEnd ?? 0),
   };
+}
+
+function videoClipKeyForFrame(frame: TimelineFrame): string | null {
+  if (!frame.videoUrl) {
+    return null;
+  }
+  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
+}
+
+function buildVideoClipSegments(
+  frames: TimelineFrame[],
+  getTiming: (frame: TimelineFrame) => FrameTimingDraft,
+): VideoClipSegment[] {
+  const segments: VideoClipSegment[] = [];
+  let cursor = 0;
+
+  while (cursor < frames.length) {
+    const key = videoClipKeyForFrame(frames[cursor]);
+    if (!key) {
+      cursor += 1;
+      continue;
+    }
+
+    let end = cursor + 1;
+    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
+      end += 1;
+    }
+
+    const segmentFrames = frames.slice(cursor, end);
+    const anchor = segmentFrames[0];
+    const segmentFrameIds = Array.from(new Set([
+      ...(anchor.videoPushFrameIds ?? []),
+      ...segmentFrames.map((frame) => frame.id),
+    ]));
+    const duration = roundTiming(
+      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
+        || anchor.videoPushDuration
+        || anchor.duration
+        || 0,
+    );
+    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
+    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
+    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
+
+    segments.push({
+      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
+      frames: segmentFrames,
+      anchor,
+      frameIds: segmentFrameIds,
+      startIndex: cursor,
+      endIndex: end - 1,
+      startSequence,
+      endSequence,
+      span,
+      duration,
+      videoUrl: anchor.videoUrl || '',
+      posterUrl: anchor.thumbnailUrl || anchor.imageUrl,
+      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
+    });
+
+    cursor = end;
+  }
+
+  return segments;
 }
 
 function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: number): FrameTimingDraft {
@@ -50237,15 +50496,24 @@ export function TimelineBar() {
   const timelineWindowCenter = Math.max(0, Math.min(timelineFrames.length - 1, timelineWindowCenterIndex));
   const timelineMediaStart = Math.max(0, timelineWindowCenter - TIMELINE_MEDIA_RADIUS);
   const timelineMediaEnd = Math.min(timelineFrames.length - 1, timelineWindowCenter + TIMELINE_MEDIA_RADIUS);
-  const playableFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
-  const activeClipFrame = activeClipFrameId
-    ? timelineFrames.find((frame) => frame.id === activeClipFrameId) ?? null
-    : null;
-  const activePlayableIndex = activeClipFrame
-    ? playableFrames.findIndex((frame) => frame.id === activeClipFrame.id)
-    : -1;
-
   const getFrameTiming = (frame: TimelineFrame): FrameTimingDraft => draftTimings[frame.id] ?? getBaseTiming(frame);
+  const videoClipSegments = useMemo(
+    () => buildVideoClipSegments(timelineFrames, (frame) => draftTimings[frame.id] ?? getBaseTiming(frame)),
+    [draftTimings, timelineFrames],
+  );
+  const videoClipDuration = videoClipSegments.reduce((total, segment) => total + segment.duration, 0);
+  const timelineBarMeta = mediaView === 'video'
+    ? `${videoClipSegments.length} clips · ${videoClipDuration.toFixed(1)}s`
+    : `${timelineFrames.length} frames · ${totalDuration.toFixed(1)}s`;
+  const playableFrames = videoClipSegments.map((segment) => segment.anchor);
+  const activeClipSegment = activeClipFrameId
+    ? videoClipSegments.find((segment) => segment.frameIds.includes(activeClipFrameId)) ?? null
+    : null;
+  const activeClipFrame = activeClipSegment?.anchor
+    ?? (activeClipFrameId ? timelineFrames.find((frame) => frame.id === activeClipFrameId) ?? null : null);
+  const activePlayableIndex = activeClipSegment
+    ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
+    : -1;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
     // Collect every dialogue id the frame claims. Prefer the new
@@ -50335,7 +50603,13 @@ export function TimelineBar() {
     if (!rail || timelineFrames.length === 0) {
       return;
     }
-    const node = rail.querySelector<HTMLElement>(`[data-timeline-index="${clampedIndex}"]`);
+    const node = rail.querySelector<HTMLElement>(`[data-timeline-index="${clampedIndex}"]`)
+      ?? Array.from(rail.querySelectorAll<HTMLElement>('[data-timeline-start][data-timeline-end]'))
+        .find((candidate) => {
+          const start = Number(candidate.dataset.timelineStart);
+          const end = Number(candidate.dataset.timelineEnd);
+          return Number.isFinite(start) && Number.isFinite(end) && start <= clampedIndex && clampedIndex <= end;
+        });
     if (!node) {
       return;
     }
@@ -50545,13 +50819,13 @@ export function TimelineBar() {
   }, [scrollTimelineToIndex, setTimelineSelection, timelineFrames, timelineWindowCenter]);
 
   const openClipModal = useCallback((frameId: string) => {
-    const frame = timelineFrames.find((item) => item.id === frameId);
-    if (!frame?.videoUrl) {
+    const segment = videoClipSegments.find((item) => item.frameIds.includes(frameId));
+    if (!segment?.videoUrl) {
       return;
     }
-    setTimelineSelection(frameId);
-    setActiveClipFrameId(frameId);
-  }, [setTimelineSelection, timelineFrames]);
+    setTimelineSelection(segment.anchor.id);
+    setActiveClipFrameId(segment.anchor.id);
+  }, [setTimelineSelection, videoClipSegments]);
 
   const closeClipModal = useCallback(() => {
     setActiveClipFrameId(null);
@@ -50561,25 +50835,25 @@ export function TimelineBar() {
     if (activePlayableIndex < 0) {
       return;
     }
-    const nextFrame = playableFrames[activePlayableIndex + direction];
-    if (!nextFrame) {
+    const nextSegment = videoClipSegments[activePlayableIndex + direction];
+    if (!nextSegment) {
       return;
     }
-    setTimelineSelection(nextFrame.id);
-    setActiveClipFrameId(nextFrame.id);
-  }, [activePlayableIndex, playableFrames, setTimelineSelection]);
+    setTimelineSelection(nextSegment.anchor.id);
+    setActiveClipFrameId(nextSegment.anchor.id);
+  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
 
   const continuePlayableClip = useCallback(() => {
     if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
       return;
     }
-    const nextFrame = playableFrames[activePlayableIndex + 1];
-    if (!nextFrame) {
+    const nextSegment = videoClipSegments[activePlayableIndex + 1];
+    if (!nextSegment) {
       return;
     }
-    setTimelineSelection(nextFrame.id);
-    setActiveClipFrameId(nextFrame.id);
-  }, [activePlayableIndex, playableFrames, setTimelineSelection]);
+    setTimelineSelection(nextSegment.anchor.id);
+    setActiveClipFrameId(nextSegment.anchor.id);
+  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;
@@ -50593,9 +50867,9 @@ export function TimelineBar() {
     } else {
       setTimelineSelection(frameId);
       if (mediaView === 'video') {
-        const frame = timelineFrames.find((item) => item.id === frameId);
-        if (frame?.videoUrl) {
-          setActiveClipFrameId(frameId);
+        const segment = videoClipSegments.find((item) => item.frameIds.includes(frameId));
+        if (segment?.videoUrl) {
+          setActiveClipFrameId(segment.anchor.id);
         }
       }
     }
@@ -50616,18 +50890,18 @@ export function TimelineBar() {
     if (!activeClipFrame) {
       return;
     }
-    const nearby = playableFrames.slice(
+    const nearby = videoClipSegments.slice(
       Math.max(0, activePlayableIndex - 1),
       Math.min(playableFrames.length, activePlayableIndex + 2),
     );
     preloadMediaWindow(
-      nearby.map((frame) => ({
-        imageUrl: frame.thumbnailUrl || frame.imageUrl,
-        videoUrl: frame.videoUrl,
-        posterUrl: frame.thumbnailUrl || frame.imageUrl,
+      nearby.map((segment) => ({
+        imageUrl: segment.posterUrl,
+        videoUrl: segment.videoUrl,
+        posterUrl: segment.posterUrl,
       })),
     );
-  }, [activeClipFrame, activePlayableIndex, playableFrames]);
+  }, [activeClipFrame, activePlayableIndex, playableFrames.length, videoClipSegments]);
 
   useEffect(() => {
     if (mediaView !== 'video') {
@@ -50641,12 +50915,12 @@ export function TimelineBar() {
     if (!activeClipFrameId) {
       return;
     }
-    if (!timelineFrames.some((frame) => frame.id === activeClipFrameId && frame.videoUrl)) {
+    if (!videoClipSegments.some((segment) => segment.frameIds.includes(activeClipFrameId))) {
       const timeoutId = window.setTimeout(closeClipModal, 0);
       return () => window.clearTimeout(timeoutId);
     }
     return undefined;
-  }, [activeClipFrameId, closeClipModal, timelineFrames]);
+  }, [activeClipFrameId, closeClipModal, videoClipSegments]);
 
   useEffect(() => {
     if (!activeClipFrameId) {
@@ -51224,6 +51498,88 @@ export function TimelineBar() {
     );
   };
 
+  const renderVideoClipSegment = (segment: VideoClipSegment) => {
+    const isSelected = selectedFrameId ? segment.frameIds.includes(selectedFrameId) : false;
+    const isMultiSelected = segment.frames.some((frame) => isItemSelected(frame.id));
+    const shouldMountMedia =
+      segment.endIndex >= timelineMediaStart
+      && segment.startIndex <= timelineMediaEnd;
+    const clipWidth = Math.max(
+      MIN_VIDEO_SEGMENT_WIDTH,
+      Math.min(MAX_VIDEO_SEGMENT_WIDTH, Math.round(Math.max(3, segment.duration) * PX_PER_SECOND)),
+    );
+    const segmentLabel = segment.span > 1
+      ? `#${segment.startSequence}-${segment.endSequence}`
+      : `#${segment.startSequence}`;
+    const segmentKind = segment.shape === 'bundle' ? 'Video Bundle' : 'Video Clip';
+    const frameCountLabel = `${segment.span} frame${segment.span === 1 ? '' : 's'}`;
+    const stillFrames = segment.frames
+      .filter((frame) => frame.thumbnailUrl || frame.imageUrl)
+      .slice(0, 5);
+
+    return (
+      <div
+        key={segment.id}
+        className={`timeline-video-segment ${isTimelineExpanded ? 'expanded' : 'compact'} ${segment.shape}`}
+        data-timeline-index={segment.startIndex}
+        data-timeline-start={segment.startIndex}
+        data-timeline-end={segment.endIndex}
+        data-frame-id={segment.anchor.id}
+        style={{ width: `${clipWidth}px` }}
+      >
+        <button
+          type="button"
+          className={`timeline-video-segment-card ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''}`}
+          onClick={() => openClipModal(segment.anchor.id)}
+          aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
+        >
+          <div className="timeline-video-segment-media">
+            {shouldMountMedia ? (
+              <video
+                key={`${segment.id}-${segment.videoUrl}`}
+                className="timeline-video-segment-preview"
+                src={segment.videoUrl}
+                poster={segment.posterUrl}
+                preload="metadata"
+                muted
+                playsInline
+              />
+            ) : (
+              <div className="timeline-media-window-placeholder">
+                <Play size={16} />
+                <span>Ready on scroll</span>
+              </div>
+            )}
+            <div className="timeline-video-sheen" />
+            <span className="timeline-video-segment-play">
+              <Play size={14} fill="currentColor" />
+            </span>
+          </div>
+          <div className="timeline-video-segment-meta">
+            <span className="timeline-video-segment-kicker">{segmentKind}</span>
+            <span className="timeline-video-segment-range">{segmentLabel}</span>
+            <span className="timeline-video-segment-detail">
+              {frameCountLabel} · {segment.duration.toFixed(1)}s
+            </span>
+          </div>
+          {stillFrames.length > 1 ? (
+            <div className="timeline-video-segment-stills" aria-hidden="true">
+              {stillFrames.map((frame) => (
+                <MediaImage
+                  key={`${segment.id}-${frame.id}`}
+                  src={frame.thumbnailUrl || frame.imageUrl}
+                  alt=""
+                  loading="lazy"
+                  wrapperClassName="timeline-video-segment-still"
+                />
+              ))}
+            </div>
+          ) : null}
+        </button>
+      </div>
+    );
+  };
+
   const minimapSelectedPercent = timelineFrames.length > 1 && selectedTimelineIndex >= 0
     ? (selectedTimelineIndex / (timelineFrames.length - 1)) * 100
     : 0;
@@ -51246,6 +51602,14 @@ export function TimelineBar() {
     '--timeline-edge-right-core': `rgba(57, 255, 20, ${edgeScrollState.direction === 'right' ? edgeScrollState.intensity * 0.16 : 0})`,
   } as CSSProperties;
 
+  const activeClipLabel = activeClipSegment
+    ? activeClipSegment.span > 1
+      ? `Frames ${activeClipSegment.startSequence}-${activeClipSegment.endSequence}`
+      : `Frame ${activeClipSegment.startSequence}`
+    : activeClipFrame
+      ? `Frame ${activeClipFrame.sequence}`
+      : 'Frame';
+
   const clipModal = activeClipFrame?.videoUrl
     ? createPortal(
         <>
@@ -51264,13 +51628,13 @@ export function TimelineBar() {
               className="timeline-clip-modal"
               role="dialog"
               aria-modal="false"
-              aria-label={`Clip preview for frame ${activeClipFrame.sequence}`}
+              aria-label={`Clip preview for ${activeClipLabel.toLowerCase()}`}
               onClick={(event) => event.stopPropagation()}
             >
               <div className="timeline-clip-modal-header">
                 <div className="timeline-clip-modal-copy">
                   <span className="timeline-clip-modal-kicker">Timeline Clip</span>
-                  <h3>Frame {activeClipFrame.sequence}</h3>
+                  <h3>{activeClipLabel}</h3>
                   <p>
                     Clips continue in timeline order. Use left/right arrow keys or click another clip to browse manually.
                   </p>
@@ -51305,10 +51669,10 @@ export function TimelineBar() {
               </div>
               <div className="timeline-clip-modal-stage">
                 <video
-                  key={activeClipFrame.id}
+                  key={activeClipSegment?.id ?? activeClipFrame.id}
                   className="timeline-clip-player"
                   src={activeClipFrame.videoUrl}
-                  poster={activeClipFrame.imageUrl}
+                  poster={activeClipSegment?.posterUrl || activeClipFrame.imageUrl}
                   controls
                   autoPlay
                   playsInline
@@ -51370,9 +51734,7 @@ export function TimelineBar() {
             {isTimelineCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
           <span className="timeline-bar-title">Timeline</span>
-          <span className="timeline-bar-meta">
-            {timelineFrames.length} frames · {totalDuration.toFixed(1)}s
-          </span>
+          <span className="timeline-bar-meta">{timelineBarMeta}</span>
         </div>
 
         <div className="timeline-media-toggle">
@@ -51467,10 +51829,16 @@ export function TimelineBar() {
           onMouseLeave={stopEdgeHoverScroll}
         >
           <div
-            className="timeline-rail timeline-linear-strip"
+            className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}
             data-testid="timeline-linear-strip"
           >
-            {timelineFrames.map((frame, index) => renderFrame(frame, index))}
+            {mediaView === 'video'
+              ? (
+                  videoClipSegments.length > 0
+                    ? videoClipSegments.map((segment) => renderVideoClipSegment(segment))
+                    : <div className="timeline-empty-slot">No generated clips yet</div>
+                )
+              : timelineFrames.map((frame, index) => renderFrame(frame, index))}
           </div>
         </div>
       )}
@@ -75332,6 +75700,20 @@ export interface TimelineFrame {
   imageUrl?: string;
   thumbnailUrl?: string;
   videoUrl?: string;
+  imagePath?: string | null;
+  videoPath?: string | null;
+  mediaShape?: 'image_frame' | string;
+  videoShape?: 'single' | 'bundle' | string;
+  videoPushId?: string;
+  videoPushFrameIds?: string[];
+  videoPushStartFrameId?: string;
+  videoPushEndFrameId?: string;
+  videoPushStartSequence?: number;
+  videoPushEndSequence?: number;
+  videoPushSpan?: number;
+  videoPushIndex?: number;
+  videoPushRole?: 'single' | 'start' | 'middle' | 'end' | string;
+  videoPushDuration?: number;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   duration: number; // 2-15 seconds
@@ -96770,6 +97152,7 @@ def _env_int(name: str, default: int) -> int:
 # Max tokens for the refined prompt response body.
 MAX_REFINE_TOKENS = [REDACTED]
 MAX_REP_VIDEO_PROMPT_TOKENS = [REDACTED]
+MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS = [REDACTED]
 DEFAULT_MANIFEST_CONTEXT_CHARS = _env_int("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS", 60000)
 
 
@@ -96925,6 +97308,65 @@ Rules for the prompt:
 REP_VIDEO_CACHE_KEY = [REDACTED]
 
 
+REP_VIDEO_BUNDLE_SYSTEM_PROMPT = """\
+You are to compiles based on all context a rich video prompt for this sequence
+of events, doing your best to verbally edit the video take with /cut, /fade,
+/pan and camera direction language embedded in the prompting logic. Your
+prompts are to be favored for acting, and motion based on the provided images
+driven by the context provides from the data. You are to target your prompts to
+be around 250 tokens.
+
+Pipeline guardrails:
+- This is a Phase 6 video-bundle prompt only.
+- Do not rewrite or mutate the graph, manifest, image prompts, storyboard
+  prompts, or frame outputs.
+- Preserve dialogue exactly when dialogue is provided.
+- Use the provided frame images and cast-reference image as visual truth.
+- Output only the final unstructured video_bundle_prompt text.
+"""
+
+REP_VIDEO_BUNDLE_CACHE_KEY = [REDACTED]
+    "rep-video-bundle-prompt-refiner",
+    REP_VIDEO_BUNDLE_SYSTEM_PROMPT,
+)
+
+
+REP_VIDEO_PUSH_SYSTEM_PROMPT = """\
+You are the Phase 6 REP video-push continuity judge for a cinematic generation
+pipeline. You receive adjacent rendered frame images plus parsed frame facts.
+
+Run a multi-agent REP internally:
+- Visual continuity agent: same location, lighting family, subject identity,
+  wardrobe, prop state, and screen geography.
+- Motion continuity agent: whether the action can be one continuous video take
+  with /pan, /cut, /fade, camera move, or actor motion language.
+- Dialogue exception agent: dialogue boundaries are hard exceptions. Frames
+  sharing the same continuous dialogue can be one push; different dialogue
+  sets or dialogue-to-non-dialogue boundaries should not be merged.
+- Sensitivity aggregator: mark same_video_push only when that decision remains
+  stable if one visual cue is ambiguous.
+
+Return JSON only. No markdown, commentary, or prose outside JSON.
+Schema:
+{
+  "decisions": [
+    {
+      "left_frame_id": "f_001",
+      "right_frame_id": "f_002",
+      "same_video_push": true,
+      "confidence": 0.0,
+      "reason": "short reason"
+    }
+  ]
+}
+"""
+
+REP_VIDEO_PUSH_CACHE_KEY = [REDACTED]
+    "rep-video-push-continuity-judge",
+    REP_VIDEO_PUSH_SYSTEM_PROMPT,
+)
+
+
 # ---------------------------------------------------------------------------
 # Core API call
 # ---------------------------------------------------------------------------
@@ -97060,6 +97502,305 @@ async def _call_rep_video_prompt_agent(
         max_tokens=MAX_REP_VIDEO_PROMPT_TOKENS,
         cache_key=REP_VIDEO_CACHE_KEY,
     )
+
+
+async def _call_rep_video_bundle_prompt_agent(
+    *,
+    bundle: dict[str, Any],
+    project_dir: Path,
+    api_key: str = "",
+) -> str:
+    """Send bundle context + bundle visual anchors to the REP bundle agent."""
+    key = api_key or XAI_API_KEY
+    if not key:
+        raise RuntimeError("XAI_API_KEY not set — required for REP video bundle prompt generation")
+
+    compiled_context = bundle.get("compiled_context") or {}
+    frame_media_paths = compiled_context.get("frame_media_paths") or {}
+    bundle_cast_reference_image = str(compiled_context.get("bundle_cast_reference_image") or "").strip()
+    image_values = list(frame_media_paths.values())
+    if bundle_cast_reference_image:
+        image_values.append(bundle_cast_reference_image)
+
+    content: list[dict[str, Any]] = []
+    image_labels: list[str] = []
+    seen_images: set[str] = set()
+    for raw_value in image_values[:8]:
+        image_path = _resolve_project_path(project_dir, raw_value)
+        if not image_path or not image_path.exists():
+            continue
+        key_path = str(image_path.resolve())
+        if key_path in seen_images:
+            continue
+        seen_images.add(key_path)
+        image_labels.append(str(raw_value))
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+
+    bundle_context = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+    content.append({
+        "type": "text",
+        "text": (
+            "Images are provided in frame sequence order, followed by the "
+            "single cast reference grid/composite when available.\n"
+            + "Image labels: "
+            + (", ".join(image_labels) if image_labels else "none")
+            + "\n\nVideo bundle context JSON:\n"
+            + _clip_text(bundle_context, 26000)
+            + "\n\nReturn only the final video_bundle_prompt."
+        ),
+    })
+
+    client = XAIClient(api_key=key)
+    return await client.generate_text(
+        messages=[
+            {"role": "system", "content": REP_VIDEO_BUNDLE_SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        model=GROK_VISION_MODEL,
+        task_hint="rep_video_bundle_prompt_generation",
+        temperature=0.35,
+        max_tokens=MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS,
+        cache_key=REP_VIDEO_BUNDLE_CACHE_KEY,
+    )
+
+
+def _extract_json_payload(text: str) -> dict[str, Any]:
+    payload = (text or "").strip()
+    if not payload:
+        return {}
+    try:
+        parsed = json.loads(payload)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        pass
+    start = payload.find("{")
+    end = payload.rfind("}")
+    if start < 0 or end <= start:
+        return {}
+    try:
+        parsed = json.loads(payload[start:end + 1])
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _dialogue_ids_for_context(frame_context: dict[str, Any]) -> set[str]:
+    return {
+        str(value).strip()
+        for value in frame_context.get("dialogue_ids") or []
+        if str(value).strip()
+    }
+
+
+def _valid_video_push_decisions(
+    raw: dict[str, Any],
+    frame_contexts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    valid_pairs = {
+        (
+            str(frame_contexts[index].get("frame_id") or ""),
+            str(frame_contexts[index + 1].get("frame_id") or ""),
+        )
+        for index in range(len(frame_contexts) - 1)
+    }
+    dialogue_by_frame = {
+        str(context.get("frame_id") or ""): _dialogue_ids_for_context(context)
+        for context in frame_contexts
+    }
+    decisions: list[dict[str, Any]] = []
+    for item in raw.get("decisions") or []:
+        if not isinstance(item, dict):
+            continue
+        left = str(item.get("left_frame_id") or "").strip()
+        right = str(item.get("right_frame_id") or "").strip()
+        if (left, right) not in valid_pairs:
+            continue
+        same = bool(item.get("same_video_push"))
+        left_dialogue = dialogue_by_frame.get(left, set())
+        right_dialogue = dialogue_by_frame.get(right, set())
+        if same and (left_dialogue or right_dialogue) and left_dialogue != right_dialogue:
+            same = False
+        try:
+            confidence = float(item.get("confidence") or 0.0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        decisions.append({
+            "left_frame_id": left,
+            "right_frame_id": right,
+            "same_video_push": same,
+            "confidence": max(0.0, min(1.0, confidence)),
+            "reason": _clip_text(str(item.get("reason") or "").strip(), 280),
+        })
+    return decisions
+
+
+async def _call_rep_video_push_judge(
+    *,
+    frame_contexts: list[dict[str, Any]],
+    project_dir: Path,
+    api_key: str = "",
+) -> list[dict[str, Any]]:
+    key = api_key or XAI_API_KEY
+    if not key:
+        raise RuntimeError("XAI_API_KEY not set — required for REP video-push judging")
+
+    content: list[dict[str, Any]] = []
+    image_labels: list[str] = []
+    for context in frame_contexts:
+        image_path = _resolve_project_path(project_dir, context.get("image_path"))
+        if not image_path or not image_path.exists():
+            continue
+        image_labels.append(str(context.get("frame_id") or "unknown"))
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+
+    adjacency = [
+        {
+            "left_frame_id": str(frame_contexts[index].get("frame_id") or ""),
+            "right_frame_id": str(frame_contexts[index + 1].get("frame_id") or ""),
+        }
+        for index in range(len(frame_contexts) - 1)
+    ]
+    facts = {
+        "frames": frame_contexts,
+        "adjacent_pairs_to_judge": adjacency,
+        "dialogue_exception_rule": (
+            "Do not mark same_video_push across different dialogue id sets or "
+            "dialogue-to-non-dialogue boundaries. Continuous shared dialogue "
+            "can be the same push."
+        ),
+    }
+    content.append({
+        "type": "text",
+        "text": (
+            "Images are in this frame-id order: "
+            + (", ".join(image_labels) if image_labels else "none")
+            + "\n\nFrame facts and pairs:\n"
+            + json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
+            + "\n\nReturn the JSON decisions only."
+        ),
+    })
+
+    client = XAIClient(api_key=key)
+    text = await client.generate_text(
+        messages=[
+            {"role": "system", "content": REP_VIDEO_PUSH_SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        model=GROK_VISION_MODEL,
+        task_hint="rep_video_push_continuity_judge",
+        temperature=0.2,
+        max_tokens=900,
+        cache_key=REP_VIDEO_PUSH_CACHE_KEY,
+    )
+    return _valid_video_push_decisions(_extract_json_payload(text), frame_contexts)
+
+
+async def judge_rep_video_push_boundaries(
+    frame_contexts: list[dict[str, Any]],
+    project_dir: Path,
+    *,
+    api_key: str = "",
+    max_frames_per_call: int | None = None,
+) -> dict[str, Any]:
+    """Judge adjacent visual continuity boundaries using rendered images.
+
+    The returned decisions are advisory. The planner still validates adjacency
+    and enforces dialogue exceptions before using them.
+    """
+    if len(frame_contexts) < 2:
+        return {"status": "skipped:not_enough_frames", "decisions": []}
+    if not (api_key or XAI_API_KEY):
+        return {"status": "skipped:no_api_key", "decisions": []}
+
+    max_frames = max(2, min(8, max_frames_per_call or _env_int("MORPHEUSWIRE_REP_VIDEO_PUSH_MAX_FRAMES", 6)))
+    all_decisions: list[dict[str, Any]] = []
+    started = time.monotonic()
+    try:
+        index = 0
+        while index < len(frame_contexts) - 1:
+            chunk = frame_contexts[index:index + max_frames]
+            if len(chunk) < 2:
+                break
+            all_decisions.extend(await _call_rep_video_push_judge(
+                frame_contexts=chunk,
+                project_dir=project_dir,
+                api_key=api_key,
+            ))
+            index += max_frames - 1
+    except Exception as exc:
+        return {
+            "status": f"failed:{type(exc).__name__}",
+            "decisions": all_decisions,
+            "error": str(exc),
+            "model": GROK_VISION_MODEL,
+        }
+
+    deduped: dict[tuple[str, str], dict[str, Any]] = {}
+    for decision in all_decisions:
+        key = (decision["left_frame_id"], decision["right_frame_id"])
+        existing = deduped.get(key)
+        if existing is None or float(decision.get("confidence") or 0) >= float(existing.get("confidence") or 0):
+            deduped[key] = decision
+    return {
+        "status": "complete",
+        "model": GROK_VISION_MODEL,
+        "elapsed_s": round(time.monotonic() - started, 1),
+        "decisions": list(deduped.values()),
+    }
+
+
+async def refine_rep_video_bundle_prompt(
+    bundle: dict[str, Any],
+    project_dir: Path,
+    *,
+    api_key: str = "",
+) -> dict[str, Any]:
+    """Generate a phase-6-only REP prompt for a video bundle."""
+    updated = dict(bundle)
+    bundle_id = str(updated.get("bundle_id") or "unknown")
+    existing = str(updated.get("video_bundle_prompt") or "").strip()
+    if existing and str(updated.get("video_bundle_prompt_status") or "").strip():
+        return updated
+    if not (api_key or XAI_API_KEY):
+        updated["video_bundle_prompt_status"] = "skipped:no_api_key"
+        return updated
+
+    compiled_context = updated.get("compiled_context") or {}
+    media_values = list((compiled_context.get("frame_media_paths") or {}).values())
+    if compiled_context.get("bundle_cast_reference_image"):
+        media_values.append(compiled_context.get("bundle_cast_reference_image"))
+    has_image = any(
+        path is not None and path.exists()
+        for path in (_resolve_project_path(project_dir, value) for value in media_values)
+    )
+    if not has_image:
+        updated["video_bundle_prompt_status"] = "skipped:no_images"
+        return updated
+
+    _log(bundle_id, f"Generating REP video bundle prompt via {GROK_VISION_MODEL}")
+    started = time.monotonic()
+    try:
+        prompt = await _call_rep_video_bundle_prompt_agent(
+            bundle=updated,
+            project_dir=project_dir,
+            api_key=api_key,
+        )
+    except Exception as exc:
+        updated["video_bundle_prompt_status"] = f"failed:{type(exc).__name__}"
+        _log(bundle_id, f"REP video bundle prompt failed: {exc}")
+        return updated
+
+    text = (prompt or "").strip()
+    if len(text) < 60:
+        updated["video_bundle_prompt_status"] = "skipped:bundle_prompt_too_short"
+        return updated
+
+    updated["video_bundle_prompt"] = text
+    updated["video_bundle_prompt_status"] = "complete"
+    updated["video_bundle_prompt_model"] = GROK_VISION_MODEL
+    updated["video_bundle_prompt_elapsed_s"] = round(time.monotonic() - started, 1)
+    _log(bundle_id, f"REP video bundle prompt: {len(text)} chars")
+    return updated
 
 
 # ---------------------------------------------------------------------------
@@ -110449,7 +111190,7 @@ logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
-_CAST_STITCH_MIN = 3
+_CAST_STITCH_MIN = 2
 _CAST_STITCH_CELL = (512, 768)
 _CAST_STITCH_GAP = 24
 
@@ -116186,6 +116927,829 @@ class GraphStore:
         if self._graph is None:
             self._graph = self.load()
         return self._graph
+```
+
+## `graph/video_bundle_planner.py`
+
+```python
+"""Deterministic Phase 6 video prompt bundle planning.
+
+This module keeps video-bundle grouping programmatic. The REP agent may write
+the natural-language bundle prompt, but it does not choose frame membership or
+mutate the graph.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageOps
+
+from graph.api import get_frame_cast_state_models
+from graph.reference_collector import ReferenceImageCollector
+from graph.schema import DialogueNode, FrameNode, NarrativeGraph
+from media_paths import cast_composite_path, frame_image_path
+
+
+VIDEO_BUNDLE_AGENT_PROMPT = (
+    "You are to compiles based on all context a rich video prompt for this "
+    "sequence of events, doing your best to verbally edit the video take with "
+    "/cut, /fade, /pan and camera direction language embedded in the prompting "
+    "logic. Your prompts are to be favored for acting, and motion based on the "
+    "provided images driven by the context provides from the data. You are to "
+    "target your prompts to be around 250 tokens."
+)
+
+DEFAULT_FALLBACK_BUNDLE_SIZE = 3
+DEFAULT_SHARED_DIALOGUE_MAX_FRAMES = 6
+_CAST_GRID_CELL = (512, 768)
+_CAST_GRID_GAP = 24
+
+
+def _safe_int_env(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(name, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _model_dump(value: Any) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json", exclude_none=True)
+    if isinstance(value, dict):
+        return dict(value)
+    return {}
+
+
+def _compact_text(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _project_relative(project_dir: Path, value: str | Path | None) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    path = Path(raw)
+    if path.is_absolute():
+        try:
+            return path.relative_to(project_dir).as_posix()
+        except ValueError:
+            return path.as_posix()
+    return path.as_posix()
+
+
+def _absolute_project_path(project_dir: Path, value: str | Path | None) -> Path | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = project_dir / path
+    return path
+
+
+def _ordered_frame_ids(graph: NarrativeGraph) -> list[str]:
+    ordered = [frame_id for frame_id in graph.frame_order if frame_id in graph.frames]
+    if ordered:
+        return ordered
+    return [
+        frame_id
+        for frame_id, _frame in sorted(
+            graph.frames.items(),
+            key=lambda item: (int(getattr(item[1], "sequence_index", 0) or 0), item[0]),
+        )
+    ]
+
+
+def _ordered_dialogue_ids(graph: NarrativeGraph) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for dialogue_id in graph.dialogue_order:
+        if dialogue_id in graph.dialogue and dialogue_id not in seen:
+            seen.add(dialogue_id)
+            ordered.append(dialogue_id)
+    for dialogue_id, _dialogue in sorted(
+        graph.dialogue.items(),
+        key=lambda item: (int(getattr(item[1], "order", 0) or 0), item[0]),
+    ):
+        if dialogue_id not in seen:
+            seen.add(dialogue_id)
+            ordered.append(dialogue_id)
+    return ordered
+
+
+def _chunk(values: list[str], size: int) -> list[list[str]]:
+    return [values[index:index + size] for index in range(0, len(values), size)]
+
+
+def _split_contiguous(values: list[str], index_by_frame: dict[str, int]) -> list[list[str]]:
+    if not values:
+        return []
+    runs: list[list[str]] = [[values[0]]]
+    for frame_id in values[1:]:
+        current = index_by_frame.get(frame_id)
+        previous = index_by_frame.get(runs[-1][-1])
+        if current is not None and previous is not None and current == previous + 1:
+            runs[-1].append(frame_id)
+        else:
+            runs.append([frame_id])
+    return runs
+
+
+def _dialogue_span_frames(
+    dialogue: DialogueNode,
+    dialogue_id: str,
+    frame_ids: list[str],
+    index_by_frame: dict[str, int],
+    remaining: set[str],
+    graph: NarrativeGraph,
+) -> list[str]:
+    start = str(getattr(dialogue, "start_frame", "") or "").strip()
+    end = str(getattr(dialogue, "end_frame", "") or "").strip()
+    span: list[str] = []
+    if start in index_by_frame and end in index_by_frame:
+        left = min(index_by_frame[start], index_by_frame[end])
+        right = max(index_by_frame[start], index_by_frame[end])
+        span = frame_ids[left:right + 1]
+    else:
+        span = [
+            frame_id
+            for frame_id in frame_ids
+            if dialogue_id in set(getattr(graph.frames[frame_id], "dialogue_ids", []) or [])
+        ]
+    return [frame_id for frame_id in span if frame_id in remaining]
+
+
+def _frames_are_continuous(prev_frame_id: str, frame_id: str, graph: NarrativeGraph) -> bool:
+    prev = graph.frames.get(prev_frame_id)
+    frame = graph.frames.get(frame_id)
+    if prev is None or frame is None:
+        return False
+    if str(getattr(prev, "scene_id", "") or "") != str(getattr(frame, "scene_id", "") or ""):
+        return False
+    return any((
+        bool(getattr(prev, "continuity_chain", False)),
+        bool(getattr(frame, "continuity_chain", False)),
+        str(getattr(prev, "next_frame_id", "") or "") == frame_id,
+        str(getattr(frame, "previous_frame_id", "") or "") == prev_frame_id,
+    ))
+
+
+def _dialogue_boundary_allows_push(prev_frame_id: str, frame_id: str, graph: NarrativeGraph) -> bool:
+    prev = graph.frames.get(prev_frame_id)
+    frame = graph.frames.get(frame_id)
+    if prev is None or frame is None:
+        return False
+    prev_dialogue = set(getattr(prev, "dialogue_ids", []) or [])
+    frame_dialogue = set(getattr(frame, "dialogue_ids", []) or [])
+    if not prev_dialogue and not frame_dialogue:
+        return True
+    return prev_dialogue == frame_dialogue
+
+
+def _frame_media_path(frame: FrameNode, frame_id: str) -> str:
+    return str(getattr(frame, "composed_image_path", "") or "").strip() or frame_image_path(frame_id)
+
+
+def _cast_media_path(graph: NarrativeGraph, cast_id: str, frame_id: str) -> str:
+    prompt_node = graph.frame_prompt_nodes.get(frame_id)
+    if prompt_node is not None:
+        media_path = str((getattr(prompt_node, "cast_media_paths", {}) or {}).get(cast_id, "") or "").strip()
+        if media_path:
+            return media_path
+    cast = graph.cast.get(cast_id)
+    if cast is not None:
+        media_path = str(getattr(cast, "composite_path", "") or "").strip()
+        if media_path:
+            return media_path
+    return cast_composite_path(cast_id)
+
+
+def _visible_cast_payload(graph: NarrativeGraph, frame_id: str) -> list[dict[str, Any]]:
+    frame = graph.frames[frame_id]
+    authored_by_cast = {item.cast_id: item for item in getattr(frame, "cast_visible", []) or []}
+    state_by_cast = {
+        state.cast_id: state
+        for state in get_frame_cast_state_models(graph, frame_id)
+    }
+    cast_ids = list(dict.fromkeys(
+        list(authored_by_cast.keys())
+        + list(state_by_cast.keys())
+        + list(getattr(frame, "cast_ids", []) or [])
+    ))
+    payloads: list[dict[str, Any]] = []
+    for cast_id in cast_ids:
+        authored = authored_by_cast.get(cast_id)
+        state = state_by_cast.get(cast_id)
+        payload: dict[str, Any] = {
+            "cast_id": cast_id,
+            "media_path": _cast_media_path(graph, cast_id, frame_id),
+        }
+        if authored is not None:
+            payload.update({
+                "position": authored.position,
+                "depth": authored.depth,
+                "head_facing": authored.head_facing,
+                "body_facing": authored.body_facing,
+                "state": authored.state,
+                "interaction_document": authored.interaction_document,
+            })
+        if state is not None:
+            payload.update({
+                "screen_position": state.screen_position,
+                "spatial_position": state.spatial_position,
+                "facing_direction": state.facing_direction,
+                "eye_direction": state.eye_direction,
+                "looking_at": state.looking_at,
+                "action": state.action,
+                "movement": state.movement,
+                "emotion": state.emotion,
+                "active_state_tag": state.active_state_tag,
+            })
+        payloads.append({key: value for key, value in payload.items() if value not in (None, "", [])})
+    return payloads
+
+
+def _dialogue_payload(graph: NarrativeGraph, dialogue_ids: list[str]) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    for dialogue_id in dialogue_ids:
+        dialogue = graph.dialogue.get(dialogue_id)
+        if dialogue is None:
+            continue
+        payloads.append({
+            "dialogue_id": dialogue_id,
+            "speaker": getattr(dialogue, "speaker", "") or "",
+            "cast_id": getattr(dialogue, "cast_id", "") or "",
+            "line": getattr(dialogue, "line", "") or "",
+            "raw_line": getattr(dialogue, "raw_line", "") or "",
+            "performance_direction": getattr(dialogue, "performance_direction", "") or "",
+            "start_frame": getattr(dialogue, "start_frame", "") or "",
+            "end_frame": getattr(dialogue, "end_frame", "") or "",
+        })
+    return [
+        {key: value for key, value in item.items() if value not in (None, "", [])}
+        for item in payloads
+    ]
+
+
+def _video_reference_images_by_frame(
+    graph: NarrativeGraph,
+    project_dir: Path,
+    frame_ids: list[str],
+) -> dict[str, list[str]]:
+    collector = ReferenceImageCollector(graph, project_dir)
+    refs_by_frame: dict[str, list[str]] = {}
+    for frame_id in frame_ids:
+        refs_by_frame[frame_id] = [
+            path.relative_to(project_dir).as_posix()
+            for path in collector.get_video_reference_list(frame_id, max_refs=5)
+            if path.exists()
+        ]
+    return refs_by_frame
+
+
+def _cast_reference_inputs(
+    graph: NarrativeGraph,
+    project_dir: Path,
+    frame_ids: list[str],
+) -> list[tuple[str, Path]]:
+    seen: set[str] = set()
+    inputs: list[tuple[str, Path]] = []
+    for frame_id in frame_ids:
+        for item in _visible_cast_payload(graph, frame_id):
+            cast_id = str(item.get("cast_id") or "").strip()
+            path = _absolute_project_path(project_dir, item.get("media_path"))
+            if not cast_id or path is None or not path.exists():
+                continue
+            key = f"{cast_id}:{path.resolve()}"
+            if key in seen:
+                continue
+            seen.add(key)
+            inputs.append((cast_id, path))
+    return inputs
+
+
+def _build_bundle_cast_reference_image(
+    project_dir: Path,
+    bundle_id: str,
+    inputs: list[tuple[str, Path]],
+    *,
+    dry_run: bool = False,
+) -> str:
+    existing = [(cast_id, path) for cast_id, path in inputs if path.exists()]
+    if not existing:
+        return ""
+    if len(existing) == 1:
+        return _project_relative(project_dir, existing[0][1])
+
+    digest_payload: list[str] = []
+    for cast_id, path in existing:
+        try:
+            stat = path.stat()
+            digest_payload.append(f"{cast_id}:{path}:{stat.st_mtime_ns}:{stat.st_size}")
+        except OSError:
+            digest_payload.append(f"{cast_id}:{path}")
+    digest = hashlib.sha1("|".join(digest_payload).encode("utf-8")).hexdigest()[:10]
+    out_dir = project_dir / "cast" / "composites" / "video_bundle_refs"
+    out_path = out_dir / f"{bundle_id}_cast_grid_{digest}.png"
+    if dry_run or out_path.exists():
+        return _project_relative(project_dir, out_path)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cols = min(3, len(existing))
+    rows = math.ceil(len(existing) / cols)
+    cell_w, cell_h = _CAST_GRID_CELL
+    gap = _CAST_GRID_GAP
+    canvas = Image.new(
+        "RGBA",
+        (cols * cell_w + (cols + 1) * gap, rows * cell_h + (rows + 1) * gap),
+        (245, 242, 236, 255),
+    )
+    for index, (_cast_id, path) in enumerate(existing):
+        row = index // cols
+        col = index % cols
+        with Image.open(path) as src:
+            tile = ImageOps.contain(src.convert("RGBA"), (cell_w, cell_h), Image.Resampling.LANCZOS)
+        x = gap + col * (cell_w + gap) + max((cell_w - tile.width) // 2, 0)
+        y = gap + row * (cell_h + gap) + max((cell_h - tile.height) // 2, 0)
+        canvas.alpha_composite(tile, (x, y))
+
+    tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+    try:
+        canvas.save(tmp_path, "PNG")
+        os.replace(tmp_path, out_path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+    return _project_relative(project_dir, out_path)
+
+
+def _compiled_context(
+    graph: NarrativeGraph,
+    project_dir: Path,
+    bundle_id: str,
+    bundle_type: str,
+    frame_ids: list[str],
+    dialogue_ids: list[str],
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    frames: list[dict[str, Any]] = []
+    frame_media_paths: dict[str, str] = {}
+    for frame_id in frame_ids:
+        frame = graph.frames[frame_id]
+        frame_media_paths[frame_id] = _frame_media_path(frame, frame_id)
+        frame_payload = {
+            "frame_id": frame_id,
+            "sequence_index": getattr(frame, "sequence_index", 0),
+            "parent_beat_id": getattr(frame, "parent_beat_id", "") or "",
+            "scene_id": getattr(frame, "scene_id", "") or "",
+            "cast_visible": _visible_cast_payload(graph, frame_id),
+            "prop_visible": [_model_dump(item) for item in getattr(frame, "prop_visible", []) or []],
+            "dialogue": [_model_dump(item) for item in getattr(frame, "dialogue", []) or []],
+            "dialogue_ids": list(getattr(frame, "dialogue_ids", []) or []),
+            "text_coordinate": getattr(frame, "text_coordinate", "") or "",
+            "speaker_tag": getattr(frame, "speaker_tag", "") or "",
+            "tone_delivery": getattr(frame, "tone_delivery", "") or "",
+            "background_visual_description": getattr(frame, "background_visual_description", "") or "",
+            "sfx_description": getattr(frame, "sfx_description", "") or "",
+            "atmospheric_sound_description": getattr(frame, "atmospheric_sound_description", "") or "",
+            "shot_description": getattr(frame, "shot_description", "") or "",
+            "lighting": getattr(frame, "lighting", "") or "",
+            "emotion": getattr(frame, "emotion", "") or "",
+            "action_summary": getattr(frame, "action_summary", "") or "",
+            "narrative_beat": getattr(frame, "narrative_beat", "") or "",
+            "video_optimized_prompt_block": getattr(frame, "video_optimized_prompt_block", "") or "",
+            "suggested_duration": getattr(frame, "suggested_duration", None),
+            "frame_media_path": frame_media_paths[frame_id],
+        }
+        frames.append({
+            key: value
+            for key, value in frame_payload.items()
+            if value not in (None, "", [], {})
+        })
+
+    video_refs_by_frame = _video_reference_images_by_frame(graph, project_dir, frame_ids)
+    cast_inputs = _cast_reference_inputs(graph, project_dir, frame_ids)
+    bundle_cast_reference_image = _build_bundle_cast_reference_image(
+        project_dir,
+        bundle_id,
+        cast_inputs,
+        dry_run=dry_run,
+    )
+
+    return {
+        "bundle_id": bundle_id,
+        "bundle_type": bundle_type,
+        "frame_media_paths": frame_media_paths,
+        "frames": frames,
+        "dialogue_turns": _dialogue_payload(graph, dialogue_ids),
+        "video_reference_images_by_frame": video_refs_by_frame,
+        "bundle_cast_reference_image": bundle_cast_reference_image,
+        "bundle_cast_reference_policy": (
+            "Send the current frame image as the primary video input and send "
+            "this single cast grid/composite through reference_images."
+        ),
+        "agent_prompt": VIDEO_BUNDLE_AGENT_PROMPT,
+    }
+
+
+def _content_fingerprint(bundle: dict[str, Any]) -> str:
+    payload = {
+        "bundle_type": bundle.get("bundle_type"),
+        "frame_ids": bundle.get("frame_ids"),
+        "dialogue_ids": bundle.get("dialogue_ids"),
+        "compiled_context": bundle.get("compiled_context"),
+    }
+    return hashlib.sha1(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()
+
+
+def _make_bundle(
+    graph: NarrativeGraph,
+    project_dir: Path,
+    bundle_index: int,
+    bundle_type: str,
+    frame_ids: list[str],
+    dialogue_ids: list[str],
+    reason: str,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    bundle_id = f"vpb_{bundle_index:03d}"
+    sequence_indexes = [
+        int(getattr(graph.frames[frame_id], "sequence_index", 0) or 0)
+        for frame_id in frame_ids
+        if frame_id in graph.frames
+    ]
+    bundle = {
+        "bundle_id": bundle_id,
+        "bundle_type": bundle_type,
+        "frame_ids": frame_ids,
+        "dialogue_ids": dialogue_ids,
+        "sequence_start_index": min(sequence_indexes) if sequence_indexes else 0,
+        "sequence_end_index": max(sequence_indexes) if sequence_indexes else 0,
+        "reason": reason,
+        "agent_input_locked": True,
+        "video_bundle_prompt": "",
+        "video_bundle_prompt_status": "pending",
+        "prompted_by": "rep-video-bundle-agent",
+        "token_budget": 250,
+        "compiled_context": _compiled_context(
+            graph,
+            project_dir,
+            bundle_id,
+            bundle_type,
+            frame_ids,
+            dialogue_ids,
+            dry_run=dry_run,
+        ),
+    }
+    bundle["content_fingerprint"] = _content_fingerprint(bundle)
+    return bundle
+
+
+def plan_video_prompt_bundles(
+    graph: NarrativeGraph,
+    project_dir: Path,
+    *,
+    visual_push_decisions: list[dict[str, Any]] | None = None,
+    fallback_bundle_size: int | None = None,
+    shared_dialogue_max_frames: int | None = None,
+    dry_run: bool = False,
+) -> list[dict[str, Any]]:
+    """Plan Phase 6 bundles from graph facts only.
+
+    Priority:
+      1. Continuous frames sharing the same dialogue node get their own bundle.
+      2. REP visual-push decisions can group remaining adjacent frames.
+      3. Explicit continuity chains get grouped.
+      4. Any remaining adjacent frames fall back to chunks of three.
+    """
+    frame_ids = _ordered_frame_ids(graph)
+    if not frame_ids:
+        return []
+
+    fallback_size = fallback_bundle_size or _safe_int_env(
+        "MORPHEUSWIRE_VIDEO_FALLBACK_BUNDLE_SIZE",
+        DEFAULT_FALLBACK_BUNDLE_SIZE,
+    )
+    shared_max = shared_dialogue_max_frames or _safe_int_env(
+        "MORPHEUSWIRE_VIDEO_SHARED_DIALOGUE_MAX_FRAMES",
+        DEFAULT_SHARED_DIALOGUE_MAX_FRAMES,
+    )
+    try:
+        visual_confidence = float(os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_MIN_CONFIDENCE", "0.55") or "0.55")
+    except (TypeError, ValueError):
+        visual_confidence = 0.55
+
+    index_by_frame = {frame_id: index for index, frame_id in enumerate(frame_ids)}
+    remaining = set(frame_ids)
+    bundles: list[dict[str, Any]] = []
+
+    def add_bundle(bundle_type: str, bundle_frame_ids: list[str], dialogue_ids: list[str], reason: str) -> None:
+        if not bundle_frame_ids:
+            return
+        bundle = _make_bundle(
+            graph,
+            project_dir,
+            len(bundles) + 1,
+            bundle_type,
+            bundle_frame_ids,
+            dialogue_ids,
+            reason,
+            dry_run=dry_run,
+        )
+        bundles.append(bundle)
+        for frame_id in bundle_frame_ids:
+            remaining.discard(frame_id)
+
+    for dialogue_id in _ordered_dialogue_ids(graph):
+        dialogue = graph.dialogue.get(dialogue_id)
+        if dialogue is None:
+            continue
+        span = _dialogue_span_frames(dialogue, dialogue_id, frame_ids, index_by_frame, remaining, graph)
+        for run in _split_contiguous(span, index_by_frame):
+            if len(run) < 2:
+                continue
+            for chunk in _chunk(run, shared_max):
+                add_bundle(
+                    "shared_dialogue",
+                    chunk,
+                    [dialogue_id],
+                    "continuous frames share the same dialogue node",
+                )
+
+    visual_same_edges: dict[tuple[str, str], dict[str, Any]] = {}
+    for decision in visual_push_decisions or []:
+        left = str(decision.get("left_frame_id") or "").strip()
+        right = str(decision.get("right_frame_id") or "").strip()
+        try:
+            confidence = float(decision.get("confidence") or 0.0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        if not decision.get("same_video_push") or confidence < visual_confidence:
+            continue
+        if index_by_frame.get(right) != (index_by_frame.get(left, -100) + 1):
+            continue
+        visual_same_edges[(left, right)] = decision
+
+    cursor = 0
+    while cursor < len(frame_ids):
+        frame_id = frame_ids[cursor]
+        if frame_id not in remaining:
+            cursor += 1
+            continue
+        run = [frame_id]
+        reasons: list[str] = []
+        next_index = cursor + 1
+        while next_index < len(frame_ids):
+            left = run[-1]
+            right = frame_ids[next_index]
+            if right not in remaining:
+                break
+            decision = visual_same_edges.get((left, right))
+            if not decision:
+                break
+            if not _dialogue_boundary_allows_push(left, right, graph):
+                break
+            run.append(right)
+            reasons.append(str(decision.get("reason") or "").strip())
+            next_index += 1
+        if len(run) >= 2:
+            for chunk in _chunk(run, fallback_size):
+                add_bundle(
+                    "visual_video_push",
+                    chunk,
+                    sorted({
+                        dialogue_id
+                        for fid in chunk
+                        for dialogue_id in (getattr(graph.frames[fid], "dialogue_ids", []) or [])
+                    }),
+                    "REP visual continuity judge marked adjacent frames as one video push"
+                    + (": " + "; ".join(reason for reason in reasons if reason) if reasons else ""),
+                )
+        cursor = max(next_index, cursor + 1)
+
+    cursor = 0
+    while cursor < len(frame_ids):
+        frame_id = frame_ids[cursor]
+        if frame_id not in remaining:
+            cursor += 1
+            continue
+        run = [frame_id]
+        next_index = cursor + 1
+        while next_index < len(frame_ids):
+            next_frame_id = frame_ids[next_index]
+            if next_frame_id not in remaining:
+                break
+            if not _dialogue_boundary_allows_push(run[-1], next_frame_id, graph):
+                break
+            if not _frames_are_continuous(run[-1], next_frame_id, graph):
+                break
+            run.append(next_frame_id)
+            next_index += 1
+        if len(run) >= 2:
+            for chunk in _chunk(run, fallback_size):
+                add_bundle(
+                    "continuous_sequence",
+                    chunk,
+                    sorted({
+                        dialogue_id
+                        for fid in chunk
+                        for dialogue_id in (getattr(graph.frames[fid], "dialogue_ids", []) or [])
+                    }),
+                    "explicit frame continuity chain",
+                )
+        cursor = max(next_index, cursor + 1)
+
+    fallback_runs: list[list[str]] = []
+    for run in _split_contiguous(
+        [frame_id for frame_id in frame_ids if frame_id in remaining],
+        index_by_frame,
+    ):
+        split_run: list[str] = []
+        for frame_id in run:
+            if split_run and not _dialogue_boundary_allows_push(split_run[-1], frame_id, graph):
+                fallback_runs.append(split_run)
+                split_run = [frame_id]
+            else:
+                split_run.append(frame_id)
+        if split_run:
+            fallback_runs.append(split_run)
+    for run in fallback_runs:
+        for chunk in _chunk(run, fallback_size):
+            add_bundle(
+                "fallback_sequence",
+                chunk,
+                sorted({
+                    dialogue_id
+                    for fid in chunk
+                    for dialogue_id in (getattr(graph.frames[fid], "dialogue_ids", []) or [])
+                }),
+                "fallback sequential chunk",
+            )
+
+    return bundles
+
+
+def build_video_push_judge_contexts(
+    graph: NarrativeGraph,
+    project_dir: Path,
+    frame_ids: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Build compact frame facts for REP visual-push continuity judging."""
+    ordered = [frame_id for frame_id in (frame_ids or _ordered_frame_ids(graph)) if frame_id in graph.frames]
+    contexts: list[dict[str, Any]] = []
+    for frame_id in ordered:
+        frame = graph.frames[frame_id]
+        image_path = _frame_media_path(frame, frame_id)
+        abs_image_path = _absolute_project_path(project_dir, image_path)
+        contexts.append({
+            "frame_id": frame_id,
+            "sequence_index": getattr(frame, "sequence_index", 0),
+            "scene_id": getattr(frame, "scene_id", "") or "",
+            "image_path": image_path,
+            "image_exists": bool(abs_image_path and abs_image_path.exists()),
+            "dialogue_ids": list(getattr(frame, "dialogue_ids", []) or []),
+            "speaker_tag": getattr(frame, "speaker_tag", "") or "",
+            "tone_delivery": getattr(frame, "tone_delivery", "") or "",
+            "cast_visible": _visible_cast_payload(graph, frame_id),
+            "prop_visible": [_model_dump(item) for item in getattr(frame, "prop_visible", []) or []],
+            "background_visual_description": getattr(frame, "background_visual_description", "") or "",
+            "sfx_description": getattr(frame, "sfx_description", "") or "",
+            "shot_description": getattr(frame, "shot_description", "") or "",
+            "lighting": getattr(frame, "lighting", "") or "",
+            "emotion": getattr(frame, "emotion", "") or "",
+            "action_summary": getattr(frame, "action_summary", "") or "",
+            "narrative_beat": getattr(frame, "narrative_beat", "") or "",
+        })
+    return contexts
+
+
+def merge_existing_video_bundle_prompts(project_dir: Path, bundles: list[dict[str, Any]]) -> int:
+    """Reuse bundle REP prompts when the deterministic input fingerprint matches."""
+    reused = 0
+    bundle_dir = project_dir / "video" / "bundles"
+    for bundle in bundles:
+        bundle_path = bundle_dir / f"{bundle.get('bundle_id')}.json"
+        if not bundle_path.exists():
+            continue
+        try:
+            existing = json.loads(bundle_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if existing.get("content_fingerprint") != bundle.get("content_fingerprint"):
+            continue
+        prompt = _compact_text(existing.get("video_bundle_prompt"))
+        if not prompt:
+            continue
+        bundle["video_bundle_prompt"] = prompt
+        bundle["video_bundle_prompt_status"] = existing.get("video_bundle_prompt_status") or "checkpoint_reused"
+        bundle["video_bundle_prompt_model"] = existing.get("video_bundle_prompt_model") or ""
+        bundle["video_bundle_prompt_elapsed_s"] = existing.get("video_bundle_prompt_elapsed_s")
+        reused += 1
+    return reused
+
+
+def write_video_prompt_bundles(project_dir: Path, bundles: list[dict[str, Any]]) -> None:
+    bundle_dir = project_dir / "video" / "bundles"
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "bundle_count": len(bundles),
+        "bundles": [
+            {
+                "bundle_id": bundle.get("bundle_id"),
+                "bundle_type": bundle.get("bundle_type"),
+                "frame_ids": bundle.get("frame_ids") or [],
+                "dialogue_ids": bundle.get("dialogue_ids") or [],
+                "video_bundle_prompt_status": bundle.get("video_bundle_prompt_status") or "",
+                "bundle_cast_reference_image": (
+                    (bundle.get("compiled_context") or {}).get("bundle_cast_reference_image") or ""
+                ),
+                "content_fingerprint": bundle.get("content_fingerprint") or "",
+            }
+            for bundle in bundles
+        ],
+    }
+    for bundle in bundles:
+        bundle_path = bundle_dir / f"{bundle.get('bundle_id')}.json"
+        bundle_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False), encoding="utf-8")
+    (bundle_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def _is_cast_reference(ref: str) -> bool:
+    normalized = str(ref or "").replace("\\", "/").lower()
+    return normalized.startswith("cast/composites/") or "/cast/composites/" in normalized
+
+
+def _dedupe_refs(refs: list[str]) -> list[str]:
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for ref in refs:
+        text = str(ref or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        deduped.append(text)
+    return deduped
+
+
+def apply_video_bundle_to_prompt(prompt_state: dict[str, Any], bundle: dict[str, Any]) -> dict[str, Any]:
+    """Attach bundle facts to a per-frame video prompt without mutating graph data."""
+    updated = dict(prompt_state)
+    compiled_context = dict(bundle.get("compiled_context") or {})
+    frame_id = str(updated.get("frame_id") or "").strip()
+    bundle_refs_by_frame = compiled_context.get("video_reference_images_by_frame") or {}
+    bundle_cast_ref = str(compiled_context.get("bundle_cast_reference_image") or "").strip()
+    try:
+        frame_ref_max = max(0, int(os.getenv("MORPHEUSWIRE_VIDEO_BUNDLE_FRAME_REF_MAX", "2") or "2"))
+    except (TypeError, ValueError):
+        frame_ref_max = 2
+    bundle_frame_refs = [
+        str(path)
+        for ref_frame_id, path in (compiled_context.get("frame_media_paths") or {}).items()
+        if str(ref_frame_id) != frame_id and str(path).strip()
+    ][:frame_ref_max]
+    existing_refs = [str(ref) for ref in updated.get("reference_images") or [] if str(ref).strip()]
+    non_cast_refs = [ref for ref in existing_refs if not _is_cast_reference(ref)]
+    frame_cast_refs = [
+        ref
+        for ref in bundle_refs_by_frame.get(frame_id, [])
+        if _is_cast_reference(ref)
+    ]
+    if bundle_cast_ref:
+        reference_images = non_cast_refs + bundle_frame_refs + [bundle_cast_ref]
+    else:
+        reference_images = non_cast_refs + bundle_frame_refs + frame_cast_refs
+
+    updated.update({
+        "video_bundle_id": bundle.get("bundle_id") or "",
+        "video_bundle_type": bundle.get("bundle_type") or "",
+        "video_bundle_frame_ids": list(bundle.get("frame_ids") or []),
+        "video_bundle_dialogue_ids": list(bundle.get("dialogue_ids") or []),
+        "video_bundle_prompt": bundle.get("video_bundle_prompt") or "",
+        "video_bundle_prompt_status": bundle.get("video_bundle_prompt_status") or "",
+        "video_bundle_agent_prompt": VIDEO_BUNDLE_AGENT_PROMPT,
+        "video_bundle_compiled_context": compiled_context,
+        "video_bundle_content_fingerprint": bundle.get("content_fingerprint") or "",
+        "reference_images": _dedupe_refs(reference_images),
+    })
+    return updated
 ```
 
 ## `handlers/__init__.py`
@@ -126610,6 +128174,27 @@ def validate_graph_media_path(
         return expected
     if normalized.endswith(f"/{expected}"):
         return expected
+    if str(kind).strip().lower() == "frame_video" and suffix.lower() in {".mp4", ".webm", ".mov"}:
+        clips_marker = "video/clips/"
+        normalized_posix = normalized.replace("\\", "/")
+        clips_index = normalized_posix.find(clips_marker)
+        if clips_index >= 0:
+            rel = normalized_posix[clips_index:]
+            parts = Path(rel).parts
+            if (
+                len(parts) == 3
+                and parts[:2] == ("video", "clips")
+                and parts[2].startswith(f"{entity_id}_")
+                and ".." not in parts
+            ):
+                return rel
+        marker = "video/clips/bundles/"
+        marker_index = normalized_posix.find(marker)
+        if marker_index >= 0:
+            rel = normalized_posix[marker_index:]
+            parts = Path(rel).parts
+            if len(parts) == 4 and parts[:3] == ("video", "clips", "bundles") and ".." not in parts:
+                return rel
     raise ValueError(
         f"Non-canonical {kind} media path for {entity_id}: expected {expected!r}, got {normalized!r}"
     )
@@ -129390,9 +130975,11 @@ Usage:
 import argparse
 import asyncio
 import atexit
+import base64
 import hashlib
 import json
 import math
+import mimetypes
 import os
 import re
 import signal
@@ -142826,13 +144413,28 @@ _VIDEO_EXTENSION_TAIL_SECONDS = 3.0
 _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
     os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
+_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER = (
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER") or "replicate"
+).strip().lower()
 _VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
-    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL") or "whisper-1"
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL")
+    or (
+        "vaibhavs10/incredibly-fast-whisper"
+        if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "replicate"
+        else "whisper-1"
+    )
 ).strip()
 _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS = max(
     1,
     int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
 )
+try:
+    _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = max(
+        0.5,
+        min(1.0, float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD") or "0.96")),
+    )
+except (TypeError, ValueError):
+    _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = 0.96
 
 _WORD_TOKEN_RE = [REDACTED]
 
@@ -142858,22 +144460,21 @@ def _word_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
 
 
-def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
-    """Subtract the spoken transcript from the front of the authored line.
+def _dialogue_word_matches(text: str) -> list[re.Match[str]]:
+    return list(_WORD_TOKEN_RE.finditer(text or ""))
 
-    Whisper rarely returns a perfect string match. This uses ordered word
-    matching against the authored dialogue prefix, then returns the remaining
-    original text with punctuation preserved.
-    """
-    original = _clean_dialogue_for_tracking(original_dialogue)
-    if not original:
-        return ""
+
+def _dialogue_word_keys(text: str) -> list[str]:
+    return [_word_key(match.group(0)) for match in _dialogue_word_matches(text) if _word_key(match.group(0))]
+
+
+def _matched_dialogue_prefix_word_count(original: str, transcript: str) -> int:
     transcript_words = [_word_key(match.group(0)) for match in _WORD_TOKEN_RE.finditer(transcript or "")]
     transcript_words = [word for word in transcript_words if word]
     if not transcript_words:
-        return original
+        return 0
 
-    original_matches = list(_WORD_TOKEN_RE.finditer(original))
+    original_matches = _dialogue_word_matches(original)
     original_words = [_word_key(match.group(0)) for match in original_matches]
     consumed = 0
     for spoken in transcript_words:
@@ -142889,12 +144490,139 @@ def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str
         if spoken in lookahead:
             consumed += lookahead.index(spoken) + 2
 
-    if consumed <= 0:
-        return original
-    if consumed >= len(original_matches):
+    return consumed
+
+
+def _default_dialogue_ending_phrase(original_dialogue: str) -> str:
+    """Return a compact final phrase that can stand in for full-line completion."""
+    original = _clean_dialogue_for_tracking(original_dialogue)
+    if not original:
         return ""
-    remaining = original[original_matches[consumed].start() :]
-    return remaining.lstrip(" \t\n\r,.;:!?-")
+    segments = [segment.strip() for segment in re.split(r"[.!?;:]+", original) if segment.strip()]
+    candidate = segments[-1] if segments else original
+    words = [match.group(0) for match in _dialogue_word_matches(candidate)]
+    if len(words) < 3:
+        words = [match.group(0) for match in _dialogue_word_matches(original)]
+    return " ".join(words[-6:]).strip()
+
+
+def _dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
+    phrase_words = _dialogue_word_keys(phrase)
+    transcript_words = _dialogue_word_keys(transcript)
+    if not phrase_words or not transcript_words or len(phrase_words) > len(transcript_words):
+        return False
+    for index in range(0, len(transcript_words) - len(phrase_words) + 1):
+        if transcript_words[index:index + len(phrase_words)] == phrase_words:
+            return True
+    return False
+
+
+def _dialogue_completion_after_transcript(
+    original_dialogue: str,
+    transcript: str,
+    *,
+    ending_phrase: str = "",
+) -> dict[str, Any]:
+    """Measure whether Whisper indicates the authored dialogue is complete."""
+    original = _clean_dialogue_for_tracking(original_dialogue)
+    if not original:
+        return {
+            "status": "green:no_dialogue",
+            "is_green": True,
+            "remaining_dialogue": "",
+            "match_ratio": 1.0,
+            "matched_word_count": 0,
+            "total_word_count": 0,
+            "ending_phrase": "",
+            "ending_phrase_completed": True,
+        }
+
+    original_matches = _dialogue_word_matches(original)
+    total_words = len(original_matches)
+    consumed = _matched_dialogue_prefix_word_count(original, transcript)
+    match_ratio = (consumed / total_words) if total_words else 1.0
+    resolved_ending_phrase = (ending_phrase or _default_dialogue_ending_phrase(original)).strip()
+    ending_phrase_completed = _dialogue_phrase_in_transcript(resolved_ending_phrase, transcript)
+    full_line_green = bool(total_words and consumed >= total_words)
+    threshold_green = bool(total_words and match_ratio >= _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD and ending_phrase_completed)
+    is_green = full_line_green or threshold_green or ending_phrase_completed
+
+    if is_green:
+        remaining = ""
+    elif consumed <= 0:
+        remaining = original
+    else:
+        remaining = original[original_matches[min(consumed, total_words - 1)].start() :].lstrip(" \t\n\r,.;:!?-")
+
+    if full_line_green:
+        status = "green:full_dialogue"
+    elif ending_phrase_completed:
+        status = "green:ending_phrase"
+    elif transcript and transcript.strip():
+        status = "needs_extension"
+    else:
+        status = "needs_extension:no_transcript"
+
+    return {
+        "status": status,
+        "is_green": is_green,
+        "remaining_dialogue": remaining,
+        "match_ratio": round(match_ratio, 4),
+        "matched_word_count": consumed,
+        "total_word_count": total_words,
+        "ending_phrase": resolved_ending_phrase,
+        "ending_phrase_completed": ending_phrase_completed,
+    }
+
+
+def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
+    """Subtract the spoken transcript from the front of the authored line.
+
+    Whisper rarely returns a perfect string match. This uses ordered word
+    matching against the authored dialogue prefix, then returns the remaining
+    original text with punctuation preserved.
+    """
+    return str(
+        _dialogue_completion_after_transcript(
+            original_dialogue,
+            transcript,
+        ).get("remaining_dialogue") or ""
+    )
+
+
+def _dialogue_transcription_can_track(*, dry_run: bool = False) -> bool:
+    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
+        return False
+    if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "replicate":
+        return bool(os.getenv("REPLICATE_API_TOKEN"))
+    if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "openai":
+        return bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    return (
+        bool(os.getenv("REPLICATE_API_TOKEN"))
+        or bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    )
+
+
+def _build_transcript_dialogue_extension_plan(
+    *,
+    dialogue_text: str,
+    fallback_prompt: str,
+    duration: int,
+) -> dict[str, Any] | None:
+    clean_dialogue = _clean_dialogue_for_tracking(dialogue_text)
+    if not clean_dialogue:
+        return None
+    return {
+        "dialogue_id": "",
+        "dialogue_text": clean_dialogue,
+        "speaker": "",
+        "extension_count": _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+        "extension_total_duration_sec": float(_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS * max(2, min(10, int(duration or 4)))),
+        "extension_segment_duration_sec": max(2, min(10, int(duration or 4))),
+        "extension_prompt": fallback_prompt,
+        "ending_phrase": _default_dialogue_ending_phrase(clean_dialogue),
+        "extension_reason": "whisper_dialogue_completion_check",
+    }
 
 
 def _video_duration_seconds(path: Path) -> float:
@@ -142955,16 +144683,191 @@ def _extract_video_audio(source_path: Path, audio_path: Path,
     )
 
 
-def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
-                            dry_run: bool = False) -> str:
-    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
+def _file_to_data_uri(file_path: Path) -> str:
+    mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+    return f"data:{mime_type};base64,{base64.b64encode(file_path.read_bytes()).decode()}"
+
+
+def _transcript_text_from_model_output(output: Any) -> str:
+    if output is None:
         return ""
+    if isinstance(output, str):
+        return output.strip()
+    if isinstance(output, dict):
+        for key in ("text", "transcription", "transcript", "output"):
+            value = output.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            if isinstance(value, (dict, list)):
+                nested = _transcript_text_from_model_output(value)
+                if nested:
+                    return nested
+        for key in ("chunks", "segments", "words"):
+            value = output.get(key)
+            if isinstance(value, list):
+                text = " ".join(
+                    _transcript_text_from_model_output(item)
+                    for item in value
+                ).strip()
+                if text:
+                    return re.sub(r"\s+", " ", text)
+    if isinstance(output, list):
+        text = " ".join(_transcript_text_from_model_output(item) for item in output).strip()
+        return re.sub(r"\s+", " ", text)
+    return str(output).strip()
+
+
+def _poll_replicate_prediction_sync(prediction_id: str, headers: dict[str, str]) -> dict[str, Any]:
+    import httpx
+
+    url = f"https://api.replicate.com/v1/predictions/{prediction_id}"
+    with httpx.Client(timeout=60) as client:
+        for _attempt in range(1, 121):
+            time.sleep(2)
+            response = client.get(url, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("status") in {"succeeded", "failed", "canceled"}:
+                return payload
+    raise TimeoutError(f"Replicate transcription prediction timed out: {prediction_id}")
+
+
+def _replicate_model_reference_parts(model: str) -> tuple[str, str]:
+    normalized = str(model or "").strip()
+    if not normalized:
+        return "", ""
+    if "/versions/" in normalized:
+        before, version_tail = normalized.rsplit("/versions/", 1)
+        version = version_tail.split("/", 1)[0].strip()
+        owner_name = before.split("replicate.com/", 1)[-1].strip("/")
+        return owner_name, version
+    if ":" in normalized and not normalized.startswith(("http://", "https://")):
+        owner_name, version = normalized.rsplit(":", 1)
+        return owner_name.strip("/"), version.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{32,}", normalized):
+        return "", normalized
+    return normalized.strip("/"), ""
+
+
+def _replicate_latest_model_version(client: Any, model: str, headers: dict[str, str]) -> str:
+    owner_name, explicit_version = _replicate_model_reference_parts(model)
+    if explicit_version:
+        return explicit_version
+    if "/" not in owner_name:
+        return ""
+    owner, name = owner_name.split("/", 1)
+    response = client.get(f"https://api.replicate.com/v1/models/{owner}/{name}", headers=headers)
+    response.raise_for_status()
+    payload = response.json()
+    latest = payload.get("latest_version") if isinstance(payload, dict) else None
+    if isinstance(latest, dict):
+        return str(latest.get("id") or "").strip()
+    return ""
+
+
+def _transcribe_audio_with_replicate(frame_id: str, audio_path: Path) -> str:
+    import httpx
+
+    token = os.getenv("REPLICATE_API_TOKEN", "").strip()
+    if not token:
+        log_warn(
+            f"  {frame_id}: REPLICATE_API_TOKEN not set — "
+            "dialogue extension will use authored text without transcript subtraction"
+        )
+        return ""
+    if not audio_path.exists():
+        return ""
+
+    model = _VIDEO_DIALOGUE_TRANSCRIPTION_MODEL or "vaibhavs10/incredibly-fast-whisper"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+    pred_input: dict[str, Any] = {
+        "audio": _file_to_data_uri(audio_path),
+        "task": "transcribe",
+    }
+    try:
+        pred_input["batch_size"] = max(1, int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE") or "24"))
+    except (TypeError, ValueError):
+        pred_input["batch_size"] = 24
+    language = os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE", "").strip()
+    if language:
+        pred_input["language"] = language
+    timestamp = os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP", "chunk").strip()
+    if timestamp:
+        pred_input["timestamp"] = timestamp
+
+    try:
+        with httpx.Client(timeout=120) as client:
+            owner_name, explicit_version = _replicate_model_reference_parts(model)
+            if explicit_version:
+                response = client.post(
+                    "https://api.replicate.com/v1/predictions",
+                    json={"version": explicit_version, "input": pred_input},
+                    headers=headers,
+                )
+            else:
+                response = client.post(
+                    f"https://api.replicate.com/v1/models/{owner_name}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                if response.status_code == 404:
+                    # Community models (including vaibhavs10/incredibly-fast-whisper)
+                    # run through predictions.create with an explicit version.
+                    version = _replicate_latest_model_version(client, owner_name, headers)
+                    if version:
+                        response = client.post(
+                            "https://api.replicate.com/v1/predictions",
+                            json={"version": version, "input": pred_input},
+                            headers=headers,
+                        )
+            response.raise_for_status()
+            prediction = response.json()
+        if prediction.get("status") not in {"succeeded", "failed", "canceled"}:
+            prediction_id = str(prediction.get("id") or "").strip()
+            if not prediction_id:
+                log_warn(f"  {frame_id}: Replicate transcription returned no prediction id")
+                return ""
+            prediction = _poll_replicate_prediction_sync(prediction_id, headers)
+        if prediction.get("status") != "succeeded":
+            log_warn(f"  {frame_id}: Replicate transcription failed ({prediction.get('error') or prediction.get('status')})")
+            return ""
+        return _transcript_text_from_model_output(prediction.get("output"))
+    except Exception as exc:
+        log_warn(f"  {frame_id}: Replicate transcription failed ({type(exc).__name__})")
+        return ""
+
+
+def _transcribe_audio_with_openai(frame_id: str, audio_path: Path) -> str:
     api_key = os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY")
     if not api_key:
         log_warn(
             f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set — "
-            "dialogue extension will use the authored line without transcript subtraction"
+            "dialogue extension will use authored text without transcript subtraction"
         )
+        return ""
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key)
+        with audio_path.open("rb") as handle:
+            response = client.audio.transcriptions.create(
+                model=_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL or "whisper-1",
+                file=handle,
+                response_format="text",
+            )
+        return str(response or "").strip()
+    except Exception as exc:
+        log_warn(f"  {frame_id}: OpenAI dialogue transcription failed ({type(exc).__name__})")
+        return ""
+
+
+def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
+                            dry_run: bool = False) -> str:
+    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
         return ""
     if not source_video_path.exists():
         return ""
@@ -142976,20 +144879,17 @@ def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
         log_warn(f"  {frame_id}: audio extraction failed — using full remaining dialogue")
         return ""
 
-    try:
-        from openai import OpenAI
+    provider = _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER
+    if provider == "replicate":
+        transcript = _transcribe_audio_with_replicate(frame_id, audio_path)
+        if transcript or not (os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY")):
+            return transcript
+        return _transcribe_audio_with_openai(frame_id, audio_path)
+    if provider == "openai":
+        return _transcribe_audio_with_openai(frame_id, audio_path)
 
-        client = OpenAI(api_key=api_key)
-        with audio_path.open("rb") as handle:
-            response = client.audio.transcriptions.create(
-                model=_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL,
-                file=handle,
-                response_format="text",
-            )
-        return str(response or "").strip()
-    except Exception as exc:
-        log_warn(f"  {frame_id}: dialogue transcription failed ({type(exc).__name__})")
-        return ""
+    transcript = _transcribe_audio_with_replicate(frame_id, audio_path)
+    return transcript or _transcribe_audio_with_openai(frame_id, audio_path)
 
 
 def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
@@ -143083,6 +144983,12 @@ def _dialogue_extension_prompt(
     speaker = str(extension_plan.get("speaker") or "").strip()
     speaker_prefix = f" for {speaker}" if speaker else ""
     remaining = _clean_dialogue_for_tracking(remaining_dialogue)
+    ending_phrase = str(
+        extension_plan.get("ending_phrase")
+        or extension_plan.get("completion_ending_phrase")
+        or _default_dialogue_ending_phrase(extension_plan.get("dialogue_text") or remaining)
+        or ""
+    ).strip()
     if not remaining:
         return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
     prompt = (
@@ -143091,6 +144997,8 @@ def _dialogue_extension_prompt(
         "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
         f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
     )
+    if ending_phrase:
+        prompt += f" End cleanly once this final phrase is spoken: {ending_phrase}"
     if transcript:
         prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
     return prompt.strip()
@@ -143128,31 +145036,53 @@ def _extend_dialogue_clip_from_remaining_text(
         str(extension_plan.get("dialogue_text") or "").strip()
         or str(original_dialogue_text or "").strip()
     )
-    transcription_can_track = (
-        _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
-        and bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    transcription_can_track = _dialogue_transcription_can_track(dry_run=dry_run)
+    try:
+        planned_segments = max(1, int(extension_plan.get("extension_count") or 1))
+    except (TypeError, ValueError):
+        planned_segments = 1
+    max_segments = (
+        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+        if transcription_can_track
+        else min(planned_segments, _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS)
     )
-    max_segments = min(
-        max(1, int(extension_plan.get("extension_count") or 1)) if transcription_can_track else 1,
-        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-    )
+    ending_phrase = str(
+        extension_plan.get("ending_phrase")
+        or extension_plan.get("completion_ending_phrase")
+        or _default_dialogue_ending_phrase(authored_dialogue)
+        or ""
+    ).strip()
     current_source = source_video_path
     audit_rows: list[dict[str, Any]] = []
     last_result: subprocess.CompletedProcess | None = None
+    extensions_attempted = 0
 
-    for segment_index in range(max_segments):
+    while extensions_attempted <= max_segments:
         transcript = _transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
-        remaining = _remaining_dialogue_after_transcript(authored_dialogue, transcript)
+        completion = _dialogue_completion_after_transcript(
+            authored_dialogue,
+            transcript,
+            ending_phrase=ending_phrase,
+        )
+        remaining = str(completion.get("remaining_dialogue") or "")
         audit_rows.append(
             {
-                "segment_index": segment_index,
+                "segment_index": extensions_attempted,
                 "source_video": project_relative_path(PROJECT_DIR, current_source) if PROJECT_DIR else str(current_source),
                 "transcript": transcript,
                 "remaining_dialogue": remaining,
+                "completion": completion,
             }
         )
-        if _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED and transcript and not remaining:
-            log_ok(f"  {frame_id}: transcript covered authored dialogue — no extension needed")
+
+        if completion.get("is_green"):
+            log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
+            break
+        if extensions_attempted >= max_segments:
+            log_warn(
+                f"  {frame_id}: dialogue extension stopped at max segment cap "
+                f"({_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}); status={completion.get('status')}"
+            )
             break
 
         prompt = _dialogue_extension_prompt(
@@ -143161,11 +145091,12 @@ def _extend_dialogue_clip_from_remaining_text(
             fallback_prompt=fallback_prompt,
             transcript=transcript,
         )
-        is_last_planned_segment = segment_index == max_segments - 1
+        next_segment_index = extensions_attempted + 1
+        is_last_allowed_segment = next_segment_index >= max_segments
         segment_out = (
             out_path
-            if is_last_planned_segment
-            else out_path.with_name(f"{out_path.stem}_seg{segment_index + 1:02d}{out_path.suffix}")
+            if is_last_allowed_segment
+            else out_path.with_name(f"{out_path.stem}_seg{next_segment_index:02d}{out_path.suffix}")
         )
         last_result = _extend_video_clip_from_tail(
             frame_id,
@@ -143178,6 +145109,7 @@ def _extend_dialogue_clip_from_remaining_text(
         if last_result is not None and last_result.returncode != 0:
             _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
             return last_result
+        extensions_attempted += 1
         current_source = segment_out
 
     if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
@@ -143220,10 +145152,23 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if not dry_run and not refine_enabled:
         log_warn("XAI_API_KEY not set — skipping REP video prompt wave and using graph prompts as-is")
 
-    from graph.frame_prompt_refiner import refine_rep_video_prompt
+    import asyncio as _aio
+
+    from graph.frame_prompt_refiner import (
+        judge_rep_video_push_boundaries,
+        refine_rep_video_bundle_prompt,
+        refine_rep_video_prompt,
+    )
     from graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
     from graph.store import GraphStore
+    from graph.video_bundle_planner import (
+        apply_video_bundle_to_prompt,
+        build_video_push_judge_contexts,
+        merge_existing_video_bundle_prompts,
+        plan_video_prompt_bundles,
+        write_video_prompt_bundles,
+    )
 
     graph = None
     store = None
@@ -143263,6 +145208,64 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 + f"\n...[truncated {omitted} chars for phase-6 REP video prompt context]"
             )
 
+    video_bundles: list[dict[str, Any]] = []
+    bundle_by_frame: dict[str, dict[str, Any]] = {}
+    bundle_anchor_by_id: dict[str, str] = {}
+    bundle_clip_rel_by_id: dict[str, str] = {}
+    visual_push_report: dict[str, Any] = {"status": "skipped:no_graph", "decisions": []}
+    if graph is not None:
+        visual_push_decisions: list[dict[str, Any]] = []
+        judge_enabled = os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_JUDGE", "1").strip().lower() not in {"0", "false", "off", "no"}
+        if refine_enabled and judge_enabled and not dry_run:
+            contexts = build_video_push_judge_contexts(graph, base, frame_ids)
+            if sum(1 for item in contexts if item.get("image_exists")) >= 2:
+                visual_push_report = _aio.run(judge_rep_video_push_boundaries(contexts, base))
+                visual_push_decisions = list(visual_push_report.get("decisions") or [])
+                log(
+                    "REP visual push judge: "
+                    f"{visual_push_report.get('status')} "
+                    f"({len(visual_push_decisions)} adjacent decision(s))"
+                )
+            else:
+                visual_push_report = {"status": "skipped:missing_frame_images", "decisions": []}
+                log_warn("REP visual push judge skipped — fewer than two rendered frame images exist")
+        elif judge_enabled and not refine_enabled:
+            visual_push_report = {"status": "skipped:no_api_key", "decisions": []}
+
+        video_bundles = plan_video_prompt_bundles(
+            graph,
+            base,
+            visual_push_decisions=visual_push_decisions,
+            dry_run=dry_run,
+        )
+        reused_bundle_prompts = 0 if dry_run else merge_existing_video_bundle_prompts(base, video_bundles)
+        if reused_bundle_prompts:
+            log(f"Reused {reused_bundle_prompts} video bundle prompt checkpoint(s)")
+        if refine_enabled and not dry_run:
+            refined_bundles: list[dict[str, Any]] = []
+            for bundle in video_bundles:
+                refined_bundles.append(_aio.run(refine_rep_video_bundle_prompt(bundle, base)))
+            video_bundles = refined_bundles
+        elif not refine_enabled and not dry_run:
+            for bundle in video_bundles:
+                if not str(bundle.get("video_bundle_prompt") or "").strip():
+                    bundle["video_bundle_prompt_status"] = "skipped:no_api_key"
+        if not dry_run:
+            write_video_prompt_bundles(base, video_bundles)
+
+        for bundle in video_bundles:
+            bundle_id = str(bundle.get("bundle_id") or "").strip()
+            bundle_frames = [str(frame_id) for frame_id in bundle.get("frame_ids") or [] if str(frame_id).strip()]
+            if not bundle_id or not bundle_frames:
+                continue
+            bundle_anchor_by_id[bundle_id] = bundle_frames[0]
+            bundle_clip_rel_by_id[bundle_id] = f"video/clips/bundles/{bundle_id}.mp4"
+            for frame_id in bundle_frames:
+                bundle_by_frame[frame_id] = bundle
+        if video_bundles:
+            multi_frame_pushes = sum(1 for bundle in video_bundles if len(bundle.get("frame_ids") or []) > 1)
+            log(f"Video bundles planned: {len(video_bundles)} total, {multi_frame_pushes} multi-frame push(es)")
+
     # ── Build frame work list
     frame_items = []
     image_paths_by_fid: dict[str, Path] = {}
@@ -143270,11 +145273,15 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
     rep_prompt_updates: dict[str, str] = {}
+    queued_video_pushes: set[str] = set()
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
         existing_prompt_data: dict[str, Any] = {}
         if graph is not None:
             prompt_data = assemble_video_prompt(graph, fid, project_dir=base)
+            bundle = bundle_by_frame.get(fid)
+            if bundle is not None:
+                prompt_data = apply_video_bundle_to_prompt(prompt_data, bundle)
             if video_prompt_file.exists():
                 try:
                     existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
@@ -143295,29 +145302,57 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             missing += 1
             continue
         image_paths_by_fid[fid] = image_path
+        update_frame_ids = [fid]
+        bundle = bundle_by_frame.get(fid)
+        bundle_id = str((bundle or {}).get("bundle_id") or "").strip()
+        push_key = fid
+        multi_frame_bundle = False
+        if bundle_id:
+            bundle_frame_ids = [str(frame_id) for frame_id in (bundle or {}).get("frame_ids") or [] if str(frame_id).strip()]
+            update_frame_ids = bundle_frame_ids or [fid]
+            multi_frame_bundle = len(update_frame_ids) > 1
+            if multi_frame_bundle:
+                push_key = bundle_id
+                out_rel = bundle_clip_rel_by_id.get(bundle_id) or f"video/clips/bundles/{bundle_id}.mp4"
+                out_path = base / out_rel
+                prompt_data["video_bundle_output_path"] = out_rel
+                if not dry_run:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                if fid != bundle_anchor_by_id.get(bundle_id, fid):
+                    if not dry_run:
+                        video_prompt_file.write_text(
+                            json.dumps(prompt_data, indent=2, ensure_ascii=False),
+                            encoding="utf-8",
+                        )
+                    continue
+                if push_key in queued_video_pushes:
+                    continue
+                queued_video_pushes.add(push_key)
         existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
         if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime:
             prompt_data["rep_video_prompt"] = existing_rep_prompt
             prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
-        out_path = clips_dir / f"{fid}.mp4"
+        if not multi_frame_bundle:
+            out_path = clips_dir / f"{fid}.mp4"
         extension_plan = _first_dialogue_extension_plan(prompt_data)
-        extended_out_path = clips_dir / f"{fid}_extended.mp4"
+        extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
         if out_path.exists() and out_path.stat().st_size > 5000:
             if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
-                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
+                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
                 continue
             if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
-                video_updates[fid] = project_relative_path(base, extended_out_path) or str(extended_out_path)
+                rel_path = project_relative_path(base, extended_out_path) or str(extended_out_path)
             else:
-                video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                rel_path = project_relative_path(base, out_path) or str(out_path)
+            for update_fid in update_frame_ids:
+                video_updates[update_fid] = rel_path
             existing_clip_skips += 1
             log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) — skipping refinement/generation")
             continue
-        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
+        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
 
     # ── Pipelined refine → generate
-    import asyncio as _aio
     import threading
     from queue import Queue
 
@@ -143341,15 +145376,22 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
-        idx, fid, image_path, prompt_data, video_prompt_file, out_path = item
+        idx, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids = item
         prompt_state = dict(prompt_data)
         prompt_state["refined_by"] = ""
         checkpoint_current = bool(prompt_state.pop("_rep_video_prompt_checkpoint_current", False))
+        bundle_prompt_ready = bool(str(prompt_state.get("video_bundle_prompt") or "").strip())
 
         if dry_run:
             prompt_state["refined_by"] = "skipped:dry_run"
             with stats_lock:
                 stats["refine_skipped"] += 1
+        elif bundle_prompt_ready:
+            prompt_state["refined_by"] = "skipped:video_bundle_prompt"
+            prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "skipped:video_bundle_prompt")
+            with stats_lock:
+                stats["refine_skipped"] += 1
+            log(f"  [{idx}/{total}] {fid}: video bundle prompt ready — skipping per-frame REP prompt")
         elif checkpoint_current and str(prompt_state.get("rep_video_prompt") or "").strip():
             prompt_state["refined_by"] = "skipped:rep_video_prompt_checkpoint"
             prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "checkpoint_reused")
@@ -143399,7 +145441,18 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
         if rep_prompt_text:
             with stats_lock:
                 rep_prompt_updates[fid] = rep_prompt_text
-        dur = max(2, min(10, math.ceil(float(prompt_state.get("duration", 5)))))
+        bundle_context = prompt_state.get("video_bundle_compiled_context") or {}
+        bundle_frames = bundle_context.get("frames") or []
+        bundle_duration = 0.0
+        if len(prompt_state.get("video_bundle_frame_ids") or []) > 1:
+            for frame_payload in bundle_frames:
+                try:
+                    bundle_duration += float(frame_payload.get("suggested_duration") or 0)
+                except (TypeError, ValueError):
+                    continue
+            if bundle_duration <= 0:
+                bundle_duration = float(prompt_state.get("duration", 5)) * len(prompt_state.get("video_bundle_frame_ids") or [])
+        dur = max(2, min(10, math.ceil(float(bundle_duration or prompt_state.get("duration", 5)))))
         prompt_state["duration"] = dur
         if not dry_run:
             video_prompt_file.write_text(
@@ -143420,6 +145473,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             dur,
             out_path,
             extension_plan,
+            list(update_frame_ids or [fid]),
             list(projected_payload.get("reference_images") or prompt_state.get("reference_images") or []),
             str(projected_payload.get("prompt_sheet_video_text") or prompt_state.get("prompt_sheet_video_text") or ""),
         ))
@@ -143433,7 +145487,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 gen_queue.task_done()
                 break
             try:
-                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan, ref_images, prompt_sheet_video_text = item
+                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan, update_frame_ids, ref_images, prompt_sheet_video_text = item
                 log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
                 result = _generate_video_clip(
                     fid,
@@ -143448,21 +145502,32 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 )
                 final_video_path = out_path
                 extension_failed = False
-                if (result is None or result.returncode == 0) and extension_plan and out_path.exists():
-                    requested_count = int(extension_plan.get("extension_count") or 1)
+                dialogue_completion_plan = extension_plan
+                if (
+                    dialogue_completion_plan is None
+                    and dialogue_text.strip()
+                    and _dialogue_transcription_can_track(dry_run=dry_run)
+                ):
+                    dialogue_completion_plan = _build_transcript_dialogue_extension_plan(
+                        dialogue_text=dialogue_text,
+                        fallback_prompt=video_prompt,
+                        duration=dur,
+                    )
+                if (result is None or result.returncode == 0) and dialogue_completion_plan and out_path.exists():
+                    requested_count = int(dialogue_completion_plan.get("extension_count") or 1)
                     if requested_count > _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS:
                         log_warn(
                             f"  {fid}: dialogue extension needs {requested_count} segment(s); "
                             f"capping chained extension at {_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}"
                         )
-                    extension_duration = int(extension_plan.get("extension_segment_duration_sec") or 10)
-                    extension_prompt = str(extension_plan.get("extension_prompt") or video_prompt).strip()
+                    extension_duration = int(dialogue_completion_plan.get("extension_segment_duration_sec") or 10)
+                    extension_prompt = str(dialogue_completion_plan.get("extension_prompt") or video_prompt).strip()
                     extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
-                    log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → extending dialogue clip")
+                    log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → verifying/extending dialogue clip")
                     ext_result = _extend_dialogue_clip_from_remaining_text(
                         fid,
                         out_path,
-                        extension_plan,
+                        dialogue_completion_plan,
                         fallback_prompt=extension_prompt,
                         original_dialogue_text=dialogue_text,
                         duration=extension_duration,
@@ -143471,8 +145536,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                     )
                     if ext_result is None or ext_result.returncode == 0:
                         final_video_path = extended_out_path if extended_out_path.exists() else out_path
-                        with stats_lock:
-                            stats["extended"] += 1
+                        if extended_out_path.exists() or dry_run:
+                            with stats_lock:
+                                stats["extended"] += 1
                     else:
                         extension_failed = True
                         with stats_lock:
@@ -143488,17 +145554,21 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                     if result is None:
                         stats["gen_skipped"] += 1
                         if final_video_path.exists():
-                            video_updates[fid] = project_relative_path(base, final_video_path) or str(final_video_path)
+                            rel_path = project_relative_path(base, final_video_path) or str(final_video_path)
+                            for update_fid in update_frame_ids:
+                                video_updates[update_fid] = rel_path
                         if extension_failed:
                             status = "skipped (extension failed)"
                             color = YELLOW
                         else:
-                            status = "skipped" if not extension_plan else "extended"
-                            color = YELLOW if not extension_plan else CYAN
+                            status = "skipped" if not dialogue_completion_plan else "dialogue verified/extended"
+                            color = YELLOW if not dialogue_completion_plan else CYAN
                     elif result.returncode == 0:
                         stats["generated"] += 1
                         if final_video_path.exists():
-                            video_updates[fid] = project_relative_path(base, final_video_path) or str(final_video_path)
+                            rel_path = project_relative_path(base, final_video_path) or str(final_video_path)
+                            for update_fid in update_frame_ids:
+                                video_updates[update_fid] = rel_path
                         if extension_failed:
                             status = "generated (extension failed)"
                             color = YELLOW
@@ -143595,7 +145665,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
         save_graph_projection(graph, base, store=store)
 
     if not dry_run:
-        clips = list(clips_dir.glob("*.mp4"))
+        clips = list(clips_dir.rglob("*.mp4"))
         log_ok(f"{len(clips)} video clip(s) in {video_clips_dir()}/")
         log("Clips created by Phase 6:")
         list_dir_files(clips_dir)
@@ -143616,8 +145686,8 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     # to `phase_6_video_generation_blocked` so the failure surface is uniform with phase_3.
     if not dry_run:
         try:
-            _expected_clip_count = len(frame_ids)
-            _produced_clip_count = len(list(clips_dir.glob("*.mp4")))
+            _expected_clip_count = len(video_bundles) if video_bundles else len(frame_ids)
+            _produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
             if _expected_clip_count > 0 and _produced_clip_count == 0:
                 blocked_details = {
                     "expected_clips": _expected_clip_count,
@@ -143739,27 +145809,49 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     sorted_frames = sorted(frames, key=frame_sort_key)
 
     ordered_clips: list[Path] = []
+
+    def _append_ordered_clip(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+            if ordered_clips and ordered_clips[-1].resolve() == resolved:
+                return
+        except Exception:
+            if ordered_clips and ordered_clips[-1] == path:
+                return
+        ordered_clips.append(path)
+
     for frame in sorted_frames:
         seq = frame.get("sequenceIndex", "")
         fid = frame.get("frameId", "")
+        video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if video_ref:
+            ref_path = Path(video_ref)
+            if not ref_path.is_absolute():
+                ref_path = base / ref_path
+            if ref_path.exists():
+                _append_ordered_clip(ref_path)
+                continue
+            log_warn(f"  Manifest videoPath missing for frame {fid}: {video_ref}")
         # Try chunk pattern first (multi-chunk clips)
         chunk_pattern = list(clips_dir.glob(f"{seq}_{fid}_c*.mp4"))
         if chunk_pattern:
-            ordered_clips.extend(sorted(chunk_pattern))
+            for clip in sorted(chunk_pattern):
+                _append_ordered_clip(clip)
         elif seq and (clips_dir / f"{seq}_{fid}.mp4").exists():
-            ordered_clips.append(clips_dir / f"{seq}_{fid}.mp4")
+            _append_ordered_clip(clips_dir / f"{seq}_{fid}.mp4")
         elif (clips_dir / f"{fid}.mp4").exists():
-            ordered_clips.append(clips_dir / f"{fid}.mp4")
+            _append_ordered_clip(clips_dir / f"{fid}.mp4")
         else:
             # Glob for any file containing the frame id
             fallback = sorted(clips_dir.glob(f"*{fid}*.mp4"))
             if fallback:
-                ordered_clips.extend(fallback)
+                for clip in fallback:
+                    _append_ordered_clip(clip)
             else:
                 log_warn(f"  No clip found for frame {fid} — skipping")
 
     if not ordered_clips and not dry_run:
-        ordered_clips = sorted(clips_dir.glob("*.mp4"))
+        ordered_clips = sorted(clips_dir.rglob("*.mp4"))
         if not ordered_clips:
             log_warn(f"No clips found in {video_clips_dir()}/ — export will be skipped")
         log_warn(f"manifest.frames[] had no clip refs -- using {len(ordered_clips)} "
@@ -180450,7 +182542,18 @@ if str(REPO_ROOT) not in sys.path:
 ```python
 from __future__ import annotations
 
-from run_pipeline import _clean_dialogue_for_tracking, _remaining_dialogue_after_transcript
+import subprocess
+
+import run_pipeline
+from run_pipeline import (
+    _build_transcript_dialogue_extension_plan,
+    _clean_dialogue_for_tracking,
+    _dialogue_completion_after_transcript,
+    _dialogue_transcription_can_track,
+    _remaining_dialogue_after_transcript,
+    _replicate_model_reference_parts,
+    _transcript_text_from_model_output,
+)
 
 
 def test_clean_dialogue_for_tracking_removes_speaker_label() -> None:
@@ -180477,6 +182580,117 @@ def test_remaining_dialogue_after_empty_transcript_keeps_original_line() -> None
         _remaining_dialogue_after_transcript(original, "")
         == "We still have time before the train."
     )
+
+
+def test_dialogue_completion_accepts_ending_phrase_green() -> None:
+    result = _dialogue_completion_after_transcript(
+        "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+        "I will pick up the dry cleaning",
+        ending_phrase="pick up the dry cleaning",
+    )
+
+    assert result["is_green"] is True
+    assert result["status"] == "green:ending_phrase"
+    assert result["remaining_dialogue"] == ""
+
+
+def test_transcript_extension_plan_derives_ending_phrase() -> None:
+    plan = _build_transcript_dialogue_extension_plan(
+        dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+        fallback_prompt="Continue the shot.",
+        duration=6,
+    )
+
+    assert plan is not None
+    assert plan["ending_phrase"] == "will pick up the dry cleaning"
+    assert plan["extension_count"] == run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+
+
+def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:
+    output = {
+        "text": "",
+        "chunks": [
+            {"timestamp": [0, 1.5], "text": "Yeah ma,"},
+            {"timestamp": [1.5, 3.0], "text": "I just got off work."},
+        ],
+    }
+
+    assert _transcript_text_from_model_output(output) == "Yeah ma, I just got off work."
+
+
+def test_replicate_provider_can_track_with_replicate_token(monkeypatch) -> None:
+    monkeypatch.setattr(run_pipeline, "_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER", "replicate")
+    monkeypatch.setenv("REPLICATE_API_TOKEN", "r8_test")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
+
+    assert _dialogue_transcription_can_track(dry_run=False) is True
+
+
+def test_replicate_model_reference_parts_supports_community_version_url() -> None:
+    owner_name, version = _replicate_model_reference_parts(
+        "https://replicate.com/vaibhavs10/incredibly-fast-whisper/versions/3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c/api"
+    )
+
+    assert owner_name == "vaibhavs10/incredibly-fast-whisper"
+    assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
+
+
+def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
+    owner_name, version = _replicate_model_reference_parts(
+        "vaibhavs10/incredibly-fast-whisper:3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
+    )
+
+    assert owner_name == "vaibhavs10/incredibly-fast-whisper"
+    assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
+
+
+def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, monkeypatch) -> None:
+    source = tmp_path / "f_001.mp4"
+    source.write_bytes(b"primary video")
+    out_path = tmp_path / "f_001_extended.mp4"
+    prompts: list[str] = []
+    transcripts = {
+        "f_001.mp4": "Yeah ma I just got off work",
+        "f_001_extended_seg01.mp4": "Yeah ma I just got off work I will pick up",
+        "f_001_extended.mp4": "Yeah ma I just got off work I will pick up the dry cleaning",
+    }
+
+    def fake_transcribe(_frame_id, source_video_path, *, dry_run=False):
+        return transcripts.get(source_video_path.name, "")
+
+    def fake_extend(_frame_id, _source_video_path, prompt, _duration, segment_out, _dry_run):
+        prompts.append(prompt)
+        segment_out.write_bytes(b"extended video")
+        return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(run_pipeline, "_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS", 2)
+    monkeypatch.setattr(run_pipeline, "_transcribe_video_audio", fake_transcribe)
+    monkeypatch.setattr(run_pipeline, "_extend_video_clip_from_tail", fake_extend)
+
+    result = run_pipeline._extend_dialogue_clip_from_remaining_text(
+        "f_001",
+        source,
+        {
+            "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+            "extension_count": 1,
+            "extension_segment_duration_sec": 4,
+            "ending_phrase": "the dry cleaning",
+        },
+        fallback_prompt="Continue the shot.",
+        original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+        duration=4,
+        out_path=out_path,
+        dry_run=False,
+    )
+
+    assert result is not None
+    assert result.returncode == 0
+    assert len(prompts) == 2
+    assert "without repeating earlier words: I will pick up the dry cleaning." in prompts[0]
+    assert "without repeating earlier words: the dry cleaning." in prompts[1]
+    assert out_path.exists()
 ```
 
 ## `tests/test_entity_media_canonicalization.py`
@@ -186113,6 +188327,202 @@ def test_terminal_job_update_writes_explicit_cancel_state():
     assert captured[0]["cancel_requested"] is True
 ```
 
+## `tests/test_video_bundle_planner.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image
+
+from graph.schema import (
+    CastFrameRole,
+    CastFrameState,
+    CastIdentity,
+    CastNode,
+    CastVoice,
+    FrameNode,
+    NarrativeRole,
+    Posture,
+)
+from graph.video_bundle_planner import (
+    apply_video_bundle_to_prompt,
+    build_video_push_judge_contexts,
+    plan_video_prompt_bundles,
+)
+from media_paths import validate_graph_media_path
+from tests.test_pipeline_smoke_e2e import _prov, build_live_smoke_graph
+from video_prompt_projection import build_video_request_projection
+
+
+def _write_image(path: Path, color: tuple[int, int, int]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 128), color).save(path)
+
+
+def _seed_media(project_dir: Path, frame_ids: list[str]) -> None:
+    _write_image(project_dir / "cast/composites/cast_nova_ref.png", (120, 30, 70))
+    _write_image(project_dir / "cast/composites/cast_ion_ref.png", (20, 90, 140))
+    for index, frame_id in enumerate(frame_ids, 1):
+        _write_image(project_dir / f"frames/composed/{frame_id}_gen.png", (40 + index * 20, 60, 90))
+
+
+def _add_second_cast(graph) -> None:
+    graph.cast["cast_ion"] = CastNode(
+        cast_id="cast_ion",
+        name="Ion",
+        identity=CastIdentity(
+            age_descriptor="30s",
+            gender="male",
+            physical_description="tall man with a tense profile",
+            wardrobe_description="gray tactical jacket",
+        ),
+        voice=CastVoice(voice_description="quiet baritone"),
+        role=NarrativeRole.SUPPORTING,
+        composite_path="cast/composites/cast_ion_ref.png",
+        composite_status="generated",
+        provenance=_prov("Ion stands with Nova in the same video push."),
+    )
+
+
+def _add_continuity_frames(graph) -> None:
+    scene_id = "scene_01"
+    for sequence_index, frame_id in ((3, "f_003"), (4, "f_004")):
+        graph.frames[frame_id] = FrameNode(
+            frame_id=frame_id,
+            scene_id=scene_id,
+            sequence_index=sequence_index,
+            narrative_beat=f"Nova and Ion cross the rooftop in continuous motion {sequence_index}.",
+            source_text="Nova and Ion move together across the roof.",
+            location_id="loc_rooftop",
+            action_summary="Nova and Ion move as one continuous screen action.",
+            continuity_chain=True,
+            previous_frame_id="f_002" if frame_id == "f_003" else "f_003",
+            next_frame_id="f_004" if frame_id == "f_003" else "",
+            provenance=_prov("Nova and Ion continue the rooftop movement."),
+        )
+        graph.cast_frame_states[f"cast_nova@{frame_id}"] = CastFrameState(
+            cast_id="cast_nova",
+            frame_id=frame_id,
+            frame_role=CastFrameRole.SUBJECT,
+            posture=Posture.WALKING,
+            screen_position="frame_left",
+            facing_direction="profile_right",
+            emotion="focused",
+            provenance=_prov("Nova walks through frame left."),
+        )
+        graph.cast_frame_states[f"cast_ion@{frame_id}"] = CastFrameState(
+            cast_id="cast_ion",
+            frame_id=frame_id,
+            frame_role=CastFrameRole.SUBJECT,
+            posture=Posture.WALKING,
+            screen_position="frame_right",
+            facing_direction="profile_right",
+            emotion="alert",
+            provenance=_prov("Ion walks through frame right."),
+        )
+    graph.frame_order.extend(["f_003", "f_004"])
+
+
+def test_visual_push_decisions_create_single_bundle_with_cast_grid_reference(tmp_path):
+    graph = build_live_smoke_graph(tmp_path)
+    _add_second_cast(graph)
+    _add_continuity_frames(graph)
+    _seed_media(tmp_path, ["f_001", "f_002", "f_003", "f_004"])
+
+    bundles = plan_video_prompt_bundles(
+        graph,
+        tmp_path,
+        visual_push_decisions=[
+            {
+                "left_frame_id": "f_003",
+                "right_frame_id": "f_004",
+                "same_video_push": True,
+                "confidence": 0.92,
+                "reason": "same rendered location, cast, wardrobe, and screen direction",
+            }
+        ],
+    )
+
+    visual_bundle = next(bundle for bundle in bundles if bundle["bundle_type"] == "visual_video_push")
+    assert visual_bundle["frame_ids"] == ["f_003", "f_004"]
+    cast_grid = visual_bundle["compiled_context"]["bundle_cast_reference_image"]
+    assert cast_grid.startswith("cast/composites/video_bundle_refs/")
+    assert (tmp_path / cast_grid).exists()
+
+    prompt_state = apply_video_bundle_to_prompt(
+        {
+            "frame_id": "f_003",
+            "prompt": "Generate a cinematic motion clip.",
+            "reference_images": ["cast/composites/cast_nova_ref.png", "locations/primary/loc_rooftop.png"],
+        },
+        visual_bundle,
+    )
+    assert prompt_state["reference_images"] == [
+        "locations/primary/loc_rooftop.png",
+        "frames/composed/f_004_gen.png",
+        cast_grid,
+    ]
+
+
+def test_dialogue_boundary_splits_visual_push_candidates(tmp_path):
+    graph = build_live_smoke_graph(tmp_path)
+    _seed_media(tmp_path, ["f_001", "f_002"])
+
+    bundles = plan_video_prompt_bundles(
+        graph,
+        tmp_path,
+        visual_push_decisions=[
+            {
+                "left_frame_id": "f_001",
+                "right_frame_id": "f_002",
+                "same_video_push": True,
+                "confidence": 0.99,
+                "reason": "visually similar",
+            }
+        ],
+    )
+
+    assert not any(bundle["frame_ids"] == ["f_001", "f_002"] for bundle in bundles)
+
+
+def test_bundle_prompt_projects_into_single_video_request():
+    payload = build_video_request_projection({
+        "frame_id": "f_003",
+        "prompt": "Generate a cinematic motion clip.",
+        "video_bundle_id": "vpb_002",
+        "video_bundle_type": "visual_video_push",
+        "video_bundle_frame_ids": ["f_003", "f_004"],
+        "video_bundle_prompt": "Hold one continuous take as Nova and Ion cross frame together.",
+        "reference_images": ["cast/composites/video_bundle_refs/vpb_002_cast_grid_abc.png"],
+        "dialogue_line": "",
+        "duration": 8,
+    })
+
+    assert payload["prompt_source"] == "video_bundle_prompt+prompt"
+    assert payload["motion_prompt"].startswith("Hold one continuous take")
+    assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
+
+
+def test_video_push_judge_contexts_and_bundle_video_paths_are_graph_safe(tmp_path):
+    graph = build_live_smoke_graph(tmp_path)
+    _seed_media(tmp_path, ["f_001", "f_002"])
+
+    contexts = build_video_push_judge_contexts(graph, tmp_path)
+    assert contexts[0]["image_path"] == "frames/composed/f_001_gen.png"
+    assert contexts[0]["image_exists"] is True
+
+    assert (
+        validate_graph_media_path("frame_video", "f_003", "video/clips/bundles/vpb_002.mp4")
+        == "video/clips/bundles/vpb_002.mp4"
+    )
+    assert (
+        validate_graph_media_path("frame_video", "f_003", "video/clips/f_003_extended.mp4")
+        == "video/clips/f_003_extended.mp4"
+    )
+```
+
 ## `tests/test_worker_claim_hardening.py`
 
 ```python
@@ -186366,6 +188776,73 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert stuck is False
     assert idle == 0
     assert signature == ""
+```
+
+## `tests/test_workspace_timeline_video_pushes.py`
+
+```python
+from __future__ import annotations
+
+from workspace_api import _build_timeline_frames
+
+
+def _touch(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"media")
+
+
+def test_timeline_frames_annotate_adjacent_shared_video_push(tmp_path):
+    bundle_path = "video/clips/bundles/vpb_scene_001.mp4"
+    single_path = "video/clips/f_003.mp4"
+    for rel_path in (
+        "frames/composed/f_001.png",
+        "frames/composed/f_002.png",
+        "frames/composed/f_003.png",
+        bundle_path,
+        single_path,
+    ):
+        _touch(tmp_path / rel_path)
+
+    manifest = {
+        "frames": [
+            {
+                "frameId": "f_001",
+                "sequenceIndex": 1,
+                "generatedImagePath": "frames/composed/f_001.png",
+                "videoPath": bundle_path,
+                "suggestedDuration": 4,
+            },
+            {
+                "frameId": "f_002",
+                "sequenceIndex": 2,
+                "generatedImagePath": "frames/composed/f_002.png",
+                "videoPath": bundle_path,
+                "suggestedDuration": 5,
+            },
+            {
+                "frameId": "f_003",
+                "sequenceIndex": 3,
+                "generatedImagePath": "frames/composed/f_003.png",
+                "videoPath": single_path,
+                "suggestedDuration": 3,
+            },
+        ]
+    }
+
+    frames = _build_timeline_frames(tmp_path, manifest)
+
+    assert frames[0]["videoPushId"] == frames[1]["videoPushId"]
+    assert frames[0]["videoPushFrameIds"] == ["f_001", "f_002"]
+    assert frames[0]["videoPushRole"] == "start"
+    assert frames[1]["videoPushRole"] == "end"
+    assert frames[0]["videoShape"] == "bundle"
+    assert frames[0]["videoPushSpan"] == 2
+    assert frames[0]["videoPushDuration"] == 9.0
+
+    assert frames[2]["videoPushId"] != frames[0]["videoPushId"]
+    assert frames[2]["videoPushFrameIds"] == ["f_003"]
+    assert frames[2]["videoPushRole"] == "single"
+    assert frames[2]["videoShape"] == "single"
 ```
 
 ## `tests/test_xai_client_json_parse.py`
@@ -189284,6 +191761,10 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
     prompt_source = "rep_video_prompt" if str(prompt_data.get("rep_video_prompt") or "").strip() else "prompt"
     original_prompt = str(prompt_data.get(prompt_source) or "")
     motion_prompt = _strip_audio_dialogue_lines(original_prompt, dialogue_text)
+    bundle_prompt = str(prompt_data.get("video_bundle_prompt") or "").strip()
+    if bundle_prompt:
+        motion_prompt = f"{bundle_prompt}\n\n{motion_prompt}".strip()
+        prompt_source = f"video_bundle_prompt+{prompt_source}"
     full_prompt = (
         f"{dialogue_text}\n\n{motion_prompt}".strip()
         if dialogue_text
@@ -189334,6 +191815,11 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "prompt_source": prompt_source,
         "rep_video_prompt": prompt_data.get("rep_video_prompt") or "",
         "rep_video_prompt_status": prompt_data.get("rep_video_prompt_status") or "",
+        "video_bundle_id": prompt_data.get("video_bundle_id") or "",
+        "video_bundle_type": prompt_data.get("video_bundle_type") or "",
+        "video_bundle_frame_ids": prompt_data.get("video_bundle_frame_ids") or [],
+        "video_bundle_prompt": prompt_data.get("video_bundle_prompt") or "",
+        "video_bundle_prompt_status": prompt_data.get("video_bundle_prompt_status") or "",
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
         "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",
@@ -202668,6 +205154,9 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "sequence": 0,
         "imageUrl": _project_file_url(project_dir, rel_image),
         "videoUrl": _project_file_url(project_dir, rel_video),
+        "imagePath": rel_image,
+        "videoPath": rel_video,
+        "mediaShape": "image_frame",
         "prompt": override.get("prompt") or source_frame.get("prompt") or "",
         "status": "complete" if rel_image else "pending",
         "duration": max(2, min(10, _safe_float(override.get("duration"), source_duration or 5.0))),
@@ -202685,6 +205174,73 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "direction": override.get("direction"),
     }
     return frame
+
+
+def _video_push_base_id(video_path: str | None, fallback: str) -> str:
+    source = Path(str(video_path or fallback)).stem or str(fallback)
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", source).strip("_")
+    return slug or str(fallback)
+
+
+def _annotate_timeline_video_pushes(timeline: list[dict[str, Any]]) -> None:
+    """Annotate contiguous timeline frames that resolve to the same generated clip.
+
+    Phase 6 can now produce one clip from several continuous frames. The image
+    timeline remains one cell per frame, but the video timeline needs clip-level
+    metadata so the client does not assume frame/video 1:1 alignment.
+    """
+    cursor = 0
+    while cursor < len(timeline):
+        frame = timeline[cursor]
+        video_url = frame.get("videoUrl")
+        video_path = frame.get("videoPath")
+        if not video_url:
+            cursor += 1
+            continue
+
+        key = str(video_path or video_url)
+        end = cursor + 1
+        while end < len(timeline):
+            next_frame = timeline[end]
+            if not next_frame.get("videoUrl"):
+                break
+            next_key = str(next_frame.get("videoPath") or next_frame.get("videoUrl"))
+            if next_key != key:
+                break
+            end += 1
+
+        segment = timeline[cursor:end]
+        span = len(segment)
+        frame_ids = [str(item.get("id") or "") for item in segment if item.get("id")]
+        sequences = [_safe_int(item.get("sequence"), 0) for item in segment]
+        start_sequence = min(sequences) if sequences else _safe_int(frame.get("sequence"), cursor + 1)
+        end_sequence = max(sequences) if sequences else start_sequence
+        push_id = f"vpush_{start_sequence}_{_video_push_base_id(str(video_path or ''), str(frame.get('id') or start_sequence))}"
+        push_duration = round(sum(_safe_float(item.get("duration"), 0.0) for item in segment), 1)
+        video_shape = "bundle" if span > 1 else "single"
+
+        for offset, item in enumerate(segment):
+            if span == 1:
+                role = "single"
+            elif offset == 0:
+                role = "start"
+            elif offset == span - 1:
+                role = "end"
+            else:
+                role = "middle"
+            item["videoPushId"] = push_id
+            item["videoPushFrameIds"] = frame_ids
+            item["videoPushStartFrameId"] = frame_ids[0] if frame_ids else item.get("id")
+            item["videoPushEndFrameId"] = frame_ids[-1] if frame_ids else item.get("id")
+            item["videoPushStartSequence"] = start_sequence
+            item["videoPushEndSequence"] = end_sequence
+            item["videoPushSpan"] = span
+            item["videoPushIndex"] = offset
+            item["videoPushRole"] = role
+            item["videoPushDuration"] = push_duration
+            item["videoShape"] = video_shape
+
+        cursor = end
 
 
 def _entity_path_candidates(entity_type: str, entity_id: str) -> list[str]:
@@ -203408,6 +205964,9 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
+            "imagePath": image_display_rel,
+            "videoPath": video_rel,
+            "mediaShape": "image_frame",
             "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
             "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(10, base_duration)),
@@ -203443,6 +206002,8 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
 
     for index, frame in enumerate(timeline, start=1):
         frame["sequence"] = index
+
+    _annotate_timeline_video_pushes(timeline)
 
     return timeline
 

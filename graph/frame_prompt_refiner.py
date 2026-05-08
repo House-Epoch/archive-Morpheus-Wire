@@ -51,6 +51,7 @@ def _env_int(name: str, default: int) -> int:
 # Max tokens for the refined prompt response body.
 MAX_REFINE_TOKENS = 1200
 MAX_REP_VIDEO_PROMPT_TOKENS = 1600
+MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS = 900
 DEFAULT_MANIFEST_CONTEXT_CHARS = _env_int("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS", 60000)
 
 
@@ -206,6 +207,65 @@ Rules for the prompt:
 REP_VIDEO_CACHE_KEY = build_prompt_cache_key("rep-video-prompt-refiner", REP_VIDEO_SYSTEM_PROMPT)
 
 
+REP_VIDEO_BUNDLE_SYSTEM_PROMPT = """\
+You are to compiles based on all context a rich video prompt for this sequence
+of events, doing your best to verbally edit the video take with /cut, /fade,
+/pan and camera direction language embedded in the prompting logic. Your
+prompts are to be favored for acting, and motion based on the provided images
+driven by the context provides from the data. You are to target your prompts to
+be around 250 tokens.
+
+Pipeline guardrails:
+- This is a Phase 6 video-bundle prompt only.
+- Do not rewrite or mutate the graph, manifest, image prompts, storyboard
+  prompts, or frame outputs.
+- Preserve dialogue exactly when dialogue is provided.
+- Use the provided frame images and cast-reference image as visual truth.
+- Output only the final unstructured video_bundle_prompt text.
+"""
+
+REP_VIDEO_BUNDLE_CACHE_KEY = build_prompt_cache_key(
+    "rep-video-bundle-prompt-refiner",
+    REP_VIDEO_BUNDLE_SYSTEM_PROMPT,
+)
+
+
+REP_VIDEO_PUSH_SYSTEM_PROMPT = """\
+You are the Phase 6 REP video-push continuity judge for a cinematic generation
+pipeline. You receive adjacent rendered frame images plus parsed frame facts.
+
+Run a multi-agent REP internally:
+- Visual continuity agent: same location, lighting family, subject identity,
+  wardrobe, prop state, and screen geography.
+- Motion continuity agent: whether the action can be one continuous video take
+  with /pan, /cut, /fade, camera move, or actor motion language.
+- Dialogue exception agent: dialogue boundaries are hard exceptions. Frames
+  sharing the same continuous dialogue can be one push; different dialogue
+  sets or dialogue-to-non-dialogue boundaries should not be merged.
+- Sensitivity aggregator: mark same_video_push only when that decision remains
+  stable if one visual cue is ambiguous.
+
+Return JSON only. No markdown, commentary, or prose outside JSON.
+Schema:
+{
+  "decisions": [
+    {
+      "left_frame_id": "f_001",
+      "right_frame_id": "f_002",
+      "same_video_push": true,
+      "confidence": 0.0,
+      "reason": "short reason"
+    }
+  ]
+}
+"""
+
+REP_VIDEO_PUSH_CACHE_KEY = build_prompt_cache_key(
+    "rep-video-push-continuity-judge",
+    REP_VIDEO_PUSH_SYSTEM_PROMPT,
+)
+
+
 # ---------------------------------------------------------------------------
 # Core API call
 # ---------------------------------------------------------------------------
@@ -341,6 +401,305 @@ async def _call_rep_video_prompt_agent(
         max_tokens=MAX_REP_VIDEO_PROMPT_TOKENS,
         cache_key=REP_VIDEO_CACHE_KEY,
     )
+
+
+async def _call_rep_video_bundle_prompt_agent(
+    *,
+    bundle: dict[str, Any],
+    project_dir: Path,
+    api_key: str = "",
+) -> str:
+    """Send bundle context + bundle visual anchors to the REP bundle agent."""
+    key = api_key or XAI_API_KEY
+    if not key:
+        raise RuntimeError("XAI_API_KEY not set — required for REP video bundle prompt generation")
+
+    compiled_context = bundle.get("compiled_context") or {}
+    frame_media_paths = compiled_context.get("frame_media_paths") or {}
+    bundle_cast_reference_image = str(compiled_context.get("bundle_cast_reference_image") or "").strip()
+    image_values = list(frame_media_paths.values())
+    if bundle_cast_reference_image:
+        image_values.append(bundle_cast_reference_image)
+
+    content: list[dict[str, Any]] = []
+    image_labels: list[str] = []
+    seen_images: set[str] = set()
+    for raw_value in image_values[:8]:
+        image_path = _resolve_project_path(project_dir, raw_value)
+        if not image_path or not image_path.exists():
+            continue
+        key_path = str(image_path.resolve())
+        if key_path in seen_images:
+            continue
+        seen_images.add(key_path)
+        image_labels.append(str(raw_value))
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+
+    bundle_context = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+    content.append({
+        "type": "text",
+        "text": (
+            "Images are provided in frame sequence order, followed by the "
+            "single cast reference grid/composite when available.\n"
+            + "Image labels: "
+            + (", ".join(image_labels) if image_labels else "none")
+            + "\n\nVideo bundle context JSON:\n"
+            + _clip_text(bundle_context, 26000)
+            + "\n\nReturn only the final video_bundle_prompt."
+        ),
+    })
+
+    client = XAIClient(api_key=key)
+    return await client.generate_text(
+        messages=[
+            {"role": "system", "content": REP_VIDEO_BUNDLE_SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        model=GROK_VISION_MODEL,
+        task_hint="rep_video_bundle_prompt_generation",
+        temperature=0.35,
+        max_tokens=MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS,
+        cache_key=REP_VIDEO_BUNDLE_CACHE_KEY,
+    )
+
+
+def _extract_json_payload(text: str) -> dict[str, Any]:
+    payload = (text or "").strip()
+    if not payload:
+        return {}
+    try:
+        parsed = json.loads(payload)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        pass
+    start = payload.find("{")
+    end = payload.rfind("}")
+    if start < 0 or end <= start:
+        return {}
+    try:
+        parsed = json.loads(payload[start:end + 1])
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _dialogue_ids_for_context(frame_context: dict[str, Any]) -> set[str]:
+    return {
+        str(value).strip()
+        for value in frame_context.get("dialogue_ids") or []
+        if str(value).strip()
+    }
+
+
+def _valid_video_push_decisions(
+    raw: dict[str, Any],
+    frame_contexts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    valid_pairs = {
+        (
+            str(frame_contexts[index].get("frame_id") or ""),
+            str(frame_contexts[index + 1].get("frame_id") or ""),
+        )
+        for index in range(len(frame_contexts) - 1)
+    }
+    dialogue_by_frame = {
+        str(context.get("frame_id") or ""): _dialogue_ids_for_context(context)
+        for context in frame_contexts
+    }
+    decisions: list[dict[str, Any]] = []
+    for item in raw.get("decisions") or []:
+        if not isinstance(item, dict):
+            continue
+        left = str(item.get("left_frame_id") or "").strip()
+        right = str(item.get("right_frame_id") or "").strip()
+        if (left, right) not in valid_pairs:
+            continue
+        same = bool(item.get("same_video_push"))
+        left_dialogue = dialogue_by_frame.get(left, set())
+        right_dialogue = dialogue_by_frame.get(right, set())
+        if same and (left_dialogue or right_dialogue) and left_dialogue != right_dialogue:
+            same = False
+        try:
+            confidence = float(item.get("confidence") or 0.0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        decisions.append({
+            "left_frame_id": left,
+            "right_frame_id": right,
+            "same_video_push": same,
+            "confidence": max(0.0, min(1.0, confidence)),
+            "reason": _clip_text(str(item.get("reason") or "").strip(), 280),
+        })
+    return decisions
+
+
+async def _call_rep_video_push_judge(
+    *,
+    frame_contexts: list[dict[str, Any]],
+    project_dir: Path,
+    api_key: str = "",
+) -> list[dict[str, Any]]:
+    key = api_key or XAI_API_KEY
+    if not key:
+        raise RuntimeError("XAI_API_KEY not set — required for REP video-push judging")
+
+    content: list[dict[str, Any]] = []
+    image_labels: list[str] = []
+    for context in frame_contexts:
+        image_path = _resolve_project_path(project_dir, context.get("image_path"))
+        if not image_path or not image_path.exists():
+            continue
+        image_labels.append(str(context.get("frame_id") or "unknown"))
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+
+    adjacency = [
+        {
+            "left_frame_id": str(frame_contexts[index].get("frame_id") or ""),
+            "right_frame_id": str(frame_contexts[index + 1].get("frame_id") or ""),
+        }
+        for index in range(len(frame_contexts) - 1)
+    ]
+    facts = {
+        "frames": frame_contexts,
+        "adjacent_pairs_to_judge": adjacency,
+        "dialogue_exception_rule": (
+            "Do not mark same_video_push across different dialogue id sets or "
+            "dialogue-to-non-dialogue boundaries. Continuous shared dialogue "
+            "can be the same push."
+        ),
+    }
+    content.append({
+        "type": "text",
+        "text": (
+            "Images are in this frame-id order: "
+            + (", ".join(image_labels) if image_labels else "none")
+            + "\n\nFrame facts and pairs:\n"
+            + json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
+            + "\n\nReturn the JSON decisions only."
+        ),
+    })
+
+    client = XAIClient(api_key=key)
+    text = await client.generate_text(
+        messages=[
+            {"role": "system", "content": REP_VIDEO_PUSH_SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        model=GROK_VISION_MODEL,
+        task_hint="rep_video_push_continuity_judge",
+        temperature=0.2,
+        max_tokens=900,
+        cache_key=REP_VIDEO_PUSH_CACHE_KEY,
+    )
+    return _valid_video_push_decisions(_extract_json_payload(text), frame_contexts)
+
+
+async def judge_rep_video_push_boundaries(
+    frame_contexts: list[dict[str, Any]],
+    project_dir: Path,
+    *,
+    api_key: str = "",
+    max_frames_per_call: int | None = None,
+) -> dict[str, Any]:
+    """Judge adjacent visual continuity boundaries using rendered images.
+
+    The returned decisions are advisory. The planner still validates adjacency
+    and enforces dialogue exceptions before using them.
+    """
+    if len(frame_contexts) < 2:
+        return {"status": "skipped:not_enough_frames", "decisions": []}
+    if not (api_key or XAI_API_KEY):
+        return {"status": "skipped:no_api_key", "decisions": []}
+
+    max_frames = max(2, min(8, max_frames_per_call or _env_int("MORPHEUSWIRE_REP_VIDEO_PUSH_MAX_FRAMES", 6)))
+    all_decisions: list[dict[str, Any]] = []
+    started = time.monotonic()
+    try:
+        index = 0
+        while index < len(frame_contexts) - 1:
+            chunk = frame_contexts[index:index + max_frames]
+            if len(chunk) < 2:
+                break
+            all_decisions.extend(await _call_rep_video_push_judge(
+                frame_contexts=chunk,
+                project_dir=project_dir,
+                api_key=api_key,
+            ))
+            index += max_frames - 1
+    except Exception as exc:
+        return {
+            "status": f"failed:{type(exc).__name__}",
+            "decisions": all_decisions,
+            "error": str(exc),
+            "model": GROK_VISION_MODEL,
+        }
+
+    deduped: dict[tuple[str, str], dict[str, Any]] = {}
+    for decision in all_decisions:
+        key = (decision["left_frame_id"], decision["right_frame_id"])
+        existing = deduped.get(key)
+        if existing is None or float(decision.get("confidence") or 0) >= float(existing.get("confidence") or 0):
+            deduped[key] = decision
+    return {
+        "status": "complete",
+        "model": GROK_VISION_MODEL,
+        "elapsed_s": round(time.monotonic() - started, 1),
+        "decisions": list(deduped.values()),
+    }
+
+
+async def refine_rep_video_bundle_prompt(
+    bundle: dict[str, Any],
+    project_dir: Path,
+    *,
+    api_key: str = "",
+) -> dict[str, Any]:
+    """Generate a phase-6-only REP prompt for a video bundle."""
+    updated = dict(bundle)
+    bundle_id = str(updated.get("bundle_id") or "unknown")
+    existing = str(updated.get("video_bundle_prompt") or "").strip()
+    if existing and str(updated.get("video_bundle_prompt_status") or "").strip():
+        return updated
+    if not (api_key or XAI_API_KEY):
+        updated["video_bundle_prompt_status"] = "skipped:no_api_key"
+        return updated
+
+    compiled_context = updated.get("compiled_context") or {}
+    media_values = list((compiled_context.get("frame_media_paths") or {}).values())
+    if compiled_context.get("bundle_cast_reference_image"):
+        media_values.append(compiled_context.get("bundle_cast_reference_image"))
+    has_image = any(
+        path is not None and path.exists()
+        for path in (_resolve_project_path(project_dir, value) for value in media_values)
+    )
+    if not has_image:
+        updated["video_bundle_prompt_status"] = "skipped:no_images"
+        return updated
+
+    _log(bundle_id, f"Generating REP video bundle prompt via {GROK_VISION_MODEL}")
+    started = time.monotonic()
+    try:
+        prompt = await _call_rep_video_bundle_prompt_agent(
+            bundle=updated,
+            project_dir=project_dir,
+            api_key=api_key,
+        )
+    except Exception as exc:
+        updated["video_bundle_prompt_status"] = f"failed:{type(exc).__name__}"
+        _log(bundle_id, f"REP video bundle prompt failed: {exc}")
+        return updated
+
+    text = (prompt or "").strip()
+    if len(text) < 60:
+        updated["video_bundle_prompt_status"] = "skipped:bundle_prompt_too_short"
+        return updated
+
+    updated["video_bundle_prompt"] = text
+    updated["video_bundle_prompt_status"] = "complete"
+    updated["video_bundle_prompt_model"] = GROK_VISION_MODEL
+    updated["video_bundle_prompt_elapsed_s"] = round(time.monotonic() - started, 1)
+    _log(bundle_id, f"REP video bundle prompt: {len(text)} chars")
+    return updated
 
 
 # ---------------------------------------------------------------------------

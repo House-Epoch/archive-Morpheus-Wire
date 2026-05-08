@@ -85,6 +85,10 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
     prompt_source = "rep_video_prompt" if str(prompt_data.get("rep_video_prompt") or "").strip() else "prompt"
     original_prompt = str(prompt_data.get(prompt_source) or "")
     motion_prompt = _strip_audio_dialogue_lines(original_prompt, dialogue_text)
+    bundle_prompt = str(prompt_data.get("video_bundle_prompt") or "").strip()
+    if bundle_prompt:
+        motion_prompt = f"{bundle_prompt}\n\n{motion_prompt}".strip()
+        prompt_source = f"video_bundle_prompt+{prompt_source}"
     full_prompt = (
         f"{dialogue_text}\n\n{motion_prompt}".strip()
         if dialogue_text
@@ -135,6 +139,11 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "prompt_source": prompt_source,
         "rep_video_prompt": prompt_data.get("rep_video_prompt") or "",
         "rep_video_prompt_status": prompt_data.get("rep_video_prompt_status") or "",
+        "video_bundle_id": prompt_data.get("video_bundle_id") or "",
+        "video_bundle_type": prompt_data.get("video_bundle_type") or "",
+        "video_bundle_frame_ids": prompt_data.get("video_bundle_frame_ids") or [],
+        "video_bundle_prompt": prompt_data.get("video_bundle_prompt") or "",
+        "video_bundle_prompt_status": prompt_data.get("video_bundle_prompt_status") or "",
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
         "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",

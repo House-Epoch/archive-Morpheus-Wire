@@ -104,7 +104,7 @@ Phase 2  Manifest Reuse Gate             validate the single manifest document; 
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
 Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
 Phase 5  Frame Generation                per-frame nano-banana-pro composition
-Phase 6  Video Generation                per-frame grok-imagine-video clips and extensions
+Phase 6  Video Generation                REP visual-push bundles -> grok-imagine-video clips/extensions
 Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
 ```
 
@@ -121,6 +121,37 @@ Morpheus Agent QA is the existing
 `intent == "execute"` tier. Action tools edit `creative_output/` text
 documents and mark Phase 3+ dirty so the graph rehydrates deterministically
 from manifest language. Do not mutate graph JSON directly for story changes.
+
+## Phase-6 Video Bundle Contract
+
+Video generation is no longer strictly one output per frame. Phase 6 now plans
+deterministic `video/bundles/vpb_*.json` records from `frame_order`, dialogue
+spans, continuity markers, and REP visual-push decisions over the rendered
+frame images. Dialogue is the hard boundary rule: continuous frames sharing the
+same dialogue can be bundled, but different dialogue sets split the push.
+
+For multi-frame pushes, Phase 6 generates one clip at
+`video/clips/bundles/{bundle_id}.mp4` and assigns that path back to every frame
+in the bundle. Phase 7 reads `manifest.frames[].videoPath` first and de-dupes
+adjacent identical paths so a shared push is stitched once. The current frame
+image remains the primary video input; bundle reference images include bounded
+neighbor frame refs plus one cast grid/composite instead of a long list of cast
+images.
+
+Workspace timeline data carries the same non-1:1 contract through
+`videoPush*` fields. Image/prompt timeline views remain frame-indexed; video
+view is clip-indexed and groups adjacent frames that share one generated clip
+into a single visible segment.
+
+Dialogue clips are Whisper-verified when transcription credentials are
+available. Phase 6 defaults to Replicate
+`vaibhavs10/incredibly-fast-whisper` via `REPLICATE_API_TOKEN`; set
+`SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER=openai` to use OpenAI
+Whisper instead. It extracts audio, transcribes it, subtracts the spoken prefix
+from the authored dialogue, and extends from the last three seconds of the
+current clip using only the remaining unsaid words. The loop continues until
+the full line or configured ending phrase is green, bounded by
+`SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS`.
 
 ## Replicate Model References
 
