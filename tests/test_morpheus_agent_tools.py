@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
+from PIL import Image
+
 from graph.store import GraphStore
-from llm.morpheus_agent import extract_visual_references
+from llm.morpheus_agent import (
+    DEFAULT_MORPHEUS_AGENT_MODEL,
+    MorpheusAgent,
+    extract_approval_plan,
+    extract_visual_references,
+)
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -24,15 +32,49 @@ def _seed_graph(project_dir: Path) -> None:
     store.save(graph)
 
 
+def _write_test_image(path: Path, color: tuple[int, int, int] = (80, 50, 120)) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 64), color).save(path)
+
+
 def test_agent_tool_list_exposes_current_schema_actions() -> None:
     names = {tool["name"] for tool in build_project_tools()}
 
     assert "audit_storyboard_continuity" in names
+    assert "update_manifest_frame_blocks" in names
     assert "update_graph_node" in names
+    assert "update_graph_nodes" in names
     assert "refresh_manifest_projection" in names
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+
+
+def test_storyboard_audit_tool_accepts_rep_context_arguments() -> None:
+    audit_tool = next(tool for tool in build_project_tools() if tool["name"] == "audit_storyboard_continuity")
+    props = audit_tool["parameters"]["properties"]
+
+    assert "user_request" in props
+    assert "frame_ids" in props
+    assert props["max_frames"]["maximum"] == 8
+
+
+def test_read_only_tool_list_excludes_mutations() -> None:
+    names = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+
+    assert "get_graph_node" in names
+    assert "read_project_file" in names
+    assert "audit_storyboard_continuity" in names
+    assert "update_manifest_frame_blocks" not in names
+    assert "update_graph_node" not in names
+    assert "regenerate_frame_image" not in names
+
+
+def test_morpheus_agent_uses_same_grok43_model_for_both_modes() -> None:
+    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-4.3"
+    if not (os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL") or os.getenv("MORPHEUSWIRE_AGENT_MODEL")):
+        assert MorpheusAgent.CONVERSATE_MODEL == "grok-4.3"
+    assert MorpheusAgent.EXECUTE_MODEL == MorpheusAgent.CONVERSATE_MODEL
 
 
 def test_visual_reference_extraction_keeps_readable_id() -> None:
@@ -40,6 +82,175 @@ def test_visual_reference_extraction_keeps_readable_id() -> None:
 
     assert text == "I would inspect f_007 first."
     assert refs == [{"type": "frame", "id": "f_007"}]
+
+
+def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+
+    response = agent.run(
+        "Change frame f_008 so Lin is downstairs on the street.",
+        system_prompt="",
+        conversation_history=[],
+    )
+
+    visible, plan = extract_approval_plan(response)
+    assert "review the execution plan" in visible.lower()
+    assert plan is not None
+    assert "Lin is downstairs" in plan["task"]
+    assert plan["status"] == "pending"
+
+
+def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+    history = [
+        {"role": "user", "content": "Change frame f_008 so Lin is downstairs on the street."},
+        {
+            "role": "agent",
+            "content": "I checked the project and this needs a targeted frame correction.",
+            "approvalPlan": {
+                "task": "Change frame f_008 so Lin is downstairs on the street.",
+                "steps": ["Patch the frame location.", "Regenerate the affected image."],
+            },
+        },
+        {"role": "user", "content": "yes do it"},
+    ]
+
+    assert agent._approved_pending_task("yes do it", history) == "Change frame f_008 so Lin is downstairs on the street."
+
+
+def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> None:
+    class FakePlanningClient:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def generate_text_with_tools(self, **kwargs):
+            self.calls.append(kwargs)
+            return (
+                "I checked the focused storyboard range and found the selected shots likely break continuity: "
+                "the middle frames read as a different setup from the surrounding street-level sequence."
+            )
+
+    client = FakePlanningClient()
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    response = agent.run(
+        "these shots do not line up with the rest",
+        system_prompt="Current focus selection: storyboard::f_008 (Storyboard 8); storyboard::f_009 (Storyboard 9); storyboard::f_010 (Storyboard 10).",
+        conversation_history=[],
+    )
+
+    visible, plan = extract_approval_plan(response)
+    assert "checked the focused storyboard range" in visible
+    assert "audit_storyboard_continuity" not in visible
+    assert plan is not None
+    assert plan["task"] == "these shots do not line up with the rest"
+    assert "Inspect the current focus selection" in plan["steps"][0]
+    assert len(client.calls) == 1
+    tool_names = {tool["name"] for tool in client.calls[0]["tools"]}  # type: ignore[index]
+    assert "audit_storyboard_continuity" in tool_names
+    assert "update_manifest_frame_blocks" not in tool_names
+    assert "regenerate_frame_image" not in tool_names
+
+
+def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+
+    response = agent._permission_request(
+        "these shots do not line up with the rest",
+        intent=type(
+            "Intent",
+            (),
+            {
+                "execute_task": "audit_storyboard_continuity",
+                "task_steps": ["audit_storyboard_continuity"],
+            },
+        )(),
+    )
+
+    _, plan = extract_approval_plan(response)
+    assert plan is not None
+    assert plan["task"] == "these shots do not line up with the rest"
+
+
+def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    manifest_dir = tmp_path / "creative_output"
+    manifest_dir.mkdir(parents=True)
+    (manifest_dir / "manifest.md").write_text(
+        "\n".join(
+            [
+                "///Beats",
+                "/:id=beat_001",
+                "//:Frames",
+                "/:id=f_008",
+                "/:location=loc_sub_balcony",
+                "/:cast_visible::cast_mei::frame_left::foreground::left::left::base=Mei watches from upstairs",
+                "/:cast_visible::cast_lin::frame_right::midground::up::up::base=Lin looks up",
+                "/:shot_description=upstairs balcony composition",
+                "/:lighting=shadowed balcony",
+                "//:Frames",
+                "/:id=f_009",
+                "/:location=loc_sub_balcony",
+                "/:shot_description=old shot",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    result = json.loads(
+        executor(
+            "update_manifest_frame_blocks",
+            json.dumps(
+                {
+                    "patches": [
+                        {
+                            "frame_id": "f_008",
+                            "updates": {
+                                "location": "loc_lin_flower_shop",
+                                "cast_visible": [
+                                    "/:cast_visible::cast_lin::frame_center::foreground::forward::toward_camera::base=Lin stands downstairs on the street outside the flower shop"
+                                ],
+                                "shot_description": "street-level composition on Lin downstairs; Mei is not visible",
+                            },
+                        }
+                    ]
+                }
+            ),
+        )
+    )
+
+    assert result["ok"] is True
+    text = (manifest_dir / "manifest.md").read_text(encoding="utf-8")
+    assert "/:location=loc_lin_flower_shop" in text
+    assert "Mei watches from upstairs" not in text
+    assert "street-level composition on Lin downstairs" in text
+    assert (manifest_dir / ".morpheus_stash" / "creative_output__manifest.md.v0").exists()
 
 
 def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeypatch) -> None:
@@ -70,7 +281,47 @@ def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeyp
     assert frame["shotDescription"] == "Morpheus keeps Nova locked on the ledge."
 
     workspace_state = json.loads((tmp_path / "logs/ui_workspace_state.json").read_text(encoding="utf-8"))
-    assert workspace_state["pipelineInvalidations"]["phase_4"]["source"] == "morpheus_apply_mode"
+    assert workspace_state["pipelineInvalidations"]["phase_5"]["source"] == "morpheus_apply_mode"
+
+
+def test_update_graph_nodes_batches_range_edits(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    result = json.loads(
+        executor(
+            "update_graph_nodes",
+            json.dumps(
+                {
+                    "patches": [
+                        {
+                            "node_type": "frame",
+                            "node_id": "f_001",
+                            "updates": {"location_id": "loc_rooftop", "shot_description": "Nova holds frame one."},
+                        },
+                        {
+                            "node_type": "frame",
+                            "node_id": "f_002",
+                            "updates": {"location_id": "loc_rooftop", "shot_description": "Nova holds frame two."},
+                        },
+                    ]
+                }
+            ),
+        )
+    )
+
+    assert result["ok"] is True
+    assert result["updated_count"] == 2
+    assert [item["node_id"] for item in result["results"]] == ["f_001", "f_002"]
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    frames = {item["frameId"]: item for item in manifest["frames"]}
+    assert frames["f_001"]["shotDescription"] == "Nova holds frame one."
+    assert frames["f_002"]["shotDescription"] == "Nova holds frame two."
 
 
 def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, monkeypatch) -> None:
@@ -93,3 +344,103 @@ def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, mon
     assert report["issue_count"] >= 1
     assert any(issue["type"] == "frame_image_missing_or_unresolved" for issue in report["issues"])
     assert any("regenerate_frame_image" in hint for hint in report["repair_hints"])
+    assert report["rep_storyboard_audit"]["status"].startswith("skipped:")
+
+
+def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    graph = build_live_smoke_graph(tmp_path)
+    base = graph.frames["f_001"]
+    graph.frames = {}
+    graph.frame_order = []
+    graph.frame_prompt_nodes = {}
+    for index in range(1, 11):
+        frame_id = f"f_{index:03d}"
+        frame = base.model_copy(deep=True)
+        frame.frame_id = frame_id
+        frame.sequence_index = index - 1
+        frame.scene_id = "scene_01"
+        frame.location_id = "loc_rooftop"
+        frame.composed_image_path = f"frames/{frame_id}.png"
+        frame.shot_description = f"manifest shot intent {index}"
+        graph.frames[frame_id] = frame
+        graph.frame_order.append(frame_id)
+        _write_test_image(tmp_path / "frames" / f"{frame_id}.png", (40 + index, 50, 90))
+    GraphStore(tmp_path).save(graph)
+
+    captured: dict[str, object] = {}
+
+    class FakeXAIClient:
+        def generate_json(self, **kwargs):
+            captured["model"] = kwargs["model"]
+            content = kwargs["messages"][1]["content"]
+            captured["image_count"] = sum(1 for item in content if item.get("type") == "image_url")
+            captured["text"] = next(item["text"] for item in content if item.get("type") == "text")
+            return {
+                "status": "complete",
+                "summary": "REP found a user-requested continuity correction.",
+                "anchor_frame_id": "f_005",
+                "user_request_matches": [
+                    {
+                        "frame_id": "f_005",
+                        "matched_request": "keep Lin downstairs",
+                        "confidence": 0.91,
+                        "reason": "The request targets the selected frame span.",
+                    }
+                ],
+                "fixes": [
+                    {
+                        "target_frame_id": "f_006",
+                        "source": "user_requested",
+                        "severity": "hard",
+                        "issue_type": "user_requested_location_correction",
+                        "anchor_frame_id": "f_005",
+                        "visual_evidence": "The anchor keeps the street-level setup consistent.",
+                        "manifest_mismatch": "The target should not show the upstairs location.",
+                        "edit_prompt": "keep Lin downstairs at street level while preserving frame references",
+                        "confidence": 0.91,
+                    }
+                ],
+                "global_notes": ["Use edit-image from the anchor before broad regeneration."],
+            }
+
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+    monkeypatch.setattr("llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    report = json.loads(
+        executor(
+            "audit_storyboard_continuity",
+            json.dumps(
+                {
+                    "frame_ids": ["f_004", "f_005", "f_006"],
+                    "user_request": "Frames 4-6 should keep Lin downstairs on the street.",
+                    "max_frames": 8,
+                }
+            ),
+        )
+    )
+
+    rep = report["rep_storyboard_audit"]
+    assert captured["model"] == "grok-4-1-fast-reasoning"
+    assert captured["image_count"] == 8
+    assert "Frames 4-6 should keep Lin downstairs" in captured["text"]
+    assert report["frame_window"] == [f"f_{index:03d}" for index in range(2, 10)]
+    assert rep["model"] == "grok-4-1-fast-reasoning"
+    assert rep["anchor_frame_id"] == "f_005"
+    assert rep["fixes"][0]["target_frame_id"] == "f_006"
+    assert rep["fixes"][0]["image1_path"] == "frames/f_006.png"
+    assert rep["fixes"][0]["image2_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["input_image_path"] == "frames/f_006.png"
+    assert rep["fixes"][0]["anchor_reference_image_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["edit_job_images"] == [
+        {"slot": "image1", "role": "target_edit_image", "path": "frames/f_006.png"},
+        {"slot": "image2", "role": "stable_anchor_reference_frame", "path": "frames/f_005.png"},
+    ]
+    assert rep["fixes"][0]["edit_prompt"].startswith("Edit image1")
+    assert "reference frame image2" in rep["fixes"][0]["edit_prompt"]
+    assert rep["fixes"][0]["recommended_tool_sequence"]

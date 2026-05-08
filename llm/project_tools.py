@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import base64
+import mimetypes
 import os
 import re
 import shlex
@@ -27,6 +29,7 @@ from workspace_api import (
     write_context_review_from_graph,
 )
 from video_prompt_projection import build_video_request_projection
+from .xai_client import SyncXAIClient, build_prompt_cache_key
 
 
 _TEXT_EXTENSIONS = {
@@ -61,15 +64,166 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
     "props/",
 )
 
+STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_SYSTEM_PROMPT = """\
+You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
+You receive up to 8 continuous rendered frame images, frame/manifest facts,
+existing deterministic continuity warnings, and the user's requested fix.
+
+Run a multi-agent REP internally:
+- Visual continuity agent: inspect the actual images for cast identity,
+  wardrobe, pose, location, lighting, prop state, screen geography, and
+  whether adjacent frames flow logically.
+- Manifest truth agent: compare visible pixels against the frame facts and
+  manifest excerpts. The manifest is the source of intent.
+- User-request matcher: identify which fixes are explicitly requested by the
+  user and which are inferred continuity fixes.
+- Anchor selector: choose the most visually consistent anchor image that
+  should be used as image2, the continuity reference for image-edit regeneration.
+- Edit-prompt compiler: write concise edit prompts that can be passed to an
+  image edit tool with the anchor/input image and the target frame reference
+  images.
+- Sensitivity aggregator: only mark a fix high confidence when it remains
+  stable if one visual cue is ambiguous.
+
+Image edit contract:
+- image1 is always the target frame image being edited.
+- image2 is always the most stable anchor/reference frame image.
+- Each edit_prompt must start from "Edit image1" and include the required
+  correction plus "maintain complete continuity to reference frame image2."
+
+Return JSON only. Do not mutate the project. Do not claim generation happened.
+"""
+
+STORYBOARD_REP_CACHE_KEY = build_prompt_cache_key(
+    "morpheus-storyboard-rep-audit",
+    STORYBOARD_REP_SYSTEM_PROMPT,
+)
+
+STORYBOARD_REP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "status": {"type": "string"},
+        "summary": {"type": "string"},
+        "anchor_frame_id": {"type": "string"},
+        "user_request_matches": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "matched_request": {"type": "string"},
+                    "confidence": {"type": "number"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["frame_id", "matched_request", "confidence", "reason"],
+            },
+        },
+        "fixes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "target_frame_id": {"type": "string"},
+                    "source": {"type": "string", "enum": ["user_requested", "rep_inferred", "deterministic_warning"]},
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {"type": "string"},
+                    "anchor_frame_id": {"type": "string"},
+                    "visual_evidence": {"type": "string"},
+                    "manifest_mismatch": {"type": "string"},
+                    "edit_prompt": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": [
+                    "target_frame_id",
+                    "source",
+                    "severity",
+                    "issue_type",
+                    "anchor_frame_id",
+                    "visual_evidence",
+                    "manifest_mismatch",
+                    "edit_prompt",
+                    "confidence",
+                ],
+            },
+        },
+        "global_notes": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["status", "summary", "anchor_frame_id", "user_request_matches", "fixes", "global_notes"],
+}
 
 
-def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any]]:
+def _clip_tool_text(value: Any, max_chars: int) -> str:
+    text = str(value or "").strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + f"\n...[truncated {len(text) - max_chars} chars]"
+
+
+def _image_to_data_url(path: Path) -> str:
+    mime = mimetypes.guess_type(str(path))[0] or "image/png"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _format_storyboard_edit_prompt(value: Any) -> str:
+    prompt = _clip_tool_text(value, 1400)
+    if not prompt:
+        prompt = "apply the requested visual continuity correction"
+    if not prompt.lower().startswith("edit image1"):
+        prompt = f"Edit image1: {prompt}"
+    if "reference frame image2" not in prompt.lower():
+        prompt = prompt.rstrip(" .") + ". Maintain complete continuity to reference frame image2."
+    return prompt
+
+
+
+_MUTATING_PROJECT_TOOLS = {
+    "update_graph_node",
+    "update_graph_nodes",
+    "update_manifest_frame_blocks",
+    "create_graph_node",
+    "delete_graph_node",
+    "refresh_manifest_projection",
+    "sync_context_review_from_graph",
+    "edit_skeleton_section",
+    "edit_scene_draft",
+    "reassemble_creative_output",
+    "mark_text_dirty",
+    "restore_previous_version",
+    "generate_image_with_nanobanana",
+    "edit_image_with_nanobanana",
+    "generate_video_with_grok",
+    "extend_video_with_grok",
+    "regenerate_frame_image",
+    "regenerate_video_clip",
+    "regenerate_cast_composite",
+    "regenerate_location_reference",
+    "regenerate_prop_reference",
+    "write_project_file",
+    "append_project_file",
+}
+
+
+def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs for project-scoped agent execution.
 
     `allow_raw_writes` (default False): chat-mode operator agent doesn't
     get raw write_project_file / append_project_file tools — it must
     use the structured edit_skeleton_section / edit_scene_draft skill
     wrappers so every change is auto-stashed for restore.
+
+    `allow_mutations` gates every write/regeneration tool. The Morpheus chat
+    agent runs read-only until the user confirms a proposed change.
 
     Pipeline agents (creative_coordinator at Phase 1, prose workers at
     Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
@@ -158,6 +312,43 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
         },
         {
             "type": "function",
+            "name": "update_manifest_frame_blocks",
+            "description": (
+                "Patch one or more //:Frames blocks in creative_output/manifest.md, the canonical source "
+                "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
+                "changes after user confirmation. Each patch targets a /:id frame id and updates or "
+                "removes manifest fields such as location, cast_visible, dialogue, "
+                "background_visual_description, shot_description, lighting, and emotion."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "frame_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": (
+                                        "Map manifest field name to replacement value. Scalars become /:field=value. "
+                                        "Arrays replace repeated fields and may contain full /:field::tags=value lines. "
+                                        "Null removes the field."
+                                    ),
+                                },
+                            },
+                            "required": ["frame_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {"type": "boolean"},
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
             "name": "update_graph_node",
             "description": (
                 "Patch one canonical graph node with nested field updates. This is the current-schema "
@@ -178,6 +369,41 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                     },
                 },
                 "required": ["node_type", "node_id", "updates"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_nodes",
+            "description": (
+                "Patch multiple canonical graph nodes as one verified operation. Use this for frame ranges "
+                "or multi-item visual edits, e.g. frames #8-#10. Resolve every target id first, include one "
+                "patch per target, and this tool refreshes project_manifest.json once after all patches."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_type": {"type": "string"},
+                                "node_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": "Nested JSON object to merge into this node.",
+                                },
+                            },
+                            "required": ["node_type", "node_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {
+                        "type": "boolean",
+                        "description": "When true, read back each patched node and return the changed fields.",
+                    },
+                },
+                "required": ["patches"],
             },
         },
         {
@@ -237,9 +463,11 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
             "type": "function",
             "name": "audit_storyboard_continuity",
             "description": (
-                "Inspect ordered storyboard/frame graph data for continuity risks: missing images, missing "
-                "entity references, invalid cast states, frame prompt drift, and abrupt adjacent-frame "
-                "position/facing/state jumps. Run this before deciding what to regenerate or patch."
+                "Run the full Morpheus storyboard REP audit. It inspects up to 8 continuous rendered "
+                "frame images with grok-4-1-fast-reasoning, compares them to manifest/frame facts and "
+                "the user's requested fix, chooses the most consistent anchor image, and returns a "
+                "fix list that primes Morpheus for targeted manifest patches or image-edit regeneration. "
+                "Also includes deterministic continuity warnings as fallback context."
             ),
             "parameters": {
                 "type": "object",
@@ -248,6 +476,19 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                         "type": "string",
                         "description": "Optional scene id to limit the audit, e.g. scene_01.",
                     },
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional focused frame ids or selected timeline frames. The audit keeps "
+                            "their graph order and caps the continuous image window at 8 frames."
+                        ),
+                    },
+                    "user_request": {
+                        "type": "string",
+                        "description": "The user's requested fix, so the REP pass can identify explicit asks versus inferred fixes.",
+                    },
+                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
                     "max_issues": {"type": "integer", "minimum": 1},
                 },
             },
@@ -633,6 +874,8 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                 },
             },
         ])
+    if not allow_mutations:
+        tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
 
 
@@ -821,6 +1064,315 @@ def make_project_tool_executor(
             return "unresolved"
         return "local" if resolved.exists() else "missing_local"
 
+    def _ordered_frame_ids(graph: Any) -> list[str]:
+        order = list(getattr(graph, "frame_order", None) or [])
+        if order:
+            return [str(frame_id) for frame_id in order if str(frame_id or "").strip()]
+        return [
+            fid
+            for fid, _frame in sorted(
+                (getattr(graph, "frames", None) or {}).items(),
+                key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
+            )
+        ]
+
+    def _manifest_frame_blocks_for(frame_ids: list[str]) -> dict[str, str]:
+        manifest_path = project_root / "creative_output" / "manifest.md"
+        if not manifest_path.exists() or not frame_ids:
+            return {}
+        try:
+            lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:
+            return {}
+        wanted = set(frame_ids)
+        blocks: dict[str, str] = {}
+        for start, end in _manifest_frame_block_spans(lines):
+            block = lines[start:end]
+            frame_id = _manifest_frame_id_for_block(block)
+            if frame_id in wanted:
+                blocks[frame_id] = "\n".join(block)
+        return blocks
+
+    def _resolve_optional_project_path(value: Any) -> Path | None:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        try:
+            return _resolve_read_path(raw)
+        except Exception:
+            return None
+
+    def _frame_image_rel(frame: Any, frame_id: str) -> str:
+        return str(getattr(frame, "composed_image_path", None) or frame_image_path(frame_id) or "").strip()
+
+    def _prompt_reference_images(graph: Any, frame_id: str) -> list[str]:
+        prompt_node = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+        refs: list[str] = []
+        if prompt_node is not None:
+            for mapping_name in ("cast_media_paths", "prop_media_paths", "location_media_paths"):
+                mapping = getattr(prompt_node, mapping_name, None) or {}
+                if isinstance(mapping, dict):
+                    refs.extend(str(value).strip() for value in mapping.values() if str(value or "").strip())
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is not None:
+            for item in getattr(frame, "cast_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+            for item in getattr(frame, "prop_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for ref in refs:
+            if ref in seen:
+                continue
+            seen.add(ref)
+            deduped.append(ref)
+        return deduped
+
+    def _select_rep_frame_window(
+        graph: Any,
+        *,
+        ordered_ids: list[str],
+        checked_ids: list[str],
+        scene_id: str | None,
+        frame_ids: list[str] | None,
+        max_frames: int | None,
+    ) -> list[str]:
+        cap = max(1, min(8, int(max_frames or 8)))
+        available = [fid for fid in ordered_ids if fid in (getattr(graph, "frames", None) or {})]
+        if scene_id:
+            available = [
+                fid
+                for fid in available
+                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "scene_id", "") or "") == str(scene_id)
+            ]
+        focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
+        focused = [fid for fid in focused if fid in available]
+        if focused:
+            indices = sorted({available.index(fid) for fid in focused})
+            first = indices[0]
+            last = indices[-1]
+            selected_span = last - first + 1
+            max_start = max(0, len(available) - cap)
+            if selected_span >= cap:
+                start = (first + last - cap + 1) // 2
+            else:
+                before_count = (cap - selected_span) // 2
+                start = first - before_count
+            start = max(0, min(start, max_start))
+            end = min(len(available), start + cap)
+            if end - start < cap and start > 0:
+                start = max(0, end - cap)
+            return available[start:end]
+        if checked_ids:
+            return [fid for fid in checked_ids if fid in available][:cap]
+        return available[:cap]
+
+    def _frame_rep_fact(graph: Any, frame_id: str, manifest_blocks: dict[str, str]) -> dict[str, Any]:
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is None:
+            return {"frame_id": frame_id}
+        image_rel = _frame_image_rel(frame, frame_id)
+        image_path = _resolve_optional_project_path(image_rel)
+        reference_images = _prompt_reference_images(graph, frame_id)
+        dialogue_turns = []
+        for turn in getattr(frame, "dialogue", None) or []:
+            dialogue_turns.append(
+                {
+                    "cast_id": str(getattr(turn, "cast_id", "") or ""),
+                    "speaker_tag": str(getattr(turn, "speaker_tag", "") or ""),
+                    "tone_delivery": str(getattr(turn, "tone_delivery", "") or ""),
+                    "text": str(getattr(turn, "text", "") or ""),
+                    "text_coordinate": str(getattr(turn, "text_coordinate", "") or ""),
+                }
+            )
+        cast_visible = []
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_visible.append(
+                {
+                    "cast_id": str(getattr(item, "cast_id", "") or ""),
+                    "position": str(getattr(item, "position", "") or ""),
+                    "depth": str(getattr(item, "depth", "") or ""),
+                    "head_facing": str(getattr(item, "head_facing", "") or ""),
+                    "body_facing": str(getattr(item, "body_facing", "") or ""),
+                    "state": str(getattr(item, "state", "") or ""),
+                    "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                    "media_path": str(getattr(item, "media_path", "") or ""),
+                }
+            )
+        return {
+            "frame_id": frame_id,
+            "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+            "scene_id": str(getattr(frame, "scene_id", "") or ""),
+            "location_id": str(getattr(frame, "location_id", "") or ""),
+            "image_path": image_rel,
+            "image_exists": bool(image_path and image_path.exists()),
+            "frame_reference_images": reference_images,
+            "cast_visible": cast_visible,
+            "dialogue": dialogue_turns,
+            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
+            "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
+            "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
+            "shot_description": str(getattr(frame, "shot_description", "") or ""),
+            "lighting": str(getattr(frame, "lighting", "") or ""),
+            "emotion": str(getattr(frame, "emotion", "") or ""),
+            "manifest_block": _clip_tool_text(manifest_blocks.get(frame_id, ""), 4000),
+        }
+
+    def _normalise_rep_storyboard_audit(raw: dict[str, Any], frame_facts: list[dict[str, Any]]) -> dict[str, Any]:
+        frame_ids = {str(fact.get("frame_id") or "") for fact in frame_facts}
+        facts_by_id = {str(fact.get("frame_id") or ""): fact for fact in frame_facts}
+        default_anchor = str(frame_facts[0].get("frame_id") or "") if frame_facts else ""
+        anchor = str(raw.get("anchor_frame_id") or default_anchor).strip()
+        if anchor not in frame_ids:
+            anchor = default_anchor
+        fixes: list[dict[str, Any]] = []
+        for item in raw.get("fixes") or []:
+            if not isinstance(item, dict):
+                continue
+            target = str(item.get("target_frame_id") or "").strip()
+            if target not in frame_ids:
+                continue
+            fix_anchor = str(item.get("anchor_frame_id") or anchor).strip()
+            if fix_anchor not in frame_ids:
+                fix_anchor = anchor
+            target_fact = facts_by_id.get(target, {})
+            anchor_fact = facts_by_id.get(fix_anchor, {})
+            source = str(item.get("source") or "rep_inferred").strip()
+            if source not in {"user_requested", "rep_inferred", "deterministic_warning"}:
+                source = "rep_inferred"
+            severity = str(item.get("severity") or "warn").strip()
+            if severity not in {"info", "warn", "hard"}:
+                severity = "warn"
+            fixes.append(
+                {
+                    "target_frame_id": target,
+                    "source": source,
+                    "severity": severity,
+                    "issue_type": _clip_tool_text(item.get("issue_type"), 120),
+                    "anchor_frame_id": fix_anchor,
+                    "image1_role": "target_edit_image",
+                    "image1_path": target_fact.get("image_path") or "",
+                    "image2_role": "stable_anchor_reference_frame",
+                    "image2_path": anchor_fact.get("image_path") or "",
+                    "input_image_path": target_fact.get("image_path") or "",
+                    "anchor_reference_image_path": anchor_fact.get("image_path") or "",
+                    "target_image_path": target_fact.get("image_path") or "",
+                    "frame_reference_images": target_fact.get("frame_reference_images") or [],
+                    "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
+                    "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
+                    "edit_prompt": _format_storyboard_edit_prompt(item.get("edit_prompt")),
+                    "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
+                    "edit_job_images": [
+                        {
+                            "slot": "image1",
+                            "role": "target_edit_image",
+                            "path": target_fact.get("image_path") or "",
+                        },
+                        {
+                            "slot": "image2",
+                            "role": "stable_anchor_reference_frame",
+                            "path": anchor_fact.get("image_path") or "",
+                        },
+                    ],
+                    "recommended_tool_sequence": [
+                        "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
+                        "Then run an image edit job with image1_path as the target image and image2_path as the stable continuity reference.",
+                    ],
+                }
+            )
+        return {
+            "status": str(raw.get("status") or "complete"),
+            "model": STORYBOARD_REP_MODEL,
+            "summary": _clip_tool_text(raw.get("summary"), 1200),
+            "anchor_frame_id": anchor,
+            "frame_count": len(frame_facts),
+            "user_request_matches": raw.get("user_request_matches") if isinstance(raw.get("user_request_matches"), list) else [],
+            "fixes": fixes,
+            "global_notes": raw.get("global_notes") if isinstance(raw.get("global_notes"), list) else [],
+        }
+
+    def _run_storyboard_rep_audit(
+        graph: Any,
+        *,
+        frame_window: list[str],
+        deterministic_issues: list[dict[str, Any]],
+        user_request: str,
+    ) -> dict[str, Any]:
+        if not frame_window:
+            return {"status": "skipped:no_frames", "model": STORYBOARD_REP_MODEL, "fixes": []}
+        if not os.getenv("XAI_API_KEY"):
+            return {"status": "skipped:no_api_key", "model": STORYBOARD_REP_MODEL, "frame_ids": frame_window, "fixes": []}
+
+        manifest_blocks = _manifest_frame_blocks_for(frame_window)
+        frame_facts = [_frame_rep_fact(graph, frame_id, manifest_blocks) for frame_id in frame_window]
+        content: list[dict[str, Any]] = []
+        image_labels: list[str] = []
+        for fact in frame_facts:
+            image_path = _resolve_optional_project_path(fact.get("image_path"))
+            if image_path is None or not image_path.exists():
+                continue
+            image_labels.append(str(fact.get("frame_id") or "unknown"))
+            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+        if not image_labels:
+            return {
+                "status": "skipped:no_local_images",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "fixes": [],
+            }
+
+        packet = {
+            "user_request": user_request or "",
+            "image_order": image_labels,
+            "frame_facts": frame_facts,
+            "deterministic_issues": deterministic_issues[:20],
+            "output_contract": {
+                "fixes": (
+                    "Each fix must be actionable for Morpheus. The edit_prompt should describe the desired "
+                    "visual correction relative to anchor_frame_id and the target frame manifest facts."
+                ),
+                "anchor_frame_id": "Choose the most visually consistent image in the provided continuous window.",
+            },
+        }
+        content.append(
+            {
+                "type": "text",
+                "text": (
+                    "Images are provided in this frame-id order: "
+                    + ", ".join(image_labels)
+                    + "\n\nStoryboard REP audit packet:\n"
+                    + _clip_tool_text(json.dumps(packet, ensure_ascii=False, separators=(",", ":")), 50000)
+                ),
+            }
+        )
+        try:
+            raw = SyncXAIClient().generate_json(
+                messages=[
+                    {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
+                    {"role": "user", "content": content},
+                ],
+                schema=STORYBOARD_REP_SCHEMA,
+                model=STORYBOARD_REP_MODEL,
+                task_hint="morpheus_storyboard_rep_audit",
+                temperature=0.2,
+                max_tokens=2200,
+                cache_key=STORYBOARD_REP_CACHE_KEY,
+                schema_name="morpheus_storyboard_rep_audit",
+            )
+        except Exception as exc:
+            return {
+                "status": f"failed:{type(exc).__name__}",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "error": str(exc),
+                "fixes": [],
+            }
+        return _normalise_rep_storyboard_audit(raw, frame_facts)
+
     def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
         tag = str(state_tag or "").strip()
         if not tag or tag == "base":
@@ -871,7 +1423,13 @@ def make_project_tool_executor(
             }
         return out
 
-    def _audit_storyboard_continuity(scene_id: str | None = None, max_issues: int | None = None) -> str:
+    def _audit_storyboard_continuity(
+        scene_id: str | None = None,
+        max_issues: int | None = None,
+        frame_ids: list[str] | None = None,
+        user_request: str = "",
+        max_frames: int | None = None,
+    ) -> str:
         graph = _load_graph_store()
         max_count = max(1, int(max_issues or 20))
         issues: list[dict[str, Any]] = []
@@ -880,15 +1438,7 @@ def make_project_tool_executor(
             if len(issues) < max_count:
                 issues.append(issue)
 
-        order = list(getattr(graph, "frame_order", None) or [])
-        if not order:
-            order = [
-                fid
-                for fid, _frame in sorted(
-                    (getattr(graph, "frames", None) or {}).items(),
-                    key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
-                )
-            ]
+        order = _ordered_frame_ids(graph)
         checked_ids: list[str] = []
         previous_frame: Any | None = None
         previous_cast_map: dict[str, dict[str, str]] = {}
@@ -1046,14 +1596,30 @@ def make_project_tool_executor(
             repair_hints.append("Patch the cast state_variants or update the frame cast_visible state to an existing tag.")
         if "frame_prompt_cast_drift" in issue_types:
             repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+        frame_window = _select_rep_frame_window(
+            graph,
+            ordered_ids=order,
+            checked_ids=checked_ids,
+            scene_id=scene_id,
+            frame_ids=frame_ids,
+            max_frames=max_frames,
+        )
+        rep_audit = _run_storyboard_rep_audit(
+            graph,
+            frame_window=frame_window,
+            deterministic_issues=issues,
+            user_request=user_request,
+        )
 
         return json.dumps(
             {
                 "checked_frames": len(checked_ids),
                 "scene_id": scene_id or "",
+                "frame_window": frame_window,
                 "issue_count": len(issues),
                 "issues": issues,
                 "repair_hints": repair_hints,
+                "rep_storyboard_audit": rep_audit,
             },
             ensure_ascii=False,
             indent=2,
@@ -1222,6 +1788,161 @@ def make_project_tool_executor(
             "stash_path": v0.relative_to(project_root).as_posix(),
             "bytes": v0.stat().st_size,
         }
+
+    def _manifest_line_field_key(line: str) -> str:
+        match = re.match(r"^\s*/:\s*([A-Za-z0-9_]+)", line or "")
+        return match.group(1).strip().lower() if match else ""
+
+    def _manifest_frame_block_spans(lines: list[str]) -> list[tuple[int, int]]:
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"^\s*//:\s*Frames?\b", line, flags=re.IGNORECASE)
+        ]
+        spans: list[tuple[int, int]] = []
+        for offset, start in enumerate(starts):
+            next_start = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+            end = next_start
+            for index in range(start + 1, next_start):
+                if re.match(r"^\s*///", lines[index]):
+                    end = index
+                    break
+            spans.append((start, end))
+        return spans
+
+    def _manifest_frame_id_for_block(block: list[str]) -> str:
+        for line in block:
+            if _manifest_line_field_key(line) != "id":
+                continue
+            _prefix, _sep, value = line.partition("=")
+            return value.strip()
+        return ""
+
+    def _manifest_update_lines(field: str, value: Any) -> list[str]:
+        normalized_field = str(field or "").strip().lower()
+        if not normalized_field:
+            raise ValueError("manifest update field names cannot be empty")
+        if value is None:
+            return []
+        if isinstance(value, list):
+            lines: list[str] = []
+            for item in value:
+                text = str(item or "").strip()
+                if not text:
+                    continue
+                if text.startswith("/:"):
+                    if _manifest_line_field_key(text) != normalized_field:
+                        raise ValueError(
+                            f"manifest line for {normalized_field!r} has mismatched field: {text}"
+                        )
+                    lines.append(text)
+                else:
+                    lines.append(f"/:{normalized_field}={text}")
+            return lines
+        text_value = str(value).strip()
+        if not text_value:
+            return []
+        if text_value.startswith("/:"):
+            if _manifest_line_field_key(text_value) != normalized_field:
+                raise ValueError(f"manifest line for {normalized_field!r} has mismatched field: {text_value}")
+            return [text_value]
+        return [f"/:{normalized_field}={text_value}"]
+
+    def _patch_manifest_block(block: list[str], updates: dict[str, Any]) -> tuple[list[str], list[str]]:
+        normalized_updates = {str(key).strip().lower(): value for key, value in updates.items() if str(key).strip()}
+        remove_fields = set(normalized_updates)
+        kept = [
+            line
+            for line in block
+            if _manifest_line_field_key(line) not in remove_fields
+        ]
+
+        insertion_index = 1
+        for index, line in enumerate(kept):
+            if _manifest_line_field_key(line) == "id":
+                insertion_index = index + 1
+                break
+
+        replacement_lines: list[str] = []
+        for field, value in normalized_updates.items():
+            replacement_lines.extend(_manifest_update_lines(field, value))
+
+        return kept[:insertion_index] + replacement_lines + kept[insertion_index:], sorted(normalized_updates)
+
+    def _update_manifest_frame_blocks(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+        rel_path = "creative_output/manifest.md"
+        manifest_path = project_root / rel_path
+        if not manifest_path.exists():
+            raise FileNotFoundError(rel_path)
+
+        lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        spans = _manifest_frame_block_spans(lines)
+        if not spans:
+            raise ValueError("creative_output/manifest.md contains no //:Frames blocks")
+
+        frame_spans: dict[str, tuple[int, int]] = {}
+        for start, end in spans:
+            frame_id = _manifest_frame_id_for_block(lines[start:end])
+            if frame_id:
+                frame_spans[frame_id] = (start, end)
+
+        normalized_patches: list[tuple[str, dict[str, Any]]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            frame_id = str(patch.get("frame_id") or "").strip()
+            updates = patch.get("updates")
+            if not frame_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires frame_id and object updates")
+            if frame_id not in frame_spans:
+                raise ValueError(f"frame_id {frame_id!r} not found in creative_output/manifest.md")
+            normalized_patches.append((frame_id, updates))
+
+        _stash_before_edit(rel_path)
+        results: list[dict[str, Any]] = []
+        for frame_id, updates in sorted(normalized_patches, key=lambda item: frame_spans[item[0]][0], reverse=True):
+            start, end = frame_spans[frame_id]
+            new_block, updated_fields = _patch_manifest_block(lines[start:end], updates)
+            lines[start:end] = new_block
+            results.append(
+                {
+                    "frame_id": frame_id,
+                    "updated_fields": updated_fields,
+                }
+            )
+
+        manifest_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, rel_path, source="morpheus_manifest_edit")
+
+        verified: dict[str, dict[str, list[str]]] = {}
+        if verify:
+            updated_lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            patched_ids = {item[0] for item in normalized_patches}
+            for start, end in _manifest_frame_block_spans(updated_lines):
+                frame_id = _manifest_frame_id_for_block(updated_lines[start:end])
+                if frame_id not in patched_ids:
+                    continue
+                field_map: dict[str, list[str]] = {}
+                for line in updated_lines[start:end]:
+                    key = _manifest_line_field_key(line)
+                    if key:
+                        field_map.setdefault(key, []).append(line)
+                verified[frame_id] = field_map
+
+        return json.dumps(
+            {
+                "ok": True,
+                "path": rel_path,
+                "updated_count": len(results),
+                "results": list(reversed(results)),
+                "verified": verified,
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from creative_output/manifest.md",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
 
     def _restore_previous_version(rel_path: str, version: int = 0) -> str:
         if version not in range(_STASH_MAX_VERSIONS):
@@ -1862,6 +2583,51 @@ def make_project_tool_executor(
         patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
         return json.dumps(patched, ensure_ascii=False, indent=2)
 
+    def _update_graph_nodes(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+
+        results: list[dict[str, Any]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            node_type = str(patch.get("node_type") or "").strip()
+            node_id = str(patch.get("node_id") or "").strip()
+            updates = patch.get("updates")
+            if not node_type or not node_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
+            patched = patch_graph_node(
+                project_root,
+                node_type,
+                node_id,
+                updates,
+                modified_by="morpheus_apply_mode",
+            )
+            result: dict[str, Any] = {
+                "node_type": node_type,
+                "node_id": node_id,
+                "updated_keys": sorted(updates.keys()),
+            }
+            if verify:
+                result["verified"] = {
+                    key: patched.get(key)
+                    for key in updates.keys()
+                    if isinstance(patched, dict)
+                }
+            results.append(result)
+
+        projection = json.loads(_refresh_manifest_projection())
+        return json.dumps(
+            {
+                "ok": True,
+                "updated_count": len(results),
+                "results": results,
+                "projection": projection,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _create_graph_node(node_type: str, data: dict[str, Any]) -> str:
         created = create_graph_node(project_root, node_type, data, modified_by="morpheus_apply_mode")
         return json.dumps(created, ensure_ascii=False, indent=2)
@@ -1885,10 +2651,18 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
+        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
         "update_graph_node": lambda **kwargs: _update_graph_node(
             kwargs["node_type"],
             kwargs["node_id"],
             kwargs["updates"],
+        ),
+        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
         ),
         "create_graph_node": lambda **kwargs: _create_graph_node(
             kwargs["node_type"],
@@ -1903,6 +2677,9 @@ def make_project_tool_executor(
         "audit_storyboard_continuity": lambda **kwargs: _audit_storyboard_continuity(
             scene_id=kwargs.get("scene_id"),
             max_issues=kwargs.get("max_issues"),
+            frame_ids=kwargs.get("frame_ids") or [],
+            user_request=kwargs.get("user_request") or "",
+            max_frames=kwargs.get("max_frames"),
         ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
         "read_project_file": lambda **kwargs: _read_text_file(

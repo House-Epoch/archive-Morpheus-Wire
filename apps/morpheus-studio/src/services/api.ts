@@ -998,6 +998,13 @@ export const WorkspaceAPI = {
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/greenlight`),
+  refreshSchema: (projectId: string): Promise<{
+    applied: boolean;
+    counts?: { cast?: number; locations?: number; props?: number };
+    total?: number;
+    reason?: string;
+  }> =>
+    fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
 };
 
 // ============================================================================

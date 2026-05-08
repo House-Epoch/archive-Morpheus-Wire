@@ -3569,6 +3569,7 @@ async def main() -> None:
                 job = await persistence.claim_pipeline_job(
                     WORKER_NAME,
                     worker_origin=WORKER_ORIGIN,
+                    worker_revision=WORKER_BUILD_REVISION,
                 )
             except Exception:
                 slot_sem.release()

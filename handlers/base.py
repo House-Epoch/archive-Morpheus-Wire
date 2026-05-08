@@ -39,12 +39,10 @@ from tenacity import (
     wait_exponential,
 )
 
-from llm.xai_client import XAI_BASE_URL
 from runtime_logging import log_event, log_exception
 from telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
-from .reference_pack import build_xai_rescue_sheet
 
 # CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
 # When Replicate is having a sustained bad day, tenacity's retry path
@@ -93,8 +91,6 @@ _LAST_REP_HEALTH_MODULATION_TS = 0.0
 REPLICATE_API_BASE = "https://api.replicate.com/v1"
 POLL_INTERVAL_S = 5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
-XAI_IMAGE_RESCUE_MODEL = "grok-imagine-image-pro"
-XAI_IMAGE_MAX_INPUTS = 1
 
 
 def _tail_text(value: Any, *, limit: int = 1200) -> str:
@@ -905,58 +901,6 @@ class BaseHandler(ABC):
 
         return None
 
-    @staticmethod
-    def _xai_resolution_for_resolution(resolution: str | None) -> str:
-        resolution = (resolution or "").upper()
-        return "2k" if resolution in {"2K", "4K"} else "1k"
-
-    @staticmethod
-    def _xai_image_files(reference_paths: list[Path]) -> list[Path]:
-        """Prepare a single compact local ref for xAI image-edit requests."""
-        return reference_paths[:XAI_IMAGE_MAX_INPUTS]
-
-    async def _write_xai_image_response(self, response: Any, output_path: Path) -> bool:
-        """Persist the first xAI image response item to *output_path*."""
-        if isinstance(response, dict):
-            data = response.get("data") or []
-        else:
-            data = getattr(response, "data", None) or []
-        if not data:
-            return False
-        item = data[0]
-        if isinstance(item, dict):
-            b64_json = item.get("b64_json")
-            url = item.get("url")
-        else:
-            b64_json = getattr(item, "b64_json", None)
-            url = getattr(item, "url", None)
-        if b64_json:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_bytes(base64.b64decode(b64_json))
-            return True
-        if isinstance(url, str) and url:
-            await self.download_output(url, output_path)
-            return True
-        return False
-
-    async def _xai_image_request(
-        self,
-        *,
-        endpoint: str,
-        payload: dict[str, Any],
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        if not self.xai_key:
-            raise ValueError("XAI_API_KEY environment variable is required for xAI image rescue")
-        resp = await self.client.post(
-            f"{XAI_BASE_URL}{endpoint}",
-            json=payload,
-            headers=self._xai_headers(extra_headers),
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        return data if isinstance(data, dict) else {}
-
     async def _try_xai_image_rescue(
         self,
         pred_input: dict,
@@ -977,58 +921,39 @@ class BaseHandler(ABC):
             return None
 
         try:
-            request: dict[str, Any] = {
-                "model": XAI_IMAGE_RESCUE_MODEL,
-                "prompt": pred_input.get("prompt", ""),
-                "response_format": "b64_json",
-                "output_format": pred_input.get("output_format", "png"),
-                "n": 1,
-                "aspect_ratio": pred_input.get("aspect_ratio", "16:9"),
-                "resolution": self._xai_resolution_for_resolution(
-                    pred_input.get("resolution")
-                ),
-            }
+            from .models import XAIImageInput
+            from .xai_image import XAIImageHandler
 
-            existing_refs = [path for path in reference_paths if path.exists()]
-            if existing_refs:
-                rescue_sheet = build_xai_rescue_sheet(
-                    pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
-                    reference_images=existing_refs,
+            handler = XAIImageHandler(
+                replicate_token=self.replicate_token,
+                xai_key=self.xai_key,
+                http_client=self.client,
+            )
+            trace = _trace_fields(extra_headers)
+            result = await handler.generate(
+                XAIImageInput(
+                    prompt=str(pred_input.get("prompt") or ""),
+                    output_path=output_path,
+                    reference_images=[path for path in reference_paths if path.exists()],
+                    aspect_ratio=str(pred_input.get("aspect_ratio") or "16:9"),
+                    resolution=str(pred_input.get("resolution") or "1K"),
+                    run_id=str(trace.get("run_id") or ""),
+                    phase=str(trace.get("phase") or ""),
+                    frame_id=str(trace.get("frame_id") or ""),
+                    asset_id=str(trace.get("asset_id") or ""),
+                    sensitive_context=sensitive_context,
+                    rescue_reason=str(error_detail.get("failure_type") or "banana_chain_exhausted"),
                 )
-                if rescue_sheet is None or not rescue_sheet.exists():
-                    return None
-                image_uri = (await self.upload_many([rescue_sheet]))[0]
-                aspect_ratio = pred_input.get("aspect_ratio") or None
-                resolution = self._xai_resolution_for_resolution(pred_input.get("resolution"))
-                response = await self._xai_image_request(
-                    endpoint="/images/edits",
-                    payload={
-                        "model": XAI_IMAGE_RESCUE_MODEL,
-                        "prompt": pred_input.get("prompt", ""),
-                        "image": {
-                            "url": image_uri,
-                        },
-                        "response_format": "b64_json",
-                        "output_format": pred_input.get("output_format", "png"),
-                        "n": 1,
-                        "aspect_ratio": aspect_ratio,
-                        "resolution": resolution,
+            )
+            if result.success and result.image_path:
+                return (
+                    {
+                        "status": "succeeded",
+                        "local_output_path": str(result.image_path),
+                        "id": result.response_id or "",
                     },
-                    extra_headers=extra_headers,
+                    result.model_used,
                 )
-            else:
-                response = await self._xai_image_request(
-                    endpoint="/images/generations",
-                    payload=request,
-                    extra_headers=extra_headers,
-                )
-
-            wrote_output = await self._write_xai_image_response(response, output_path)
-            if wrote_output:
-                return {
-                    "status": "succeeded",
-                    "local_output_path": str(output_path),
-                }, XAI_IMAGE_RESCUE_MODEL
         except Exception:
             logger.warning("Grok Imagine image rescue failed", exc_info=True)
 

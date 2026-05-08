@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 import workers.supabase_pipeline_worker as worker
+from supabase_persistence import SupabasePersistence, SupabaseSettings
 
 
 def _clear_claim_env(monkeypatch) -> None:
@@ -52,6 +53,40 @@ def test_worker_revision_mismatch_is_detected(monkeypatch) -> None:
     assert not worker._job_matches_worker_revision({"payload": {"dispatch_revision": "fed654cba321"}})
     assert worker._job_matches_worker_revision({"payload": {}})
     assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "dev"}})
+
+
+def test_claim_pipeline_job_passes_worker_revision() -> None:
+    class FakePersistence(SupabasePersistence):
+        def __init__(self) -> None:
+            super().__init__(
+                SupabaseSettings(
+                    url="https://example.supabase.co",
+                    service_role_key="service-role",
+                    asset_bucket="project-assets",
+                    export_bucket="project-exports",
+                    signed_url_ttl_seconds=3600,
+                ),
+            )
+            self.args = None
+
+        async def rpc(self, function_name, args):  # type: ignore[override]
+            self.args = args
+            return []
+
+    persistence = FakePersistence()
+    asyncio.run(
+        persistence.claim_pipeline_job(
+            "worker-1",
+            worker_origin="deploy-hermetic-v2",
+            worker_revision="abcdef1234567890",
+        )
+    )
+
+    assert persistence.args == {
+        "target_worker": "worker-1",
+        "p_worker_origin": "deploy-hermetic-v2",
+        "p_worker_revision": "abcdef123456",
+    }
 
 
 def test_repeated_failure_alert_threshold(monkeypatch) -> None:

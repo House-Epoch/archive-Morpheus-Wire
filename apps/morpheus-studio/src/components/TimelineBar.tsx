@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
@@ -34,6 +34,8 @@ const TIMELINE_MEDIA_RADIUS = 25;
 const EDGE_HOVER_ZONE_RATIO = 0.15;
 const EDGE_HOVER_MAX_SCROLL_PX_PER_SECOND = 1250;
 const EDGE_HOVER_MIN_SCROLL_PX_PER_SECOND = 80;
+const MIN_VIDEO_SEGMENT_WIDTH = 180;
+const MAX_VIDEO_SEGMENT_WIDTH = 900;
 
 type ResizeSide = 'left' | 'right';
 type EdgeScrollDirection = 'left' | 'right' | null;
@@ -47,10 +49,27 @@ interface FrameTimingDraft {
   trimEnd: number;
 }
 
+interface VideoClipSegment {
+  id: string;
+  frames: TimelineFrame[];
+  anchor: TimelineFrame;
+  frameIds: string[];
+  startIndex: number;
+  endIndex: number;
+  startSequence: number;
+  endSequence: number;
+  span: number;
+  duration: number;
+  videoUrl: string;
+  posterUrl?: string;
+  shape: 'single' | 'bundle';
+}
+
 interface ResizeState {
   frameId: string;
   side: ResizeSide;
   lastX: number;
+  segmentFrameIds?: string[];
 }
 
 function roundTiming(value: number): number {
@@ -107,6 +126,70 @@ function getBaseTiming(frame: TimelineFrame): FrameTimingDraft {
   };
 }
 
+function videoClipKeyForFrame(frame: TimelineFrame): string | null {
+  if (!frame.videoUrl) {
+    return null;
+  }
+  return frame.videoPushId || frame.videoPath || frame.videoUrl || frame.id;
+}
+
+function buildVideoClipSegments(
+  frames: TimelineFrame[],
+  getTiming: (frame: TimelineFrame) => FrameTimingDraft,
+): VideoClipSegment[] {
+  const segments: VideoClipSegment[] = [];
+  let cursor = 0;
+
+  while (cursor < frames.length) {
+    const key = videoClipKeyForFrame(frames[cursor]);
+    if (!key) {
+      cursor += 1;
+      continue;
+    }
+
+    let end = cursor + 1;
+    while (end < frames.length && videoClipKeyForFrame(frames[end]) === key) {
+      end += 1;
+    }
+
+    const segmentFrames = frames.slice(cursor, end);
+    const anchor = segmentFrames[0];
+    const segmentFrameIds = Array.from(new Set([
+      ...(anchor.videoPushFrameIds ?? []),
+      ...segmentFrames.map((frame) => frame.id),
+    ]));
+    const duration = roundTiming(
+      segmentFrames.reduce((total, frame) => total + getTiming(frame).duration, 0)
+        || anchor.videoPushDuration
+        || anchor.duration
+        || 0,
+    );
+    const startSequence = anchor.videoPushStartSequence ?? anchor.sequence;
+    const endSequence = anchor.videoPushEndSequence ?? segmentFrames[segmentFrames.length - 1].sequence;
+    const span = Math.max(anchor.videoPushSpan ?? segmentFrames.length, segmentFrameIds.length, 1);
+
+    segments.push({
+      id: anchor.videoPushId || `${anchor.id}-${cursor}`,
+      frames: segmentFrames,
+      anchor,
+      frameIds: segmentFrameIds,
+      startIndex: cursor,
+      endIndex: end - 1,
+      startSequence,
+      endSequence,
+      span,
+      duration,
+      videoUrl: anchor.videoUrl || '',
+      posterUrl: anchor.thumbnailUrl || anchor.imageUrl,
+      shape: span > 1 || anchor.videoShape === 'bundle' ? 'bundle' : 'single',
+    });
+
+    cursor = end;
+  }
+
+  return segments;
+}
+
 function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: number): FrameTimingDraft {
   if (!deltaPx) {
     return current;
@@ -156,6 +239,56 @@ function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: 
     trimStart: clampTrim(trimStart),
     trimEnd: clampTrim(trimEnd),
   };
+}
+
+function applyVideoSegmentResizeDelta(
+  frames: TimelineFrame[],
+  currentDrafts: Record<string, FrameTimingDraft>,
+  side: ResizeSide,
+  deltaPx: number,
+): Record<string, FrameTimingDraft> {
+  if (!deltaPx || frames.length === 0) {
+    return currentDrafts;
+  }
+
+  const nextDrafts = { ...currentDrafts };
+  const ordered = side === 'left' ? frames : [...frames].reverse();
+  const deltaSecs = deltaPx / PX_PER_SECOND;
+  const isTrimming = side === 'left' ? deltaSecs > 0 : deltaSecs < 0;
+  let remaining = Math.abs(deltaSecs);
+
+  if (isTrimming) {
+    for (const frame of ordered) {
+      if (remaining <= 0) break;
+      const current = nextDrafts[frame.id] ?? getBaseTiming(frame);
+      const trimmed = Math.min(remaining, Math.max(0, current.duration - MIN_DURATION));
+      if (trimmed <= 0) continue;
+      nextDrafts[frame.id] = {
+        ...current,
+        duration: clampDuration(current.duration - trimmed),
+        trimStart: side === 'left' ? clampTrim(current.trimStart + trimmed) : current.trimStart,
+        trimEnd: side === 'right' ? clampTrim(current.trimEnd + trimmed) : current.trimEnd,
+      };
+      remaining -= trimmed;
+    }
+    return nextDrafts;
+  }
+
+  for (const frame of ordered) {
+    if (remaining <= 0) break;
+    const current = nextDrafts[frame.id] ?? getBaseTiming(frame);
+    const availableTrim = side === 'left' ? current.trimStart : current.trimEnd;
+    const restored = Math.min(remaining, availableTrim);
+    if (restored <= 0) continue;
+    nextDrafts[frame.id] = {
+      ...current,
+      duration: clampDuration(current.duration + restored),
+      trimStart: side === 'left' ? clampTrim(current.trimStart - restored) : current.trimStart,
+      trimEnd: side === 'right' ? clampTrim(current.trimEnd - restored) : current.trimEnd,
+    };
+    remaining -= restored;
+  }
+  return nextDrafts;
 }
 
 export function TimelineBar() {
@@ -240,15 +373,24 @@ export function TimelineBar() {
   const timelineWindowCenter = Math.max(0, Math.min(timelineFrames.length - 1, timelineWindowCenterIndex));
   const timelineMediaStart = Math.max(0, timelineWindowCenter - TIMELINE_MEDIA_RADIUS);
   const timelineMediaEnd = Math.min(timelineFrames.length - 1, timelineWindowCenter + TIMELINE_MEDIA_RADIUS);
-  const playableFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
-  const activeClipFrame = activeClipFrameId
-    ? timelineFrames.find((frame) => frame.id === activeClipFrameId) ?? null
-    : null;
-  const activePlayableIndex = activeClipFrame
-    ? playableFrames.findIndex((frame) => frame.id === activeClipFrame.id)
-    : -1;
-
   const getFrameTiming = (frame: TimelineFrame): FrameTimingDraft => draftTimings[frame.id] ?? getBaseTiming(frame);
+  const videoClipSegments = useMemo(
+    () => buildVideoClipSegments(timelineFrames, (frame) => draftTimings[frame.id] ?? getBaseTiming(frame)),
+    [draftTimings, timelineFrames],
+  );
+  const videoClipDuration = videoClipSegments.reduce((total, segment) => total + segment.duration, 0);
+  const timelineBarMeta = mediaView === 'video'
+    ? `${videoClipSegments.length} clips · ${videoClipDuration.toFixed(1)}s`
+    : `${timelineFrames.length} frames · ${totalDuration.toFixed(1)}s`;
+  const playableFrames = videoClipSegments.map((segment) => segment.anchor);
+  const activeClipSegment = activeClipFrameId
+    ? videoClipSegments.find((segment) => segment.frameIds.includes(activeClipFrameId)) ?? null
+    : null;
+  const activeClipFrame = activeClipSegment?.anchor
+    ?? (activeClipFrameId ? timelineFrames.find((frame) => frame.id === activeClipFrameId) ?? null : null);
+  const activePlayableIndex = activeClipSegment
+    ? videoClipSegments.findIndex((segment) => segment.id === activeClipSegment.id)
+    : -1;
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
     // Collect every dialogue id the frame claims. Prefer the new
@@ -338,7 +480,13 @@ export function TimelineBar() {
     if (!rail || timelineFrames.length === 0) {
       return;
     }
-    const node = rail.querySelector<HTMLElement>(`[data-timeline-index="${clampedIndex}"]`);
+    const node = rail.querySelector<HTMLElement>(`[data-timeline-index="${clampedIndex}"]`)
+      ?? Array.from(rail.querySelectorAll<HTMLElement>('[data-timeline-start][data-timeline-end]'))
+        .find((candidate) => {
+          const start = Number(candidate.dataset.timelineStart);
+          const end = Number(candidate.dataset.timelineEnd);
+          return Number.isFinite(start) && Number.isFinite(end) && start <= clampedIndex && clampedIndex <= end;
+        });
     if (!node) {
       return;
     }
@@ -548,13 +696,13 @@ export function TimelineBar() {
   }, [scrollTimelineToIndex, setTimelineSelection, timelineFrames, timelineWindowCenter]);
 
   const openClipModal = useCallback((frameId: string) => {
-    const frame = timelineFrames.find((item) => item.id === frameId);
-    if (!frame?.videoUrl) {
+    const segment = videoClipSegments.find((item) => item.frameIds.includes(frameId));
+    if (!segment?.videoUrl) {
       return;
     }
-    setTimelineSelection(frameId);
-    setActiveClipFrameId(frameId);
-  }, [setTimelineSelection, timelineFrames]);
+    setTimelineSelection(segment.anchor.id);
+    setActiveClipFrameId(segment.anchor.id);
+  }, [setTimelineSelection, videoClipSegments]);
 
   const closeClipModal = useCallback(() => {
     setActiveClipFrameId(null);
@@ -564,25 +712,25 @@ export function TimelineBar() {
     if (activePlayableIndex < 0) {
       return;
     }
-    const nextFrame = playableFrames[activePlayableIndex + direction];
-    if (!nextFrame) {
+    const nextSegment = videoClipSegments[activePlayableIndex + direction];
+    if (!nextSegment) {
       return;
     }
-    setTimelineSelection(nextFrame.id);
-    setActiveClipFrameId(nextFrame.id);
-  }, [activePlayableIndex, playableFrames, setTimelineSelection]);
+    setTimelineSelection(nextSegment.anchor.id);
+    setActiveClipFrameId(nextSegment.anchor.id);
+  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
 
   const continuePlayableClip = useCallback(() => {
     if (activePlayableIndex < 0 || activePlayableIndex >= playableFrames.length - 1) {
       return;
     }
-    const nextFrame = playableFrames[activePlayableIndex + 1];
-    if (!nextFrame) {
+    const nextSegment = videoClipSegments[activePlayableIndex + 1];
+    if (!nextSegment) {
       return;
     }
-    setTimelineSelection(nextFrame.id);
-    setActiveClipFrameId(nextFrame.id);
-  }, [activePlayableIndex, playableFrames, setTimelineSelection]);
+    setTimelineSelection(nextSegment.anchor.id);
+    setActiveClipFrameId(nextSegment.anchor.id);
+  }, [activePlayableIndex, setTimelineSelection, videoClipSegments]);
 
   const handleFrameClick = (frameId: string, event: React.MouseEvent) => {
     const isShiftClick = event.shiftKey;
@@ -596,9 +744,9 @@ export function TimelineBar() {
     } else {
       setTimelineSelection(frameId);
       if (mediaView === 'video') {
-        const frame = timelineFrames.find((item) => item.id === frameId);
-        if (frame?.videoUrl) {
-          setActiveClipFrameId(frameId);
+        const segment = videoClipSegments.find((item) => item.frameIds.includes(frameId));
+        if (segment?.videoUrl) {
+          setActiveClipFrameId(segment.anchor.id);
         }
       }
     }
@@ -619,18 +767,18 @@ export function TimelineBar() {
     if (!activeClipFrame) {
       return;
     }
-    const nearby = playableFrames.slice(
+    const nearby = videoClipSegments.slice(
       Math.max(0, activePlayableIndex - 1),
       Math.min(playableFrames.length, activePlayableIndex + 2),
     );
     preloadMediaWindow(
-      nearby.map((frame) => ({
-        imageUrl: frame.thumbnailUrl || frame.imageUrl,
-        videoUrl: frame.videoUrl,
-        posterUrl: frame.thumbnailUrl || frame.imageUrl,
+      nearby.map((segment) => ({
+        imageUrl: segment.posterUrl,
+        videoUrl: segment.videoUrl,
+        posterUrl: segment.posterUrl,
       })),
     );
-  }, [activeClipFrame, activePlayableIndex, playableFrames]);
+  }, [activeClipFrame, activePlayableIndex, playableFrames.length, videoClipSegments]);
 
   useEffect(() => {
     if (mediaView !== 'video') {
@@ -644,12 +792,12 @@ export function TimelineBar() {
     if (!activeClipFrameId) {
       return;
     }
-    if (!timelineFrames.some((frame) => frame.id === activeClipFrameId && frame.videoUrl)) {
+    if (!videoClipSegments.some((segment) => segment.frameIds.includes(activeClipFrameId))) {
       const timeoutId = window.setTimeout(closeClipModal, 0);
       return () => window.clearTimeout(timeoutId);
     }
     return undefined;
-  }, [activeClipFrameId, closeClipModal, timelineFrames]);
+  }, [activeClipFrameId, closeClipModal, videoClipSegments]);
 
   useEffect(() => {
     if (!activeClipFrameId) {
@@ -676,21 +824,29 @@ export function TimelineBar() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeClipFrameId, stepPlayableClip]);
 
-  const persistFrameTiming = useCallback(async (frameId: string, timing: FrameTimingDraft) => {
-    updateFrameDuration(frameId, timing.duration);
+  const persistFrameTimings = useCallback(async (updates: Array<{ frameId: string; timing: FrameTimingDraft }>) => {
+    const uniqueUpdates = Array.from(
+      new Map(updates.map((update) => [update.frameId, update])).values(),
+    );
+    uniqueUpdates.forEach(({ frameId, timing }) => updateFrameDuration(frameId, timing.duration));
     if (!currentProject) {
       return;
     }
     try {
-      const snapshot = await API.timeline.updateFrame(currentProject.id, frameId, {
-        duration: timing.duration,
-        trimStart: timing.trimStart,
-        trimEnd: timing.trimEnd,
-      });
-      hydrateWorkspace(snapshot);
+      let snapshot = null;
+      for (const { frameId, timing } of uniqueUpdates) {
+        snapshot = await API.timeline.updateFrame(currentProject.id, frameId, {
+          duration: timing.duration,
+          trimStart: timing.trimStart,
+          trimEnd: timing.trimEnd,
+        });
+      }
+      if (snapshot) {
+        hydrateWorkspace(snapshot);
+      }
     } catch (error) {
       console.error('Failed to persist frame timing:', error);
-      toast.error('Could not save frame timing', {
+      toast.error('Could not save video trim', {
         description: error instanceof Error ? error.message : undefined,
       });
     }
@@ -711,15 +867,24 @@ export function TimelineBar() {
         return;
       }
       const frame = timelineFrames.find((item) => item.id === active.frameId);
-      if (!frame) {
+      const segmentFrames = active.segmentFrameIds?.length
+        ? active.segmentFrameIds
+            .map((frameId) => timelineFrames.find((item) => item.id === frameId))
+            .filter((item): item is TimelineFrame => Boolean(item))
+        : [];
+      if (!frame && segmentFrames.length === 0) {
         return;
       }
-      const currentTiming = draftTimingsRef.current[active.frameId] ?? getBaseTiming(frame);
-      const nextTiming = applyResizeDelta(currentTiming, active.side, deltaPx);
-      const nextDrafts = {
-        ...draftTimingsRef.current,
-        [active.frameId]: nextTiming,
-      };
+      const nextDrafts = segmentFrames.length
+        ? applyVideoSegmentResizeDelta(segmentFrames, draftTimingsRef.current, active.side, deltaPx)
+        : {
+            ...draftTimingsRef.current,
+            [active.frameId]: applyResizeDelta(
+              draftTimingsRef.current[active.frameId] ?? getBaseTiming(frame as TimelineFrame),
+              active.side,
+              deltaPx,
+            ),
+          };
       draftTimingsRef.current = nextDrafts;
       setDraftTimings(nextDrafts);
       setResizeState((current) => (current ? { ...current, lastX: event.clientX } : current));
@@ -730,13 +895,24 @@ export function TimelineBar() {
       if (!active) {
         return;
       }
-      const frame = timelineFrames.find((item) => item.id === active.frameId);
-      const timing = frame ? (draftTimingsRef.current[active.frameId] ?? getBaseTiming(frame)) : null;
-      if (timing) {
-        void persistFrameTiming(active.frameId, timing);
+      const segmentFrameIds = active.segmentFrameIds?.length ? active.segmentFrameIds : [active.frameId];
+      const timingUpdates = segmentFrameIds
+        .map((frameId) => {
+          const frame = timelineFrames.find((item) => item.id === frameId);
+          if (!frame) return null;
+          return {
+            frameId,
+            timing: draftTimingsRef.current[frameId] ?? getBaseTiming(frame),
+          };
+        })
+        .filter((item): item is { frameId: string; timing: FrameTimingDraft } => Boolean(item));
+      if (timingUpdates.length) {
+        void persistFrameTimings(timingUpdates);
       }
       const nextDrafts = { ...draftTimingsRef.current };
-      delete nextDrafts[active.frameId];
+      for (const frameId of segmentFrameIds) {
+        delete nextDrafts[frameId];
+      }
       draftTimingsRef.current = nextDrafts;
       setDraftTimings(nextDrafts);
       setResizeState(null);
@@ -749,9 +925,14 @@ export function TimelineBar() {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [resizeState, timelineFrames, persistFrameTiming]);
+  }, [resizeState, timelineFrames, persistFrameTimings]);
 
-  const handleResizeStart = (event: React.PointerEvent, frameId: string, side: ResizeSide) => {
+  const handleResizeStart = (
+    event: React.PointerEvent,
+    frameId: string,
+    side: ResizeSide,
+    segmentFrameIds?: string[],
+  ) => {
     event.preventDefault();
     event.stopPropagation();
     setShowFrameMenu(null);
@@ -759,6 +940,7 @@ export function TimelineBar() {
       frameId,
       side,
       lastX: event.clientX,
+      segmentFrameIds,
     });
   };
 
@@ -991,8 +1173,7 @@ export function TimelineBar() {
       .filter((pair): pair is { dialogue: DialogueBlock; caption: string } => Boolean(pair.caption));
     const hasDialogue = frameDialogues.length > 0;
     const timing = getFrameTiming(frame);
-    const isResizing = resizeState?.frameId === frame.id;
-    const resizeSide = isResizing ? resizeState?.side : null;
+    const isResizing = resizeState?.frameId === frame.id && !resizeState.segmentFrameIds?.length;
     const frameWidth = Math.max(
       MIN_FRAME_WIDTH,
       Math.min(MAX_FRAME_WIDTH, Math.round(timing.duration * PX_PER_SECOND)),
@@ -1009,11 +1190,9 @@ export function TimelineBar() {
       [TIMELINE_DIALOGUE_FONT_VAR]: `${getDialogueFontSize(frameWidth, frameHeight, dialogueChars, frameDialogues.length)}px`,
     };
     const shellStyle: CSSProperties = {
-      width: `${frameWidth + TRIM_HANDLE_WIDTH * 2}px`,
-      gridTemplateColumns: `${TRIM_HANDLE_WIDTH}px minmax(0, ${frameWidth}px) ${TRIM_HANDLE_WIDTH}px`,
+      width: `${frameWidth}px`,
+      gridTemplateColumns: `minmax(0, ${frameWidth}px)`,
     };
-    const trimStartWidth = Math.min(frameWidth * 0.18, Math.max(0, timing.trimStart * 14));
-    const trimEndWidth = Math.min(frameWidth * 0.18, Math.max(0, timing.trimEnd * 14));
 
     return (
       <div
@@ -1023,14 +1202,6 @@ export function TimelineBar() {
         data-frame-id={frame.id}
       >
         <div className="timeline-frame-shell" style={shellStyle}>
-          <button
-            type="button"
-            className={`timeline-trim-handle timeline-trim-handle-left ${resizeSide === 'left' ? 'is-active' : ''}`}
-            onPointerDown={(event) => handleResizeStart(event, frame.id, 'left')}
-            aria-label={`Trim or extend frame ${frame.sequence} from the left`}
-          >
-            <ChevronLeft size={14} />
-          </button>
           <div
             className={`timeline-frame-thumb ${isSelected ? 'selected' : ''} ${isTimelineExpanded ? 'expanded' : 'compact'} ${
               isResizing ? 'is-resizing' : ''
@@ -1054,13 +1225,6 @@ export function TimelineBar() {
           >
             {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small', shouldMountMedia)}
 
-            {timing.trimStart > 0 ? (
-              <div className="timeline-trim-overlay timeline-trim-overlay-left" style={{ width: `${trimStartWidth}px` }} />
-            ) : null}
-            {timing.trimEnd > 0 ? (
-              <div className="timeline-trim-overlay timeline-trim-overlay-right" style={{ width: `${trimEndWidth}px` }} />
-            ) : null}
-
             {showDialogueOverlay && hasDialogue ? (
               <div
                 className="timeline-dialogue-overlay"
@@ -1077,10 +1241,6 @@ export function TimelineBar() {
                 </div>
               </div>
             ) : null}
-
-            <div className={`timeline-duration-badge ${isResizing ? 'is-active' : ''}`}>
-              {timing.duration.toFixed(1)}s
-            </div>
 
             {showFrameMenu === frame.id ? (
               <div
@@ -1206,17 +1366,138 @@ export function TimelineBar() {
               </div>
             ) : null}
           </div>
+        </div>
+
+        <span className="timeline-frame-number">#{frame.sequence}</span>
+      </div>
+    );
+  };
+
+  const renderVideoClipSegment = (segment: VideoClipSegment) => {
+    const isSelected = selectedFrameId ? segment.frameIds.includes(selectedFrameId) : false;
+    const isMultiSelected = segment.frames.some((frame) => isItemSelected(frame.id));
+    const shouldMountMedia =
+      segment.endIndex >= timelineMediaStart
+      && segment.startIndex <= timelineMediaEnd;
+    const clipWidth = Math.max(
+      MIN_VIDEO_SEGMENT_WIDTH,
+      Math.min(MAX_VIDEO_SEGMENT_WIDTH, Math.round(Math.max(3, segment.duration) * PX_PER_SECOND)),
+    );
+    const segmentLabel = segment.span > 1
+      ? `#${segment.startSequence}-${segment.endSequence}`
+      : `#${segment.startSequence}`;
+    const segmentKind = segment.shape === 'bundle' ? 'Video Bundle' : 'Video Clip';
+    const frameCountLabel = `${segment.span} frame${segment.span === 1 ? '' : 's'}`;
+    const stillFrames = segment.frames
+      .filter((frame) => frame.thumbnailUrl || frame.imageUrl)
+      .slice(0, 5);
+    const segmentFrameIds = segment.frames.map((frame) => frame.id);
+    const isResizingSegment = resizeState?.segmentFrameIds?.some((frameId) => segmentFrameIds.includes(frameId)) ?? false;
+    const resizeSide = isResizingSegment ? resizeState?.side : null;
+    const segmentTimings = segment.frames.map((frame) => getFrameTiming(frame));
+    const totalTrimStart = roundTiming(segmentTimings.reduce((total, timing) => total + timing.trimStart, 0));
+    const totalTrimEnd = roundTiming(segmentTimings.reduce((total, timing) => total + timing.trimEnd, 0));
+    const trimStartWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimStart * PX_PER_SECOND));
+    const trimEndWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimEnd * PX_PER_SECOND));
+
+    return (
+      <div
+        key={segment.id}
+        className={`timeline-video-segment ${isTimelineExpanded ? 'expanded' : 'compact'} ${segment.shape}`}
+        data-timeline-index={segment.startIndex}
+        data-timeline-start={segment.startIndex}
+        data-timeline-end={segment.endIndex}
+        data-frame-id={segment.anchor.id}
+        style={{ width: `${clipWidth + TRIM_HANDLE_WIDTH * 2}px` }}
+      >
+        <div
+          className="timeline-video-segment-shell"
+          style={{
+            gridTemplateColumns: `${TRIM_HANDLE_WIDTH}px minmax(0, ${clipWidth}px) ${TRIM_HANDLE_WIDTH}px`,
+          }}
+        >
+          <button
+            type="button"
+            className={`timeline-trim-handle timeline-trim-handle-left ${resizeSide === 'left' ? 'is-active' : ''}`}
+            onPointerDown={(event) => handleResizeStart(event, segment.anchor.id, 'left', segmentFrameIds)}
+            aria-label={`Trim ${segmentKind.toLowerCase()} ${segmentLabel} from the start`}
+            title="Trim clip start"
+          >
+            <ChevronLeft size={14} />
+          </button>
+          <button
+            type="button"
+            className={`timeline-video-segment-card ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${
+              isResizingSegment ? 'is-resizing' : ''
+            }`}
+            onClick={() => openClipModal(segment.anchor.id)}
+            aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
+          >
+            <div className="timeline-video-segment-media">
+              {shouldMountMedia ? (
+                <video
+                  key={`${segment.id}-${segment.videoUrl}`}
+                  className="timeline-video-segment-preview"
+                  src={segment.videoUrl}
+                  poster={segment.posterUrl}
+                  preload="metadata"
+                  muted
+                  playsInline
+                />
+              ) : (
+                <div className="timeline-media-window-placeholder">
+                  <Play size={16} />
+                  <span>Ready on scroll</span>
+                </div>
+              )}
+              {totalTrimStart > 0 ? (
+                <div className="timeline-trim-overlay timeline-trim-overlay-left" style={{ width: `${trimStartWidth}px` }} />
+              ) : null}
+              {totalTrimEnd > 0 ? (
+                <div className="timeline-trim-overlay timeline-trim-overlay-right" style={{ width: `${trimEndWidth}px` }} />
+              ) : null}
+              {(totalTrimStart > 0 || totalTrimEnd > 0 || isResizingSegment) ? (
+                <div className="timeline-trim-meta">
+                  <span className="timeline-trim-chip">In {totalTrimStart.toFixed(1)}s</span>
+                  <span className="timeline-trim-chip">Out {totalTrimEnd.toFixed(1)}s</span>
+                </div>
+              ) : null}
+              <div className="timeline-video-sheen" />
+              <span className="timeline-video-segment-play">
+                <Play size={14} fill="currentColor" />
+              </span>
+            </div>
+            <div className="timeline-video-segment-meta">
+              <span className="timeline-video-segment-kicker">{segmentKind}</span>
+              <span className="timeline-video-segment-range">{segmentLabel}</span>
+              <span className="timeline-video-segment-detail">
+                {frameCountLabel} · {segment.duration.toFixed(1)}s
+              </span>
+            </div>
+            {stillFrames.length > 1 ? (
+              <div className="timeline-video-segment-stills" aria-hidden="true">
+                {stillFrames.map((frame) => (
+                  <MediaImage
+                    key={`${segment.id}-${frame.id}`}
+                    src={frame.thumbnailUrl || frame.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    wrapperClassName="timeline-video-segment-still"
+                  />
+                ))}
+              </div>
+            ) : null}
+          </button>
           <button
             type="button"
             className={`timeline-trim-handle timeline-trim-handle-right ${resizeSide === 'right' ? 'is-active' : ''}`}
-            onPointerDown={(event) => handleResizeStart(event, frame.id, 'right')}
-            aria-label={`Trim or extend frame ${frame.sequence} from the right`}
+            onPointerDown={(event) => handleResizeStart(event, segment.anchor.id, 'right', segmentFrameIds)}
+            aria-label={`Trim ${segmentKind.toLowerCase()} ${segmentLabel} from the end`}
+            title="Trim clip end"
           >
             <ChevronRight size={14} />
           </button>
         </div>
-
-        <span className="timeline-frame-number">#{frame.sequence}</span>
       </div>
     );
   };
@@ -1243,6 +1524,14 @@ export function TimelineBar() {
     '--timeline-edge-right-core': `rgba(57, 255, 20, ${edgeScrollState.direction === 'right' ? edgeScrollState.intensity * 0.16 : 0})`,
   } as CSSProperties;
 
+  const activeClipLabel = activeClipSegment
+    ? activeClipSegment.span > 1
+      ? `Frames ${activeClipSegment.startSequence}-${activeClipSegment.endSequence}`
+      : `Frame ${activeClipSegment.startSequence}`
+    : activeClipFrame
+      ? `Frame ${activeClipFrame.sequence}`
+      : 'Frame';
+
   const clipModal = activeClipFrame?.videoUrl
     ? createPortal(
         <>
@@ -1261,13 +1550,13 @@ export function TimelineBar() {
               className="timeline-clip-modal"
               role="dialog"
               aria-modal="false"
-              aria-label={`Clip preview for frame ${activeClipFrame.sequence}`}
+              aria-label={`Clip preview for ${activeClipLabel.toLowerCase()}`}
               onClick={(event) => event.stopPropagation()}
             >
               <div className="timeline-clip-modal-header">
                 <div className="timeline-clip-modal-copy">
                   <span className="timeline-clip-modal-kicker">Timeline Clip</span>
-                  <h3>Frame {activeClipFrame.sequence}</h3>
+                  <h3>{activeClipLabel}</h3>
                   <p>
                     Clips continue in timeline order. Use left/right arrow keys or click another clip to browse manually.
                   </p>
@@ -1302,10 +1591,10 @@ export function TimelineBar() {
               </div>
               <div className="timeline-clip-modal-stage">
                 <video
-                  key={activeClipFrame.id}
+                  key={activeClipSegment?.id ?? activeClipFrame.id}
                   className="timeline-clip-player"
                   src={activeClipFrame.videoUrl}
-                  poster={activeClipFrame.imageUrl}
+                  poster={activeClipSegment?.posterUrl || activeClipFrame.imageUrl}
                   controls
                   autoPlay
                   playsInline
@@ -1367,9 +1656,7 @@ export function TimelineBar() {
             {isTimelineCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
           <span className="timeline-bar-title">Timeline</span>
-          <span className="timeline-bar-meta">
-            {timelineFrames.length} frames · {totalDuration.toFixed(1)}s
-          </span>
+          <span className="timeline-bar-meta">{timelineBarMeta}</span>
         </div>
 
         <div className="timeline-media-toggle">
@@ -1464,10 +1751,16 @@ export function TimelineBar() {
           onMouseLeave={stopEdgeHoverScroll}
         >
           <div
-            className="timeline-rail timeline-linear-strip"
+            className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'}`}
             data-testid="timeline-linear-strip"
           >
-            {timelineFrames.map((frame, index) => renderFrame(frame, index))}
+            {mediaView === 'video'
+              ? (
+                  videoClipSegments.length > 0
+                    ? videoClipSegments.map((segment) => renderVideoClipSegment(segment))
+                    : <div className="timeline-empty-slot">No generated clips yet</div>
+                )
+              : timelineFrames.map((frame, index) => renderFrame(frame, index))}
           </div>
         </div>
       )}

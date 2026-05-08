@@ -48,12 +48,6 @@ const PROJECT_STEPS: Step[] = [
       'Multiple conversations per project — useful for keeping a clean channel for "edit this frame" vs "talk through the story".',
     skipBeacon: true,
   },
-  {
-    target: '[data-tour="agent-mode"]',
-    content:
-      'Switch how Morpheus engages: focus on one item, suggest changes, apply edits, or regenerate from scratch.',
-    skipBeacon: true,
-  },
 ];
 
 interface TutorialOverlayProps {

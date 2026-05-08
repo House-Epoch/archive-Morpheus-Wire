@@ -43,7 +43,7 @@ logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
-_CAST_STITCH_MIN = 3
+_CAST_STITCH_MIN = 2
 _CAST_STITCH_CELL = (512, 768)
 _CAST_STITCH_GAP = 24
 

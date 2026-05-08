@@ -60,6 +60,38 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
     assert "f_001" in updated["prompt"]
 
 
+def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    out_rel = "frames/composed/f_001_gen.png"
+    out_path = tmp_path / out_rel
+    _write_frame(out_path)
+
+    graph.frames["f_001"].status = "pending"
+    graph.frames["f_001"].composed_image_path = None
+
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+
+    graph.frames["f_001"].status = "image_composed"
+    graph.frames["f_001"].composed_image_path = out_rel
+
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path)
+
+
+def test_existing_frame_image_reuse_rejects_remake_and_path_mismatch(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    out_rel = "frames/composed/f_001_gen.png"
+    out_path = tmp_path / out_rel
+    _write_frame(out_path)
+
+    graph.frames["f_001"].status = "image_composed"
+    graph.frames["f_001"].composed_image_path = "frames/composed/old_f_001.png"
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+
+    graph.frames["f_001"].composed_image_path = out_rel
+    graph.frames["f_001"].remake = True
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+
+
 def test_phase5_frame_checkpoint_requests_immediate_sync() -> None:
     state = JobProgressState(target_phase=5)
 

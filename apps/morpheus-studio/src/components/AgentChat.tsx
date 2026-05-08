@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, RotateCcw, SendHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -55,6 +55,27 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   accept: 'Accept',
 };
 
+function isProjectStillOpen(projectId: string): boolean {
+  return useMorpheusStore.getState().currentProject?.id === projectId;
+}
+
+function isConversationStillOpen(projectId: string, conversationId: string | null): boolean {
+  const state = useMorpheusStore.getState();
+  if (state.currentProject?.id !== projectId) return false;
+  if (!conversationId) return true;
+  return state.currentConversationId === conversationId;
+}
+
+function focusSummaryForMessage(message: AgentMessage): string {
+  if (message.focusTargets?.length) {
+    return `Focus: ${message.focusTargets.map((item) => item.name).join(', ')}`;
+  }
+  if (message.focusTarget?.name) {
+    return `Focus: ${message.focusTarget.name}`;
+  }
+  return '';
+}
+
 export function AgentChat() {
   const {
     messages,
@@ -65,28 +86,30 @@ export function AgentChat() {
     focusedItem,
     setFocusedItem,
     selectedItems,
+    clearSelection,
     conversations,
     setConversations,
     upsertConversation,
     removeConversation,
     currentConversationId,
     setCurrentConversationId,
+    schemaUpdate,
   } = useMorpheusStore();
+  const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
+  const [schemaRefreshedFor, setSchemaRefreshedFor] = useState<string | null>(null);
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
-  // Two-mode UX (was three: suggest / apply / regenerate). Conversate
-  // is a non-destructive chat; Execute makes the agent actually run the
-  // changes (write graph fields, requeue regen jobs). The wire-level
-  // mode value still maps to the existing backend handlers ('suggest'
-  // = conversate, 'apply' = execute) so no server change is required.
-  const [chatMode, setChatMode] = useState<'conversate' | 'execute'>('conversate');
-  const wireMode: 'suggest' | 'apply' = chatMode === 'execute' ? 'apply' : 'suggest';
+  // Single permission-gated Morpheus mode. The backend asks for confirmation
+  // before any write/regeneration, so the composer no longer needs a
+  // conversate/execute switch.
+  const wireMode: 'suggest' = 'suggest';
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -124,20 +147,21 @@ export function AgentChat() {
     let cancelled = false;
     (async () => {
       try {
-        const list = await API.chat.listConversations(projectId);
-        if (cancelled) return;
+        const requestProjectId = projectId;
+        const list = await API.chat.listConversations(requestProjectId);
+        if (cancelled || !isProjectStillOpen(requestProjectId)) return;
         setConversations(list);
-        const persisted = readPersistedActiveConv(projectId);
+        const persisted = readPersistedActiveConv(requestProjectId);
         const pick =
           (persisted && list.find((c) => c.id === persisted)?.id) ||
           list[0]?.id ||
           null;
         setCurrentConversationId(pick);
         if (pick) {
-          const { messages: msgs } = await API.chat.getHistory(projectId, pick);
-          if (!cancelled) setMessages(msgs);
+          const { messages: msgs } = await API.chat.getHistory(requestProjectId, pick);
+          if (!cancelled && isConversationStillOpen(requestProjectId, pick)) setMessages(msgs);
         } else {
-          setMessages([]);
+          if (!cancelled && isProjectStillOpen(requestProjectId)) setMessages([]);
         }
       } catch (error) {
         console.error('[AgentChat] failed to hydrate conversations:', error);
@@ -177,9 +201,12 @@ export function AgentChat() {
       setCurrentConversationId(conversationId);
       setConversationsOpen(false);
       try {
-        const { messages: msgs } = await API.chat.getHistory(projectId, conversationId);
+        const requestProjectId = projectId;
+        const { messages: msgs } = await API.chat.getHistory(requestProjectId, conversationId);
+        if (!isConversationStillOpen(requestProjectId, conversationId)) return;
         setMessages(msgs);
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] failed to switch conversation:', error);
         toast.error('Could not load that conversation.');
       }
@@ -190,7 +217,9 @@ export function AgentChat() {
   const handleNewConversation = useCallback(async () => {
     if (!projectId) return;
     try {
-      const created = await API.chat.createConversation(projectId);
+      const requestProjectId = projectId;
+      const created = await API.chat.createConversation(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       upsertConversation(created);
       setCurrentConversationId(created.id);
       setMessages([]);
@@ -198,6 +227,7 @@ export function AgentChat() {
       setInputValue('');
       setFocusedItem(null);
     } catch (error) {
+      if (!isProjectStillOpen(projectId)) return;
       console.error('[AgentChat] failed to create conversation:', error);
       toast.error('Could not start a new conversation.');
     }
@@ -212,10 +242,13 @@ export function AgentChat() {
         return;
       }
       try {
-        const updated = await API.chat.renameConversation(projectId, conversationId, title);
+        const requestProjectId = projectId;
+        const updated = await API.chat.renameConversation(requestProjectId, conversationId, title);
+        if (!isProjectStillOpen(requestProjectId)) return;
         upsertConversation(updated);
         setRenamingId(null);
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] rename failed:', error);
         toast.error('Could not rename that conversation.');
       }
@@ -240,22 +273,27 @@ export function AgentChat() {
         if (!proceed) return;
       }
       try {
-        await API.chat.deleteConversation(projectId, conversationId);
+        const requestProjectId = projectId;
+        await API.chat.deleteConversation(requestProjectId, conversationId);
+        if (!isProjectStillOpen(requestProjectId)) return;
         removeConversation(conversationId);
         if (currentConversationId === conversationId) {
           // Refresh list and pick the new top.
-          const list = await API.chat.listConversations(projectId);
+          const list = await API.chat.listConversations(requestProjectId);
+          if (!isProjectStillOpen(requestProjectId)) return;
           setConversations(list);
           const next = list[0]?.id || null;
           setCurrentConversationId(next);
           if (next) {
-            const { messages: msgs } = await API.chat.getHistory(projectId, next);
+            const { messages: msgs } = await API.chat.getHistory(requestProjectId, next);
+            if (!isConversationStillOpen(requestProjectId, next)) return;
             setMessages(msgs);
           } else {
             setMessages([]);
           }
         }
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] delete failed:', error);
         toast.error('Could not delete that conversation.');
       }
@@ -266,7 +304,7 @@ export function AgentChat() {
   const currentConversation = conversations.find((c) => c.id === currentConversationId) || null;
   const conversationLabel = currentConversation?.title || 'Conversations';
 
-  const handleSend = async () => {
+  const handleSend = async (overrideContent?: string) => {
     // Re-entry guard FIRST so a stuck isSending=true (from a prior throw
     // that escaped finally) cannot silently swallow a fresh send.
     if (isSending) {
@@ -274,12 +312,14 @@ export function AgentChat() {
       toast.warning('Hold on — Morpheus is still processing the previous message.');
       return;
     }
-    if (!inputValue.trim()) return;
+    const draftContent = typeof overrideContent === 'string' ? overrideContent : inputValue;
+    if (!draftContent.trim()) return;
+    const sentAt = Date.now();
 
     // Checkpoint flow. If we're at a review gate, the chat surface routes
     // through the checkpoint API instead of the morpheus chat. We only
     // reach this branch when a non-empty input + active checkpoint coincide.
-    if (activeCheckpoint) {
+    if (activeCheckpoint && typeof overrideContent !== 'string') {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
@@ -290,7 +330,7 @@ export function AgentChat() {
       return;
     }
 
-    const content = inputValue.trim();
+    const content = draftContent.trim();
     const focusTarget = focusedItem
       ? {
           type: String(focusedItem.type),
@@ -320,41 +360,79 @@ export function AgentChat() {
       content,
       mode: wireMode,
       focusTarget,
+      focusTargets,
     });
 
-    setInputValue('');
+    if (typeof overrideContent !== 'string') {
+      setInputValue('');
+    }
     setFocusedItem(null);
+    clearSelection();
 
     setIsSending(true);
+    const requestProjectId = currentProject.id;
+    const requestConversationId = currentConversationId;
     console.info('[AgentChat] POST /chat', {
-      projectId: currentProject.id,
+      projectId: requestProjectId,
       mode: wireMode,
       contentLen: content.length,
-      conversationId: currentConversationId,
+      conversationId: requestConversationId,
     });
     try {
-      const { conversationId: serverConvId } = await API.chat.sendMessage(currentProject.id, {
+      const { conversationId: serverConvId } = await API.chat.sendMessage(requestProjectId, {
         content,
         mode: wireMode,
         focusTarget,
         focusTargets,
-        conversationId: currentConversationId || undefined,
+        conversationId: requestConversationId || undefined,
       });
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (requestConversationId && !isConversationStillOpen(requestProjectId, requestConversationId)) return;
       // Server may have seeded a conversation if we sent without one
       // (first message in a freshly-opened project) — sync up.
-      const activeConvId = serverConvId || currentConversationId;
-      if (serverConvId && serverConvId !== currentConversationId) {
+      const activeConvId = serverConvId || requestConversationId;
+      if (serverConvId && serverConvId !== requestConversationId) {
         setCurrentConversationId(serverConvId);
       }
       const [history, snapshot, convList] = await Promise.all([
-        API.chat.getHistory(currentProject.id, activeConvId || undefined),
-        API.workspace.get(currentProject.id),
-        API.chat.listConversations(currentProject.id),
+        API.chat.getHistory(requestProjectId, activeConvId || undefined),
+        API.workspace.get(requestProjectId),
+        API.chat.listConversations(requestProjectId),
       ]);
-      setMessages(history.messages);
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (activeConvId && !isConversationStillOpen(requestProjectId, activeConvId)) return;
       hydrateWorkspace(snapshot);
+      const hasUserEcho = history.messages.some(
+        (message) => message.role === 'user' && message.content.trim() === content,
+      );
+      if (hasUserEcho) {
+        setMessages(history.messages);
+      } else {
+        const optimisticUser =
+          useMorpheusStore.getState().messages.find(
+            (message) =>
+              message.role === 'user' &&
+              message.content.trim() === content &&
+              Math.abs(new Date(message.timestamp).getTime() - sentAt) < 15000,
+          ) || {
+            id: `local-user-${sentAt}`,
+            role: 'user' as const,
+            content,
+            timestamp: new Date(sentAt),
+            mode: wireMode,
+            focusTarget,
+            focusTargets,
+          };
+        const firstReplyIndex = history.messages.findIndex(
+          (message) => message.role === 'agent' && new Date(message.timestamp).getTime() >= sentAt - 5000,
+        );
+        const merged = [...history.messages];
+        merged.splice(firstReplyIndex >= 0 ? firstReplyIndex : merged.length, 0, optimisticUser);
+        setMessages(merged);
+      }
       setConversations(convList);
     } catch (error) {
+      if (!isConversationStillOpen(requestProjectId, requestConversationId)) return;
       console.error('[AgentChat] send failed:', error);
       const message =
         error instanceof Error ? error.message : 'Unknown error sending message.';
@@ -371,10 +449,17 @@ export function AgentChat() {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const nativeEvent = e.nativeEvent as KeyboardEvent & { isComposing?: boolean };
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSend();
+      e.stopPropagation();
+      if (activeCheckpoint) {
+        void handleCheckpointAction(activeCheckpoint, 'edit');
+      } else {
+        void handleSend();
+      }
     }
   };
 
@@ -404,10 +489,101 @@ export function AgentChat() {
     );
   };
 
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return;
+    if (action === 'accept') {
+      void handleSend('yes do it');
+      return;
+    }
+    if (action === 'decline') {
+      void handleSend('Decline this plan. Do not make changes.');
+      return;
+    }
+    setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const renderApprovalPlan = (message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return null;
+    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    return (
+      <div className="morpheus-approval-card">
+        <div className="morpheus-approval-kicker">Approval required</div>
+        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
+        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
+        <div className="morpheus-approval-task">{plan.task}</div>
+        {steps.length > 0 && (
+          <ol className="morpheus-approval-steps">
+            {steps.map((step, index) => (
+              <li key={`${message.id}-step-${index}`}>{step}</li>
+            ))}
+          </ol>
+        )}
+        <div className="morpheus-approval-actions">
+          <button
+            type="button"
+            className="morpheus-approval-action accept"
+            onClick={() => handleApprovalAction('accept', message)}
+            disabled={isSending}
+          >
+            <Check size={14} />
+            {plan.acceptLabel || 'Accept plan'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action decline"
+            onClick={() => handleApprovalAction('decline', message)}
+            disabled={isSending}
+          >
+            <XCircle size={14} />
+            {plan.declineLabel || 'Decline'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action reinstruct"
+            onClick={() => handleApprovalAction('reinstruct', message)}
+            disabled={isSending}
+          >
+            <RotateCcw size={14} />
+            {plan.reinstructLabel || 'Reinstruct'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const checkpointLabel = (message: AgentMessage) => {
     if (!message.checkpoint) return '';
     return checkpointLabelForGate(message.checkpoint.gate);
   };
+
+  const handleSchemaRefresh = useCallback(async () => {
+    if (!currentProject || isRefreshingSchema) return;
+    const requestProjectId = currentProject.id;
+    setIsRefreshingSchema(true);
+    try {
+      const result = await API.workspace.refreshSchema(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (result.applied) {
+        const total = result.total ?? 0;
+        toast.success(`Updated ${total} entit${total === 1 ? 'y' : 'ies'} with world grounding.`);
+      } else {
+        toast(`Nothing to update — ${result.reason || 'already on the latest schema'}.`);
+      }
+      setSchemaRefreshedFor(requestProjectId);
+      const fresh = await API.workspace.get(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
+      hydrateWorkspace(fresh);
+    } catch (error) {
+      if (!isProjectStillOpen(requestProjectId)) return;
+      console.error('[AgentChat] schema refresh failed:', error);
+      toast.error('Could not update schema. Try again or check the diagnostics tab.');
+    } finally {
+      setIsRefreshingSchema(false);
+    }
+  }, [currentProject, isRefreshingSchema, hydrateWorkspace]);
 
   return (
     <div className="agent-panel" data-testid="agent-panel" data-tour="agent-panel">
@@ -527,18 +703,46 @@ export function AgentChat() {
       </div>
 
       <div className="agent-messages">
+        {schemaUpdate?.stale && schemaRefreshedFor !== currentProject?.id && (
+          <div
+            className="schema-update-card"
+            role="status"
+            data-testid="schema-update-banner"
+          >
+            <div className="schema-update-card-header">
+              <Sparkles size={14} />
+              <span>Schema update available</span>
+            </div>
+            <div className="schema-update-card-copy">
+              {schemaUpdate.summary || 'New world-grounding fields are ready to lift onto this project.'}
+            </div>
+            <div className="schema-update-card-actions">
+              <button
+                type="button"
+                className="schema-update-card-button"
+                onClick={() => void handleSchemaRefresh()}
+                disabled={isRefreshingSchema}
+              >
+                <RefreshCw size={12} className={isRefreshingSchema ? 'is-spinning' : ''} />
+                {isRefreshingSchema ? 'Updating…' : 'Update'}
+              </button>
+            </div>
+          </div>
+        )}
         {/* Empty-state preamble — rendered as the first item in the
             scrollable message stack (not a centered overlay) so it
             naturally scrolls away as soon as real messages append.
             User asked for it to "dissipate or scroll away like a
             message" on first interaction. */}
-        <div className="agent-empty-state agent-empty-state-inline">
-          <span className="agent-empty-kicker">Dream in plain language</span>
-          <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
-          <p>
-            Focus scenes, frames, cast, props, or locations. The engine works inside that context.
-          </p>
-        </div>
+        {messages.length === 0 && (
+          <div className="agent-empty-state agent-empty-state-inline">
+            <span className="agent-empty-kicker">Dream in plain language</span>
+            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
+            <p>
+              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
+            </p>
+          </div>
+        )}
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card">
@@ -554,34 +758,62 @@ export function AgentChat() {
               key={message.id}
               className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
             >
-              {message.focusTarget && message.role === 'user' && (
-                <div className="chat-focus-chip">
-                  <Focus size={10} />
-                  Focusing on: {message.focusTarget.name}
-                </div>
-              )}
-              <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
-                <span>{message.content}</span>
+              <div
+                className={`chat-bubble ${
+                  message.role === 'user'
+                    ? `chat-bubble-user ${message.mode === 'apply' ? 'chat-bubble-user-execute' : 'chat-bubble-user-conversate'}`
+                    : 'chat-bubble-agent'
+                }`}
+              >
+                <span className="chat-bubble-text">{message.content}</span>
+                {message.role === 'user' && focusSummaryForMessage(message) && (
+                  <span className="chat-bubble-focus">
+                    <Focus size={10} />
+                    {focusSummaryForMessage(message)}
+                  </span>
+                )}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
+              {message.role === 'agent' && renderApprovalPlan(message)}
               <span className="chat-timestamp">
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
             </div>
           )
         ))}
+        {isSending && !activeCheckpoint && (
+          <div className="chat-thread chat-thread-agent chat-thread-pending" aria-live="polite">
+            <div className="chat-bubble chat-bubble-agent chat-bubble-thinking">
+              <span className="chat-typing-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>Thinking</span>
+            </div>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
-      {focusedItem && (
+      {(selectedItems.length > 0 || focusedItem) && (
         <div className="agent-focus-bar">
           <div className="agent-focus-copy">
             <Focus size={10} style={{ color: 'var(--accent)' }} />
-            <span>Focused on: <strong>{focusedItem.name}</strong></span>
+            {selectedItems.length > 0 ? (
+              <span>
+                Focused on <strong>{selectedItems.length} selected</strong>
+                <span className="agent-focus-list">
+                  {selectedItems.map((item) => item.name).join(', ')}
+                </span>
+              </span>
+            ) : (
+              <span>Focused on: <strong>{focusedItem?.name}</strong></span>
+            )}
           </div>
           <button
             type="button"
-            onClick={() => setFocusedItem(null)}
+            onClick={clearSelection}
             className="agent-focus-clear"
           >
             Clear
@@ -590,30 +822,14 @@ export function AgentChat() {
       )}
 
       <div className="agent-input-container">
-        {!activeCheckpoint && (
-          <div className="agent-mode-toggle" data-tour="agent-mode">
-            {(['conversate', 'execute'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setChatMode(mode)}
-                className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
-                title={mode === 'conversate'
-                  ? 'Talk through ideas — Morpheus replies but does not modify the project'
-                  : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        )}
         <div className="agent-input-wrapper">
           <textarea
+            ref={inputRef}
             className="agent-input"
             placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onKeyDown={handleComposerKeyDown}
             rows={1}
             disabled={isSending || Boolean(checkpointAction)}
           />

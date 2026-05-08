@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
+import { Check, Film, PanelLeft, Pencil, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -13,6 +13,10 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   accept: 'Accept',
 };
 
+function isProjectStillOpen(projectId: string): boolean {
+  return useMorpheusStore.getState().currentProject?.id === projectId;
+}
+
 export function MobileAgentChat() {
   const { 
     messages, 
@@ -23,6 +27,7 @@ export function MobileAgentChat() {
     focusedItem, 
     setFocusedItem,
     selectedItems,
+    clearSelection,
     setMobileView,
     setIsTimelineTrayOpen,
     highlightedItem,
@@ -31,7 +36,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
+  const wireMode: 'suggest' = 'suggest';
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const currentProjectId = currentProject?.id ?? null;
@@ -69,6 +74,29 @@ export function MobileAgentChat() {
 
   useEffect(() => {
     if (!currentProjectId) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { messages: history } = await API.chat.getHistory(currentProjectId);
+        if (!cancelled && isProjectStillOpen(currentProjectId)) {
+          setMessages(history);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Failed to hydrate mobile chat history:', error);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId, setMessages]);
+
+  useEffect(() => {
+    if (!currentProjectId) {
       return;
     }
     void API.chat.setFocus(currentProjectId, focusedItem).catch((error) => {
@@ -76,15 +104,16 @@ export function MobileAgentChat() {
     });
   }, [currentProjectId, focusedItem]);
 
-  const handleSend = async () => {
-    if (activeCheckpoint) {
+  const handleSend = async (overrideContent?: string) => {
+    if (activeCheckpoint && typeof overrideContent !== 'string') {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
     if (isTyping) return;
-    if (!inputValue.trim()) return;
+    const draftContent = typeof overrideContent === 'string' ? overrideContent : inputValue;
+    if (!draftContent.trim()) return;
 
-    const content = inputValue.trim();
+    const content = draftContent.trim();
     const focusTarget = focusedItem
       ? {
           type: String(focusedItem.type),
@@ -109,12 +138,16 @@ export function MobileAgentChat() {
     addMessage({
       role: 'user',
       content,
-      mode: chatMode,
+      mode: wireMode,
       focusTarget,
+      focusTargets,
     });
 
-    setInputValue('');
+    if (typeof overrideContent !== 'string') {
+      setInputValue('');
+    }
     setFocusedItem(null);
+    clearSelection();
     setIsTyping(true);
 
     if (!currentProject) {
@@ -122,15 +155,19 @@ export function MobileAgentChat() {
       return;
     }
 
+    const requestProjectId = currentProject.id;
     try {
-      await API.chat.sendMessage(currentProject.id, { content, mode: chatMode, focusTarget, focusTargets });
+      await API.chat.sendMessage(requestProjectId, { content, mode: wireMode, focusTarget, focusTargets });
+      if (!isProjectStillOpen(requestProjectId)) return;
       const [history, snapshot] = await Promise.all([
-        API.chat.getHistory(currentProject.id),
-        API.workspace.get(currentProject.id),
+        API.chat.getHistory(requestProjectId),
+        API.workspace.get(requestProjectId),
       ]);
-      setMessages(history.messages);
+      if (!isProjectStillOpen(requestProjectId)) return;
       hydrateWorkspace(snapshot);
+      setMessages(history.messages);
     } catch (error) {
+      if (!isProjectStillOpen(requestProjectId)) return;
       console.error('Failed to send mobile Morpheus message:', error);
       addMessage({
         role: 'agent',
@@ -141,10 +178,17 @@ export function MobileAgentChat() {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const nativeEvent = e.nativeEvent as KeyboardEvent & { isComposing?: boolean };
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSend();
+      e.stopPropagation();
+      if (activeCheckpoint) {
+        void handleCheckpointAction(activeCheckpoint, 'edit');
+      } else {
+        void handleSend();
+      }
     }
   };
 
@@ -170,6 +214,71 @@ export function MobileAgentChat() {
             </button>
           );
         })}
+      </div>
+    );
+  };
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return;
+    if (action === 'accept') {
+      void handleSend('yes do it');
+      return;
+    }
+    if (action === 'decline') {
+      void handleSend('Decline this plan. Do not make changes.');
+      return;
+    }
+    setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const renderApprovalPlan = (message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return null;
+    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    return (
+      <div className="morpheus-approval-card morpheus-approval-card-mobile">
+        <div className="morpheus-approval-kicker">Approval required</div>
+        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
+        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
+        <div className="morpheus-approval-task">{plan.task}</div>
+        {steps.length > 0 && (
+          <ol className="morpheus-approval-steps">
+            {steps.map((step, index) => (
+              <li key={`${message.id}-step-${index}`}>{step}</li>
+            ))}
+          </ol>
+        )}
+        <div className="morpheus-approval-actions">
+          <button
+            type="button"
+            className="morpheus-approval-action accept"
+            onClick={() => handleApprovalAction('accept', message)}
+            disabled={isTyping}
+          >
+            <Check size={14} />
+            {plan.acceptLabel || 'Accept plan'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action decline"
+            onClick={() => handleApprovalAction('decline', message)}
+            disabled={isTyping}
+          >
+            <XCircle size={14} />
+            {plan.declineLabel || 'Decline'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action reinstruct"
+            onClick={() => handleApprovalAction('reinstruct', message)}
+            disabled={isTyping}
+          >
+            <RotateCcw size={14} />
+            {plan.reinstructLabel || 'Reinstruct'}
+          </button>
+        </div>
       </div>
     );
   };
@@ -306,7 +415,7 @@ export function MobileAgentChat() {
                 animation: 'fadeIn 0.3s ease',
               }}
             >
-              {message.focusTarget && message.role === 'user' && (
+              {message.role === 'user' && (message.focusTargets?.length || message.focusTarget) && (
                 <div style={{
                   padding: '4px 10px',
                   background: 'var(--accent-dim)',
@@ -314,7 +423,9 @@ export function MobileAgentChat() {
                   fontSize: '10px',
                   color: 'var(--accent)',
                 }}>
-                  Focusing on: {message.focusTarget.name}
+                  {message.focusTargets?.length
+                    ? `Focusing on ${message.focusTargets.length}: ${message.focusTargets.map((item) => item.name).join(', ')}`
+                    : `Focusing on: ${message.focusTarget?.name}`}
                 </div>
               )}
               <div style={{
@@ -329,6 +440,7 @@ export function MobileAgentChat() {
                 {message.content}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
+              {message.role === 'agent' && renderApprovalPlan(message)}
               <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -383,27 +495,6 @@ export function MobileAgentChat() {
         borderTop: '1px solid var(--border-subtle)',
         background: 'var(--bg-secondary)',
       }}>
-        {!activeCheckpoint && (
-          <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', justifyContent: 'center' }}>
-            {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setChatMode(mode)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  border: `1px solid ${chatMode === mode ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                  background: chatMode === mode ? 'var(--accent-dim)' : 'transparent',
-                  color: chatMode === mode ? 'var(--accent)' : 'var(--text-secondary)',
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        )}
         <div style={{
           display: 'flex',
           alignItems: 'flex-end',
@@ -417,7 +508,7 @@ export function MobileAgentChat() {
             ref={inputRef}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onKeyDownCapture={handleComposerKeyDown}
             placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}

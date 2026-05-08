@@ -22,7 +22,7 @@ import type {
   WorkspaceSnapshot,
 } from '../types';
 
-type WorkspaceHydrationInput = WorkspaceSnapshot & { workers?: WorkerStatus[] };
+type WorkspaceHydrationInput = WorkspaceSnapshot & { workers?: WorkerStatus[]; schemaUpdate?: import('../types').SchemaUpdateRecord | null };
 
 interface MorpheusState {
   // Navigation
@@ -133,6 +133,7 @@ interface MorpheusState {
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
   // workspace_api.derive_pipeline_blocked. Null when the pipeline isn't blocked.
   pipelineBlocked: import('../types').PipelineBlockedRecord | null;
+  schemaUpdate: import('../types').SchemaUpdateRecord | null;
   hydrateWorkspace: (snapshot: WorkspaceHydrationInput) => void;
 
   // UI State
@@ -440,58 +441,56 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       pipelineBlocked: null,
+      schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
-        set((state) => ({
-          // Shallow-merge into existing currentProject when the IDs match so
-          // that partial WS snapshots (status/progress absent) do not overwrite
-          // those fields with undefined and stale the getContinueGate check.
-          // Full snapshots from HTTP polls or workflow.approve override every
-          // field they include, which is the normal desired behaviour.
-          currentProject:
-            state.currentProject?.id === snapshot.project.id
-              ? { ...state.currentProject, ...snapshot.project }
-              : snapshot.project,
-          projects: state.projects.some((project) => project.id === snapshot.project.id)
+        let shouldPrecache = false;
+        set((state) => {
+          const projects = state.projects.some((project) => project.id === snapshot.project.id)
             ? state.projects.map((project) =>
                 project.id === snapshot.project.id
                   ? { ...project, ...snapshot.project }
                   : project
               )
-            : [snapshot.project, ...state.projects],
-          creativeConcept: snapshot.creativeConcept,
-          skeletonPlan: snapshot.skeletonPlan,
-          scriptText: snapshot.scriptText,
-          entities: snapshot.entities,
-          storyboardFrames: snapshot.storyboardFrames,
-          timelineFrames: snapshot.timelineFrames,
-          dialogueBlocks: snapshot.dialogueBlocks,
-          workers: snapshot.workers || [],
-          messages: snapshot.messages
-            ? [
-                ...state.messages.filter(
-                  (message) =>
-                    message.role === 'system' && message.checkpoint?.projectId === snapshot.project.id
-                ),
-                ...snapshot.messages.filter((message) => message.role !== 'system'),
-              ]
-            : state.messages,
-          workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
-          // Allow snapshot to clear the banner by sending an explicit null —
-          // a partial WS update that omits the field shouldn't accidentally
-          // wipe a known block. Treat undefined as "no change", null/value as
-          // authoritative.
-          pipelineBlocked:
-            snapshot.pipelineBlocked === undefined
-              ? state.pipelineBlocked
-              : snapshot.pipelineBlocked,
-          reports: snapshot.reports || {},
-        }));
-        // Fire a background preload pass for every entity/storyboard/timeline
-        // thumb + clip poster as soon as the snapshot commits. Browser HTTP
-        // cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
+            : [snapshot.project, ...state.projects];
+
+          if (state.currentProject?.id !== snapshot.project.id) {
+            return { projects };
+          }
+
+          shouldPrecache = true;
+          return {
+            currentProject: { ...state.currentProject, ...snapshot.project },
+            projects,
+            creativeConcept: snapshot.creativeConcept,
+            skeletonPlan: snapshot.skeletonPlan,
+            scriptText: snapshot.scriptText,
+            entities: snapshot.entities,
+            storyboardFrames: snapshot.storyboardFrames,
+            timelineFrames: snapshot.timelineFrames,
+            dialogueBlocks: snapshot.dialogueBlocks,
+            workers: snapshot.workers || [],
+            messages: state.messages,
+            workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
+            pipelineBlocked:
+              snapshot.pipelineBlocked === undefined
+                ? state.pipelineBlocked
+                : snapshot.pipelineBlocked,
+            schemaUpdate:
+              snapshot.schemaUpdate === undefined
+                ? state.schemaUpdate
+                : snapshot.schemaUpdate,
+            reports: snapshot.reports || {},
+          };
+        });
+        // Fire a background preload pass only for the active workspace. Browser
+        // HTTP cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
+
         // subsequently render their <img src=...> the bytes are already hot.
         // Kicks off async after the set() so it can't block the render tick.
+        if (!shouldPrecache) {
+          return;
+        }
         try {
           precacheWorkspaceMedia(snapshot);
         } catch (error) {
@@ -549,7 +548,7 @@ export const useMorpheusStore = create<MorpheusState>()(
           return { selectedItems: [...state.selectedItems, item] };
         });
       },
-      clearSelection: () => set({ selectedItems: [] }),
+      clearSelection: () => set({ selectedItems: [], focusedItem: null, highlightedItem: null }),
       isItemSelected: (id) => {
         return get().selectedItems.some((i) => i.id === id);
       },

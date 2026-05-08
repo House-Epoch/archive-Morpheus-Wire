@@ -47,7 +47,7 @@ from tenacity import (
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from llm.morpheus_agent import MorpheusAgent, extract_visual_references
+from llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
@@ -132,6 +132,7 @@ from handlers import (
     FrameOutput,
     VideoClipInput,
     VideoClipOutput,
+    XAIImageInput,
     LocationGridInput,
     LocationGridOutput,
     StoryboardInput,
@@ -1208,6 +1209,24 @@ class FreshGenerationRequest(BaseModel):
     phase: str = ""
 
 
+class XAIImageRequest(BaseModel):
+    """Generate/edit a still image through xAI's native image API."""
+
+    prompt: str
+    size: str = "auto"
+    output_path: str
+    output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: Optional[str] = ""
+    asset_id: Optional[str] = ""
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+    rescue_reason: str = ""
+
+
 class GenerateVideoRequest(BaseModel):
     prompt: str
     image_path: Optional[str] = None
@@ -1620,6 +1639,76 @@ def _resolve_output(output_path: str) -> Path:
         p = PROJECT_DIR / p
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+_IMAGE_SIZE_ASPECT_MAP = {
+    "landscape_16_9": "16:9",
+    "landscape_4_3": "4:3",
+    "landscape_3_2": "3:2",
+    "portrait_9_16": "9:16",
+    "portrait_3_4": "3:4",
+    "portrait_2_3": "2:3",
+    "square": "1:1",
+    "square_hd": "1:1",
+}
+
+
+def _project_aspect_ratio(project_dir: Path | None = None) -> str:
+    base = project_dir or PROJECT_DIR
+    for name in ("onboarding_config.json", "project_manifest.json"):
+        path = base / name
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            LOGGER.debug("Project aspect ratio config read failed: %s", exc, exc_info=True)
+            continue
+        project = data.get("project") if isinstance(data, dict) and isinstance(data.get("project"), dict) else {}
+        for value in (
+            data.get("aspectRatio") if isinstance(data, dict) else None,
+            data.get("aspect_ratio") if isinstance(data, dict) else None,
+            project.get("aspectRatio"),
+            project.get("aspect_ratio"),
+        ):
+            ar = str(value or "").strip()
+            if ar in {"16:9", "9:16", "4:3", "3:2", "1:1"}:
+                return ar
+    return ""
+
+
+def _infer_xai_image_aspect_ratio(
+    output: Path,
+    *,
+    size: str = "auto",
+    frame_id: str = "",
+    asset_id: str = "",
+) -> str:
+    """Choose the closest xAI aspect ratio for the item being rescued."""
+    requested = str(size or "").strip().lower()
+    if requested in _IMAGE_SIZE_ASPECT_MAP:
+        return _IMAGE_SIZE_ASPECT_MAP[requested]
+    if ":" in requested and requested != "auto":
+        return requested
+
+    descriptor: tuple[str, str] | None = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+
+    asset_kind = str((descriptor or ("", ""))[0])
+    entity_id = str((descriptor or ("", ""))[1])
+    target_id = (asset_id or frame_id or entity_id).strip().lower()
+    project_ar = _project_aspect_ratio(PROJECT_DIR)
+
+    if asset_kind == "cast_asset" or target_id.startswith("cast_"):
+        return "9:16"
+    if asset_kind == "frame_image" or target_id.startswith("f_"):
+        return "16:9"
+    if asset_kind in {"location_asset", "prop_asset"} or target_id.startswith(("loc_", "prop_")):
+        return project_ar or "16:9"
+    if "storyboard" in str(output).replace("\\", "/").lower() or target_id.startswith(("storyboard", "grid_")):
+        return "1:1"
+    return project_ar or "16:9"
 
 
 def _publish_handler_output(
@@ -2090,6 +2179,60 @@ def _workspace_state() -> dict[str, Any]:
 
 def _save_workspace_state_file(state: dict[str, Any]) -> None:
     save_workspace_state(PROJECT_DIR, state)
+
+
+_CHAT_COORDINATION_FILES = (
+    "graph/narrative_graph.json",
+    "project_manifest.json",
+    "logs/ui_workspace_state.json",
+)
+
+
+def _coordination_file_signature(project_dir: Path) -> dict[str, tuple[int, int] | None]:
+    signature: dict[str, tuple[int, int] | None] = {}
+    for rel_path in _CHAT_COORDINATION_FILES:
+        target = project_dir / rel_path
+        try:
+            stat = target.stat()
+        except OSError:
+            signature[rel_path] = None
+            continue
+        signature[rel_path] = (int(stat.st_mtime_ns), int(stat.st_size))
+    return signature
+
+
+async def _sync_changed_chat_coordination_files(
+    project_dir: Path,
+    before_signature: dict[str, tuple[int, int] | None],
+) -> None:
+    """Flush graph/manifest edits before the client rehydrates workspace."""
+    after_signature = _coordination_file_signature(project_dir)
+    changed = [
+        rel_path
+        for rel_path, signature in after_signature.items()
+        if signature is not None and signature != before_signature.get(rel_path)
+    ]
+    if not changed:
+        return
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+
+    if "graph/narrative_graph.json" in changed:
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason="morpheus_chat_edit")
+        except Exception as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "chat_graph_snapshot_sync_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+            )
+
+    for rel_path in changed:
+        await _sync_project_asset_if_needed(project_dir, rel_path)
 
 
 def _timeline_overrides() -> dict[str, Any]:
@@ -5675,6 +5818,7 @@ def _run_morpheus_chat(
     focus_target: dict[str, Any] | None = None,
     focus_targets: list[dict[str, Any]] | None = None,
     mode: str = "suggest",
+    conversation_history: list[dict[str, Any]] | None = None,
 ) -> str:
     if not XAI_API_KEY:
         return (
@@ -5687,40 +5831,12 @@ def _run_morpheus_chat(
     # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
-    if mode_normalized == "apply":
-        # "Execute" in the studio UI maps to backend "apply" — and unlike
-        # the older three-mode design, it covers BOTH text edits AND
-        # media regeneration. The studio collapsed apply + regenerate
-        # into a single execute button, so the agent here needs the
-        # union of both skill sets available. Decide per-task which
-        # tools to use based on what the user asked for.
-        mode_hint = (
-            "Mode: execute. The user wants the work actually performed, end-to-end. "
-            "Available tool families: "
-            "(a) current-schema graph edits — update_graph_node for frame/entity/detail changes, "
-            "create_graph_node/delete_graph_node for explicit cast/location/prop adds or removals, then "
-            "refresh_manifest_projection when the UI should immediately reflect the graph. "
-            "(b) storyboard continuity — audit_storyboard_continuity before deciding whether to patch fields "
-            "or regenerate only selected panels. "
-            "(c) legacy text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
-            "the prior version), then reassemble_creative_output and mark_text_dirty when those legacy files exist. "
-            "(d) media regeneration — regenerate_frame_image / regenerate_cast_composite / "
-            "regenerate_location_reference / regenerate_prop_reference / regenerate_video_clip / "
-            "generate_image_with_nanobanana / edit_image_with_nanobanana / generate_video_with_grok / "
-            "extend_video_with_grok. "
-            "Pick the right tool family based on the user's ask. If they want a wardrobe change reflected in "
-            "rendered media, do BOTH: update the cast/state graph fields first, then regenerate the composite."
-        )
-    elif mode_normalized == "regenerate":
-        # Legacy mode kept for back-compat with any caller still on the
-        # three-mode payload. New UI ships only conversate + execute.
-        mode_hint = (
-            "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
-            "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
-            "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
-        )
-    else:
-        mode_hint = "Mode: conversate. Default to conversation and suggestions; do not modify the project unless the user explicitly switches to execute mode."
+    mode_hint = (
+        "Mode: single permission-gated Morpheus chat. Read and inspect freely. "
+        "If the user asks for a project change, ask for confirmation before any manifest, graph, text, "
+        "or media mutation. After confirmation, use creative_output/manifest.md as the canonical write "
+        "contact point for frame changes and use image/video tools only to launch targeted media edits."
+    )
     system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
@@ -5737,6 +5853,7 @@ def _run_morpheus_chat(
         mode=mode_normalized,
         cache_key=f"{PROJECT_DIR.name}-ui-chat-{mode_normalized}",
         max_tool_turns=16,
+        conversation_history=conversation_history or [],
     )
 
 
@@ -8254,7 +8371,7 @@ async def get_project_chat(project_id: str, conversation_id: str | None = None):
 
 @app.post("/api/projects/{project_id}/chat")
 async def send_project_chat(project_id: str, req: UIChatMessageRequest):
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
     conv_id = _resolve_conversation_id(req.conversationId)
     history = _load_conversation_history(conv_id)
     user_message = {
@@ -8264,6 +8381,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "focusTarget": req.focusTarget,
+        "focusTargets": req.focusTargets,
     }
     history.append(user_message)
 
@@ -8276,10 +8394,20 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         project_id,
         req.mode,
         len(req.content or ""),
-        bool(req.focusTarget),
+        bool(req.focusTarget or req.focusTargets),
         conv_id,
     )
-    response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
+    coordination_before = _coordination_file_signature(project_dir)
+    try:
+        response_text = _run_morpheus_chat(
+            req.content,
+            req.focusTarget,
+            req.focusTargets,
+            req.mode,
+            conversation_history=history,
+        )
+    finally:
+        await _sync_changed_chat_coordination_files(project_dir, coordination_before)
     LOGGER.info(
         "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
         project_id,
@@ -8287,15 +8415,18 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         len(response_text or ""),
         conv_id,
     )
-    display_text, attachments = extract_visual_references(response_text)
+    approval_text, approval_plan = extract_approval_plan(response_text)
+    display_text, attachments = extract_visual_references(approval_text)
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text if display_text or attachments else response_text,
+        "content": display_text if display_text or attachments else approval_text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "attachments": attachments,
     }
+    if approval_plan:
+        agent_message["approvalPlan"] = approval_plan
     history.append(agent_message)
     _save_conversation_history(conv_id, history)
     # Auto-title from the first user message — only if title is still the
@@ -9035,6 +9166,103 @@ async def fresh_generation(req: FreshGenerationRequest):
     result["reference_count"] = len(req.reference_images)
     result["grounding"] = grounding
     return result
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-image-xai
+# ---------------------------------------------------------------------------
+
+@app.post("/internal/generate-image-xai")
+async def generate_image_xai(req: XAIImageRequest):
+    """Standalone xAI image generation/editing handler.
+
+    Text-only requests call xAI /images/generations. Requests with local
+    reference images collapse those references into one sheet and call
+    /images/edits so this path stays independent from the Replicate
+    nano-banana schema.
+    """
+    output = _resolve_output(req.output_path)
+    aspect_ratio = _infer_xai_image_aspect_ratio(
+        output,
+        size=req.size,
+        frame_id=req.frame_id or "",
+        asset_id=req.asset_id or "",
+    )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        p = Path(ref)
+        if not p.is_absolute():
+            p = PROJECT_DIR / p
+        if p.exists():
+            ref_paths.append(p)
+        else:
+            log("XAIImage", f"WARNING: Reference image not found: {ref}")
+
+    handler = get_handler(
+        "xai_image",
+        replicate_token=REPLICATE_API_TOKEN,
+        xai_key=XAI_API_KEY,
+        http_client=http_client,
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(XAIImageInput(
+                prompt=req.prompt,
+                output_path=output,
+                reference_images=ref_paths,
+                aspect_ratio=aspect_ratio,
+                resolution=req.resolution,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                model=req.model,
+                frame_id=req.frame_id or "",
+                asset_id=req.asset_id or "",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+                rescue_reason=req.rescue_reason,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        emit_event(
+            PROJECT_DIR,
+            event="xai_image_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=req.frame_id or "",
+            handler="xai_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "XAI_IMAGE_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    emit_event(
+        PROJECT_DIR,
+        event="xai_image_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=req.frame_id or "",
+        handler="xai_image",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "endpoint": result.endpoint,
+            "reference_count": result.reference_count,
+            "aspect_ratio": aspect_ratio,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "model": result.model_used,
+        "response_id": result.response_id or "",
+        "endpoint": result.endpoint,
+        "reference_count": result.reference_count,
+        "aspect_ratio": aspect_ratio,
+    }
 
 
 # ---------------------------------------------------------------------------

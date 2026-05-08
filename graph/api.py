@@ -995,50 +995,25 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
                 performance_direction=str(getattr(turn, "tone_delivery", "") or "").strip(),
             )
         )
-    ambient_layers = _dedupe_preserve_order([
-        str(getattr(frame, "sfx_description", "") or "").strip(),
-        str(getattr(frame, "atmospheric_sound_description", "") or "").strip(),
-    ])
     return ShotAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
-        ambient_layers=ambient_layers,
     )
 
 
 def _build_prompt_cast_invariants(graph: NarrativeGraph, cast_ids: list[str]) -> list[str]:
+    """Return prompt-safe cast identity anchors for frame generation.
+
+    Frame image prompts should not restate cast appearance, wardrobe, or
+    prompt-node prose. Those visual details belong in the cast reference
+    images. Per-frame pose/action details come from FrameNode.cast_visible
+    and blocking state, not from the base CastNode description.
+    """
     invariants: list[str] = []
-    prompt_nodes = getattr(graph, "cast_prompt_nodes", {}) or {}
     for cast_id in cast_ids:
-        prompt_node = prompt_nodes.get(cast_id)
-        if prompt_node is not None:
-            bits = [
-                getattr(prompt_node, "identity_prompt", "") or getattr(prompt_node, "prompt_text", ""),
-                getattr(prompt_node, "base_state_prompt", ""),
-            ]
-            text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
-            if text:
-                invariants.append(text)
-                continue
         cast = graph.cast.get(cast_id)
-        if cast is None:
-            continue
-        identity = cast.identity
-        bits = [
-            cast.name,
-            identity.age_descriptor or "",
-            identity.gender or "",
-            identity.ethnicity or "",
-            identity.head,
-            identity.eyes,
-            identity.hair,
-            identity.face,
-            identity.skin or "",
-            identity.build or "",
-            identity.stature,
-            identity.upperbody,
-            identity.lowerbody,
-        ]
+        display_name = str(getattr(cast, "name", "") or cast_id).strip() if cast is not None else cast_id
+        bits = [display_name, f"cast_id {cast_id}"]
         text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
         if text:
             invariants.append(text)
@@ -1103,12 +1078,13 @@ def _build_frame_visible_blocking(graph: NarrativeGraph, frame: FrameNode) -> li
             continue
         bits = [
             cast_lookup.get(cast_id, cast_id),
-            getattr(item, "position", ""),
-            getattr(item, "depth", ""),
-            getattr(item, "head_facing", ""),
-            getattr(item, "body_facing", ""),
+            f"cast_id {cast_id}",
+            f"at {getattr(item, 'position', '')}" if getattr(item, "position", "") else "",
+            f"depth {getattr(item, 'depth', '')}" if getattr(item, "depth", "") else "",
+            f"head_facing {getattr(item, 'head_facing', '')}" if getattr(item, "head_facing", "") else "",
+            f"body_facing {getattr(item, 'body_facing', '')}" if getattr(item, "body_facing", "") else "",
             f"state {getattr(item, 'state', '')}" if getattr(item, "state", "") else "",
-            getattr(item, "interaction_document", ""),
+            f"interaction_document {getattr(item, 'interaction_document', '')}" if getattr(item, "interaction_document", "") else "",
         ]
         line = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
         if line:
@@ -1438,42 +1414,18 @@ def _build_continuity_deltas(
 
 
 def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[CastFrameState]) -> list[str]:
+    """Return identity-only cast anchors for frame/video prompt packets.
+
+    Appearance and wardrobe are locked by reference images. Frame-specific
+    direction is supplied by FrameNode.cast_visible and CastFrameState blocking
+    lines. Keeping cast_invariants identity-only prevents base character prose
+    from leaking into generated frame prompts.
+    """
     invariants: list[str] = []
-    prompt_nodes = getattr(graph, "cast_prompt_nodes", {}) or {}
     for state in cast_states:
         cast = graph.cast.get(state.cast_id)
-        if cast is None:
-            continue
-        prompt_node = prompt_nodes.get(state.cast_id)
-        if prompt_node is not None:
-            bits = [
-                getattr(prompt_node, "identity_prompt", "") or getattr(prompt_node, "prompt_text", ""),
-                (getattr(prompt_node, "state_prompts", {}) or {}).get(state.active_state_tag or "base", ""),
-            ]
-        else:
-            identity = cast.identity
-            bits = [
-                cast.name,
-                identity.age_descriptor or "",
-                identity.gender or "",
-                identity.ethnicity or "",
-                identity.head,
-                identity.eyes,
-                identity.hair,
-                identity.face,
-                identity.skin or "",
-                identity.build or "",
-                identity.stature,
-                identity.upperbody,
-                identity.lowerbody,
-            ]
-            if state.clothing_current:
-                bits.append("wearing " + ", ".join(state.clothing_current[:3]))
-        if state.active_state_tag and state.active_state_tag != "base":
-            bits.append(f"state {state.active_state_tag}")
-        if state.injury:
-            bits.append(state.injury)
-        invariants.append(" | ".join(bit for bit in bits if bit))
+        display_name = str(getattr(cast, "name", "") or state.cast_id).strip() if cast is not None else state.cast_id
+        invariants.append(" | ".join(bit for bit in [display_name, f"cast_id {state.cast_id}"] if bit))
     return invariants
 
 
@@ -1818,9 +1770,6 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
 def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
     dialogue_nodes = ctx.get("dialogue", [])
     turns: list[ShotAudioTurn] = []
-    ambient_layers: list[str] = []
-    background = ctx.get("frame", {}).get("background", {}) or {}
-    atmosphere = (ctx.get("frame", {}).get("environment", {}) or {}).get("atmosphere", {}) or {}
 
     for dnode in dialogue_nodes:
         turns.append(ShotAudioTurn(
@@ -1834,25 +1783,10 @@ def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
             env_medium=dnode.get("env_medium"),
             env_atmosphere=dnode.get("env_atmosphere", []) or [],
         ))
-        for tag in dnode.get("env_atmosphere", []) or []:
-            if tag not in ambient_layers:
-                ambient_layers.append(tag)
-
-    for value in (
-        ctx.get("frame", {}).get("sfx_description"),
-        ctx.get("frame", {}).get("atmospheric_sound_description"),
-        atmosphere.get("weather"),
-        atmosphere.get("ambient_motion"),
-        background.get("background_sound"),
-    ):
-        if value and value not in ambient_layers:
-            ambient_layers.append(value)
 
     return ShotAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
-        ambient_layers=ambient_layers,
-        background_music=background.get("background_music"),
     )
 
 
