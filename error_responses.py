@@ -89,6 +89,15 @@ def _build_problem(
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
+    if exc.status_code >= 500:
+        cid = _correlation_id(request)
+        logger.error(
+            "gateway_http_exception_5xx status=%d path=%s method=%s cid=%s",
+            exc.status_code,
+            request.url.path,
+            request.method,
+            cid or "-",
+        )
     return _build_problem(exc.status_code, detail, request)
 
 
@@ -107,7 +116,14 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
 
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("unhandled_exception url=%s", request.url)
+    cid = _correlation_id(request)
+    logger.exception(
+        "gateway_unhandled_exception path=%s method=%s error_type=%s cid=%s",
+        request.url.path,
+        request.method,
+        type(exc).__name__,
+        cid or "-",
+    )
     return _build_problem(500, "An unexpected error occurred.", request)
 
 

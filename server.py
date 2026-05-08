@@ -1316,7 +1316,7 @@ class TimelineFrameEditRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=None)
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0))
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
     # Forward every WARNING+ log_event from handlers/base, web gateway,
