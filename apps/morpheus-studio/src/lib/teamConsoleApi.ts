@@ -354,6 +354,11 @@ export interface OperationsEvent {
   error_type: string | null;
   details: Record<string, unknown>;
   created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  repeat_count: number;
+  last_seen_at: string | null;
 }
 
 export interface OperationsSummary {
@@ -922,18 +927,25 @@ export interface RecentError {
   error_type: string | null;
   details: Record<string, unknown>;
   created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  repeat_count: number;
+  last_seen_at: string | null;
 }
 
 export interface ErrorReportResponse {
   window_hours: number;
   total_events: number;
   total_errors: number;
+  open_errors: number;
   error_rate: number;
   top_error_types: TopErrorEntry[];
   top_error_events: TopEventEntry[];
   errors_by_project: ProjectErrorEntry[];
   hourly_trend: HourlyTrendEntry[];
   recent_errors: RecentError[];
+  unresolved_only: boolean;
   generated_at: string;
 }
 
@@ -953,11 +965,48 @@ export async function fetchTrafficMetrics(
 
 export async function fetchErrorReport(
   teamId: string,
-  opts: TeamConsoleApiOptions & { hours?: number; limit?: number },
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number; unresolvedOnly?: boolean },
 ): Promise<ErrorReportResponse> {
   const params = new URLSearchParams();
   if (opts.hours != null) params.set('hours', String(opts.hours));
   if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.unresolvedOnly) params.set('unresolved_only', 'true');
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/error-report${query}`, opts);
+}
+
+export async function resolvePipelineEvent(
+  teamId: string,
+  eventId: string,
+  opts: TeamConsoleApiOptions & { note?: string },
+): Promise<{ ok: true; event: Record<string, unknown> | null }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/resolve`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({ note: opts.note ?? '' }) },
+  );
+}
+
+export async function reopenPipelineEvent(
+  teamId: string,
+  eventId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ ok: true; event: Record<string, unknown> | null }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/reopen`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({}) },
+  );
+}
+
+export async function annotatePipelineEvent(
+  teamId: string,
+  eventId: string,
+  opts: TeamConsoleApiOptions & { note: string },
+): Promise<{ ok: true; event: Record<string, unknown> | null }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/note`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({ note: opts.note }) },
+  );
 }

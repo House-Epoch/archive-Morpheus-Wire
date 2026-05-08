@@ -2549,6 +2549,9 @@ class SupabasePersistence:
         details: dict[str, Any] | None = None,
         owner_user_id: str | None = None,
         owner_email: str | None = None,
+        repeat_count: int | None = None,
+        last_seen_at: str | None = None,
+        dedup_key: str | None = None,
     ) -> None:
         """Write one structured event. Fire-and-forget — callers should
         never block on persistence. We intentionally swallow errors here
@@ -2600,6 +2603,12 @@ class SupabasePersistence:
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
+        if repeat_count is not None and int(repeat_count) > 1:
+            row["repeat_count"] = int(repeat_count)
+        if last_seen_at:
+            row["last_seen_at"] = str(last_seen_at)
+        if dedup_key:
+            row["dedup_key"] = str(dedup_key)[:200]
 
         self._EVENT_BUFFER.append(row)
         if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
@@ -2709,6 +2718,9 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 message=str(payload.get("message") or "")[:2000] or None,
                 error_type=str(payload.get("error_type") or "") or None,
                 details=details,
+                repeat_count=payload.get("repeat_count"),
+                last_seen_at=payload.get("last_seen_at"),
+                dedup_key=payload.get("dedup_key"),
             )
         except Exception:  # noqa: bare-except-ok
             # Observability path — never let a persistence failure bubble.
