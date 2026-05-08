@@ -3046,7 +3046,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
     speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
-    return {
+    result = {
         "frame_id": frame_id,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),

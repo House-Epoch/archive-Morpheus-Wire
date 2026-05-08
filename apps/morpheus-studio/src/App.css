@@ -9216,6 +9216,13 @@ button.outline-section-item {
   flex: 0 0 auto;
 }
 
+.timeline-video-segment-shell {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-items: stretch;
+}
+
 .timeline-video-segment-card {
   width: 100%;
   height: 100%;
@@ -9248,6 +9255,11 @@ button.outline-section-item {
 .timeline-video-segment-card.multi-selected {
   border-color: var(--success);
   box-shadow: 0 0 0 1px rgba(57, 255, 20, 0.26), 0 20px 42px rgba(0, 0, 0, 0.32);
+}
+
+.timeline-video-segment-card.is-resizing {
+  border-color: rgba(57, 255, 20, 0.62);
+  box-shadow: 0 0 0 1px rgba(57, 255, 20, 0.28), 0 20px 42px rgba(0, 0, 0, 0.34);
 }
 
 .timeline-video-segment.bundle .timeline-video-segment-card {
@@ -9686,33 +9698,6 @@ button.outline-section-item {
 .timeline-trim-handle-right {
   border-radius: 0 18px 18px 0;
   border-left: none;
-}
-
-.timeline-duration-badge {
-  position: absolute;
-  left: 10px;
-  bottom: 8px;
-  z-index: 10;
-  min-height: 22px;
-  padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgba(7, 12, 18, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.74);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  transition: transform 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
-  pointer-events: none;
-}
-
-.timeline-duration-badge.is-active {
-  color: #39ff14;
-  border-color: rgba(57, 255, 20, 0.44);
-  box-shadow: 0 0 18px rgba(57, 255, 20, 0.24);
-  transform: scale(1.12);
 }
 
 .timeline-frame-number {

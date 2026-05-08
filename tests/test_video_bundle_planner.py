@@ -236,6 +236,62 @@ def test_bundle_prompt_projects_into_video_prompt_node_request():
     assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
 
 
+def test_video_bundle_prompt_middle_strips_dialogue_and_audio_leaks():
+    prompt_state = apply_video_bundle_to_prompt(
+        {
+            "frame_id": "f_003",
+            "prompt": "Generate a cinematic motion clip.",
+            "reference_images": [],
+            "duration": 8,
+        },
+        {
+            "bundle_id": "vpb_003",
+            "bundle_type": "visual_video_push",
+            "frame_ids": ["f_003", "f_004"],
+            "dialogue_ids": ["dlg_001"],
+            "video_bundle_prompt": (
+                "0-5s: Nova crosses frame with Ion in a continuous tracking move.\n\n"
+                "AUDIO DESCRIPTION:\n"
+                "Native audio says \"Keep moving.\" with rain under the line.\n\n"
+                "5-8s: /cut to the hatch; hold on the actors' shared eyeline."
+            ),
+            "video_bundle_prompt_status": "complete",
+            "compiled_context": {
+                "frames": [
+                    {
+                        "frame_id": "f_003",
+                        "sequence_index": 3,
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_nova",
+                                "speaker_tag": "Nova",
+                                "tone_delivery": "urgent whisper",
+                                "text": "Keep moving.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "rain crosses the rooftop",
+                        "sfx_description": "boots on wet concrete",
+                        "atmospheric_sound_description": "distant thunder",
+                        "shot_description": "medium two-shot tracking right",
+                        "lighting": "cold rim light",
+                        "emotion": "focused urgency",
+                    }
+                ],
+            },
+        },
+    )
+    payload = build_video_request_projection(prompt_state)
+    motion = payload["motion_prompt"]
+
+    assert payload["dialogue_text"] == 'Nova: "Keep moving."'
+    assert "Nova crosses frame with Ion" in motion
+    assert "/cut to the hatch" in motion
+    assert "AUDIO DESCRIPTION" not in motion
+    assert "Native audio says" not in motion
+    assert '"Keep moving."' not in motion
+
+
 def test_video_push_judge_contexts_and_bundle_video_paths_are_graph_safe(tmp_path):
     graph = build_live_smoke_graph(tmp_path)
     _seed_media(tmp_path, ["f_001", "f_002"])

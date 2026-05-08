@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T08:05:41.024798+00:00`
+- Generated at: `2026-05-08T08:38:40.948007+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `533`
 - Text files embedded: `499`
 - Binary files summarized: `34`
-- Total bytes scanned: `11483450`
+- Total bytes scanned: `11496329`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -32270,6 +32270,13 @@ button.outline-section-item {
   flex: 0 0 auto;
 }
 
+.timeline-video-segment-shell {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-items: stretch;
+}
+
 .timeline-video-segment-card {
   width: 100%;
   height: 100%;
@@ -32302,6 +32309,11 @@ button.outline-section-item {
 .timeline-video-segment-card.multi-selected {
   border-color: var(--success);
   box-shadow: 0 0 0 1px rgba(57, 255, 20, 0.26), 0 20px 42px rgba(0, 0, 0, 0.32);
+}
+
+.timeline-video-segment-card.is-resizing {
+  border-color: rgba(57, 255, 20, 0.62);
+  box-shadow: 0 0 0 1px rgba(57, 255, 20, 0.28), 0 20px 42px rgba(0, 0, 0, 0.34);
 }
 
 .timeline-video-segment.bundle .timeline-video-segment-card {
@@ -32740,33 +32752,6 @@ button.outline-section-item {
 .timeline-trim-handle-right {
   border-radius: 0 18px 18px 0;
   border-left: none;
-}
-
-.timeline-duration-badge {
-  position: absolute;
-  left: 10px;
-  bottom: 8px;
-  z-index: 10;
-  min-height: 22px;
-  padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgba(7, 12, 18, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.74);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  transition: transform 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
-  pointer-events: none;
-}
-
-.timeline-duration-badge.is-active {
-  color: #39ff14;
-  border-color: rgba(57, 255, 20, 0.44);
-  box-shadow: 0 0 18px rgba(57, 255, 20, 0.24);
-  transform: scale(1.12);
 }
 
 .timeline-frame-number {
@@ -50486,6 +50471,7 @@ interface ResizeState {
   frameId: string;
   side: ResizeSide;
   lastX: number;
+  segmentFrameIds?: string[];
 }
 
 function roundTiming(value: number): number {
@@ -50655,6 +50641,56 @@ function applyResizeDelta(current: FrameTimingDraft, side: ResizeSide, deltaPx: 
     trimStart: clampTrim(trimStart),
     trimEnd: clampTrim(trimEnd),
   };
+}
+
+function applyVideoSegmentResizeDelta(
+  frames: TimelineFrame[],
+  currentDrafts: Record<string, FrameTimingDraft>,
+  side: ResizeSide,
+  deltaPx: number,
+): Record<string, FrameTimingDraft> {
+  if (!deltaPx || frames.length === 0) {
+    return currentDrafts;
+  }
+
+  const nextDrafts = { ...currentDrafts };
+  const ordered = side === 'left' ? frames : [...frames].reverse();
+  const deltaSecs = deltaPx / PX_PER_SECOND;
+  const isTrimming = side === 'left' ? deltaSecs > 0 : deltaSecs < 0;
+  let remaining = Math.abs(deltaSecs);
+
+  if (isTrimming) {
+    for (const frame of ordered) {
+      if (remaining <= 0) break;
+      const current = nextDrafts[frame.id] ?? getBaseTiming(frame);
+      const trimmed = Math.min(remaining, Math.max(0, current.duration - MIN_DURATION));
+      if (trimmed <= 0) continue;
+      nextDrafts[frame.id] = {
+        ...current,
+        duration: clampDuration(current.duration - trimmed),
+        trimStart: side === 'left' ? clampTrim(current.trimStart + trimmed) : current.trimStart,
+        trimEnd: side === 'right' ? clampTrim(current.trimEnd + trimmed) : current.trimEnd,
+      };
+      remaining -= trimmed;
+    }
+    return nextDrafts;
+  }
+
+  for (const frame of ordered) {
+    if (remaining <= 0) break;
+    const current = nextDrafts[frame.id] ?? getBaseTiming(frame);
+    const availableTrim = side === 'left' ? current.trimStart : current.trimEnd;
+    const restored = Math.min(remaining, availableTrim);
+    if (restored <= 0) continue;
+    nextDrafts[frame.id] = {
+      ...current,
+      duration: clampDuration(current.duration + restored),
+      trimStart: side === 'left' ? clampTrim(current.trimStart - restored) : current.trimStart,
+      trimEnd: side === 'right' ? clampTrim(current.trimEnd - restored) : current.trimEnd,
+    };
+    remaining -= restored;
+  }
+  return nextDrafts;
 }
 
 export function TimelineBar() {
@@ -51190,22 +51226,28 @@ export function TimelineBar() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeClipFrameId, stepPlayableClip]);
 
-  const persistFrameTiming = useCallback(async (frameId: string, timing: FrameTimingDraft) => {
-    updateFrameDuration(frameId, timing.duration);
+  const persistFrameTimings = useCallback(async (updates: Array<{ frameId: string; timing: FrameTimingDraft }>) => {
+    const uniqueUpdates = Array.from(
+      new Map(updates.map((update) => [update.frameId, update])).values(),
+    );
+    uniqueUpdates.forEach(({ frameId, timing }) => updateFrameDuration(frameId, timing.duration));
     if (!currentProject) {
       return;
     }
     try {
-      await API.timeline.updateFrame(currentProject.id, frameId, {
-        duration: timing.duration,
-        trimStart: timing.trimStart,
-        trimEnd: timing.trimEnd,
-      });
+      await Promise.all(
+        uniqueUpdates.map(({ frameId, timing }) =>
+          API.timeline.updateFrame(currentProject.id, frameId, {
+            duration: timing.duration,
+            trimStart: timing.trimStart,
+            trimEnd: timing.trimEnd,
+          })),
+      );
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to persist frame timing:', error);
-      toast.error('Could not save frame timing', {
+      toast.error('Could not save video trim', {
         description: error instanceof Error ? error.message : undefined,
       });
     }
@@ -51226,15 +51268,24 @@ export function TimelineBar() {
         return;
       }
       const frame = timelineFrames.find((item) => item.id === active.frameId);
-      if (!frame) {
+      const segmentFrames = active.segmentFrameIds?.length
+        ? active.segmentFrameIds
+            .map((frameId) => timelineFrames.find((item) => item.id === frameId))
+            .filter((item): item is TimelineFrame => Boolean(item))
+        : [];
+      if (!frame && segmentFrames.length === 0) {
         return;
       }
-      const currentTiming = draftTimingsRef.current[active.frameId] ?? getBaseTiming(frame);
-      const nextTiming = applyResizeDelta(currentTiming, active.side, deltaPx);
-      const nextDrafts = {
-        ...draftTimingsRef.current,
-        [active.frameId]: nextTiming,
-      };
+      const nextDrafts = segmentFrames.length
+        ? applyVideoSegmentResizeDelta(segmentFrames, draftTimingsRef.current, active.side, deltaPx)
+        : {
+            ...draftTimingsRef.current,
+            [active.frameId]: applyResizeDelta(
+              draftTimingsRef.current[active.frameId] ?? getBaseTiming(frame as TimelineFrame),
+              active.side,
+              deltaPx,
+            ),
+          };
       draftTimingsRef.current = nextDrafts;
       setDraftTimings(nextDrafts);
       setResizeState((current) => (current ? { ...current, lastX: event.clientX } : current));
@@ -51245,13 +51296,24 @@ export function TimelineBar() {
       if (!active) {
         return;
       }
-      const frame = timelineFrames.find((item) => item.id === active.frameId);
-      const timing = frame ? (draftTimingsRef.current[active.frameId] ?? getBaseTiming(frame)) : null;
-      if (timing) {
-        void persistFrameTiming(active.frameId, timing);
+      const segmentFrameIds = active.segmentFrameIds?.length ? active.segmentFrameIds : [active.frameId];
+      const timingUpdates = segmentFrameIds
+        .map((frameId) => {
+          const frame = timelineFrames.find((item) => item.id === frameId);
+          if (!frame) return null;
+          return {
+            frameId,
+            timing: draftTimingsRef.current[frameId] ?? getBaseTiming(frame),
+          };
+        })
+        .filter((item): item is { frameId: string; timing: FrameTimingDraft } => Boolean(item));
+      if (timingUpdates.length) {
+        void persistFrameTimings(timingUpdates);
       }
       const nextDrafts = { ...draftTimingsRef.current };
-      delete nextDrafts[active.frameId];
+      for (const frameId of segmentFrameIds) {
+        delete nextDrafts[frameId];
+      }
       draftTimingsRef.current = nextDrafts;
       setDraftTimings(nextDrafts);
       setResizeState(null);
@@ -51264,9 +51326,14 @@ export function TimelineBar() {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [resizeState, timelineFrames, persistFrameTiming]);
+  }, [resizeState, timelineFrames, persistFrameTimings]);
 
-  const handleResizeStart = (event: React.PointerEvent, frameId: string, side: ResizeSide) => {
+  const handleResizeStart = (
+    event: React.PointerEvent,
+    frameId: string,
+    side: ResizeSide,
+    segmentFrameIds?: string[],
+  ) => {
     event.preventDefault();
     event.stopPropagation();
     setShowFrameMenu(null);
@@ -51274,6 +51341,7 @@ export function TimelineBar() {
       frameId,
       side,
       lastX: event.clientX,
+      segmentFrameIds,
     });
   };
 
@@ -51511,8 +51579,7 @@ export function TimelineBar() {
       .filter((pair): pair is { dialogue: DialogueBlock; caption: string } => Boolean(pair.caption));
     const hasDialogue = frameDialogues.length > 0;
     const timing = getFrameTiming(frame);
-    const isResizing = resizeState?.frameId === frame.id;
-    const resizeSide = isResizing ? resizeState?.side : null;
+    const isResizing = resizeState?.frameId === frame.id && !resizeState.segmentFrameIds?.length;
     const frameWidth = Math.max(
       MIN_FRAME_WIDTH,
       Math.min(MAX_FRAME_WIDTH, Math.round(timing.duration * PX_PER_SECOND)),
@@ -51529,11 +51596,9 @@ export function TimelineBar() {
       [TIMELINE_DIALOGUE_FONT_VAR]: `${getDialogueFontSize(frameWidth, frameHeight, dialogueChars, frameDialogues.length)}px`,
     };
     const shellStyle: CSSProperties = {
-      width: `${frameWidth + TRIM_HANDLE_WIDTH * 2}px`,
-      gridTemplateColumns: `${TRIM_HANDLE_WIDTH}px minmax(0, ${frameWidth}px) ${TRIM_HANDLE_WIDTH}px`,
+      width: `${frameWidth}px`,
+      gridTemplateColumns: `minmax(0, ${frameWidth}px)`,
     };
-    const trimStartWidth = Math.min(frameWidth * 0.18, Math.max(0, timing.trimStart * 14));
-    const trimEndWidth = Math.min(frameWidth * 0.18, Math.max(0, timing.trimEnd * 14));
 
     return (
       <div
@@ -51543,14 +51608,6 @@ export function TimelineBar() {
         data-frame-id={frame.id}
       >
         <div className="timeline-frame-shell" style={shellStyle}>
-          <button
-            type="button"
-            className={`timeline-trim-handle timeline-trim-handle-left ${resizeSide === 'left' ? 'is-active' : ''}`}
-            onPointerDown={(event) => handleResizeStart(event, frame.id, 'left')}
-            aria-label={`Trim or extend frame ${frame.sequence} from the left`}
-          >
-            <ChevronLeft size={14} />
-          </button>
           <div
             className={`timeline-frame-thumb ${isSelected ? 'selected' : ''} ${isTimelineExpanded ? 'expanded' : 'compact'} ${
               isResizing ? 'is-resizing' : ''
@@ -51574,13 +51631,6 @@ export function TimelineBar() {
           >
             {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small', shouldMountMedia)}
 
-            {timing.trimStart > 0 ? (
-              <div className="timeline-trim-overlay timeline-trim-overlay-left" style={{ width: `${trimStartWidth}px` }} />
-            ) : null}
-            {timing.trimEnd > 0 ? (
-              <div className="timeline-trim-overlay timeline-trim-overlay-right" style={{ width: `${trimEndWidth}px` }} />
-            ) : null}
-
             {showDialogueOverlay && hasDialogue ? (
               <div
                 className="timeline-dialogue-overlay"
@@ -51597,10 +51647,6 @@ export function TimelineBar() {
                 </div>
               </div>
             ) : null}
-
-            <div className={`timeline-duration-badge ${isResizing ? 'is-active' : ''}`}>
-              {timing.duration.toFixed(1)}s
-            </div>
 
             {showFrameMenu === frame.id ? (
               <div
@@ -51726,14 +51772,6 @@ export function TimelineBar() {
               </div>
             ) : null}
           </div>
-          <button
-            type="button"
-            className={`timeline-trim-handle timeline-trim-handle-right ${resizeSide === 'right' ? 'is-active' : ''}`}
-            onPointerDown={(event) => handleResizeStart(event, frame.id, 'right')}
-            aria-label={`Trim or extend frame ${frame.sequence} from the right`}
-          >
-            <ChevronRight size={14} />
-          </button>
         </div>
 
         <span className="timeline-frame-number">#{frame.sequence}</span>
@@ -51759,6 +51797,14 @@ export function TimelineBar() {
     const stillFrames = segment.frames
       .filter((frame) => frame.thumbnailUrl || frame.imageUrl)
       .slice(0, 5);
+    const segmentFrameIds = segment.frames.map((frame) => frame.id);
+    const isResizingSegment = resizeState?.segmentFrameIds?.some((frameId) => segmentFrameIds.includes(frameId)) ?? false;
+    const resizeSide = isResizingSegment ? resizeState?.side : null;
+    const segmentTimings = segment.frames.map((frame) => getFrameTiming(frame));
+    const totalTrimStart = roundTiming(segmentTimings.reduce((total, timing) => total + timing.trimStart, 0));
+    const totalTrimEnd = roundTiming(segmentTimings.reduce((total, timing) => total + timing.trimEnd, 0));
+    const trimStartWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimStart * PX_PER_SECOND));
+    const trimEndWidth = Math.min(clipWidth * 0.45, Math.max(0, totalTrimEnd * PX_PER_SECOND));
 
     return (
       <div
@@ -51768,57 +51814,96 @@ export function TimelineBar() {
         data-timeline-start={segment.startIndex}
         data-timeline-end={segment.endIndex}
         data-frame-id={segment.anchor.id}
-        style={{ width: `${clipWidth}px` }}
+        style={{ width: `${clipWidth + TRIM_HANDLE_WIDTH * 2}px` }}
       >
-        <button
-          type="button"
-          className={`timeline-video-segment-card ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''}`}
-          onClick={() => openClipModal(segment.anchor.id)}
-          aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
+        <div
+          className="timeline-video-segment-shell"
+          style={{
+            gridTemplateColumns: `${TRIM_HANDLE_WIDTH}px minmax(0, ${clipWidth}px) ${TRIM_HANDLE_WIDTH}px`,
+          }}
         >
-          <div className="timeline-video-segment-media">
-            {shouldMountMedia ? (
-              <video
-                key={`${segment.id}-${segment.videoUrl}`}
-                className="timeline-video-segment-preview"
-                src={segment.videoUrl}
-                poster={segment.posterUrl}
-                preload="metadata"
-                muted
-                playsInline
-              />
-            ) : (
-              <div className="timeline-media-window-placeholder">
-                <Play size={16} />
-                <span>Ready on scroll</span>
-              </div>
-            )}
-            <div className="timeline-video-sheen" />
-            <span className="timeline-video-segment-play">
-              <Play size={14} fill="currentColor" />
-            </span>
-          </div>
-          <div className="timeline-video-segment-meta">
-            <span className="timeline-video-segment-kicker">{segmentKind}</span>
-            <span className="timeline-video-segment-range">{segmentLabel}</span>
-            <span className="timeline-video-segment-detail">
-              {frameCountLabel} · {segment.duration.toFixed(1)}s
-            </span>
-          </div>
-          {stillFrames.length > 1 ? (
-            <div className="timeline-video-segment-stills" aria-hidden="true">
-              {stillFrames.map((frame) => (
-                <MediaImage
-                  key={`${segment.id}-${frame.id}`}
-                  src={frame.thumbnailUrl || frame.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  wrapperClassName="timeline-video-segment-still"
+          <button
+            type="button"
+            className={`timeline-trim-handle timeline-trim-handle-left ${resizeSide === 'left' ? 'is-active' : ''}`}
+            onPointerDown={(event) => handleResizeStart(event, segment.anchor.id, 'left', segmentFrameIds)}
+            aria-label={`Trim ${segmentKind.toLowerCase()} ${segmentLabel} from the start`}
+            title="Trim clip start"
+          >
+            <ChevronLeft size={14} />
+          </button>
+          <button
+            type="button"
+            className={`timeline-video-segment-card ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${
+              isResizingSegment ? 'is-resizing' : ''
+            }`}
+            onClick={() => openClipModal(segment.anchor.id)}
+            aria-label={`Play ${segmentKind.toLowerCase()} ${segmentLabel}`}
+          >
+            <div className="timeline-video-segment-media">
+              {shouldMountMedia ? (
+                <video
+                  key={`${segment.id}-${segment.videoUrl}`}
+                  className="timeline-video-segment-preview"
+                  src={segment.videoUrl}
+                  poster={segment.posterUrl}
+                  preload="metadata"
+                  muted
+                  playsInline
                 />
-              ))}
+              ) : (
+                <div className="timeline-media-window-placeholder">
+                  <Play size={16} />
+                  <span>Ready on scroll</span>
+                </div>
+              )}
+              {totalTrimStart > 0 ? (
+                <div className="timeline-trim-overlay timeline-trim-overlay-left" style={{ width: `${trimStartWidth}px` }} />
+              ) : null}
+              {totalTrimEnd > 0 ? (
+                <div className="timeline-trim-overlay timeline-trim-overlay-right" style={{ width: `${trimEndWidth}px` }} />
+              ) : null}
+              {(totalTrimStart > 0 || totalTrimEnd > 0 || isResizingSegment) ? (
+                <div className="timeline-trim-meta">
+                  <span className="timeline-trim-chip">In {totalTrimStart.toFixed(1)}s</span>
+                  <span className="timeline-trim-chip">Out {totalTrimEnd.toFixed(1)}s</span>
+                </div>
+              ) : null}
+              <div className="timeline-video-sheen" />
+              <span className="timeline-video-segment-play">
+                <Play size={14} fill="currentColor" />
+              </span>
             </div>
-          ) : null}
-        </button>
+            <div className="timeline-video-segment-meta">
+              <span className="timeline-video-segment-kicker">{segmentKind}</span>
+              <span className="timeline-video-segment-range">{segmentLabel}</span>
+              <span className="timeline-video-segment-detail">
+                {frameCountLabel} · {segment.duration.toFixed(1)}s
+              </span>
+            </div>
+            {stillFrames.length > 1 ? (
+              <div className="timeline-video-segment-stills" aria-hidden="true">
+                {stillFrames.map((frame) => (
+                  <MediaImage
+                    key={`${segment.id}-${frame.id}`}
+                    src={frame.thumbnailUrl || frame.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    wrapperClassName="timeline-video-segment-still"
+                  />
+                ))}
+              </div>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            className={`timeline-trim-handle timeline-trim-handle-right ${resizeSide === 'right' ? 'is-active' : ''}`}
+            onPointerDown={(event) => handleResizeStart(event, segment.anchor.id, 'right', segmentFrameIds)}
+            aria-label={`Trim ${segmentKind.toLowerCase()} ${segmentLabel} from the end`}
+            title="Trim clip end"
+          >
+            <ChevronRight size={14} />
+          </button>
+        </div>
       </div>
     );
   };
@@ -106734,7 +106819,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
     speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
-    return {
+    result = {
         "frame_id": frame_id,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
@@ -117576,12 +117661,18 @@ from media_paths import cast_composite_path, frame_image_path
 
 
 VIDEO_BUNDLE_AGENT_PROMPT = (
-    "You are to compiles based on all context a rich video prompt for this "
-    "sequence of events, doing your best to verbally edit the video take with "
-    "/cut, /fade, /pan and camera direction language embedded in the prompting "
-    "logic. Your prompts are to be favored for acting, and motion based on the "
-    "provided images driven by the context provides from the data. You are to "
-    "target your prompts to be around 250 tokens."
+    "You compile only the visual and motion middle direction for this video "
+    "bundle. Use the supplied frame order, frame images, cast_visible motion "
+    "cues, shot_description, background_visual_description, lighting, and "
+    "emotion to write a time-aware continuous take: camera movement, /cut, "
+    "/fade, /pan, shot transitions, actor blocking, gaze, hands, posture, "
+    "background continuity, lighting progression, and ending hold. Favor the "
+    "same strengths as the orchids architecture test: concrete seconds or beat "
+    "ranges, frame-to-frame transitions, live-action camera verbs, and detailed "
+    "actor motion anchored to the reference images. Do not author dialogue, "
+    "speaker lines, subtitles, captions, lip-sync text, sound effects, ambience, "
+    "or music; those are appended programmatically from FrameNode dialogue and "
+    "audio fields. Target about 250 tokens."
 )
 
 DEFAULT_FALLBACK_BUNDLE_SIZE = 3
@@ -118565,6 +118656,86 @@ def _dialogue_motion_block(turns: list[VideoPromptDialogueTurn]) -> str:
     return "\n".join(lines)
 
 
+def _format_section(title: str, body: str | list[str]) -> str:
+    if isinstance(body, list):
+        cleaned = [_compact_text(line) for line in body if _compact_text(line)]
+        content = "\n".join(cleaned)
+    else:
+        cleaned_lines = [_compact_text(line) for line in str(body or "").splitlines()]
+        content = "\n".join(line for line in cleaned_lines if line)
+    return f"{title}:\n{content}" if content else ""
+
+
+def _sanitize_video_bundle_prompt(prompt: str, turns: list[VideoPromptDialogueTurn]) -> str:
+    """Keep REP bundle text as the visual/motion middle only.
+
+    The orchids experiment showed better visual motion when the middle prompt
+    had time-coded camera and acting detail, but it also let audio/dialogue
+    leak into that freeform body. Dialogue and sound stay deterministic here.
+    """
+    text = str(prompt or "").strip()
+    if not text:
+        return ""
+
+    exact_dialogue = [
+        _compact_text(turn.text)
+        for turn in turns
+        if _compact_text(turn.text)
+    ]
+    metadata_values = {
+        _compact_text(value).lower()
+        for turn in turns
+        for value in (
+            turn.text_coordinate,
+        )
+        if _compact_text(value)
+    }
+    section_stop_titles = {
+        "AUDIO",
+        "AUDIO DESCRIPTION",
+        "DIALOGUE",
+        "DIALOGUE FIRST",
+        "SOUND",
+        "SOUND DIRECTION",
+    }
+    metadata_markers = (
+        "speaker_id=",
+        "speaker_tag=",
+        "text_coordinate=",
+        "dialogue_id=",
+        "dialogue=",
+        "exact line",
+        "exact text",
+        "native audio",
+        "lip-sync",
+        "lipsync",
+    )
+    kept: list[str] = []
+    skipping_section = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        title = line.rstrip(":").strip().upper()
+        if title in section_stop_titles:
+            skipping_section = True
+            continue
+        if skipping_section:
+            if not line:
+                skipping_section = False
+            continue
+        lower = line.lower()
+        if any(marker in lower for marker in metadata_markers):
+            continue
+        if any(value and value in lower for value in metadata_values):
+            continue
+        for dialogue_line in exact_dialogue:
+            if dialogue_line and dialogue_line in line:
+                line = line.replace(f'"{dialogue_line}"', "the specified dialogue line")
+                line = line.replace(dialogue_line, "the specified dialogue line")
+        if line:
+            kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def _aggregate_frame_field(frames: list[dict[str, Any]], field_name: str) -> str:
     lines: list[str] = []
     for frame in frames:
@@ -118573,6 +118744,33 @@ def _aggregate_frame_field(frames: list[dict[str, Any]], field_name: str) -> str
         if not value:
             continue
         lines.append(f"{frame_id}: {value}" if frame_id else value)
+    return "\n".join(lines)
+
+
+def _frame_actor_motion_block(frames: list[dict[str, Any]]) -> str:
+    lines: list[str] = []
+    for frame in frames:
+        frame_id = str(frame.get("frame_id") or "")
+        cast_lines: list[str] = []
+        for cast in frame.get("cast_visible") or []:
+            item = _as_dict(cast)
+            cast_id = _compact_text(item.get("cast_id") or item.get("name"))
+            parts = [
+                _compact_text(item.get("position") or item.get("screen_position")),
+                _compact_text(item.get("depth") or item.get("spatial_position")),
+                _compact_text(item.get("head_facing") or item.get("facing_direction")),
+                _compact_text(item.get("body_facing")),
+                _compact_text(item.get("state") or item.get("active_state_tag")),
+                _compact_text(item.get("interaction_document") or item.get("action") or item.get("movement")),
+            ]
+            detail = "; ".join(part for part in parts if part)
+            if cast_id and detail:
+                cast_lines.append(f"{cast_id}: {detail}")
+            elif detail:
+                cast_lines.append(detail)
+        if cast_lines:
+            prefix = f"{frame_id}: " if frame_id else ""
+            lines.append(prefix + " | ".join(cast_lines))
     return "\n".join(lines)
 
 
@@ -118599,34 +118797,61 @@ def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> V
     turns = _dialogue_turns_from_frames(frames, prompt_state)
 
     dialogue_audit = _dialogue_audit_block(turns)
-    dialogue_motion = _dialogue_motion_block(turns)
-    video_bundle_prompt = _compact_text(prompt_state.get("video_bundle_prompt"))
+    dialogue_motion = _format_section("DIALOGUE PERFORMANCE METADATA", _dialogue_motion_block(turns))
+    video_bundle_prompt = _sanitize_video_bundle_prompt(
+        str(prompt_state.get("video_bundle_prompt") or ""),
+        turns,
+    )
     background_visual_description = _aggregate_frame_field(frames, "background_visual_description")
     sfx_description = _aggregate_frame_field(frames, "sfx_description")
     atmospheric_sound_description = _aggregate_frame_field(frames, "atmospheric_sound_description")
     shot_description = _aggregate_frame_field(frames, "shot_description")
     lighting = _aggregate_frame_field(frames, "lighting")
     emotion = _aggregate_frame_field(frames, "emotion")
+    actor_motion = _frame_actor_motion_block(frames)
+
+    reference_frame_use = [
+        "Use the supplied frame image as visual truth for faces, wardrobe, props, blocking, lighting, and location.",
+        "Animate between frame anchors with natural gaze, hands, posture, breath, body weight, and camera motion.",
+        "Keep continuity across all listed frame ids; avoid abrupt resets unless the video_bundle_prompt explicitly calls for /cut or /fade.",
+    ]
+    sound_direction = [
+        "Use only the prefixed dialogue text, tone_delivery metadata, sfx_description, and atmospheric_sound_description.",
+        "If dialogue is present, speak each authored line once with native audio, then hold non-dialogue ambience.",
+        "If no dialogue is present, forbid voice and lip articulation; use ambience and action sound only.",
+    ]
+    guardrails = [
+        "No subtitles, captions, speech bubbles, lyric text, labels, watermarks, UI overlays, or invented dialogue.",
+        "Do not invent new plot events, extra speakers, modern objects, or identity/wardrobe changes.",
+    ]
 
     motion_prompt = _join_prompt_parts([
         dialogue_motion,
-        video_bundle_prompt,
-        background_visual_description,
-        sfx_description,
-        atmospheric_sound_description,
-        shot_description,
-        lighting,
-        emotion,
+        _format_section("VIDEO BUNDLE PROMPT", video_bundle_prompt),
+        _format_section("BACKGROUND_VISUAL_DESCRIPTION", background_visual_description),
+        _format_section("SFX_DESCRIPTION", sfx_description),
+        _format_section("ATMOSPHERIC_SOUND_DESCRIPTION", atmospheric_sound_description),
+        _format_section("SHOT_DESCRIPTION", shot_description),
+        _format_section("LIGHTING", lighting),
+        _format_section("EMOTION", emotion),
+        _format_section("REFERENCE FRAME USE", reference_frame_use),
+        _format_section("ACTING AND MOTION DIRECTION", actor_motion),
+        _format_section("SOUND DIRECTION", sound_direction),
+        _format_section("OUTPUT GUARDRAILS", guardrails),
     ])
     prompt_text = _join_prompt_parts([
-        dialogue_audit,
-        video_bundle_prompt,
-        background_visual_description,
-        sfx_description,
-        atmospheric_sound_description,
-        shot_description,
-        lighting,
-        emotion,
+        _format_section("DIALOGUE AUDIT", dialogue_audit),
+        _format_section("VIDEO BUNDLE PROMPT", video_bundle_prompt),
+        _format_section("BACKGROUND_VISUAL_DESCRIPTION", background_visual_description),
+        _format_section("SFX_DESCRIPTION", sfx_description),
+        _format_section("ATMOSPHERIC_SOUND_DESCRIPTION", atmospheric_sound_description),
+        _format_section("SHOT_DESCRIPTION", shot_description),
+        _format_section("LIGHTING", lighting),
+        _format_section("EMOTION", emotion),
+        _format_section("REFERENCE FRAME USE", reference_frame_use),
+        _format_section("ACTING AND MOTION DIRECTION", actor_motion),
+        _format_section("SOUND DIRECTION", sound_direction),
+        _format_section("OUTPUT GUARDRAILS", guardrails),
     ])
 
     return VideoPromptNode(
@@ -190207,6 +190432,62 @@ def test_bundle_prompt_projects_into_video_prompt_node_request():
     assert motion.index("medium two-shot tracking right") < motion.index("cold rim light")
     assert motion.index("cold rim light") < motion.index("focused urgency")
     assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
+
+
+def test_video_bundle_prompt_middle_strips_dialogue_and_audio_leaks():
+    prompt_state = apply_video_bundle_to_prompt(
+        {
+            "frame_id": "f_003",
+            "prompt": "Generate a cinematic motion clip.",
+            "reference_images": [],
+            "duration": 8,
+        },
+        {
+            "bundle_id": "vpb_003",
+            "bundle_type": "visual_video_push",
+            "frame_ids": ["f_003", "f_004"],
+            "dialogue_ids": ["dlg_001"],
+            "video_bundle_prompt": (
+                "0-5s: Nova crosses frame with Ion in a continuous tracking move.\n\n"
+                "AUDIO DESCRIPTION:\n"
+                "Native audio says \"Keep moving.\" with rain under the line.\n\n"
+                "5-8s: /cut to the hatch; hold on the actors' shared eyeline."
+            ),
+            "video_bundle_prompt_status": "complete",
+            "compiled_context": {
+                "frames": [
+                    {
+                        "frame_id": "f_003",
+                        "sequence_index": 3,
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_nova",
+                                "speaker_tag": "Nova",
+                                "tone_delivery": "urgent whisper",
+                                "text": "Keep moving.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "rain crosses the rooftop",
+                        "sfx_description": "boots on wet concrete",
+                        "atmospheric_sound_description": "distant thunder",
+                        "shot_description": "medium two-shot tracking right",
+                        "lighting": "cold rim light",
+                        "emotion": "focused urgency",
+                    }
+                ],
+            },
+        },
+    )
+    payload = build_video_request_projection(prompt_state)
+    motion = payload["motion_prompt"]
+
+    assert payload["dialogue_text"] == 'Nova: "Keep moving."'
+    assert "Nova crosses frame with Ion" in motion
+    assert "/cut to the hatch" in motion
+    assert "AUDIO DESCRIPTION" not in motion
+    assert "Native audio says" not in motion
+    assert '"Keep moving."' not in motion
 
 
 def test_video_push_judge_contexts_and_bundle_video_paths_are_graph_safe(tmp_path):

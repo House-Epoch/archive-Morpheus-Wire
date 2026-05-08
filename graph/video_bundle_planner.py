@@ -24,12 +24,18 @@ from media_paths import cast_composite_path, frame_image_path
 
 
 VIDEO_BUNDLE_AGENT_PROMPT = (
-    "You are to compiles based on all context a rich video prompt for this "
-    "sequence of events, doing your best to verbally edit the video take with "
-    "/cut, /fade, /pan and camera direction language embedded in the prompting "
-    "logic. Your prompts are to be favored for acting, and motion based on the "
-    "provided images driven by the context provides from the data. You are to "
-    "target your prompts to be around 250 tokens."
+    "You compile only the visual and motion middle direction for this video "
+    "bundle. Use the supplied frame order, frame images, cast_visible motion "
+    "cues, shot_description, background_visual_description, lighting, and "
+    "emotion to write a time-aware continuous take: camera movement, /cut, "
+    "/fade, /pan, shot transitions, actor blocking, gaze, hands, posture, "
+    "background continuity, lighting progression, and ending hold. Favor the "
+    "same strengths as the orchids architecture test: concrete seconds or beat "
+    "ranges, frame-to-frame transitions, live-action camera verbs, and detailed "
+    "actor motion anchored to the reference images. Do not author dialogue, "
+    "speaker lines, subtitles, captions, lip-sync text, sound effects, ambience, "
+    "or music; those are appended programmatically from FrameNode dialogue and "
+    "audio fields. Target about 250 tokens."
 )
 
 DEFAULT_FALLBACK_BUNDLE_SIZE = 3
