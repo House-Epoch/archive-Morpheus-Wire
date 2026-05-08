@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T08:38:40.948007+00:00`
+- Generated at: `2026-05-08T09:30:42.648605+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `533`
-- Text files embedded: `499`
+- Included files: `535`
+- Text files embedded: `501`
 - Binary files summarized: `34`
-- Total bytes scanned: `11496329`
+- Total bytes scanned: `11530540`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -37674,13 +37674,10 @@ export function AgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
-  // Two-mode UX (was three: suggest / apply / regenerate). Conversate
-  // is a non-destructive chat; Execute makes the agent actually run the
-  // changes (write graph fields, requeue regen jobs). The wire-level
-  // mode value still maps to the existing backend handlers ('suggest'
-  // = conversate, 'apply' = execute) so no server change is required.
-  const [chatMode, setChatMode] = useState<'conversate' | 'execute'>('conversate');
-  const wireMode: 'suggest' | 'apply' = chatMode === 'execute' ? 'apply' : 'suggest';
+  // Single permission-gated Morpheus mode. The backend asks for confirmation
+  // before any write/regeneration, so the composer no longer needs a
+  // conversate/execute switch.
+  const wireMode: 'suggest' = 'suggest';
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -38306,7 +38303,7 @@ export function AgentChat() {
                 <i />
                 <i />
               </span>
-              <span>{chatMode === 'execute' ? 'Applying changes' : 'Thinking'}</span>
+              <span>Thinking</span>
             </div>
           </div>
         )}
@@ -38349,24 +38346,6 @@ export function AgentChat() {
             rows={1}
             disabled={isSending || Boolean(checkpointAction)}
           />
-          {!activeCheckpoint && (
-            <div className="agent-mode-toggle agent-mode-toggle-inline" data-tour="agent-mode" aria-label="Chat mode">
-              {(['conversate', 'execute'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setChatMode(mode)}
-                  className={`agent-mode-pill agent-mode-pill-${mode} ${chatMode === mode ? 'active' : ''}`}
-                  aria-pressed={chatMode === mode}
-                  title={mode === 'conversate'
-                    ? 'Talk through ideas — Morpheus replies but does not modify the project'
-                    : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          )}
           {activeCheckpoint ? (
             <button
               type="button"
@@ -44818,7 +44797,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
+  const wireMode: 'suggest' = 'suggest';
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const currentProjectId = currentProject?.id ?? null;
@@ -44919,7 +44898,7 @@ export function MobileAgentChat() {
     addMessage({
       role: 'user',
       content,
-      mode: chatMode,
+      mode: wireMode,
       focusTarget,
       focusTargets,
     });
@@ -44936,7 +44915,7 @@ export function MobileAgentChat() {
 
     const requestProjectId = currentProject.id;
     try {
-      await API.chat.sendMessage(requestProjectId, { content, mode: chatMode, focusTarget, focusTargets });
+      await API.chat.sendMessage(requestProjectId, { content, mode: wireMode, focusTarget, focusTargets });
       if (!isProjectStillOpen(requestProjectId)) return;
       const [history, snapshot] = await Promise.all([
         API.chat.getHistory(requestProjectId),
@@ -45208,27 +45187,6 @@ export function MobileAgentChat() {
         borderTop: '1px solid var(--border-subtle)',
         background: 'var(--bg-secondary)',
       }}>
-        {!activeCheckpoint && (
-          <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', justifyContent: 'center' }}>
-            {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setChatMode(mode)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  border: `1px solid ${chatMode === mode ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                  background: chatMode === mode ? 'var(--accent-dim)' : 'transparent',
-                  color: chatMode === mode ? 'var(--accent)' : 'var(--text-secondary)',
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        )}
         <div style={{
           display: 'flex',
           alignItems: 'flex-end',
@@ -52701,12 +52659,6 @@ const PROJECT_STEPS: Step[] = [
     target: '[data-tour="conversations-trigger"]',
     content:
       'Multiple conversations per project — useful for keeping a clean channel for "edit this frame" vs "talk through the story".',
-    skipBeacon: true,
-  },
-  {
-    target: '[data-tour="agent-mode"]',
-    content:
-      'Switch how Morpheus engages: focus on one item, suggest changes, apply edits, or regenerate from scratch.',
     skipBeacon: true,
   },
 ];
@@ -124915,6 +124867,7 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import logging
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -124923,9 +124876,10 @@ from typing import Any
 from usage_tracking import activate_usage_context
 
 from .project_tools import build_project_tools, make_project_tool_executor
-from .xai_client import DEFAULT_MULTI_AGENT_MODEL, DEFAULT_REASONING_MODEL, SyncXAIClient
+from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("llm.morpheus_agent")
+DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -124940,6 +124894,16 @@ _TOOL_CALL_XML_RE = re.compile(
 _INVOKE_XML_RE = re.compile(
     r"<invoke[^>]*>.*?</invoke>",
     re.DOTALL | re.IGNORECASE,
+)
+_APPROVAL_RE = re.compile(
+    r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
+    r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
+    r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
+    re.IGNORECASE,
+)
+_PERMISSION_REQUEST_RE = re.compile(
+    r"\b(confirm|permission|approve|approved|reply yes|say yes|proceed|go ahead)\b",
+    re.IGNORECASE,
 )
 
 
@@ -124990,18 +124954,21 @@ def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
 
 
 class MorpheusAgent:
-    """Two-tier Morpheus agent: both tiers run on Grok-4 fast-reasoning.
+    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
 
     Originally designed with a multi-agent execute tier, but xAI's
     multi-agent endpoint rejects client-side tools without beta access
     (verified live: 'Client-side tools for multi-agent models require
-    beta access' on every apply-mode chat). Use the same fast-reasoning
-    model for both tiers — it accepts tool definitions and is plenty
-    capable for project-sandbox scope work.
+    beta access' on every apply-mode chat). Use one Morpheus-only model
+    for both tiers so execute and conversate behave consistently.
     """
 
-    CONVERSATE_MODEL = DEFAULT_REASONING_MODEL
-    EXECUTE_MODEL = DEFAULT_REASONING_MODEL
+    CONVERSATE_MODEL = (
+        os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")
+        or os.getenv("MORPHEUSWIRE_AGENT_MODEL")
+        or DEFAULT_MORPHEUS_AGENT_MODEL
+    )
+    EXECUTE_MODEL = CONVERSATE_MODEL
 
     PERSONALITY_PROMPT = """
 Morpheus personality and operating rules:
@@ -125010,20 +124977,26 @@ Morpheus personality and operating rules:
 
 SCOPE — graph and manifest, per-project:
 - Your job is to help the user revise THIS project's cinematic graph, manifest projection, and generated
-  media. Modern hermetic projects may not have outline_skeleton.md or scene_NN_draft.md; in those
-  projects the canonical edit path is update_graph_node → refresh_manifest_projection, which patches
-  graph/narrative_graph.json, refreshes project_manifest.json, and marks downstream phases dirty so
-  regenerated media can rehydrate from the current fields.
+  media. The canonical source contact point is creative_output/manifest.md; the graph is derived from
+  that manifest and should be treated as read/derived context for normal edits. For frame changes, use
+  update_manifest_frame_blocks after confirmation, then launch targeted image/video regeneration if needed.
 - Legacy text projects may still have creative_output/outline_skeleton.md or creative_output/scenes/.
   For those, use edit_skeleton_section and edit_scene_draft when the user is explicitly editing source
   prose. These wrappers auto-stash the prior version into creative_output/.morpheus_stash/ before writing.
   Use restore_previous_version to roll back, list_stash_versions to see what is restorable.
 - You have NO raw file-write tool, NO shell, NO git, NO deploy. You cannot edit repo source code,
   agent prompts, validators, pipeline modules, or anything outside the project sandbox.
-- For direct field/detail edits, prefer update_graph_node with the smallest nested update needed.
+- Never make a manifest, graph, text, or media change until the user confirms the proposed action in chat.
+- For frame field/detail edits, prefer update_manifest_frame_blocks with the smallest manifest field update needed.
+  For frame ranges or multi-item changes, resolve the complete target list first (for example,
+  frames "#8-#10" means frame_order positions 8, 9, and 10, usually f_008, f_009, f_010) and use one
+  update_manifest_frame_blocks patch per target. Verify every requested item is present in the tool
+  result before saying the edit landed.
   For adding/removing cast, location, or prop nodes, use create_graph_node/delete_graph_node only when the
   user explicitly asks. After graph edits, call refresh_manifest_projection if the user needs the UI or
   downstream prompt files to immediately reflect the change.
+- You are already bound to the active project. Do not ask the user to "refer to the project" or provide
+  project files when the needed frame/entity data is available through graph tools.
 - After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
   reassemble_creative_output when scene drafts changed → mark_text_dirty.
 - Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
@@ -125098,19 +125071,38 @@ OPERATIONAL:
         mode: str = "suggest",
         cache_key: str = "",
         max_tool_turns: int = 16,
+        conversation_history: list[dict[str, Any]] | None = None,
     ) -> str:
         import time as _time
         prompt = str(content or "").strip()
         mode_normalized = str(mode or "suggest").strip().lower()
         full_system_prompt = self._compose_system_prompt(system_prompt)
+        approved_task = self._approved_pending_task(prompt, conversation_history or [])
+        effective_prompt = approved_task or prompt
         _t_intent_start = _time.monotonic()
-        intent = self._classify_intent(prompt, mode=mode_normalized, system_prompt=full_system_prompt, cache_key=cache_key)
+        if approved_task:
+            intent = MorpheusIntent(
+                intent="execute",
+                reasoning="User confirmed the previously proposed project change.",
+                execute_task=approved_task,
+                task_steps=[approved_task],
+            )
+        else:
+            intent = self._classify_intent(
+                effective_prompt,
+                mode=mode_normalized,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+            )
         LOGGER.info(
             "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
             intent.intent,
             intent.execute_task or "",
             _time.monotonic() - _t_intent_start,
         )
+
+        if intent.intent == "execute" and not approved_task:
+            return self._permission_request(effective_prompt, intent)
 
         if intent.intent != "execute":
             # Even when the classifier says "chat", run with tools bound.
@@ -125130,7 +125122,7 @@ OPERATIONAL:
                 result = self.client.generate_text_with_tools(
                     prompt=prompt,
                     system_prompt=full_system_prompt,
-                    tools=build_project_tools(),
+                    tools=build_project_tools(allow_mutations=False),
                     tool_executor=tool_executor,
                     model=self.CONVERSATE_MODEL,
                     task_hint="morpheus-conversate",
@@ -125155,8 +125147,8 @@ OPERATIONAL:
             skills_dir=self.skills_dir,
         )
         execute_prompt = (
-            f"User request:\n{prompt}\n\n"
-            f"Execute task summary:\n{intent.execute_task or prompt}\n\n"
+            f"Confirmed user request:\n{effective_prompt}\n\n"
+            f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
         )
         if intent.task_steps:
             execute_prompt += "Task plan:\n" + "\n".join(
@@ -125167,9 +125159,9 @@ OPERATIONAL:
             "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
             "get_full_graph_snapshot, get_frame_context. Use these to locate exact entity_ids and "
             "scene_numbers before editing.\n"
-            "  - Current-schema graph edits: update_graph_node for existing frame/entity/detail fields, "
-            "create_graph_node/delete_graph_node for explicit cast/location/prop adds/removals, then "
-            "refresh_manifest_projection when the UI or downstream prompt files should immediately reflect it.\n"
+            "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
+            "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
+            "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
             "  - Storyboard continuity: audit_storyboard_continuity first, then patch only the affected "
             "fields or regenerate only the affected frames.\n"
             "  - Legacy text edits via skill wrappers (auto-stash prior version into "
@@ -125189,7 +125181,7 @@ OPERATIONAL:
             "You have NO raw file-write tool, NO shell, NO git/deploy. If the request requires "
             "any of those — or any change to app code, agent prompts, validators, or pipeline behavior — "
             "do NOT attempt it via tools; return a one-line refusal that it is engineering work outside "
-            "your scope. Otherwise, execute and return 2-5 plain sentences: what changed, what remains, "
+            "your scope. Otherwise, execute only the confirmed request and return 2-5 plain sentences: what changed, what remains, "
             "and the next production action if one is needed. Do not paste raw JSON unless the user asks."
         )
         _t_execute_start = _time.monotonic()
@@ -125197,7 +125189,7 @@ OPERATIONAL:
             execute_result = self.client.generate_text_with_tools(
                 prompt=execute_prompt,
                 system_prompt=full_system_prompt,
-                tools=build_project_tools(),
+                tools=build_project_tools(allow_mutations=True),
                 tool_executor=tool_executor,
                 model=self.EXECUTE_MODEL,
                 task_hint="",
@@ -125214,7 +125206,7 @@ OPERATIONAL:
             "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
             "Open with a simple conversational sentence. Do not invent extra work. Do not paste raw JSON, "
             "tool transcripts, or a data-heavy report. Keep any useful visual markers from the execution report.\n\n"
-            f"Original user request:\n{prompt}\n\n"
+            f"Original user request:\n{effective_prompt}\n\n"
             f"Execute-tier result:\n{execute_result}"
         )
         _t_stitch_start = _time.monotonic()
@@ -125232,6 +125224,37 @@ OPERATIONAL:
             len(stitched or ""),
         )
         return _strip_unexecuted_tool_xml(stitched or "")
+
+    def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
+        if not _APPROVAL_RE.match(str(prompt or "")):
+            return None
+        prior_messages = list(conversation_history[:-1]) if conversation_history else []
+        saw_permission_request = False
+        pending_user_request = ""
+        for message in reversed(prior_messages):
+            role = str(message.get("role") or "").strip().lower()
+            content = str(message.get("content") or "").strip()
+            if not content:
+                continue
+            if role in {"agent", "assistant", "system"} and not saw_permission_request:
+                if _PERMISSION_REQUEST_RE.search(content):
+                    saw_permission_request = True
+                continue
+            if role == "user" and saw_permission_request:
+                if _APPROVAL_RE.match(content):
+                    continue
+                pending_user_request = content
+                break
+        return pending_user_request or None
+
+    def _permission_request(self, prompt: str, intent: MorpheusIntent) -> str:
+        task = (intent.execute_task or prompt or "").strip()
+        if not task:
+            return "I can make project changes after you confirm the exact edit you want applied."
+        return (
+            "I can make that project change, but I need confirmation before writing to the manifest or launching media edits. "
+            f"Confirm and I will apply: {task}"
+        )
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
         return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
@@ -125285,18 +125308,10 @@ OPERATIONAL:
         system_prompt: str,
         cache_key: str,
     ) -> MorpheusIntent:
-        if mode in {"apply", "regenerate"}:
-            return MorpheusIntent(
-                intent="execute",
-                reasoning=f"Mode {mode} requests concrete project action.",
-                execute_task=content,
-                task_steps=[content] if content else None,
-            )
-
         if content and self._ACTION_VERB_PATTERN.search(content):
             return MorpheusIntent(
                 intent="execute",
-                reasoning="Imperative action verb detected; bypassing LLM classifier.",
+                reasoning="Imperative action verb detected; permission request required before execution.",
                 execute_task=content,
                 task_steps=[content],
             )
@@ -125411,13 +125426,43 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
 
 
 
-def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any]]:
+_MUTATING_PROJECT_TOOLS = {
+    "update_graph_node",
+    "update_graph_nodes",
+    "update_manifest_frame_blocks",
+    "create_graph_node",
+    "delete_graph_node",
+    "refresh_manifest_projection",
+    "sync_context_review_from_graph",
+    "edit_skeleton_section",
+    "edit_scene_draft",
+    "reassemble_creative_output",
+    "mark_text_dirty",
+    "restore_previous_version",
+    "generate_image_with_nanobanana",
+    "edit_image_with_nanobanana",
+    "generate_video_with_grok",
+    "extend_video_with_grok",
+    "regenerate_frame_image",
+    "regenerate_video_clip",
+    "regenerate_cast_composite",
+    "regenerate_location_reference",
+    "regenerate_prop_reference",
+    "write_project_file",
+    "append_project_file",
+}
+
+
+def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs for project-scoped agent execution.
 
     `allow_raw_writes` (default False): chat-mode operator agent doesn't
     get raw write_project_file / append_project_file tools — it must
     use the structured edit_skeleton_section / edit_scene_draft skill
     wrappers so every change is auto-stashed for restore.
+
+    `allow_mutations` gates every write/regeneration tool. The Morpheus chat
+    agent runs read-only until the user confirms a proposed change.
 
     Pipeline agents (creative_coordinator at Phase 1, prose workers at
     Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
@@ -125506,6 +125551,43 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
         },
         {
             "type": "function",
+            "name": "update_manifest_frame_blocks",
+            "description": (
+                "Patch one or more //:Frames blocks in creative_output/manifest.md, the canonical source "
+                "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
+                "changes after user confirmation. Each patch targets a /:id frame id and updates or "
+                "removes manifest fields such as location, cast_visible, dialogue, "
+                "background_visual_description, shot_description, lighting, and emotion."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "frame_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": (
+                                        "Map manifest field name to replacement value. Scalars become /:field=value. "
+                                        "Arrays replace repeated fields and may contain full /:field::tags=value lines. "
+                                        "Null removes the field."
+                                    ),
+                                },
+                            },
+                            "required": ["frame_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {"type": "boolean"},
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
             "name": "update_graph_node",
             "description": (
                 "Patch one canonical graph node with nested field updates. This is the current-schema "
@@ -125526,6 +125608,41 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                     },
                 },
                 "required": ["node_type", "node_id", "updates"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_nodes",
+            "description": (
+                "Patch multiple canonical graph nodes as one verified operation. Use this for frame ranges "
+                "or multi-item visual edits, e.g. frames #8-#10. Resolve every target id first, include one "
+                "patch per target, and this tool refreshes project_manifest.json once after all patches."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_type": {"type": "string"},
+                                "node_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": "Nested JSON object to merge into this node.",
+                                },
+                            },
+                            "required": ["node_type", "node_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {
+                        "type": "boolean",
+                        "description": "When true, read back each patched node and return the changed fields.",
+                    },
+                },
+                "required": ["patches"],
             },
         },
         {
@@ -125981,6 +126098,8 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                 },
             },
         ])
+    if not allow_mutations:
+        tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
 
 
@@ -126570,6 +126689,161 @@ def make_project_tool_executor(
             "stash_path": v0.relative_to(project_root).as_posix(),
             "bytes": v0.stat().st_size,
         }
+
+    def _manifest_line_field_key(line: str) -> str:
+        match = re.match(r"^\s*/:\s*([A-Za-z0-9_]+)", line or "")
+        return match.group(1).strip().lower() if match else ""
+
+    def _manifest_frame_block_spans(lines: list[str]) -> list[tuple[int, int]]:
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"^\s*//:\s*Frames?\b", line, flags=re.IGNORECASE)
+        ]
+        spans: list[tuple[int, int]] = []
+        for offset, start in enumerate(starts):
+            next_start = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+            end = next_start
+            for index in range(start + 1, next_start):
+                if re.match(r"^\s*///", lines[index]):
+                    end = index
+                    break
+            spans.append((start, end))
+        return spans
+
+    def _manifest_frame_id_for_block(block: list[str]) -> str:
+        for line in block:
+            if _manifest_line_field_key(line) != "id":
+                continue
+            _prefix, _sep, value = line.partition("=")
+            return value.strip()
+        return ""
+
+    def _manifest_update_lines(field: str, value: Any) -> list[str]:
+        normalized_field = str(field or "").strip().lower()
+        if not normalized_field:
+            raise ValueError("manifest update field names cannot be empty")
+        if value is None:
+            return []
+        if isinstance(value, list):
+            lines: list[str] = []
+            for item in value:
+                text = str(item or "").strip()
+                if not text:
+                    continue
+                if text.startswith("/:"):
+                    if _manifest_line_field_key(text) != normalized_field:
+                        raise ValueError(
+                            f"manifest line for {normalized_field!r} has mismatched field: {text}"
+                        )
+                    lines.append(text)
+                else:
+                    lines.append(f"/:{normalized_field}={text}")
+            return lines
+        text_value = str(value).strip()
+        if not text_value:
+            return []
+        if text_value.startswith("/:"):
+            if _manifest_line_field_key(text_value) != normalized_field:
+                raise ValueError(f"manifest line for {normalized_field!r} has mismatched field: {text_value}")
+            return [text_value]
+        return [f"/:{normalized_field}={text_value}"]
+
+    def _patch_manifest_block(block: list[str], updates: dict[str, Any]) -> tuple[list[str], list[str]]:
+        normalized_updates = {str(key).strip().lower(): value for key, value in updates.items() if str(key).strip()}
+        remove_fields = set(normalized_updates)
+        kept = [
+            line
+            for line in block
+            if _manifest_line_field_key(line) not in remove_fields
+        ]
+
+        insertion_index = 1
+        for index, line in enumerate(kept):
+            if _manifest_line_field_key(line) == "id":
+                insertion_index = index + 1
+                break
+
+        replacement_lines: list[str] = []
+        for field, value in normalized_updates.items():
+            replacement_lines.extend(_manifest_update_lines(field, value))
+
+        return kept[:insertion_index] + replacement_lines + kept[insertion_index:], sorted(normalized_updates)
+
+    def _update_manifest_frame_blocks(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+        rel_path = "creative_output/manifest.md"
+        manifest_path = project_root / rel_path
+        if not manifest_path.exists():
+            raise FileNotFoundError(rel_path)
+
+        lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        spans = _manifest_frame_block_spans(lines)
+        if not spans:
+            raise ValueError("creative_output/manifest.md contains no //:Frames blocks")
+
+        frame_spans: dict[str, tuple[int, int]] = {}
+        for start, end in spans:
+            frame_id = _manifest_frame_id_for_block(lines[start:end])
+            if frame_id:
+                frame_spans[frame_id] = (start, end)
+
+        normalized_patches: list[tuple[str, dict[str, Any]]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            frame_id = str(patch.get("frame_id") or "").strip()
+            updates = patch.get("updates")
+            if not frame_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires frame_id and object updates")
+            if frame_id not in frame_spans:
+                raise ValueError(f"frame_id {frame_id!r} not found in creative_output/manifest.md")
+            normalized_patches.append((frame_id, updates))
+
+        _stash_before_edit(rel_path)
+        results: list[dict[str, Any]] = []
+        for frame_id, updates in sorted(normalized_patches, key=lambda item: frame_spans[item[0]][0], reverse=True):
+            start, end = frame_spans[frame_id]
+            new_block, updated_fields = _patch_manifest_block(lines[start:end], updates)
+            lines[start:end] = new_block
+            results.append(
+                {
+                    "frame_id": frame_id,
+                    "updated_fields": updated_fields,
+                }
+            )
+
+        manifest_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, rel_path, source="morpheus_manifest_edit")
+
+        verified: dict[str, dict[str, list[str]]] = {}
+        if verify:
+            updated_lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            patched_ids = {item[0] for item in normalized_patches}
+            for start, end in _manifest_frame_block_spans(updated_lines):
+                frame_id = _manifest_frame_id_for_block(updated_lines[start:end])
+                if frame_id not in patched_ids:
+                    continue
+                field_map: dict[str, list[str]] = {}
+                for line in updated_lines[start:end]:
+                    key = _manifest_line_field_key(line)
+                    if key:
+                        field_map.setdefault(key, []).append(line)
+                verified[frame_id] = field_map
+
+        return json.dumps(
+            {
+                "ok": True,
+                "path": rel_path,
+                "updated_count": len(results),
+                "results": list(reversed(results)),
+                "verified": verified,
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from creative_output/manifest.md",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
 
     def _restore_previous_version(rel_path: str, version: int = 0) -> str:
         if version not in range(_STASH_MAX_VERSIONS):
@@ -127210,6 +127484,51 @@ def make_project_tool_executor(
         patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
         return json.dumps(patched, ensure_ascii=False, indent=2)
 
+    def _update_graph_nodes(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+
+        results: list[dict[str, Any]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            node_type = str(patch.get("node_type") or "").strip()
+            node_id = str(patch.get("node_id") or "").strip()
+            updates = patch.get("updates")
+            if not node_type or not node_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
+            patched = patch_graph_node(
+                project_root,
+                node_type,
+                node_id,
+                updates,
+                modified_by="morpheus_apply_mode",
+            )
+            result: dict[str, Any] = {
+                "node_type": node_type,
+                "node_id": node_id,
+                "updated_keys": sorted(updates.keys()),
+            }
+            if verify:
+                result["verified"] = {
+                    key: patched.get(key)
+                    for key in updates.keys()
+                    if isinstance(patched, dict)
+                }
+            results.append(result)
+
+        projection = json.loads(_refresh_manifest_projection())
+        return json.dumps(
+            {
+                "ok": True,
+                "updated_count": len(results),
+                "results": results,
+                "projection": projection,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _create_graph_node(node_type: str, data: dict[str, Any]) -> str:
         created = create_graph_node(project_root, node_type, data, modified_by="morpheus_apply_mode")
         return json.dumps(created, ensure_ascii=False, indent=2)
@@ -127233,10 +127552,18 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
+        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
         "update_graph_node": lambda **kwargs: _update_graph_node(
             kwargs["node_type"],
             kwargs["node_id"],
             kwargs["updates"],
+        ),
+        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
         ),
         "create_graph_node": lambda **kwargs: _create_graph_node(
             kwargs["node_type"],
@@ -145410,6 +145737,48 @@ _SENSITIVE_FRAME_TOKENS = [REDACTED]
 )
 
 
+_REUSABLE_FRAME_IMAGE_STATUSES = {
+    "image_composed",
+    "generated",
+    "complete",
+    "video_complete",
+}
+
+
+def _existing_frame_image_reuse_reason(
+    graph: Any,
+    frame_id: str,
+    out_rel: str,
+    out_path: Path,
+) -> str | None:
+    """Return the reason an existing frame image should be reused, or None.
+
+    A file on disk is not enough after direct graph edits. Edited frames clear
+    their composed_image_path/status, and deployed workers may still have a
+    stale convention-named PNG from an older run. Reuse only when graph state
+    says this exact output is current.
+    """
+    if not out_path.exists() or out_path.stat().st_size <= 1000:
+        return None
+
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return "missing frame node"
+
+    if bool(getattr(frame, "remake", False)):
+        return None
+
+    composed_image_path = str(getattr(frame, "composed_image_path", "") or "").strip()
+    if composed_image_path != out_rel:
+        return None
+
+    status = str(getattr(frame, "status", "") or "").strip().lower()
+    if status not in _REUSABLE_FRAME_IMAGE_STATUSES:
+        return None
+
+    return f"status={status}, graph path matches"
+
+
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
     parts = [
         str(prompt_data.get("prompt", "")),
@@ -145511,7 +145880,8 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         out_rel = frame_image_path(frame_id)
         out_path = PROJECT_DIR / out_rel
 
-        if out_path.exists() and out_path.stat().st_size > 1000:
+        reuse_reason = _existing_frame_image_reuse_reason(graph, frame_id, out_rel, out_path)
+        if reuse_reason:
             mark_frame_composed(
                 graph,
                 frame_id,
@@ -145522,12 +145892,19 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             )
             skipped += 1
             available_frame_refs[frame_id] = out_rel
-            log(f"  [{i}/{total}] {frame_id}: composed frame exists ({out_path.stat().st_size:,}B) — skipping")
+            log(
+                f"  [{i}/{total}] {frame_id}: composed frame exists "
+                f"({out_path.stat().st_size:,}B, {reuse_reason}) — skipping"
+            )
             graph_dirty = True
             if FRAME_CONTINUITY_LADDER and not dry_run:
                 save_graph_projection(graph, PROJECT_DIR, store=store)
                 graph_dirty = False
             continue
+        if out_path.exists() and out_path.stat().st_size > 1000:
+            log_warn(
+                f"  [{i}/{total}] {frame_id}: existing composed frame is stale for current graph state; regenerating"
+            )
 
         try:
             prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=PROJECT_DIR)
@@ -154414,6 +154791,60 @@ def _save_workspace_state_file(state: dict[str, Any]) -> None:
     save_workspace_state(PROJECT_DIR, state)
 
 
+_CHAT_COORDINATION_FILES = (
+    "graph/narrative_graph.json",
+    "project_manifest.json",
+    "logs/ui_workspace_state.json",
+)
+
+
+def _coordination_file_signature(project_dir: Path) -> dict[str, tuple[int, int] | None]:
+    signature: dict[str, tuple[int, int] | None] = {}
+    for rel_path in _CHAT_COORDINATION_FILES:
+        target = project_dir / rel_path
+        try:
+            stat = target.stat()
+        except OSError:
+            signature[rel_path] = None
+            continue
+        signature[rel_path] = (int(stat.st_mtime_ns), int(stat.st_size))
+    return signature
+
+
+async def _sync_changed_chat_coordination_files(
+    project_dir: Path,
+    before_signature: dict[str, tuple[int, int] | None],
+) -> None:
+    """Flush graph/manifest edits before the client rehydrates workspace."""
+    after_signature = _coordination_file_signature(project_dir)
+    changed = [
+        rel_path
+        for rel_path, signature in after_signature.items()
+        if signature is not None and signature != before_signature.get(rel_path)
+    ]
+    if not changed:
+        return
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+
+    if "graph/narrative_graph.json" in changed:
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason="morpheus_chat_edit")
+        except Exception as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "chat_graph_snapshot_sync_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+            )
+
+    for rel_path in changed:
+        await _sync_project_asset_if_needed(project_dir, rel_path)
+
+
 def _timeline_overrides() -> dict[str, Any]:
     return load_timeline_overrides(PROJECT_DIR)
 
@@ -158013,6 +158444,7 @@ def _run_morpheus_chat(
     focus_target: dict[str, Any] | None = None,
     focus_targets: list[dict[str, Any]] | None = None,
     mode: str = "suggest",
+    conversation_history: list[dict[str, Any]] | None = None,
 ) -> str:
     if not XAI_API_KEY:
         return (
@@ -158025,40 +158457,12 @@ def _run_morpheus_chat(
     # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
-    if mode_normalized == "apply":
-        # "Execute" in the studio UI maps to backend "apply" — and unlike
-        # the older three-mode design, it covers BOTH text edits AND
-        # media regeneration. The studio collapsed apply + regenerate
-        # into a single execute button, so the agent here needs the
-        # union of both skill sets available. Decide per-task which
-        # tools to use based on what the user asked for.
-        mode_hint = (
-            "Mode: execute. The user wants the work actually performed, end-to-end. "
-            "Available tool families: "
-            "(a) current-schema graph edits — update_graph_node for frame/entity/detail changes, "
-            "create_graph_node/delete_graph_node for explicit cast/location/prop adds or removals, then "
-            "refresh_manifest_projection when the UI should immediately reflect the graph. "
-            "(b) storyboard continuity — audit_storyboard_continuity before deciding whether to patch fields "
-            "or regenerate only selected panels. "
-            "(c) legacy text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
-            "the prior version), then reassemble_creative_output and mark_text_dirty when those legacy files exist. "
-            "(d) media regeneration — regenerate_frame_image / regenerate_cast_composite / "
-            "regenerate_location_reference / regenerate_prop_reference / regenerate_video_clip / "
-            "generate_image_with_nanobanana / edit_image_with_nanobanana / generate_video_with_grok / "
-            "extend_video_with_grok. "
-            "Pick the right tool family based on the user's ask. If they want a wardrobe change reflected in "
-            "rendered media, do BOTH: update the cast/state graph fields first, then regenerate the composite."
-        )
-    elif mode_normalized == "regenerate":
-        # Legacy mode kept for back-compat with any caller still on the
-        # three-mode payload. New UI ships only conversate + execute.
-        mode_hint = (
-            "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
-            "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
-            "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
-        )
-    else:
-        mode_hint = "Mode: conversate. Default to conversation and suggestions; do not modify the project unless the user explicitly switches to execute mode."
+    mode_hint = (
+        "Mode: single permission-gated Morpheus chat. Read and inspect freely. "
+        "If the user asks for a project change, ask for confirmation before any manifest, graph, text, "
+        "or media mutation. After confirmation, use creative_output/manifest.md as the canonical write "
+        "contact point for frame changes and use image/video tools only to launch targeted media edits."
+    )
     system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
@@ -158075,6 +158479,7 @@ def _run_morpheus_chat(
         mode=mode_normalized,
         cache_key=f"{PROJECT_DIR.name}-ui-chat-{mode_normalized}",
         max_tool_turns=16,
+        conversation_history=conversation_history or [],
     )
 
 
@@ -160556,7 +160961,7 @@ async def get_project_chat(project_id: str, conversation_id: str | None = None):
 
 @app.post("/api/projects/{project_id}/chat")
 async def send_project_chat(project_id: str, req: UIChatMessageRequest):
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
     conv_id = _resolve_conversation_id(req.conversationId)
     history = _load_conversation_history(conv_id)
     user_message = {
@@ -160582,7 +160987,17 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         bool(req.focusTarget or req.focusTargets),
         conv_id,
     )
-    response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
+    coordination_before = _coordination_file_signature(project_dir)
+    try:
+        response_text = _run_morpheus_chat(
+            req.content,
+            req.focusTarget,
+            req.focusTargets,
+            req.mode,
+            conversation_history=history,
+        )
+    finally:
+        await _sync_changed_chat_coordination_files(project_dir, coordination_before)
     LOGGER.info(
         "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
         project_id,
@@ -172008,7 +172423,7 @@ v2.98.2
 ## `supabase/.temp/gotrue-version`
 
 ```
-v2.188.1
+v2.189.0
 ```
 
 ## `supabase/.temp/linked-project.json`
@@ -172044,13 +172459,13 @@ v14.5
 ## `supabase/.temp/storage-migration`
 
 ```
-operation-ergonomics
+optimize-existing-functions-again
 ```
 
 ## `supabase/.temp/storage-version`
 
 ```
-v1.54.0
+v1.58.1
 ```
 
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
@@ -177183,6 +177598,237 @@ where not exists (
 );
 ```
 
+## `supabase/migrations/20260508090128_claim_rpc_worker_revision_filter.sql`
+
+```
+-- Migration: claim RPC worker revision filter (2026-05-08)
+--
+-- Fresh web enqueues stamp payload.dispatch_revision from the deployed web
+-- build. During a rolling deploy an older worker can still share the same
+-- worker_origin lane, claim that newer row, notice the revision mismatch in
+-- Python, release it, then immediately claim it again. Filter at the RPC
+-- boundary so stale workers never acquire rows meant for a newer build.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text, p_worker_revision text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text default null,
+  p_worker_revision text default null
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+  normalized_worker_revision text := left(coalesce(nullif(p_worker_revision, ''), 'dev'), 12);
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and coalesce(
+        nullif((payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      and (
+        p_worker_origin is null
+        or coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+        or (
+          normalized_worker_revision <> 'dev'
+          and left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+        )
+      )
+      and (
+        (
+          status = 'queued'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+        or (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '30 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+```
+
+## `supabase/migrations/20260508091000_claim_rpc_legacy_revision_guard.sql`
+
+```
+-- Migration: legacy claim RPC revision guard (2026-05-08)
+--
+-- The three-argument claim RPC filters rows by worker build revision. Older
+-- worker deployments still call the one/two-argument signatures, so provide
+-- compatibility overloads that can only claim legacy rows with no concrete
+-- dispatch revision. This stops stale workers from repeatedly claiming and
+-- releasing jobs queued by a newer web build.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text, p_worker_revision text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text,
+  p_worker_revision text
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+  normalized_worker_revision text := left(coalesce(nullif(p_worker_revision, ''), 'dev'), 12);
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and coalesce(
+        nullif((payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      and (
+        p_worker_origin is null
+        or coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+        or (
+          normalized_worker_revision <> 'dev'
+          and left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+        )
+      )
+      and (
+        (
+          status = 'queued'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+        or (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '30 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text
+)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, p_worker_origin, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+
+create or replace function public.claim_screenwire_pipeline_job(target_worker text)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, null, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -178099,6 +178745,23 @@ _ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
 
 def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _current_service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
+    return str(payload.get("dispatch_revision") or payload.get("dispatchRevision") or "").strip()[:12]
 
 
 def allow_local_asset_backfill_on_read() -> bool:
@@ -180182,6 +180845,7 @@ class SupabasePersistence:
         worker_name: str,
         *,
         worker_origin: str | None = None,
+        worker_revision: str | None = None,
     ) -> dict[str, Any] | None:
         # `worker_origin` maps to the `p_worker_origin` arg added in
         # migration 20260429030000_claim_rpc_worker_origin_filter.sql and
@@ -180195,6 +180859,8 @@ class SupabasePersistence:
         args: dict[str, Any] = {"target_worker": worker_name}
         if worker_origin is not None:
             args["p_worker_origin"] = worker_origin
+        if worker_revision is not None:
+            args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
         data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, args)
         if isinstance(data, list):
             return data[0] if data else None
@@ -180273,6 +180939,11 @@ class SupabasePersistence:
         if status == "queued":
             for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
                 payload_out.pop(key, None)
+            dispatch_revision = _pipeline_payload_revision(payload_out)
+            if dispatch_revision:
+                payload_out.setdefault("dispatch_revision", dispatch_revision)
+            else:
+                payload_out["dispatch_revision"] = _current_service_build_revision()
 
         row = {
             "project_id": project_id,
@@ -184698,6 +185369,38 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
     assert "f_001" in updated["prompt"]
 
 
+def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    out_rel = "frames/composed/f_001_gen.png"
+    out_path = tmp_path / out_rel
+    _write_frame(out_path)
+
+    graph.frames["f_001"].status = "pending"
+    graph.frames["f_001"].composed_image_path = None
+
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+
+    graph.frames["f_001"].status = "image_composed"
+    graph.frames["f_001"].composed_image_path = out_rel
+
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path)
+
+
+def test_existing_frame_image_reuse_rejects_remake_and_path_mismatch(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    out_rel = "frames/composed/f_001_gen.png"
+    out_path = tmp_path / out_rel
+    _write_frame(out_path)
+
+    graph.frames["f_001"].status = "image_composed"
+    graph.frames["f_001"].composed_image_path = "frames/composed/old_f_001.png"
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+
+    graph.frames["f_001"].composed_image_path = out_rel
+    graph.frames["f_001"].remake = True
+    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+
+
 def test_phase5_frame_checkpoint_requests_immediate_sync() -> None:
     state = JobProgressState(target_phase=5)
 
@@ -186245,10 +186948,11 @@ def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from graph.store import GraphStore
-from llm.morpheus_agent import extract_visual_references
+from llm.morpheus_agent import DEFAULT_MORPHEUS_AGENT_MODEL, MorpheusAgent, extract_visual_references
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -186272,11 +186976,31 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     names = {tool["name"] for tool in build_project_tools()}
 
     assert "audit_storyboard_continuity" in names
+    assert "update_manifest_frame_blocks" in names
     assert "update_graph_node" in names
+    assert "update_graph_nodes" in names
     assert "refresh_manifest_projection" in names
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+
+
+def test_read_only_tool_list_excludes_mutations() -> None:
+    names = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+
+    assert "get_graph_node" in names
+    assert "read_project_file" in names
+    assert "audit_storyboard_continuity" in names
+    assert "update_manifest_frame_blocks" not in names
+    assert "update_graph_node" not in names
+    assert "regenerate_frame_image" not in names
+
+
+def test_morpheus_agent_uses_same_grok43_model_for_both_modes() -> None:
+    assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-4.3"
+    if not (os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL") or os.getenv("MORPHEUSWIRE_AGENT_MODEL")):
+        assert MorpheusAgent.CONVERSATE_MODEL == "grok-4.3"
+    assert MorpheusAgent.EXECUTE_MODEL == MorpheusAgent.CONVERSATE_MODEL
 
 
 def test_visual_reference_extraction_keeps_readable_id() -> None:
@@ -186284,6 +187008,101 @@ def test_visual_reference_extraction_keeps_readable_id() -> None:
 
     assert text == "I would inspect f_007 first."
     assert refs == [{"type": "frame", "id": "f_007"}]
+
+
+def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+
+    response = agent.run(
+        "Change frame f_008 so Lin is downstairs on the street.",
+        system_prompt="",
+        conversation_history=[],
+    )
+
+    assert "confirm" in response.lower()
+    assert "Lin is downstairs" in response
+
+
+def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+    history = [
+        {"role": "user", "content": "Change frame f_008 so Lin is downstairs on the street."},
+        {"role": "agent", "content": "Confirm and I will apply: Change frame f_008 so Lin is downstairs on the street."},
+        {"role": "user", "content": "yes do it"},
+    ]
+
+    assert agent._approved_pending_task("yes do it", history) == "Change frame f_008 so Lin is downstairs on the street."
+
+
+def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    manifest_dir = tmp_path / "creative_output"
+    manifest_dir.mkdir(parents=True)
+    (manifest_dir / "manifest.md").write_text(
+        "\n".join(
+            [
+                "///Beats",
+                "/:id=beat_001",
+                "//:Frames",
+                "/:id=f_008",
+                "/:location=loc_sub_balcony",
+                "/:cast_visible::cast_mei::frame_left::foreground::left::left::base=Mei watches from upstairs",
+                "/:cast_visible::cast_lin::frame_right::midground::up::up::base=Lin looks up",
+                "/:shot_description=upstairs balcony composition",
+                "/:lighting=shadowed balcony",
+                "//:Frames",
+                "/:id=f_009",
+                "/:location=loc_sub_balcony",
+                "/:shot_description=old shot",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    result = json.loads(
+        executor(
+            "update_manifest_frame_blocks",
+            json.dumps(
+                {
+                    "patches": [
+                        {
+                            "frame_id": "f_008",
+                            "updates": {
+                                "location": "loc_lin_flower_shop",
+                                "cast_visible": [
+                                    "/:cast_visible::cast_lin::frame_center::foreground::forward::toward_camera::base=Lin stands downstairs on the street outside the flower shop"
+                                ],
+                                "shot_description": "street-level composition on Lin downstairs; Mei is not visible",
+                            },
+                        }
+                    ]
+                }
+            ),
+        )
+    )
+
+    assert result["ok"] is True
+    text = (manifest_dir / "manifest.md").read_text(encoding="utf-8")
+    assert "/:location=loc_lin_flower_shop" in text
+    assert "Mei watches from upstairs" not in text
+    assert "street-level composition on Lin downstairs" in text
+    assert (manifest_dir / ".morpheus_stash" / "creative_output__manifest.md.v0").exists()
 
 
 def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeypatch) -> None:
@@ -186314,7 +187133,47 @@ def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeyp
     assert frame["shotDescription"] == "Morpheus keeps Nova locked on the ledge."
 
     workspace_state = json.loads((tmp_path / "logs/ui_workspace_state.json").read_text(encoding="utf-8"))
-    assert workspace_state["pipelineInvalidations"]["phase_4"]["source"] == "morpheus_apply_mode"
+    assert workspace_state["pipelineInvalidations"]["phase_5"]["source"] == "morpheus_apply_mode"
+
+
+def test_update_graph_nodes_batches_range_edits(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+    )
+
+    result = json.loads(
+        executor(
+            "update_graph_nodes",
+            json.dumps(
+                {
+                    "patches": [
+                        {
+                            "node_type": "frame",
+                            "node_id": "f_001",
+                            "updates": {"location_id": "loc_rooftop", "shot_description": "Nova holds frame one."},
+                        },
+                        {
+                            "node_type": "frame",
+                            "node_id": "f_002",
+                            "updates": {"location_id": "loc_rooftop", "shot_description": "Nova holds frame two."},
+                        },
+                    ]
+                }
+            ),
+        )
+    )
+
+    assert result["ok"] is True
+    assert result["updated_count"] == 2
+    assert [item["node_id"] for item in result["results"]] == ["f_001", "f_002"]
+    manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
+    frames = {item["frameId"]: item for item in manifest["frames"]}
+    assert frames["f_001"]["shotDescription"] == "Nova holds frame one."
+    assert frames["f_002"]["shotDescription"] == "Nova holds frame two."
 
 
 def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, monkeypatch) -> None:
@@ -190191,6 +191050,45 @@ def test_terminal_job_update_writes_explicit_cancel_state():
     )
 
     assert captured[0]["cancel_requested"] is True
+
+
+def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+        )
+    )
+
+    assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
+
+
+def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+            payload={"dispatch_revision": "customrev0000"},
+        )
+    )
+
+    assert captured[0]["payload"]["dispatch_revision"] == "customrev0000"
 ```
 
 ## `tests/test_video_bundle_planner.py`
@@ -190516,6 +191414,7 @@ from __future__ import annotations
 import asyncio
 
 import workers.supabase_pipeline_worker as worker
+from supabase_persistence import SupabasePersistence, SupabaseSettings
 
 
 def _clear_claim_env(monkeypatch) -> None:
@@ -190565,6 +191464,40 @@ def test_worker_revision_mismatch_is_detected(monkeypatch) -> None:
     assert not worker._job_matches_worker_revision({"payload": {"dispatch_revision": "fed654cba321"}})
     assert worker._job_matches_worker_revision({"payload": {}})
     assert worker._job_matches_worker_revision({"payload": {"dispatch_revision": "dev"}})
+
+
+def test_claim_pipeline_job_passes_worker_revision() -> None:
+    class FakePersistence(SupabasePersistence):
+        def __init__(self) -> None:
+            super().__init__(
+                SupabaseSettings(
+                    url="https://example.supabase.co",
+                    service_role_key="service-role",
+                    asset_bucket="project-assets",
+                    export_bucket="project-exports",
+                    signed_url_ttl_seconds=3600,
+                ),
+            )
+            self.args = None
+
+        async def rpc(self, function_name, args):  # type: ignore[override]
+            self.args = args
+            return []
+
+    persistence = FakePersistence()
+    asyncio.run(
+        persistence.claim_pipeline_job(
+            "worker-1",
+            worker_origin="deploy-hermetic-v2",
+            worker_revision="abcdef1234567890",
+        )
+    )
+
+    assert persistence.args == {
+        "target_worker": "worker-1",
+        "p_worker_origin": "deploy-hermetic-v2",
+        "p_worker_revision": "abcdef123456",
+    }
 
 
 def test_repeated_failure_alert_threshold(monkeypatch) -> None:
@@ -202998,6 +203931,7 @@ async def main() -> None:
                 job = await persistence.claim_pipeline_job(
                     WORKER_NAME,
                     worker_origin=WORKER_ORIGIN,
+                    worker_revision=WORKER_BUILD_REVISION,
                 )
             except Exception:
                 slot_sem.release()
@@ -203321,7 +204255,7 @@ def patch_graph_node(
     ):
         mark_pipeline_invalidation(
             project_dir,
-            4,
+            5,
             "graph_downstream_updated",
             source=modified_by,
             subject_type=node_type,

@@ -2125,6 +2125,60 @@ def _save_workspace_state_file(state: dict[str, Any]) -> None:
     save_workspace_state(PROJECT_DIR, state)
 
 
+_CHAT_COORDINATION_FILES = (
+    "graph/narrative_graph.json",
+    "project_manifest.json",
+    "logs/ui_workspace_state.json",
+)
+
+
+def _coordination_file_signature(project_dir: Path) -> dict[str, tuple[int, int] | None]:
+    signature: dict[str, tuple[int, int] | None] = {}
+    for rel_path in _CHAT_COORDINATION_FILES:
+        target = project_dir / rel_path
+        try:
+            stat = target.stat()
+        except OSError:
+            signature[rel_path] = None
+            continue
+        signature[rel_path] = (int(stat.st_mtime_ns), int(stat.st_size))
+    return signature
+
+
+async def _sync_changed_chat_coordination_files(
+    project_dir: Path,
+    before_signature: dict[str, tuple[int, int] | None],
+) -> None:
+    """Flush graph/manifest edits before the client rehydrates workspace."""
+    after_signature = _coordination_file_signature(project_dir)
+    changed = [
+        rel_path
+        for rel_path, signature in after_signature.items()
+        if signature is not None and signature != before_signature.get(rel_path)
+    ]
+    if not changed:
+        return
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+
+    if "graph/narrative_graph.json" in changed:
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason="morpheus_chat_edit")
+        except Exception as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "chat_graph_snapshot_sync_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+            )
+
+    for rel_path in changed:
+        await _sync_project_asset_if_needed(project_dir, rel_path)
+
+
 def _timeline_overrides() -> dict[str, Any]:
     return load_timeline_overrides(PROJECT_DIR)
 
@@ -5724,6 +5778,7 @@ def _run_morpheus_chat(
     focus_target: dict[str, Any] | None = None,
     focus_targets: list[dict[str, Any]] | None = None,
     mode: str = "suggest",
+    conversation_history: list[dict[str, Any]] | None = None,
 ) -> str:
     if not XAI_API_KEY:
         return (
@@ -5736,40 +5791,12 @@ def _run_morpheus_chat(
     # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
-    if mode_normalized == "apply":
-        # "Execute" in the studio UI maps to backend "apply" — and unlike
-        # the older three-mode design, it covers BOTH text edits AND
-        # media regeneration. The studio collapsed apply + regenerate
-        # into a single execute button, so the agent here needs the
-        # union of both skill sets available. Decide per-task which
-        # tools to use based on what the user asked for.
-        mode_hint = (
-            "Mode: execute. The user wants the work actually performed, end-to-end. "
-            "Available tool families: "
-            "(a) current-schema graph edits — update_graph_node for frame/entity/detail changes, "
-            "create_graph_node/delete_graph_node for explicit cast/location/prop adds or removals, then "
-            "refresh_manifest_projection when the UI should immediately reflect the graph. "
-            "(b) storyboard continuity — audit_storyboard_continuity before deciding whether to patch fields "
-            "or regenerate only selected panels. "
-            "(c) legacy text edits — edit_skeleton_section / edit_scene_draft (skill wrappers — they auto-stash "
-            "the prior version), then reassemble_creative_output and mark_text_dirty when those legacy files exist. "
-            "(d) media regeneration — regenerate_frame_image / regenerate_cast_composite / "
-            "regenerate_location_reference / regenerate_prop_reference / regenerate_video_clip / "
-            "generate_image_with_nanobanana / edit_image_with_nanobanana / generate_video_with_grok / "
-            "extend_video_with_grok. "
-            "Pick the right tool family based on the user's ask. If they want a wardrobe change reflected in "
-            "rendered media, do BOTH: update the cast/state graph fields first, then regenerate the composite."
-        )
-    elif mode_normalized == "regenerate":
-        # Legacy mode kept for back-compat with any caller still on the
-        # three-mode payload. New UI ships only conversate + execute.
-        mode_hint = (
-            "Mode: regenerate. The user wants media regeneration for the focused frame(s). "
-            "Use regenerate_frame_image / regenerate_video_clip / generate_image_with_nanobanana / "
-            "edit_image_with_nanobanana / generate_video_with_grok / extend_video_with_grok as appropriate."
-        )
-    else:
-        mode_hint = "Mode: conversate. Default to conversation and suggestions; do not modify the project unless the user explicitly switches to execute mode."
+    mode_hint = (
+        "Mode: single permission-gated Morpheus chat. Read and inspect freely. "
+        "If the user asks for a project change, ask for confirmation before any manifest, graph, text, "
+        "or media mutation. After confirmation, use creative_output/manifest.md as the canonical write "
+        "contact point for frame changes and use image/video tools only to launch targeted media edits."
+    )
     system_prompt = mode_hint
     system_prompt += _focus_summary(focus_target, focus_targets)
     system_prompt += _stage_context_summary()
@@ -5786,6 +5813,7 @@ def _run_morpheus_chat(
         mode=mode_normalized,
         cache_key=f"{PROJECT_DIR.name}-ui-chat-{mode_normalized}",
         max_tool_turns=16,
+        conversation_history=conversation_history or [],
     )
 
 
@@ -8267,7 +8295,7 @@ async def get_project_chat(project_id: str, conversation_id: str | None = None):
 
 @app.post("/api/projects/{project_id}/chat")
 async def send_project_chat(project_id: str, req: UIChatMessageRequest):
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
     conv_id = _resolve_conversation_id(req.conversationId)
     history = _load_conversation_history(conv_id)
     user_message = {
@@ -8293,7 +8321,17 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         bool(req.focusTarget or req.focusTargets),
         conv_id,
     )
-    response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
+    coordination_before = _coordination_file_signature(project_dir)
+    try:
+        response_text = _run_morpheus_chat(
+            req.content,
+            req.focusTarget,
+            req.focusTargets,
+            req.mode,
+            conversation_history=history,
+        )
+    finally:
+        await _sync_changed_chat_coordination_files(project_dir, coordination_before)
     LOGGER.info(
         "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
         project_id,

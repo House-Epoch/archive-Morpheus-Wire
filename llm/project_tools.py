@@ -63,13 +63,43 @@ _WRITE_ONLY_PROJECT_PREFIXES = (
 
 
 
-def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any]]:
+_MUTATING_PROJECT_TOOLS = {
+    "update_graph_node",
+    "update_graph_nodes",
+    "update_manifest_frame_blocks",
+    "create_graph_node",
+    "delete_graph_node",
+    "refresh_manifest_projection",
+    "sync_context_review_from_graph",
+    "edit_skeleton_section",
+    "edit_scene_draft",
+    "reassemble_creative_output",
+    "mark_text_dirty",
+    "restore_previous_version",
+    "generate_image_with_nanobanana",
+    "edit_image_with_nanobanana",
+    "generate_video_with_grok",
+    "extend_video_with_grok",
+    "regenerate_frame_image",
+    "regenerate_video_clip",
+    "regenerate_cast_composite",
+    "regenerate_location_reference",
+    "regenerate_prop_reference",
+    "write_project_file",
+    "append_project_file",
+}
+
+
+def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs for project-scoped agent execution.
 
     `allow_raw_writes` (default False): chat-mode operator agent doesn't
     get raw write_project_file / append_project_file tools — it must
     use the structured edit_skeleton_section / edit_scene_draft skill
     wrappers so every change is auto-stashed for restore.
+
+    `allow_mutations` gates every write/regeneration tool. The Morpheus chat
+    agent runs read-only until the user confirms a proposed change.
 
     Pipeline agents (creative_coordinator at Phase 1, prose workers at
     Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
@@ -158,6 +188,43 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
         },
         {
             "type": "function",
+            "name": "update_manifest_frame_blocks",
+            "description": (
+                "Patch one or more //:Frames blocks in creative_output/manifest.md, the canonical source "
+                "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
+                "changes after user confirmation. Each patch targets a /:id frame id and updates or "
+                "removes manifest fields such as location, cast_visible, dialogue, "
+                "background_visual_description, shot_description, lighting, and emotion."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "frame_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": (
+                                        "Map manifest field name to replacement value. Scalars become /:field=value. "
+                                        "Arrays replace repeated fields and may contain full /:field::tags=value lines. "
+                                        "Null removes the field."
+                                    ),
+                                },
+                            },
+                            "required": ["frame_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {"type": "boolean"},
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
             "name": "update_graph_node",
             "description": (
                 "Patch one canonical graph node with nested field updates. This is the current-schema "
@@ -178,6 +245,41 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                     },
                 },
                 "required": ["node_type", "node_id", "updates"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_nodes",
+            "description": (
+                "Patch multiple canonical graph nodes as one verified operation. Use this for frame ranges "
+                "or multi-item visual edits, e.g. frames #8-#10. Resolve every target id first, include one "
+                "patch per target, and this tool refreshes project_manifest.json once after all patches."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_type": {"type": "string"},
+                                "node_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": "Nested JSON object to merge into this node.",
+                                },
+                            },
+                            "required": ["node_type", "node_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {
+                        "type": "boolean",
+                        "description": "When true, read back each patched node and return the changed fields.",
+                    },
+                },
+                "required": ["patches"],
             },
         },
         {
@@ -633,6 +735,8 @@ def build_project_tools(*, allow_raw_writes: bool = False) -> list[dict[str, Any
                 },
             },
         ])
+    if not allow_mutations:
+        tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
 
 
@@ -1222,6 +1326,161 @@ def make_project_tool_executor(
             "stash_path": v0.relative_to(project_root).as_posix(),
             "bytes": v0.stat().st_size,
         }
+
+    def _manifest_line_field_key(line: str) -> str:
+        match = re.match(r"^\s*/:\s*([A-Za-z0-9_]+)", line or "")
+        return match.group(1).strip().lower() if match else ""
+
+    def _manifest_frame_block_spans(lines: list[str]) -> list[tuple[int, int]]:
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"^\s*//:\s*Frames?\b", line, flags=re.IGNORECASE)
+        ]
+        spans: list[tuple[int, int]] = []
+        for offset, start in enumerate(starts):
+            next_start = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+            end = next_start
+            for index in range(start + 1, next_start):
+                if re.match(r"^\s*///", lines[index]):
+                    end = index
+                    break
+            spans.append((start, end))
+        return spans
+
+    def _manifest_frame_id_for_block(block: list[str]) -> str:
+        for line in block:
+            if _manifest_line_field_key(line) != "id":
+                continue
+            _prefix, _sep, value = line.partition("=")
+            return value.strip()
+        return ""
+
+    def _manifest_update_lines(field: str, value: Any) -> list[str]:
+        normalized_field = str(field or "").strip().lower()
+        if not normalized_field:
+            raise ValueError("manifest update field names cannot be empty")
+        if value is None:
+            return []
+        if isinstance(value, list):
+            lines: list[str] = []
+            for item in value:
+                text = str(item or "").strip()
+                if not text:
+                    continue
+                if text.startswith("/:"):
+                    if _manifest_line_field_key(text) != normalized_field:
+                        raise ValueError(
+                            f"manifest line for {normalized_field!r} has mismatched field: {text}"
+                        )
+                    lines.append(text)
+                else:
+                    lines.append(f"/:{normalized_field}={text}")
+            return lines
+        text_value = str(value).strip()
+        if not text_value:
+            return []
+        if text_value.startswith("/:"):
+            if _manifest_line_field_key(text_value) != normalized_field:
+                raise ValueError(f"manifest line for {normalized_field!r} has mismatched field: {text_value}")
+            return [text_value]
+        return [f"/:{normalized_field}={text_value}"]
+
+    def _patch_manifest_block(block: list[str], updates: dict[str, Any]) -> tuple[list[str], list[str]]:
+        normalized_updates = {str(key).strip().lower(): value for key, value in updates.items() if str(key).strip()}
+        remove_fields = set(normalized_updates)
+        kept = [
+            line
+            for line in block
+            if _manifest_line_field_key(line) not in remove_fields
+        ]
+
+        insertion_index = 1
+        for index, line in enumerate(kept):
+            if _manifest_line_field_key(line) == "id":
+                insertion_index = index + 1
+                break
+
+        replacement_lines: list[str] = []
+        for field, value in normalized_updates.items():
+            replacement_lines.extend(_manifest_update_lines(field, value))
+
+        return kept[:insertion_index] + replacement_lines + kept[insertion_index:], sorted(normalized_updates)
+
+    def _update_manifest_frame_blocks(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+        rel_path = "creative_output/manifest.md"
+        manifest_path = project_root / rel_path
+        if not manifest_path.exists():
+            raise FileNotFoundError(rel_path)
+
+        lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        spans = _manifest_frame_block_spans(lines)
+        if not spans:
+            raise ValueError("creative_output/manifest.md contains no //:Frames blocks")
+
+        frame_spans: dict[str, tuple[int, int]] = {}
+        for start, end in spans:
+            frame_id = _manifest_frame_id_for_block(lines[start:end])
+            if frame_id:
+                frame_spans[frame_id] = (start, end)
+
+        normalized_patches: list[tuple[str, dict[str, Any]]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            frame_id = str(patch.get("frame_id") or "").strip()
+            updates = patch.get("updates")
+            if not frame_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires frame_id and object updates")
+            if frame_id not in frame_spans:
+                raise ValueError(f"frame_id {frame_id!r} not found in creative_output/manifest.md")
+            normalized_patches.append((frame_id, updates))
+
+        _stash_before_edit(rel_path)
+        results: list[dict[str, Any]] = []
+        for frame_id, updates in sorted(normalized_patches, key=lambda item: frame_spans[item[0]][0], reverse=True):
+            start, end = frame_spans[frame_id]
+            new_block, updated_fields = _patch_manifest_block(lines[start:end], updates)
+            lines[start:end] = new_block
+            results.append(
+                {
+                    "frame_id": frame_id,
+                    "updated_fields": updated_fields,
+                }
+            )
+
+        manifest_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, rel_path, source="morpheus_manifest_edit")
+
+        verified: dict[str, dict[str, list[str]]] = {}
+        if verify:
+            updated_lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            patched_ids = {item[0] for item in normalized_patches}
+            for start, end in _manifest_frame_block_spans(updated_lines):
+                frame_id = _manifest_frame_id_for_block(updated_lines[start:end])
+                if frame_id not in patched_ids:
+                    continue
+                field_map: dict[str, list[str]] = {}
+                for line in updated_lines[start:end]:
+                    key = _manifest_line_field_key(line)
+                    if key:
+                        field_map.setdefault(key, []).append(line)
+                verified[frame_id] = field_map
+
+        return json.dumps(
+            {
+                "ok": True,
+                "path": rel_path,
+                "updated_count": len(results),
+                "results": list(reversed(results)),
+                "verified": verified,
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from creative_output/manifest.md",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
 
     def _restore_previous_version(rel_path: str, version: int = 0) -> str:
         if version not in range(_STASH_MAX_VERSIONS):
@@ -1862,6 +2121,51 @@ def make_project_tool_executor(
         patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
         return json.dumps(patched, ensure_ascii=False, indent=2)
 
+    def _update_graph_nodes(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+
+        results: list[dict[str, Any]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            node_type = str(patch.get("node_type") or "").strip()
+            node_id = str(patch.get("node_id") or "").strip()
+            updates = patch.get("updates")
+            if not node_type or not node_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
+            patched = patch_graph_node(
+                project_root,
+                node_type,
+                node_id,
+                updates,
+                modified_by="morpheus_apply_mode",
+            )
+            result: dict[str, Any] = {
+                "node_type": node_type,
+                "node_id": node_id,
+                "updated_keys": sorted(updates.keys()),
+            }
+            if verify:
+                result["verified"] = {
+                    key: patched.get(key)
+                    for key in updates.keys()
+                    if isinstance(patched, dict)
+                }
+            results.append(result)
+
+        projection = json.loads(_refresh_manifest_projection())
+        return json.dumps(
+            {
+                "ok": True,
+                "updated_count": len(results),
+                "results": results,
+                "projection": projection,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _create_graph_node(node_type: str, data: dict[str, Any]) -> str:
         created = create_graph_node(project_root, node_type, data, modified_by="morpheus_apply_mode")
         return json.dumps(created, ensure_ascii=False, indent=2)
@@ -1885,10 +2189,18 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
+        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
         "update_graph_node": lambda **kwargs: _update_graph_node(
             kwargs["node_type"],
             kwargs["node_id"],
             kwargs["updates"],
+        ),
+        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
         ),
         "create_graph_node": lambda **kwargs: _create_graph_node(
             kwargs["node_type"],

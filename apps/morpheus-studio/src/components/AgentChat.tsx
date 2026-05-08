@@ -104,13 +104,10 @@ export function AgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
-  // Two-mode UX (was three: suggest / apply / regenerate). Conversate
-  // is a non-destructive chat; Execute makes the agent actually run the
-  // changes (write graph fields, requeue regen jobs). The wire-level
-  // mode value still maps to the existing backend handlers ('suggest'
-  // = conversate, 'apply' = execute) so no server change is required.
-  const [chatMode, setChatMode] = useState<'conversate' | 'execute'>('conversate');
-  const wireMode: 'suggest' | 'apply' = chatMode === 'execute' ? 'apply' : 'suggest';
+  // Single permission-gated Morpheus mode. The backend asks for confirmation
+  // before any write/regeneration, so the composer no longer needs a
+  // conversate/execute switch.
+  const wireMode: 'suggest' = 'suggest';
   const [conversationsOpen, setConversationsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -736,7 +733,7 @@ export function AgentChat() {
                 <i />
                 <i />
               </span>
-              <span>{chatMode === 'execute' ? 'Applying changes' : 'Thinking'}</span>
+              <span>Thinking</span>
             </div>
           </div>
         )}
@@ -779,24 +776,6 @@ export function AgentChat() {
             rows={1}
             disabled={isSending || Boolean(checkpointAction)}
           />
-          {!activeCheckpoint && (
-            <div className="agent-mode-toggle agent-mode-toggle-inline" data-tour="agent-mode" aria-label="Chat mode">
-              {(['conversate', 'execute'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setChatMode(mode)}
-                  className={`agent-mode-pill agent-mode-pill-${mode} ${chatMode === mode ? 'active' : ''}`}
-                  aria-pressed={chatMode === mode}
-                  title={mode === 'conversate'
-                    ? 'Talk through ideas — Morpheus replies but does not modify the project'
-                    : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          )}
           {activeCheckpoint ? (
             <button
               type="button"

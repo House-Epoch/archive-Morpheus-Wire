@@ -85,6 +85,23 @@ def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _current_service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
+    return str(payload.get("dispatch_revision") or payload.get("dispatchRevision") or "").strip()[:12]
+
+
 def allow_local_asset_backfill_on_read() -> bool:
     """Opt-in compatibility switch for legacy local-only assets.
 
@@ -2166,6 +2183,7 @@ class SupabasePersistence:
         worker_name: str,
         *,
         worker_origin: str | None = None,
+        worker_revision: str | None = None,
     ) -> dict[str, Any] | None:
         # `worker_origin` maps to the `p_worker_origin` arg added in
         # migration 20260429030000_claim_rpc_worker_origin_filter.sql and
@@ -2179,6 +2197,8 @@ class SupabasePersistence:
         args: dict[str, Any] = {"target_worker": worker_name}
         if worker_origin is not None:
             args["p_worker_origin"] = worker_origin
+        if worker_revision is not None:
+            args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
         data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, args)
         if isinstance(data, list):
             return data[0] if data else None
@@ -2257,6 +2277,11 @@ class SupabasePersistence:
         if status == "queued":
             for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
                 payload_out.pop(key, None)
+            dispatch_revision = _pipeline_payload_revision(payload_out)
+            if dispatch_revision:
+                payload_out.setdefault("dispatch_revision", dispatch_revision)
+            else:
+                payload_out["dispatch_revision"] = _current_service_build_revision()
 
         row = {
             "project_id": project_id,

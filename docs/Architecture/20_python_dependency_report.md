@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-08T08:38:40.979308+00:00`
+- Generated at: `2026-05-08T09:30:42.680455+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `133`
-- Internal dependency edges: `332`
+- Internal dependency edges: `333`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -16,46 +16,46 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `41` internal imports
 - `server` -> `20` internal imports
 - `web_gateway` -> `13` internal imports
-- `handlers` -> `8` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
 - `llm.project_tools` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `handlers.base` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `handlers` -> `8` internal imports
+- `graph.frame_enricher` -> `7` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
 - `graph.cc_parser` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
-- `handlers.xai_image` -> `5` internal imports
-- `graph.runtime_state` -> `5` internal imports
-- `graph.video_bundle_planner` -> `5` internal imports
+- `tests.test_video_bundle_planner` -> `5` internal imports
+- `handlers.frame` -> `5` internal imports
 - `tests.test_rep_video_prompt` -> `5` internal imports
+- `handlers.xai_image` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `22` internal dependents
 - `media_paths` <- `19` internal dependents
-- `graph.store` <- `17` internal dependents
 - `graph.api` <- `17` internal dependents
-- `supabase_persistence` <- `16` internal dependents
-- `run_pipeline` <- `13` internal dependents
+- `supabase_persistence` <- `17` internal dependents
+- `graph.store` <- `17` internal dependents
 - `llm.xai_client` <- `13` internal dependents
+- `run_pipeline` <- `13` internal dependents
 - `workspace_api` <- `11` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `graph.prompt_assembler` <- `10` internal dependents
-- `handlers.models` <- `8` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
+- `handlers.models` <- `8` internal dependents
 - `telemetry` <- `7` internal dependents
 - `graph.cc_parser` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
 - `graph.runtime_state` <- `6` internal dependents
-- `graph.materializer` <- `6` internal dependents
-- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
-- `server` <- `6` internal dependents
 - `graph.reference_collector` <- `6` internal dependents
+- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
+- `graph.materializer` <- `6` internal dependents
+- `server` <- `6` internal dependents
 
 ## Standard Library Modules
 
@@ -63,7 +63,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pathlib` referenced `88` time(s)
 - `typing` referenced `74` time(s)
 - `json` referenced `63` time(s)
-- `os` referenced `56` time(s)
+- `os` referenced `58` time(s)
 - `logging` referenced `51` time(s)
 - `asyncio` referenced `49` time(s)
 - `re` referenced `46` time(s)
@@ -555,6 +555,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_video_bundle_planner` -> `media_paths`
 - `tests.test_video_bundle_planner` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_video_bundle_planner` -> `video_prompt_projection`
+- `tests.test_worker_claim_hardening` -> `supabase_persistence`
 - `tests.test_worker_claim_hardening` -> `workers.supabase_pipeline_worker`
 - `tests.test_worker_pipeline_command` -> `workers.supabase_pipeline_worker`
 - `tests.test_workspace_timeline_video_pushes` -> `workspace_api`

@@ -244,7 +244,7 @@ def patch_graph_node(
     ):
         mark_pipeline_invalidation(
             project_dir,
-            4,
+            5,
             "graph_downstream_updated",
             source=modified_by,
             subject_type=node_type,

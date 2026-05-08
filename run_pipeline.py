@@ -13027,6 +13027,48 @@ _SENSITIVE_FRAME_TOKENS = (
 )
 
 
+_REUSABLE_FRAME_IMAGE_STATUSES = {
+    "image_composed",
+    "generated",
+    "complete",
+    "video_complete",
+}
+
+
+def _existing_frame_image_reuse_reason(
+    graph: Any,
+    frame_id: str,
+    out_rel: str,
+    out_path: Path,
+) -> str | None:
+    """Return the reason an existing frame image should be reused, or None.
+
+    A file on disk is not enough after direct graph edits. Edited frames clear
+    their composed_image_path/status, and deployed workers may still have a
+    stale convention-named PNG from an older run. Reuse only when graph state
+    says this exact output is current.
+    """
+    if not out_path.exists() or out_path.stat().st_size <= 1000:
+        return None
+
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return "missing frame node"
+
+    if bool(getattr(frame, "remake", False)):
+        return None
+
+    composed_image_path = str(getattr(frame, "composed_image_path", "") or "").strip()
+    if composed_image_path != out_rel:
+        return None
+
+    status = str(getattr(frame, "status", "") or "").strip().lower()
+    if status not in _REUSABLE_FRAME_IMAGE_STATUSES:
+        return None
+
+    return f"status={status}, graph path matches"
+
+
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
     parts = [
         str(prompt_data.get("prompt", "")),
@@ -13128,7 +13170,8 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         out_rel = frame_image_path(frame_id)
         out_path = PROJECT_DIR / out_rel
 
-        if out_path.exists() and out_path.stat().st_size > 1000:
+        reuse_reason = _existing_frame_image_reuse_reason(graph, frame_id, out_rel, out_path)
+        if reuse_reason:
             mark_frame_composed(
                 graph,
                 frame_id,
@@ -13139,12 +13182,19 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             )
             skipped += 1
             available_frame_refs[frame_id] = out_rel
-            log(f"  [{i}/{total}] {frame_id}: composed frame exists ({out_path.stat().st_size:,}B) — skipping")
+            log(
+                f"  [{i}/{total}] {frame_id}: composed frame exists "
+                f"({out_path.stat().st_size:,}B, {reuse_reason}) — skipping"
+            )
             graph_dirty = True
             if FRAME_CONTINUITY_LADDER and not dry_run:
                 save_graph_projection(graph, PROJECT_DIR, store=store)
                 graph_dirty = False
             continue
+        if out_path.exists() and out_path.stat().st_size > 1000:
+            log_warn(
+                f"  [{i}/{total}] {frame_id}: existing composed frame is stale for current graph state; regenerating"
+            )
 
         try:
             prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=PROJECT_DIR)

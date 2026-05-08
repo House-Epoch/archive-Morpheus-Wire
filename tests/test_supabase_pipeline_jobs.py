@@ -65,3 +65,41 @@ def test_terminal_job_update_writes_explicit_cancel_state():
 
     assert captured[0]["cancel_requested"] is True
 
+
+def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+        )
+    )
+
+    assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
+
+
+def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+            payload={"dispatch_revision": "customrev0000"},
+        )
+    )
+
+    assert captured[0]["payload"]["dispatch_revision"] == "customrev0000"

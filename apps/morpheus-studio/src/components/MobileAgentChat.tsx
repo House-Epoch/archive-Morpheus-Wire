@@ -36,7 +36,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
+  const wireMode: 'suggest' = 'suggest';
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const currentProjectId = currentProject?.id ?? null;
@@ -137,7 +137,7 @@ export function MobileAgentChat() {
     addMessage({
       role: 'user',
       content,
-      mode: chatMode,
+      mode: wireMode,
       focusTarget,
       focusTargets,
     });
@@ -154,7 +154,7 @@ export function MobileAgentChat() {
 
     const requestProjectId = currentProject.id;
     try {
-      await API.chat.sendMessage(requestProjectId, { content, mode: chatMode, focusTarget, focusTargets });
+      await API.chat.sendMessage(requestProjectId, { content, mode: wireMode, focusTarget, focusTargets });
       if (!isProjectStillOpen(requestProjectId)) return;
       const [history, snapshot] = await Promise.all([
         API.chat.getHistory(requestProjectId),
@@ -426,27 +426,6 @@ export function MobileAgentChat() {
         borderTop: '1px solid var(--border-subtle)',
         background: 'var(--bg-secondary)',
       }}>
-        {!activeCheckpoint && (
-          <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', justifyContent: 'center' }}>
-            {(['suggest', 'apply', 'regenerate'] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setChatMode(mode)}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  border: `1px solid ${chatMode === mode ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                  background: chatMode === mode ? 'var(--accent-dim)' : 'transparent',
-                  color: chatMode === mode ? 'var(--accent)' : 'var(--text-secondary)',
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        )}
         <div style={{
           display: 'flex',
           alignItems: 'flex-end',
