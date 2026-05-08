@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T07:04:22.780736+00:00`
+- Generated at: `2026-05-08T08:05:41.024798+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `530`
-- Text files embedded: `496`
+- Included files: `533`
+- Text files embedded: `499`
 - Binary files summarized: `34`
-- Total bytes scanned: `11452959`
+- Total bytes scanned: `11483450`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -31479,10 +31479,10 @@ button.outline-section-item {
 .agent-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 18px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .agent-empty-state {
@@ -31500,7 +31500,7 @@ button.outline-section-item {
 .agent-empty-state.agent-empty-state-inline {
   margin: 0 0 12px;
   padding: 18px 20px;
-  border-radius: 18px;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.025);
 }
 
@@ -31523,9 +31523,10 @@ button.outline-section-item {
 }
 
 .chat-thread {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .chat-thread-user {
@@ -31685,36 +31686,94 @@ button.outline-section-item {
   font-size: 11px;
 }
 
-.chat-focus-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: rgba(101, 211, 255, 0.12);
-  color: var(--accent-strong);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
 .chat-bubble {
-  max-width: min(88%, 420px);
-  padding: 14px 16px;
-  border-radius: 20px;
+  max-width: min(86%, 460px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 18px;
   font-size: 13px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .chat-bubble-user {
-  border: 1px solid rgba(101, 211, 255, 0.22);
-  background: linear-gradient(180deg, rgba(101, 211, 255, 0.16), rgba(101, 211, 255, 0.08));
+  border: 1px solid rgba(108, 172, 255, 0.5);
+  border-bottom-right-radius: 6px;
+  background: linear-gradient(180deg, #2f8dff 0%, #0a6fe8 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(10, 111, 232, 0.22);
 }
 
 .chat-bubble-agent {
   border: 1px solid var(--border-subtle);
+  border-bottom-left-radius: 6px;
   background: rgba(255, 255, 255, 0.04);
+}
+
+.chat-bubble-text {
+  min-width: 0;
+}
+
+.chat-bubble-focus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.82);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-bubble-thinking {
+  width: fit-content;
+  min-width: 132px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+}
+
+.chat-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-typing-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent-strong);
+  opacity: 0.4;
+  animation: chat-typing-dot 1s ease-in-out infinite;
+}
+
+.chat-typing-dots i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.chat-typing-dots i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+@keyframes chat-typing-dot {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 0.95;
+  }
 }
 
 .chat-visual-attachments {
@@ -31816,7 +31875,22 @@ button.outline-section-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: 11px;
+}
+
+.agent-focus-copy span {
+  min-width: 0;
+}
+
+.agent-focus-list {
+  display: block;
+  max-width: 32ch;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-focus-clear {
@@ -31843,29 +31917,52 @@ button.outline-section-item {
   margin-bottom: 12px;
 }
 
+.agent-mode-toggle-inline {
+  height: 50px;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-bottom: 0;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: rgba(6, 11, 18, 0.7);
+}
+
 .agent-mode-pill {
   min-height: 34px;
-  padding: 0 12px;
-  border-radius: 999px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0;
   cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
 .agent-mode-pill.active {
-  color: var(--accent-strong);
-  border-color: var(--accent-border);
-  background: var(--accent-dim);
+  color: #061019;
+  border-color: transparent;
+  font-weight: 700;
+  transform: translateY(-1px);
+}
+
+.agent-mode-pill-conversate.active {
+  background: linear-gradient(180deg, #7df0a8 0%, #17c978 100%);
+}
+
+.agent-mode-pill-execute.active {
+  background: linear-gradient(180deg, #ffd86b 0%, #f3aa19 100%);
 }
 
 .agent-input-wrapper {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
   align-items: end;
 }
 
@@ -31903,6 +32000,12 @@ button.outline-section-item {
 
 .agent-send-btn:hover:not(:disabled) {
   transform: translateY(-1px);
+}
+
+.agent-send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 .agent-helper-copy {
@@ -37537,6 +37640,27 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   accept: 'Accept',
 };
 
+function isProjectStillOpen(projectId: string): boolean {
+  return useMorpheusStore.getState().currentProject?.id === projectId;
+}
+
+function isConversationStillOpen(projectId: string, conversationId: string | null): boolean {
+  const state = useMorpheusStore.getState();
+  if (state.currentProject?.id !== projectId) return false;
+  if (!conversationId) return true;
+  return state.currentConversationId === conversationId;
+}
+
+function focusSummaryForMessage(message: AgentMessage): string {
+  if (message.focusTargets?.length) {
+    return `Focus: ${message.focusTargets.map((item) => item.name).join(', ')}`;
+  }
+  if (message.focusTarget?.name) {
+    return `Focus: ${message.focusTarget.name}`;
+  }
+  return '';
+}
+
 export function AgentChat() {
   const {
     messages,
@@ -37547,6 +37671,7 @@ export function AgentChat() {
     focusedItem,
     setFocusedItem,
     selectedItems,
+    clearSelection,
     conversations,
     setConversations,
     upsertConversation,
@@ -37613,20 +37738,21 @@ export function AgentChat() {
     let cancelled = false;
     (async () => {
       try {
-        const list = await API.chat.listConversations(projectId);
-        if (cancelled) return;
+        const requestProjectId = projectId;
+        const list = await API.chat.listConversations(requestProjectId);
+        if (cancelled || !isProjectStillOpen(requestProjectId)) return;
         setConversations(list);
-        const persisted = readPersistedActiveConv(projectId);
+        const persisted = readPersistedActiveConv(requestProjectId);
         const pick =
           (persisted && list.find((c) => c.id === persisted)?.id) ||
           list[0]?.id ||
           null;
         setCurrentConversationId(pick);
         if (pick) {
-          const { messages: msgs } = await API.chat.getHistory(projectId, pick);
-          if (!cancelled) setMessages(msgs);
+          const { messages: msgs } = await API.chat.getHistory(requestProjectId, pick);
+          if (!cancelled && isConversationStillOpen(requestProjectId, pick)) setMessages(msgs);
         } else {
-          setMessages([]);
+          if (!cancelled && isProjectStillOpen(requestProjectId)) setMessages([]);
         }
       } catch (error) {
         console.error('[AgentChat] failed to hydrate conversations:', error);
@@ -37666,9 +37792,12 @@ export function AgentChat() {
       setCurrentConversationId(conversationId);
       setConversationsOpen(false);
       try {
-        const { messages: msgs } = await API.chat.getHistory(projectId, conversationId);
+        const requestProjectId = projectId;
+        const { messages: msgs } = await API.chat.getHistory(requestProjectId, conversationId);
+        if (!isConversationStillOpen(requestProjectId, conversationId)) return;
         setMessages(msgs);
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] failed to switch conversation:', error);
         toast.error('Could not load that conversation.');
       }
@@ -37679,7 +37808,9 @@ export function AgentChat() {
   const handleNewConversation = useCallback(async () => {
     if (!projectId) return;
     try {
-      const created = await API.chat.createConversation(projectId);
+      const requestProjectId = projectId;
+      const created = await API.chat.createConversation(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       upsertConversation(created);
       setCurrentConversationId(created.id);
       setMessages([]);
@@ -37687,6 +37818,7 @@ export function AgentChat() {
       setInputValue('');
       setFocusedItem(null);
     } catch (error) {
+      if (!isProjectStillOpen(projectId)) return;
       console.error('[AgentChat] failed to create conversation:', error);
       toast.error('Could not start a new conversation.');
     }
@@ -37701,10 +37833,13 @@ export function AgentChat() {
         return;
       }
       try {
-        const updated = await API.chat.renameConversation(projectId, conversationId, title);
+        const requestProjectId = projectId;
+        const updated = await API.chat.renameConversation(requestProjectId, conversationId, title);
+        if (!isProjectStillOpen(requestProjectId)) return;
         upsertConversation(updated);
         setRenamingId(null);
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] rename failed:', error);
         toast.error('Could not rename that conversation.');
       }
@@ -37729,22 +37864,27 @@ export function AgentChat() {
         if (!proceed) return;
       }
       try {
-        await API.chat.deleteConversation(projectId, conversationId);
+        const requestProjectId = projectId;
+        await API.chat.deleteConversation(requestProjectId, conversationId);
+        if (!isProjectStillOpen(requestProjectId)) return;
         removeConversation(conversationId);
         if (currentConversationId === conversationId) {
           // Refresh list and pick the new top.
-          const list = await API.chat.listConversations(projectId);
+          const list = await API.chat.listConversations(requestProjectId);
+          if (!isProjectStillOpen(requestProjectId)) return;
           setConversations(list);
           const next = list[0]?.id || null;
           setCurrentConversationId(next);
           if (next) {
-            const { messages: msgs } = await API.chat.getHistory(projectId, next);
+            const { messages: msgs } = await API.chat.getHistory(requestProjectId, next);
+            if (!isConversationStillOpen(requestProjectId, next)) return;
             setMessages(msgs);
           } else {
             setMessages([]);
           }
         }
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] delete failed:', error);
         toast.error('Could not delete that conversation.');
       }
@@ -37764,6 +37904,7 @@ export function AgentChat() {
       return;
     }
     if (!inputValue.trim()) return;
+    const sentAt = Date.now();
 
     // Checkpoint flow. If we're at a review gate, the chat surface routes
     // through the checkpoint API instead of the morpheus chat. We only
@@ -37809,41 +37950,77 @@ export function AgentChat() {
       content,
       mode: wireMode,
       focusTarget,
+      focusTargets,
     });
 
     setInputValue('');
     setFocusedItem(null);
+    clearSelection();
 
     setIsSending(true);
+    const requestProjectId = currentProject.id;
+    const requestConversationId = currentConversationId;
     console.info('[AgentChat] POST /chat', {
-      projectId: currentProject.id,
+      projectId: requestProjectId,
       mode: wireMode,
       contentLen: content.length,
-      conversationId: currentConversationId,
+      conversationId: requestConversationId,
     });
     try {
-      const { conversationId: serverConvId } = await API.chat.sendMessage(currentProject.id, {
+      const { conversationId: serverConvId } = await API.chat.sendMessage(requestProjectId, {
         content,
         mode: wireMode,
         focusTarget,
         focusTargets,
-        conversationId: currentConversationId || undefined,
+        conversationId: requestConversationId || undefined,
       });
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (requestConversationId && !isConversationStillOpen(requestProjectId, requestConversationId)) return;
       // Server may have seeded a conversation if we sent without one
       // (first message in a freshly-opened project) — sync up.
-      const activeConvId = serverConvId || currentConversationId;
-      if (serverConvId && serverConvId !== currentConversationId) {
+      const activeConvId = serverConvId || requestConversationId;
+      if (serverConvId && serverConvId !== requestConversationId) {
         setCurrentConversationId(serverConvId);
       }
       const [history, snapshot, convList] = await Promise.all([
-        API.chat.getHistory(currentProject.id, activeConvId || undefined),
-        API.workspace.get(currentProject.id),
-        API.chat.listConversations(currentProject.id),
+        API.chat.getHistory(requestProjectId, activeConvId || undefined),
+        API.workspace.get(requestProjectId),
+        API.chat.listConversations(requestProjectId),
       ]);
-      setMessages(history.messages);
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (activeConvId && !isConversationStillOpen(requestProjectId, activeConvId)) return;
       hydrateWorkspace(snapshot);
+      const hasUserEcho = history.messages.some(
+        (message) => message.role === 'user' && message.content.trim() === content,
+      );
+      if (hasUserEcho) {
+        setMessages(history.messages);
+      } else {
+        const optimisticUser =
+          useMorpheusStore.getState().messages.find(
+            (message) =>
+              message.role === 'user' &&
+              message.content.trim() === content &&
+              Math.abs(new Date(message.timestamp).getTime() - sentAt) < 15000,
+          ) || {
+            id: `local-user-${sentAt}`,
+            role: 'user' as const,
+            content,
+            timestamp: new Date(sentAt),
+            mode: wireMode,
+            focusTarget,
+            focusTargets,
+          };
+        const firstReplyIndex = history.messages.findIndex(
+          (message) => message.role === 'agent' && new Date(message.timestamp).getTime() >= sentAt - 5000,
+        );
+        const merged = [...history.messages];
+        merged.splice(firstReplyIndex >= 0 ? firstReplyIndex : merged.length, 0, optimisticUser);
+        setMessages(merged);
+      }
       setConversations(convList);
     } catch (error) {
+      if (!isConversationStillOpen(requestProjectId, requestConversationId)) return;
       console.error('[AgentChat] send failed:', error);
       const message =
         error instanceof Error ? error.message : 'Unknown error sending message.';
@@ -37860,10 +38037,17 @@ export function AgentChat() {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const nativeEvent = e.nativeEvent as KeyboardEvent & { isComposing?: boolean };
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSend();
+      e.stopPropagation();
+      if (activeCheckpoint) {
+        void handleCheckpointAction(activeCheckpoint, 'edit');
+      } else {
+        void handleSend();
+      }
     }
   };
 
@@ -37905,9 +38089,11 @@ export function AgentChat() {
   // has no shell access — this is the only path to lift legacy graphs.
   const handleSchemaRefresh = useCallback(async () => {
     if (!currentProject || isRefreshingSchema) return;
+    const requestProjectId = currentProject.id;
     setIsRefreshingSchema(true);
     try {
-      const result = await API.workspace.refreshSchema(currentProject.id);
+      const result = await API.workspace.refreshSchema(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       if (result.applied) {
         const total = result.total ?? 0;
         toast.success(`Updated ${total} entit${total === 1 ? 'y' : 'ies'} with world grounding.`);
@@ -37919,10 +38105,12 @@ export function AgentChat() {
       // carries stale=true (worker overwriting graph mid-flight, etc.)
       // can't bring the banner back. The user has explicitly resolved
       // this prompt — re-asking would feel broken.
-      setSchemaRefreshedFor(currentProject.id);
-      const fresh = await API.workspace.get(currentProject.id);
+      setSchemaRefreshedFor(requestProjectId);
+      const fresh = await API.workspace.get(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       hydrateWorkspace(fresh);
     } catch (error) {
+      if (!isProjectStillOpen(requestProjectId)) return;
       console.error('[AgentChat] schema refresh failed:', error);
       toast.error('Could not update schema. Try again or check the diagnostics tab.');
     } finally {
@@ -38079,13 +38267,15 @@ export function AgentChat() {
             naturally scrolls away as soon as real messages append.
             User asked for it to "dissipate or scroll away like a
             message" on first interaction. */}
-        <div className="agent-empty-state agent-empty-state-inline">
-          <span className="agent-empty-kicker">Dream in plain language</span>
-          <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
-          <p>
-            Focus scenes, frames, cast, props, or locations. The engine works inside that context.
-          </p>
-        </div>
+        {messages.length === 0 && (
+          <div className="agent-empty-state agent-empty-state-inline">
+            <span className="agent-empty-kicker">Dream in plain language</span>
+            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
+            <p>
+              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
+            </p>
+          </div>
+        )}
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card">
@@ -38101,14 +38291,20 @@ export function AgentChat() {
               key={message.id}
               className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
             >
-              {message.focusTarget && message.role === 'user' && (
-                <div className="chat-focus-chip">
-                  <Focus size={10} />
-                  Focusing on: {message.focusTarget.name}
-                </div>
-              )}
-              <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
-                <span>{message.content}</span>
+              <div
+                className={`chat-bubble ${
+                  message.role === 'user'
+                    ? `chat-bubble-user ${message.mode === 'apply' ? 'chat-bubble-user-execute' : 'chat-bubble-user-conversate'}`
+                    : 'chat-bubble-agent'
+                }`}
+              >
+                <span className="chat-bubble-text">{message.content}</span>
+                {message.role === 'user' && focusSummaryForMessage(message) && (
+                  <span className="chat-bubble-focus">
+                    <Focus size={10} />
+                    {focusSummaryForMessage(message)}
+                  </span>
+                )}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               <span className="chat-timestamp">
@@ -38117,18 +38313,39 @@ export function AgentChat() {
             </div>
           )
         ))}
+        {isSending && !activeCheckpoint && (
+          <div className="chat-thread chat-thread-agent chat-thread-pending" aria-live="polite">
+            <div className="chat-bubble chat-bubble-agent chat-bubble-thinking">
+              <span className="chat-typing-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>{chatMode === 'execute' ? 'Applying changes' : 'Thinking'}</span>
+            </div>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
-      {focusedItem && (
+      {(selectedItems.length > 0 || focusedItem) && (
         <div className="agent-focus-bar">
           <div className="agent-focus-copy">
             <Focus size={10} style={{ color: 'var(--accent)' }} />
-            <span>Focused on: <strong>{focusedItem.name}</strong></span>
+            {selectedItems.length > 0 ? (
+              <span>
+                Focused on <strong>{selectedItems.length} selected</strong>
+                <span className="agent-focus-list">
+                  {selectedItems.map((item) => item.name).join(', ')}
+                </span>
+              </span>
+            ) : (
+              <span>Focused on: <strong>{focusedItem?.name}</strong></span>
+            )}
           </div>
           <button
             type="button"
-            onClick={() => setFocusedItem(null)}
+            onClick={clearSelection}
             className="agent-focus-clear"
           >
             Clear
@@ -38137,33 +38354,34 @@ export function AgentChat() {
       )}
 
       <div className="agent-input-container">
-        {!activeCheckpoint && (
-          <div className="agent-mode-toggle" data-tour="agent-mode">
-            {(['conversate', 'execute'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setChatMode(mode)}
-                className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
-                title={mode === 'conversate'
-                  ? 'Talk through ideas — Morpheus replies but does not modify the project'
-                  : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        )}
         <div className="agent-input-wrapper">
           <textarea
             className="agent-input"
             placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onKeyDown={handleComposerKeyDown}
             rows={1}
             disabled={isSending || Boolean(checkpointAction)}
           />
+          {!activeCheckpoint && (
+            <div className="agent-mode-toggle agent-mode-toggle-inline" data-tour="agent-mode" aria-label="Chat mode">
+              {(['conversate', 'execute'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setChatMode(mode)}
+                  className={`agent-mode-pill agent-mode-pill-${mode} ${chatMode === mode ? 'active' : ''}`}
+                  aria-pressed={chatMode === mode}
+                  title={mode === 'conversate'
+                    ? 'Talk through ideas — Morpheus replies but does not modify the project'
+                    : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          )}
           {activeCheckpoint ? (
             <button
               type="button"
@@ -38782,7 +39000,6 @@ export function DetailPanel() {
     focusedItem,
     uploadEntityImage,
     injectFocusToChat,
-    clearSelection,
     reports,
   } = useMorpheusStore();
 
@@ -40008,23 +40225,6 @@ export function DetailPanel() {
           setUploadTargetEntity(null);
         }}
       />
-
-      {/* Selection info bar */}
-      {selectedItems.length > 0 && (
-        <div className="detail-selection-bar">
-          <span className="detail-selection-copy">
-            {selectedItems.length} item{selectedItems.length > 1 ? 's' : ''} selected
-          </span>
-          <button
-            type="button"
-            onClick={clearSelection}
-            className="detail-selection-clear"
-          >
-            Clear
-          </button>
-        </div>
-      )}
-
 
       {/* Just tabs - no header bar */}
       <div className="detail-tabs">
@@ -44610,6 +44810,10 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   accept: 'Accept',
 };
 
+function isProjectStillOpen(projectId: string): boolean {
+  return useMorpheusStore.getState().currentProject?.id === projectId;
+}
+
 export function MobileAgentChat() {
   const { 
     messages, 
@@ -44620,6 +44824,7 @@ export function MobileAgentChat() {
     focusedItem, 
     setFocusedItem,
     selectedItems,
+    clearSelection,
     setMobileView,
     setIsTimelineTrayOpen,
     highlightedItem,
@@ -44666,6 +44871,29 @@ export function MobileAgentChat() {
 
   useEffect(() => {
     if (!currentProjectId) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { messages: history } = await API.chat.getHistory(currentProjectId);
+        if (!cancelled && isProjectStillOpen(currentProjectId)) {
+          setMessages(history);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Failed to hydrate mobile chat history:', error);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId, setMessages]);
+
+  useEffect(() => {
+    if (!currentProjectId) {
       return;
     }
     void API.chat.setFocus(currentProjectId, focusedItem).catch((error) => {
@@ -44708,10 +44936,12 @@ export function MobileAgentChat() {
       content,
       mode: chatMode,
       focusTarget,
+      focusTargets,
     });
 
     setInputValue('');
     setFocusedItem(null);
+    clearSelection();
     setIsTyping(true);
 
     if (!currentProject) {
@@ -44719,15 +44949,19 @@ export function MobileAgentChat() {
       return;
     }
 
+    const requestProjectId = currentProject.id;
     try {
-      await API.chat.sendMessage(currentProject.id, { content, mode: chatMode, focusTarget, focusTargets });
+      await API.chat.sendMessage(requestProjectId, { content, mode: chatMode, focusTarget, focusTargets });
+      if (!isProjectStillOpen(requestProjectId)) return;
       const [history, snapshot] = await Promise.all([
-        API.chat.getHistory(currentProject.id),
-        API.workspace.get(currentProject.id),
+        API.chat.getHistory(requestProjectId),
+        API.workspace.get(requestProjectId),
       ]);
-      setMessages(history.messages);
+      if (!isProjectStillOpen(requestProjectId)) return;
       hydrateWorkspace(snapshot);
+      setMessages(history.messages);
     } catch (error) {
+      if (!isProjectStillOpen(requestProjectId)) return;
       console.error('Failed to send mobile Morpheus message:', error);
       addMessage({
         role: 'agent',
@@ -44738,10 +44972,17 @@ export function MobileAgentChat() {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const nativeEvent = e.nativeEvent as KeyboardEvent & { isComposing?: boolean };
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSend();
+      e.stopPropagation();
+      if (activeCheckpoint) {
+        void handleCheckpointAction(activeCheckpoint, 'edit');
+      } else {
+        void handleSend();
+      }
     }
   };
 
@@ -44903,7 +45144,7 @@ export function MobileAgentChat() {
                 animation: 'fadeIn 0.3s ease',
               }}
             >
-              {message.focusTarget && message.role === 'user' && (
+              {message.role === 'user' && (message.focusTargets?.length || message.focusTarget) && (
                 <div style={{
                   padding: '4px 10px',
                   background: 'var(--accent-dim)',
@@ -44911,7 +45152,9 @@ export function MobileAgentChat() {
                   fontSize: '10px',
                   color: 'var(--accent)',
                 }}>
-                  Focusing on: {message.focusTarget.name}
+                  {message.focusTargets?.length
+                    ? `Focusing on ${message.focusTargets.length}: ${message.focusTargets.map((item) => item.name).join(', ')}`
+                    : `Focusing on: ${message.focusTarget?.name}`}
                 </div>
               )}
               <div style={{
@@ -45014,7 +45257,7 @@ export function MobileAgentChat() {
             ref={inputRef}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onKeyDownCapture={handleComposerKeyDown}
             placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}
@@ -75136,60 +75379,67 @@ export const useMorpheusStore = create<MorpheusState>()(
       schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
-        set((state) => ({
-          // Shallow-merge into existing currentProject when the IDs match so
-          // that partial WS snapshots (status/progress absent) do not overwrite
-          // those fields with undefined and stale the getContinueGate check.
-          // Full snapshots from HTTP polls or workflow.approve override every
-          // field they include, which is the normal desired behaviour.
-          currentProject:
-            state.currentProject?.id === snapshot.project.id
-              ? { ...state.currentProject, ...snapshot.project }
-              : snapshot.project,
-          projects: state.projects.some((project) => project.id === snapshot.project.id)
+        let shouldPrecache = false;
+        set((state) => {
+          const projects = state.projects.some((project) => project.id === snapshot.project.id)
             ? state.projects.map((project) =>
                 project.id === snapshot.project.id
                   ? { ...project, ...snapshot.project }
                   : project
               )
-            : [snapshot.project, ...state.projects],
-          creativeConcept: snapshot.creativeConcept,
-          skeletonPlan: snapshot.skeletonPlan,
-          scriptText: snapshot.scriptText,
-          entities: snapshot.entities,
-          storyboardFrames: snapshot.storyboardFrames,
-          timelineFrames: snapshot.timelineFrames,
-          dialogueBlocks: snapshot.dialogueBlocks,
-          workers: snapshot.workers || [],
-          messages: snapshot.messages
-            ? [
-                ...state.messages.filter(
-                  (message) =>
-                    message.role === 'system' && message.checkpoint?.projectId === snapshot.project.id
-                ),
-                ...snapshot.messages.filter((message) => message.role !== 'system'),
-              ]
-            : state.messages,
-          workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
-          // Allow snapshot to clear the banner by sending an explicit null —
-          // a partial WS update that omits the field shouldn't accidentally
-          // wipe a known block. Treat undefined as "no change", null/value as
-          // authoritative.
-          pipelineBlocked:
-            snapshot.pipelineBlocked === undefined
-              ? state.pipelineBlocked
-              : snapshot.pipelineBlocked,
-          schemaUpdate:
-            snapshot.schemaUpdate === undefined
-              ? state.schemaUpdate
-              : snapshot.schemaUpdate,
-          reports: snapshot.reports || {},
-        }));
-        // Fire a background preload pass for every entity/storyboard/timeline
-        // thumb + clip poster as soon as the snapshot commits. Browser HTTP
-        // cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
+            : [snapshot.project, ...state.projects];
+
+          // Background requests, websocket pushes, and chat replies can finish
+          // after the operator has switched projects or gone back home. Those
+          // snapshots may refresh the project list card, but they must not
+          // rebind the active workspace or navigation state.
+          if (state.currentProject?.id !== snapshot.project.id) {
+            return { projects };
+          }
+
+          shouldPrecache = true;
+          return {
+            // Shallow-merge into the existing currentProject so partial WS
+            // snapshots (status/progress absent) do not overwrite those fields
+            // with undefined and stale the getContinueGate check.
+            currentProject: { ...state.currentProject, ...snapshot.project },
+            projects,
+            creativeConcept: snapshot.creativeConcept,
+            skeletonPlan: snapshot.skeletonPlan,
+            scriptText: snapshot.scriptText,
+            entities: snapshot.entities,
+            storyboardFrames: snapshot.storyboardFrames,
+            timelineFrames: snapshot.timelineFrames,
+            dialogueBlocks: snapshot.dialogueBlocks,
+            workers: snapshot.workers || [],
+            // Conversation history is owned by /chat/conversations now. A
+            // workspace poll can be empty or legacy-shaped, so preserve the
+            // loaded conversation and let AgentChat apply explicit history
+            // reads only.
+            messages: state.messages,
+            workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
+            // Allow snapshot to clear the banner by sending an explicit null —
+            // a partial WS update that omits the field shouldn't accidentally
+            // wipe a known block. Treat undefined as "no change", null/value as
+            // authoritative.
+            pipelineBlocked:
+              snapshot.pipelineBlocked === undefined
+                ? state.pipelineBlocked
+                : snapshot.pipelineBlocked,
+            schemaUpdate:
+              snapshot.schemaUpdate === undefined
+                ? state.schemaUpdate
+                : snapshot.schemaUpdate,
+            reports: snapshot.reports || {},
+          };
+        });
+        // Fire a background preload pass only for the active workspace. Browser
+        // HTTP cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
         // subsequently render their <img src=...> the bytes are already hot.
         // Kicks off async after the set() so it can't block the render tick.
+        if (!shouldPrecache) {
+          return;
+        }
         try {
           precacheWorkspaceMedia(snapshot);
         } catch (error) {
@@ -75247,7 +75497,7 @@ export const useMorpheusStore = create<MorpheusState>()(
           return { selectedItems: [...state.selectedItems, item] };
         });
       },
-      clearSelection: () => set({ selectedItems: [] }),
+      clearSelection: () => set({ selectedItems: [], focusedItem: null, highlightedItem: null }),
       isItemSelected: (id) => {
         return get().selectedItems.some((i) => i.id === id);
       },
@@ -75873,6 +76123,7 @@ export interface AgentMessage {
     projectId?: string;
   };
   focusTarget?: AgentFocusItem;
+  focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
 }
 
@@ -118453,10 +118704,13 @@ from .models import (
     StoryboardOutput,
     VideoClipInput,
     VideoClipOutput,
+    XAIImageInput,
+    XAIImageOutput,
     is_live_action,
 )
 from .storyboard import StoryboardHandler
 from .video_clip import VideoClipHandler
+from .xai_image import XAIImageHandler
 
 # ── Handler Registry ───────────────────────────────────────────────
 
@@ -118466,6 +118720,7 @@ HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
     "storyboard": StoryboardHandler,
     "frame": FrameHandler,
     "video_clip": VideoClipHandler,
+    "xai_image": XAIImageHandler,
 }
 
 
@@ -118481,9 +118736,9 @@ def get_handler(
 
     Args:
         name: One of ``"cast_image"``, ``"location_grid"``, ``"storyboard"``,
-              ``"frame"``, ``"video_clip"``.
+              ``"frame"``, ``"video_clip"``, ``"xai_image"``.
         replicate_token: Replicate API bearer token.
-        xai_key: xAI API key (needed for video refinement flows).
+        xai_key: xAI API key (needed for video refinement and xAI image flows).
         http_client: Optional shared ``httpx.AsyncClient``. If ``None``,
                      the handler creates and owns its own client.
 
@@ -118516,6 +118771,7 @@ __all__ = [
     "StoryboardHandler",
     "FrameHandler",
     "VideoClipHandler",
+    "XAIImageHandler",
     # I/O Models
     "BatchResult",
     "HandlerInput",
@@ -118530,6 +118786,8 @@ __all__ = [
     "FrameOutput",
     "VideoClipInput",
     "VideoClipOutput",
+    "XAIImageInput",
+    "XAIImageOutput",
     # Config
     "ModelRoute",
     "ResolutionSpec",
@@ -118655,12 +118913,10 @@ from tenacity import (
     wait_exponential,
 )
 
-from llm.xai_client import XAI_BASE_URL
 from runtime_logging import log_event, log_exception
 from telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
-from .reference_pack import build_xai_rescue_sheet
 
 # CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
 # When Replicate is having a sustained bad day, tenacity's retry path
@@ -118709,8 +118965,6 @@ _LAST_REP_HEALTH_MODULATION_TS = 0.0
 REPLICATE_API_BASE = "https://api.replicate.com/v1"
 POLL_INTERVAL_S = 5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
-XAI_IMAGE_RESCUE_MODEL = "grok-imagine-image-pro"
-XAI_IMAGE_MAX_INPUTS = 1
 
 
 def _tail_text(value: Any, *, limit: int = 1200) -> str:
@@ -119521,58 +119775,6 @@ class BaseHandler(ABC):
 
         return None
 
-    @staticmethod
-    def _xai_resolution_for_resolution(resolution: str | None) -> str:
-        resolution = (resolution or "").upper()
-        return "2k" if resolution in {"2K", "4K"} else "1k"
-
-    @staticmethod
-    def _xai_image_files(reference_paths: list[Path]) -> list[Path]:
-        """Prepare a single compact local ref for xAI image-edit requests."""
-        return reference_paths[:XAI_IMAGE_MAX_INPUTS]
-
-    async def _write_xai_image_response(self, response: Any, output_path: Path) -> bool:
-        """Persist the first xAI image response item to *output_path*."""
-        if isinstance(response, dict):
-            data = response.get("data") or []
-        else:
-            data = getattr(response, "data", None) or []
-        if not data:
-            return False
-        item = data[0]
-        if isinstance(item, dict):
-            b64_json = item.get("b64_json")
-            url = item.get("url")
-        else:
-            b64_json = getattr(item, "b64_json", None)
-            url = getattr(item, "url", None)
-        if b64_json:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_bytes(base64.b64decode(b64_json))
-            return True
-        if isinstance(url, str) and url:
-            await self.download_output(url, output_path)
-            return True
-        return False
-
-    async def _xai_image_request(
-        self,
-        *,
-        endpoint: str,
-        payload: dict[str, Any],
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        if not self.xai_key:
-            raise ValueError("XAI_API_KEY environment variable is required for xAI image rescue")
-        resp = await self.client.post(
-            f"{XAI_BASE_URL}{endpoint}",
-            json=payload,
-            headers=self._xai_headers(extra_headers),
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        return data if isinstance(data, dict) else {}
-
     async def _try_xai_image_rescue(
         self,
         pred_input: dict,
@@ -119593,58 +119795,39 @@ class BaseHandler(ABC):
             return None
 
         try:
-            request: dict[str, Any] = {
-                "model": XAI_IMAGE_RESCUE_MODEL,
-                "prompt": pred_input.get("prompt", ""),
-                "response_format": "b64_json",
-                "output_format": pred_input.get("output_format", "png"),
-                "n": 1,
-                "aspect_ratio": pred_input.get("aspect_ratio", "16:9"),
-                "resolution": self._xai_resolution_for_resolution(
-                    pred_input.get("resolution")
-                ),
-            }
+            from .models import XAIImageInput
+            from .xai_image import XAIImageHandler
 
-            existing_refs = [path for path in reference_paths if path.exists()]
-            if existing_refs:
-                rescue_sheet = build_xai_rescue_sheet(
-                    pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
-                    reference_images=existing_refs,
+            handler = XAIImageHandler(
+                replicate_token=self.replicate_token,
+                xai_key=self.xai_key,
+                http_client=self.client,
+            )
+            trace = _trace_fields(extra_headers)
+            result = await handler.generate(
+                XAIImageInput(
+                    prompt=str(pred_input.get("prompt") or ""),
+                    output_path=output_path,
+                    reference_images=[path for path in reference_paths if path.exists()],
+                    aspect_ratio=str(pred_input.get("aspect_ratio") or "16:9"),
+                    resolution=str(pred_input.get("resolution") or "1K"),
+                    run_id=str(trace.get("run_id") or ""),
+                    phase=str(trace.get("phase") or ""),
+                    frame_id=str(trace.get("frame_id") or ""),
+                    asset_id=str(trace.get("asset_id") or ""),
+                    sensitive_context=sensitive_context,
+                    rescue_reason=str(error_detail.get("failure_type") or "banana_chain_exhausted"),
                 )
-                if rescue_sheet is None or not rescue_sheet.exists():
-                    return None
-                image_uri = (await self.upload_many([rescue_sheet]))[0]
-                aspect_ratio = pred_input.get("aspect_ratio") or None
-                resolution = self._xai_resolution_for_resolution(pred_input.get("resolution"))
-                response = await self._xai_image_request(
-                    endpoint="/images/edits",
-                    payload={
-                        "model": XAI_IMAGE_RESCUE_MODEL,
-                        "prompt": pred_input.get("prompt", ""),
-                        "image": {
-                            "url": image_uri,
-                        },
-                        "response_format": "b64_json",
-                        "output_format": pred_input.get("output_format", "png"),
-                        "n": 1,
-                        "aspect_ratio": aspect_ratio,
-                        "resolution": resolution,
+            )
+            if result.success and result.image_path:
+                return (
+                    {
+                        "status": "succeeded",
+                        "local_output_path": str(result.image_path),
+                        "id": result.response_id or "",
                     },
-                    extra_headers=extra_headers,
+                    result.model_used,
                 )
-            else:
-                response = await self._xai_image_request(
-                    endpoint="/images/generations",
-                    payload=request,
-                    extra_headers=extra_headers,
-                )
-
-            wrote_output = await self._write_xai_image_response(response, output_path)
-            if wrote_output:
-                return {
-                    "status": "succeeded",
-                    "local_output_path": str(output_path),
-                }, XAI_IMAGE_RESCUE_MODEL
         except Exception:
             logger.warning("Grok Imagine image rescue failed", exc_info=True)
 
@@ -120769,6 +120952,9 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "video_clip": ModelRoute(
         primary="xai/grok-imagine-r2v",
     ),
+    "xai_image": ModelRoute(
+        primary="grok-imagine-image-pro",
+    ),
 }
 
 
@@ -120803,6 +120989,7 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
+    "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
 }
 
 
@@ -120989,7 +121176,43 @@ class FrameOutput(HandlerOutput):
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  5. Video Clip
+#  5. xAI Image
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class XAIImageInput(HandlerInput):
+    """
+    Direct xAI image generation/editing request.
+
+    Model: grok-imagine-image-pro by default, env-overridable via
+    MORPHEUSWIRE_XAI_IMAGE_MODEL or MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL.
+    Reference images are collapsed into one rescue sheet before calling
+    /images/edits so the fallback is independent from Replicate's
+    nano-banana input schema.
+    """
+
+    prompt: str
+    output_path: Path
+    reference_images: list[Path] = Field(default_factory=list)
+    aspect_ratio: str = "16:9"
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: str = ""
+    asset_id: str = ""
+    rescue_reason: str = ""
+
+
+class XAIImageOutput(HandlerOutput):
+    """Output from direct xAI image generation/editing."""
+
+    image_path: Optional[Path] = None
+    reference_count: int = 0
+    response_id: Optional[str] = None
+    endpoint: str = ""
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  6. Video Clip
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
@@ -122048,6 +122271,327 @@ class VideoClipHandler(BaseHandler):
         return VideoClipOutput(
             success=False,
             frame_id=getattr(inp, "frame_id", ""),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `handlers/xai_image.py`
+
+```python
+"""
+Direct xAI image handler.
+
+Provides a standalone path for Grok Imagine image generation/editing so
+Replicate nano-banana failures can exhaust into a separate provider instead
+of embedding xAI request logic inside the Banana fallback chain.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from llm.xai_client import XAI_BASE_URL
+
+from .base import BaseHandler, _tail_text, _trace_fields
+from .models import XAIImageInput, XAIImageOutput
+from .reference_pack import build_xai_rescue_sheet
+
+logger = logging.getLogger("handlers.xai_image")
+
+DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-pro"
+
+try:  # pragma: no cover - optional in local dev
+    from usage_tracking import get_current_context, get_usage_tracker
+except Exception:  # noqa: BLE001
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+
+def _default_xai_image_model() -> str:
+    return (
+        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL")
+        or os.getenv("MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL")
+        or DEFAULT_XAI_IMAGE_MODEL
+    ).strip()
+
+
+def _normalize_xai_resolution(resolution: str | None) -> str:
+    value = str(resolution or "").strip().lower()
+    return "2k" if value in {"2k", "4k", "2048", "4096"} else "1k"
+
+
+def _normalize_xai_aspect_ratio(aspect_ratio: str | None) -> str:
+    value = str(aspect_ratio or "").strip().lower()
+    mapped = {
+        "landscape_16_9": "16:9",
+        "landscape_4_3": "4:3",
+        "landscape_3_2": "3:2",
+        "portrait_9_16": "9:16",
+        "portrait_3_4": "3:4",
+        "portrait_2_3": "2:3",
+        "square": "1:1",
+        "square_hd": "1:1",
+    }.get(value)
+    if mapped:
+        return mapped
+    return value if ":" in value and value != "auto" else "16:9"
+
+
+def _extract_response_image(response: dict[str, Any]) -> tuple[str | None, str | None]:
+    data = response.get("data") or []
+    if not isinstance(data, list) or not data:
+        return None, None
+    item = data[0]
+    if not isinstance(item, dict):
+        return None, None
+    return item.get("b64_json"), item.get("url")
+
+
+class XAIImageHandler(BaseHandler):
+    """Generate or edit a still image through xAI's native image API."""
+
+    handler_name = "xai_image"
+
+    async def generate(self, inp: XAIImageInput) -> XAIImageOutput:
+        t0 = time.monotonic()
+        model = (inp.model or _default_xai_image_model()).strip()
+        if not self.xai_key:
+            return XAIImageOutput(
+                success=False,
+                model_used=model,
+                error="XAI_API_KEY environment variable is required for xAI image generation",
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        output_path = inp.output_path
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        existing_refs = [path for path in inp.reference_images if path.exists()]
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+            asset_id=inp.asset_id,
+        )
+
+        try:
+            if existing_refs:
+                response, endpoint, billed_ref_count = await self._edit_with_reference_sheet(
+                    inp=inp,
+                    model=model,
+                    existing_refs=existing_refs,
+                    extra_headers=request_headers,
+                    output_path=output_path,
+                )
+            else:
+                response, endpoint, billed_ref_count = await self._generate_from_text(
+                    inp=inp,
+                    model=model,
+                    extra_headers=request_headers,
+                )
+
+            wrote = await self._write_response_image(response, output_path)
+            if not wrote:
+                return XAIImageOutput(
+                    success=False,
+                    model_used=model,
+                    error="xAI image response did not include b64_json or url data",
+                    elapsed_s=time.monotonic() - t0,
+                    endpoint=endpoint,
+                )
+
+            self._track_xai_image_cost(
+                model=model,
+                response=response,
+                endpoint=endpoint,
+                reference_count=billed_ref_count,
+                aspect_ratio=_normalize_xai_aspect_ratio(inp.aspect_ratio),
+                resolution=_normalize_xai_resolution(inp.resolution),
+                extra_headers=request_headers,
+                rescue_reason=inp.rescue_reason,
+            )
+            return XAIImageOutput(
+                success=True,
+                model_used=model,
+                image_path=output_path,
+                elapsed_s=time.monotonic() - t0,
+                reference_count=len(existing_refs),
+                response_id=str(response.get("id") or "") or None,
+                endpoint=endpoint,
+            )
+        except Exception as exc:
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            logger.warning(
+                "xai_image_generation_failed model=%s status=%s response=%s",
+                model,
+                response.status_code if response is not None else None,
+                _tail_text(response.text if response is not None else ""),
+                exc_info=True,
+            )
+            return XAIImageOutput(
+                success=False,
+                model_used=model,
+                error=f"{type(exc).__name__}: {exc}",
+                elapsed_s=time.monotonic() - t0,
+                error_detail={
+                    "error": str(exc),
+                    "failure_type": "XAI_IMAGE_ERROR",
+                    "upstream_status": response.status_code if response is not None else None,
+                    "response_preview": _tail_text(response.text if response is not None else ""),
+                },
+            )
+
+    async def _generate_from_text(
+        self,
+        *,
+        inp: XAIImageInput,
+        model: str,
+        extra_headers: dict[str, str],
+    ) -> tuple[dict[str, Any], str, int]:
+        payload: dict[str, Any] = {
+            "model": model,
+            "prompt": inp.prompt,
+            "response_format": "b64_json",
+            "n": 1,
+            "aspect_ratio": _normalize_xai_aspect_ratio(inp.aspect_ratio),
+            "resolution": _normalize_xai_resolution(inp.resolution),
+        }
+        return await self._xai_image_request("/images/generations", payload, extra_headers), "generations", 0
+
+    async def _edit_with_reference_sheet(
+        self,
+        *,
+        inp: XAIImageInput,
+        model: str,
+        existing_refs: list[Path],
+        extra_headers: dict[str, str],
+        output_path: Path,
+    ) -> tuple[dict[str, Any], str, int]:
+        rescue_sheet = build_xai_rescue_sheet(
+            pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
+            reference_images=existing_refs,
+        )
+        if rescue_sheet is None or not rescue_sheet.exists():
+            return await self._generate_from_text(inp=inp, model=model, extra_headers=extra_headers)
+
+        image_uri = await self.upload_to_replicate(rescue_sheet)
+        payload: dict[str, Any] = {
+            "model": model,
+            "prompt": inp.prompt,
+            "image": {
+                "url": image_uri,
+                "type": "image_url",
+            },
+            "response_format": "b64_json",
+            "n": 1,
+            "resolution": _normalize_xai_resolution(inp.resolution),
+        }
+        # xAI documents that single-image edits preserve input aspect ratio;
+        # only send aspect_ratio when the caller asked for auto/multi-style
+        # behavior. The rescue sheet is already composed at a useful shape.
+        if str(inp.aspect_ratio or "").strip().lower() == "auto":
+            payload["aspect_ratio"] = "auto"
+        return await self._xai_image_request("/images/edits", payload, extra_headers), "edits", 1
+
+    async def _xai_image_request(
+        self,
+        endpoint: str,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str],
+    ) -> dict[str, Any]:
+        response = await self.client.post(
+            f"{XAI_BASE_URL}{endpoint}",
+            json=payload,
+            headers=self._xai_headers(extra_headers),
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data if isinstance(data, dict) else {}
+
+    async def _write_response_image(self, response: dict[str, Any], output_path: Path) -> bool:
+        b64_json, url = _extract_response_image(response)
+        if b64_json:
+            output_path.write_bytes(base64.b64decode(b64_json))
+            return True
+        if isinstance(url, str) and url:
+            await self.download_output(url, output_path)
+            return True
+        return False
+
+    def _track_xai_image_cost(
+        self,
+        *,
+        model: str,
+        response: dict[str, Any],
+        endpoint: str,
+        reference_count: int,
+        aspect_ratio: str,
+        resolution: str,
+        extra_headers: dict[str, str],
+        rescue_reason: str,
+    ) -> None:
+        if get_usage_tracker is None:
+            return
+        tracker = get_usage_tracker()
+        if tracker is None:
+            return
+        context = get_current_context() if get_current_context is not None else None
+        project_id = getattr(context, "project_id", None) if context else None
+        team_id = getattr(context, "team_id", None) if context else None
+        user_id = getattr(context, "user_id", None) if context else None
+        if not project_id:
+            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+        if not user_id:
+            user_id = (
+                os.getenv("SCREENWIRE_CURRENT_USER_ID")
+                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                or None
+            )
+        if not team_id:
+            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+        trace = _trace_fields(extra_headers)
+        metadata: dict[str, Any] = {
+            "handler": self.handler_name,
+            "endpoint": endpoint,
+            "response_id": str(response.get("id") or "") or None,
+            "aspect_ratio": aspect_ratio,
+            "resolution": resolution,
+            "reference_count": reference_count,
+            "rescue_reason": rescue_reason or None,
+        }
+        metadata.update({key: value for key, value in trace.items() if value})
+        try:
+            coro = tracker.record_flat_rate_call(
+                provider="xai",
+                model=model,
+                project_id=project_id,
+                team_id=team_id,
+                user_id=user_id,
+                request_kind="image",
+                per_call_multiplier=1.0,
+                metadata=metadata,
+            )
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(coro)
+            except RuntimeError:
+                from usage_tracking import _submit_coroutine  # noqa: WPS433
+
+                _submit_coroutine(coro)
+        except Exception:
+            pass
+
+    def _make_error_output(self, inp: XAIImageInput, exc: Exception) -> XAIImageOutput:
+        return XAIImageOutput(
+            success=False,
+            image_path=getattr(inp, "output_path", None),
             error=f"{type(exc).__name__}: {exc}",
         )
 ```
@@ -151648,6 +152192,7 @@ from handlers import (
     FrameOutput,
     VideoClipInput,
     VideoClipOutput,
+    XAIImageInput,
     LocationGridInput,
     LocationGridOutput,
     StoryboardInput,
@@ -152691,6 +153236,24 @@ class FreshGenerationRequest(BaseModel):
     phase: str = ""
 
 
+class XAIImageRequest(BaseModel):
+    """Generate/edit a still image through xAI's native image API."""
+
+    prompt: str
+    size: str = "auto"
+    output_path: str
+    output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: Optional[str] = ""
+    asset_id: Optional[str] = ""
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+    rescue_reason: str = ""
+
+
 class GenerateVideoRequest(BaseModel):
     prompt: str
     image_path: Optional[str] = None
@@ -153103,6 +153666,75 @@ def _resolve_output(output_path: str) -> Path:
         p = PROJECT_DIR / p
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+_IMAGE_SIZE_ASPECT_MAP = {
+    "landscape_16_9": "16:9",
+    "landscape_4_3": "4:3",
+    "landscape_3_2": "3:2",
+    "portrait_9_16": "9:16",
+    "portrait_3_4": "3:4",
+    "portrait_2_3": "2:3",
+    "square": "1:1",
+    "square_hd": "1:1",
+}
+
+
+def _project_aspect_ratio(project_dir: Path | None = None) -> str:
+    base = project_dir or PROJECT_DIR
+    for name in ("onboarding_config.json", "project_manifest.json"):
+        path = base / name
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        project = data.get("project") if isinstance(data, dict) and isinstance(data.get("project"), dict) else {}
+        for value in (
+            data.get("aspectRatio") if isinstance(data, dict) else None,
+            data.get("aspect_ratio") if isinstance(data, dict) else None,
+            project.get("aspectRatio"),
+            project.get("aspect_ratio"),
+        ):
+            ar = str(value or "").strip()
+            if ar in {"16:9", "9:16", "4:3", "3:2", "1:1"}:
+                return ar
+    return ""
+
+
+def _infer_xai_image_aspect_ratio(
+    output: Path,
+    *,
+    size: str = "auto",
+    frame_id: str = "",
+    asset_id: str = "",
+) -> str:
+    """Choose the closest xAI aspect ratio for the item being rescued."""
+    requested = str(size or "").strip().lower()
+    if requested in _IMAGE_SIZE_ASPECT_MAP:
+        return _IMAGE_SIZE_ASPECT_MAP[requested]
+    if ":" in requested and requested != "auto":
+        return requested
+
+    descriptor: tuple[str, str] | None = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+
+    asset_kind = str((descriptor or ("", ""))[0])
+    entity_id = str((descriptor or ("", ""))[1])
+    target_id = (asset_id or frame_id or entity_id).strip().lower()
+    project_ar = _project_aspect_ratio(PROJECT_DIR)
+
+    if asset_kind == "cast_asset" or target_id.startswith("cast_"):
+        return "9:16"
+    if asset_kind == "frame_image" or target_id.startswith("f_"):
+        return "16:9"
+    if asset_kind in {"location_asset", "prop_asset"} or target_id.startswith(("loc_", "prop_")):
+        return project_ar or "16:9"
+    if "storyboard" in str(output).replace("\\", "/").lower() or target_id.startswith(("storyboard", "grid_")):
+        return "1:1"
+    return project_ar or "16:9"
 
 
 def _publish_handler_output(
@@ -159709,6 +160341,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "focusTarget": req.focusTarget,
+        "focusTargets": req.focusTargets,
     }
     history.append(user_message)
 
@@ -159721,7 +160354,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         project_id,
         req.mode,
         len(req.content or ""),
-        bool(req.focusTarget),
+        bool(req.focusTarget or req.focusTargets),
         conv_id,
     )
     response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)
@@ -160480,6 +161113,103 @@ async def fresh_generation(req: FreshGenerationRequest):
     result["reference_count"] = len(req.reference_images)
     result["grounding"] = grounding
     return result
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-image-xai
+# ---------------------------------------------------------------------------
+
+@app.post("/internal/generate-image-xai")
+async def generate_image_xai(req: XAIImageRequest):
+    """Standalone xAI image generation/editing handler.
+
+    Text-only requests call xAI /images/generations. Requests with local
+    reference images collapse those references into one sheet and call
+    /images/edits so this path stays independent from the Replicate
+    nano-banana schema.
+    """
+    output = _resolve_output(req.output_path)
+    aspect_ratio = _infer_xai_image_aspect_ratio(
+        output,
+        size=req.size,
+        frame_id=req.frame_id or "",
+        asset_id=req.asset_id or "",
+    )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        p = Path(ref)
+        if not p.is_absolute():
+            p = PROJECT_DIR / p
+        if p.exists():
+            ref_paths.append(p)
+        else:
+            log("XAIImage", f"WARNING: Reference image not found: {ref}")
+
+    handler = get_handler(
+        "xai_image",
+        replicate_token=REPLICATE_API_TOKEN,
+        xai_key=XAI_API_KEY,
+        http_client=http_client,
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(XAIImageInput(
+                prompt=req.prompt,
+                output_path=output,
+                reference_images=ref_paths,
+                aspect_ratio=aspect_ratio,
+                resolution=req.resolution,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                model=req.model,
+                frame_id=req.frame_id or "",
+                asset_id=req.asset_id or "",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+                rescue_reason=req.rescue_reason,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        emit_event(
+            PROJECT_DIR,
+            event="xai_image_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=req.frame_id or "",
+            handler="xai_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "XAI_IMAGE_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    emit_event(
+        PROJECT_DIR,
+        event="xai_image_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=req.frame_id or "",
+        handler="xai_image",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "endpoint": result.endpoint,
+            "reference_count": result.reference_count,
+            "aspect_ratio": aspect_ratio,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "model": result.model_used,
+        "response_id": result.response_id or "",
+        "endpoint": result.endpoint,
+        "reference_count": result.reference_count,
+        "aspect_ratio": aspect_ratio,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -176188,6 +176918,46 @@ to authenticated
 using (public.current_app_role() in ('super_admin', 'admin'));
 ```
 
+## `supabase/migrations/20260508020000_xai_image_quality_pricing.sql`
+
+```
+-- Add the current xAI native image quality SKU to the usage rate card.
+-- The standalone xAI image handler defaults to grok-imagine-image-pro for
+-- operator compatibility, but this row keeps cost tracking ready when the
+-- deployment flips MORPHEUSWIRE_XAI_IMAGE_MODEL to the newer quality model.
+
+insert into public.screenwire_model_pricing (
+    provider,
+    model,
+    input_per_1m_usd,
+    output_per_1m_usd,
+    reasoning_per_1m_usd,
+    cached_input_per_1m_usd,
+    per_call_usd,
+    unit,
+    notes,
+    effective_at
+)
+select
+    'xai',
+    'grok-imagine-image-quality',
+    0,
+    0,
+    0,
+    0,
+    0.04,
+    'image',
+    'Quality image generation; replacement-ready SKU for xAI native image handler',
+    '2026-05-08'::timestamptz
+where not exists (
+    select 1
+    from public.screenwire_model_pricing
+    where provider = 'xai'
+      and model = 'grok-imagine-image-quality'
+      and effective_at = '2026-05-08'::timestamptz
+);
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -189804,6 +190574,126 @@ def test_parse_json_response_does_not_recover_nested_object_from_malformed_wrapp
         _parse_json_response(raw, context="scene_map")
 ```
 
+## `tests/test_xai_image_handler.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import base64
+from pathlib import Path
+
+from PIL import Image
+
+import server
+from handlers import XAIImageHandler, XAIImageInput
+
+
+def test_xai_image_handler_writes_generation_b64(tmp_path: Path) -> None:
+    output = tmp_path / "out.png"
+    captured: dict[str, object] = {}
+    handler = XAIImageHandler(replicate_token="", xai_key="xai-test")
+
+    async def fake_request(endpoint: str, payload: dict, extra_headers: dict) -> dict:
+        captured["endpoint"] = endpoint
+        captured["payload"] = payload
+        captured["headers"] = extra_headers
+        return {
+            "id": "img_1",
+            "data": [{"b64_json": base64.b64encode(b"fake-image").decode("ascii")}],
+        }
+
+    handler._xai_image_request = fake_request  # type: ignore[method-assign]
+
+    result = asyncio.run(
+        handler.generate(
+            XAIImageInput(
+                prompt="Generate a vertical cast reference.",
+                output_path=output,
+                aspect_ratio="portrait_9_16",
+                frame_id="f_001",
+                run_id="run_1",
+                phase="phase_4",
+            )
+        )
+    )
+
+    assert result.success is True
+    assert result.image_path == output
+    assert output.read_bytes() == b"fake-image"
+    assert captured["endpoint"] == "/images/generations"
+    assert captured["payload"]["aspect_ratio"] == "9:16"  # type: ignore[index]
+    assert captured["payload"]["model"] == "grok-imagine-image-pro"  # type: ignore[index]
+    assert captured["headers"]["X-ScreenWire-Frame-Id"] == "f_001"  # type: ignore[index]
+
+
+def test_xai_image_handler_uses_edits_with_reference_sheet(tmp_path: Path) -> None:
+    ref = tmp_path / "cast_ref.png"
+    Image.new("RGB", (64, 96), (20, 80, 160)).save(ref)
+    output = tmp_path / "rescue.png"
+    captured: dict[str, object] = {}
+    handler = XAIImageHandler(replicate_token="", xai_key="xai-test")
+
+    async def fake_request(endpoint: str, payload: dict, extra_headers: dict) -> dict:
+        captured["endpoint"] = endpoint
+        captured["payload"] = payload
+        return {
+            "id": "img_2",
+            "data": [{"b64_json": base64.b64encode(b"edited-image").decode("ascii")}],
+        }
+
+    handler._xai_image_request = fake_request  # type: ignore[method-assign]
+
+    result = asyncio.run(
+        handler.generate(
+            XAIImageInput(
+                prompt="Rescue the failed cast image.",
+                output_path=output,
+                reference_images=[ref],
+                aspect_ratio="9:16",
+                asset_id="cast_mara",
+                rescue_reason="MODEL_ERROR",
+            )
+        )
+    )
+
+    assert result.success is True
+    assert result.endpoint == "edits"
+    assert result.reference_count == 1
+    assert output.read_bytes() == b"edited-image"
+    assert captured["endpoint"] == "/images/edits"
+    payload = captured["payload"]
+    assert payload["model"] == "grok-imagine-image-pro"  # type: ignore[index]
+    assert payload["image"]["type"] == "image_url"  # type: ignore[index]
+    assert payload["image"]["url"].startswith("data:image/jpeg;base64,")  # type: ignore[index]
+
+
+def test_xai_standalone_aspect_matches_rescued_asset_kind(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    (tmp_path / "onboarding_config.json").write_text('{"aspectRatio": "9:16"}', encoding="utf-8")
+
+    assert server._infer_xai_image_aspect_ratio(
+        tmp_path / "cast" / "composites" / "cast_mara_ref.png",
+        size="auto",
+    ) == "9:16"
+    assert server._infer_xai_image_aspect_ratio(
+        tmp_path / "frames" / "composed" / "f_001_gen.png",
+        size="auto",
+    ) == "16:9"
+    assert server._infer_xai_image_aspect_ratio(
+        tmp_path / "locations" / "primary" / "loc_lab.png",
+        size="auto",
+    ) == "9:16"
+    assert server._infer_xai_image_aspect_ratio(
+        tmp_path / "props" / "generated" / "prop_orb.png",
+        size="auto",
+    ) == "9:16"
+    assert server._infer_xai_image_aspect_ratio(
+        tmp_path / "frames" / "composed" / "f_001_gen.png",
+        size="square_hd",
+    ) == "1:1"
+```
+
 ## `tier_guard.py`
 
 ```python
@@ -191919,6 +192809,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI native image / video (flat)
     ("xai", "grok-imagine-image"):            PricingRow("xai", "grok-imagine-image",            per_call_usd=0.02, unit="image"),
     ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.07, unit="image"),
+    ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.04, unit="image"),
 
     # Replicate flat-rate generation
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),

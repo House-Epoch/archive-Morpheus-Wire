@@ -128,6 +128,7 @@ from handlers import (
     FrameOutput,
     VideoClipInput,
     VideoClipOutput,
+    XAIImageInput,
     LocationGridInput,
     LocationGridOutput,
     StoryboardInput,
@@ -1171,6 +1172,24 @@ class FreshGenerationRequest(BaseModel):
     phase: str = ""
 
 
+class XAIImageRequest(BaseModel):
+    """Generate/edit a still image through xAI's native image API."""
+
+    prompt: str
+    size: str = "auto"
+    output_path: str
+    output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: Optional[str] = ""
+    asset_id: Optional[str] = ""
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+    rescue_reason: str = ""
+
+
 class GenerateVideoRequest(BaseModel):
     prompt: str
     image_path: Optional[str] = None
@@ -1583,6 +1602,75 @@ def _resolve_output(output_path: str) -> Path:
         p = PROJECT_DIR / p
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+_IMAGE_SIZE_ASPECT_MAP = {
+    "landscape_16_9": "16:9",
+    "landscape_4_3": "4:3",
+    "landscape_3_2": "3:2",
+    "portrait_9_16": "9:16",
+    "portrait_3_4": "3:4",
+    "portrait_2_3": "2:3",
+    "square": "1:1",
+    "square_hd": "1:1",
+}
+
+
+def _project_aspect_ratio(project_dir: Path | None = None) -> str:
+    base = project_dir or PROJECT_DIR
+    for name in ("onboarding_config.json", "project_manifest.json"):
+        path = base / name
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        project = data.get("project") if isinstance(data, dict) and isinstance(data.get("project"), dict) else {}
+        for value in (
+            data.get("aspectRatio") if isinstance(data, dict) else None,
+            data.get("aspect_ratio") if isinstance(data, dict) else None,
+            project.get("aspectRatio"),
+            project.get("aspect_ratio"),
+        ):
+            ar = str(value or "").strip()
+            if ar in {"16:9", "9:16", "4:3", "3:2", "1:1"}:
+                return ar
+    return ""
+
+
+def _infer_xai_image_aspect_ratio(
+    output: Path,
+    *,
+    size: str = "auto",
+    frame_id: str = "",
+    asset_id: str = "",
+) -> str:
+    """Choose the closest xAI aspect ratio for the item being rescued."""
+    requested = str(size or "").strip().lower()
+    if requested in _IMAGE_SIZE_ASPECT_MAP:
+        return _IMAGE_SIZE_ASPECT_MAP[requested]
+    if ":" in requested and requested != "auto":
+        return requested
+
+    descriptor: tuple[str, str] | None = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+
+    asset_kind = str((descriptor or ("", ""))[0])
+    entity_id = str((descriptor or ("", ""))[1])
+    target_id = (asset_id or frame_id or entity_id).strip().lower()
+    project_ar = _project_aspect_ratio(PROJECT_DIR)
+
+    if asset_kind == "cast_asset" or target_id.startswith("cast_"):
+        return "9:16"
+    if asset_kind == "frame_image" or target_id.startswith("f_"):
+        return "16:9"
+    if asset_kind in {"location_asset", "prop_asset"} or target_id.startswith(("loc_", "prop_")):
+        return project_ar or "16:9"
+    if "storyboard" in str(output).replace("\\", "/").lower() or target_id.startswith(("storyboard", "grid_")):
+        return "1:1"
+    return project_ar or "16:9"
 
 
 def _publish_handler_output(
@@ -8961,6 +9049,103 @@ async def fresh_generation(req: FreshGenerationRequest):
     result["reference_count"] = len(req.reference_images)
     result["grounding"] = grounding
     return result
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-image-xai
+# ---------------------------------------------------------------------------
+
+@app.post("/internal/generate-image-xai")
+async def generate_image_xai(req: XAIImageRequest):
+    """Standalone xAI image generation/editing handler.
+
+    Text-only requests call xAI /images/generations. Requests with local
+    reference images collapse those references into one sheet and call
+    /images/edits so this path stays independent from the Replicate
+    nano-banana schema.
+    """
+    output = _resolve_output(req.output_path)
+    aspect_ratio = _infer_xai_image_aspect_ratio(
+        output,
+        size=req.size,
+        frame_id=req.frame_id or "",
+        asset_id=req.asset_id or "",
+    )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        p = Path(ref)
+        if not p.is_absolute():
+            p = PROJECT_DIR / p
+        if p.exists():
+            ref_paths.append(p)
+        else:
+            log("XAIImage", f"WARNING: Reference image not found: {ref}")
+
+    handler = get_handler(
+        "xai_image",
+        replicate_token=REPLICATE_API_TOKEN,
+        xai_key=XAI_API_KEY,
+        http_client=http_client,
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(XAIImageInput(
+                prompt=req.prompt,
+                output_path=output,
+                reference_images=ref_paths,
+                aspect_ratio=aspect_ratio,
+                resolution=req.resolution,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                model=req.model,
+                frame_id=req.frame_id or "",
+                asset_id=req.asset_id or "",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+                rescue_reason=req.rescue_reason,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        emit_event(
+            PROJECT_DIR,
+            event="xai_image_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=req.frame_id or "",
+            handler="xai_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "XAI_IMAGE_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    emit_event(
+        PROJECT_DIR,
+        event="xai_image_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=req.frame_id or "",
+        handler="xai_image",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "endpoint": result.endpoint,
+            "reference_count": result.reference_count,
+            "aspect_ratio": aspect_ratio,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "model": result.model_used,
+        "response_id": result.response_id or "",
+        "endpoint": result.endpoint,
+        "reference_count": result.reference_count,
+        "aspect_ratio": aspect_ratio,
+    }
 
 
 # ---------------------------------------------------------------------------

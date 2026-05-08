@@ -54,6 +54,7 @@ graph TD
     handlers_reference_pack["handlers.reference_pack"]
     handlers_storyboard["handlers.storyboard"]
     handlers_video_clip["handlers.video_clip"]
+    handlers_xai_image["handlers.xai_image"]
     idempotency["idempotency"]
     image_tagger["image_tagger"]
     infra_cost_tracker["infra_cost_tracker"]
@@ -120,6 +121,7 @@ graph TD
     tests_test_worker_pipeline_command["tests.test_worker_pipeline_command"]
     tests_test_workspace_timeline_video_pushes["tests.test_workspace_timeline_video_pushes"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
+    tests_test_xai_image_handler["tests.test_xai_image_handler"]
     tier_guard["tier_guard"]
     tools_audit_harness["tools.audit_harness"]
     tools_audit_media["tools.audit_media"]
@@ -227,10 +229,10 @@ graph TD
     handlers --> handlers_models
     handlers --> handlers_storyboard
     handlers --> handlers_video_clip
+    handlers --> handlers_xai_image
     handlers_base --> circuit_breaker
     handlers_base --> handlers_models
-    handlers_base --> handlers_reference_pack
-    handlers_base --> llm_xai_client
+    handlers_base --> handlers_xai_image
     handlers_base --> rep_health_coordinator
     handlers_base --> runtime_logging
     handlers_base --> supabase_persistence
@@ -255,6 +257,11 @@ graph TD
     handlers_video_clip --> handlers_models
     handlers_video_clip --> handlers_reference_pack
     handlers_video_clip --> media_paths
+    handlers_xai_image --> handlers_base
+    handlers_xai_image --> handlers_models
+    handlers_xai_image --> handlers_reference_pack
+    handlers_xai_image --> llm_xai_client
+    handlers_xai_image --> usage_tracking
     image_tagger --> media_paths
     infra_cost_tracker --> supabase_persistence
     llm --> llm_morpheus_agent
@@ -422,6 +429,8 @@ graph TD
     tests_test_worker_pipeline_command --> workers_supabase_pipeline_worker
     tests_test_workspace_timeline_video_pushes --> workspace_api
     tests_test_xai_client_json_parse --> llm_xai_client
+    tests_test_xai_image_handler --> handlers
+    tests_test_xai_image_handler --> server
     tier_guard --> alerts
     tier_guard --> supabase_persistence
     tier_guard --> usage_tracking

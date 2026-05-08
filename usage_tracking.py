@@ -93,6 +93,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # xAI native image / video (flat)
     ("xai", "grok-imagine-image"):            PricingRow("xai", "grok-imagine-image",            per_call_usd=0.02, unit="image"),
     ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.07, unit="image"),
+    ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.04, unit="image"),
 
     # Replicate flat-rate generation
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),

@@ -66,6 +66,16 @@ function isConversationStillOpen(projectId: string, conversationId: string | nul
   return state.currentConversationId === conversationId;
 }
 
+function focusSummaryForMessage(message: AgentMessage): string {
+  if (message.focusTargets?.length) {
+    return `Focus: ${message.focusTargets.map((item) => item.name).join(', ')}`;
+  }
+  if (message.focusTarget?.name) {
+    return `Focus: ${message.focusTarget.name}`;
+  }
+  return '';
+}
+
 export function AgentChat() {
   const {
     messages,
@@ -309,6 +319,7 @@ export function AgentChat() {
       return;
     }
     if (!inputValue.trim()) return;
+    const sentAt = Date.now();
 
     // Checkpoint flow. If we're at a review gate, the chat surface routes
     // through the checkpoint API instead of the morpheus chat. We only
@@ -394,7 +405,34 @@ export function AgentChat() {
       if (!isProjectStillOpen(requestProjectId)) return;
       if (activeConvId && !isConversationStillOpen(requestProjectId, activeConvId)) return;
       hydrateWorkspace(snapshot);
-      setMessages(history.messages);
+      const hasUserEcho = history.messages.some(
+        (message) => message.role === 'user' && message.content.trim() === content,
+      );
+      if (hasUserEcho) {
+        setMessages(history.messages);
+      } else {
+        const optimisticUser =
+          useMorpheusStore.getState().messages.find(
+            (message) =>
+              message.role === 'user' &&
+              message.content.trim() === content &&
+              Math.abs(new Date(message.timestamp).getTime() - sentAt) < 15000,
+          ) || {
+            id: `local-user-${sentAt}`,
+            role: 'user' as const,
+            content,
+            timestamp: new Date(sentAt),
+            mode: wireMode,
+            focusTarget,
+            focusTargets,
+          };
+        const firstReplyIndex = history.messages.findIndex(
+          (message) => message.role === 'agent' && new Date(message.timestamp).getTime() >= sentAt - 5000,
+        );
+        const merged = [...history.messages];
+        merged.splice(firstReplyIndex >= 0 ? firstReplyIndex : merged.length, 0, optimisticUser);
+        setMessages(merged);
+      }
       setConversations(convList);
     } catch (error) {
       if (!isConversationStillOpen(requestProjectId, requestConversationId)) return;
@@ -644,13 +682,15 @@ export function AgentChat() {
             naturally scrolls away as soon as real messages append.
             User asked for it to "dissipate or scroll away like a
             message" on first interaction. */}
-        <div className="agent-empty-state agent-empty-state-inline">
-          <span className="agent-empty-kicker">Dream in plain language</span>
-          <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
-          <p>
-            Focus scenes, frames, cast, props, or locations. The engine works inside that context.
-          </p>
-        </div>
+        {messages.length === 0 && (
+          <div className="agent-empty-state agent-empty-state-inline">
+            <span className="agent-empty-kicker">Dream in plain language</span>
+            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
+            <p>
+              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
+            </p>
+          </div>
+        )}
         {messages.map((message) => (
           message.role === 'system' && message.checkpoint ? (
             <div key={message.id} className="checkpoint-card">
@@ -666,16 +706,20 @@ export function AgentChat() {
               key={message.id}
               className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
             >
-              {message.role === 'user' && (message.focusTargets?.length || message.focusTarget) && (
-                <div className="chat-focus-chip">
-                  <Focus size={10} />
-                  {message.focusTargets?.length
-                    ? `Focusing on ${message.focusTargets.length}: ${message.focusTargets.map((item) => item.name).join(', ')}`
-                    : `Focusing on: ${message.focusTarget?.name}`}
-                </div>
-              )}
-              <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
-                <span>{message.content}</span>
+              <div
+                className={`chat-bubble ${
+                  message.role === 'user'
+                    ? `chat-bubble-user ${message.mode === 'apply' ? 'chat-bubble-user-execute' : 'chat-bubble-user-conversate'}`
+                    : 'chat-bubble-agent'
+                }`}
+              >
+                <span className="chat-bubble-text">{message.content}</span>
+                {message.role === 'user' && focusSummaryForMessage(message) && (
+                  <span className="chat-bubble-focus">
+                    <Focus size={10} />
+                    {focusSummaryForMessage(message)}
+                  </span>
+                )}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               <span className="chat-timestamp">
@@ -684,6 +728,18 @@ export function AgentChat() {
             </div>
           )
         ))}
+        {isSending && !activeCheckpoint && (
+          <div className="chat-thread chat-thread-agent chat-thread-pending" aria-live="polite">
+            <div className="chat-bubble chat-bubble-agent chat-bubble-thinking">
+              <span className="chat-typing-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>{chatMode === 'execute' ? 'Applying changes' : 'Thinking'}</span>
+            </div>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
@@ -713,33 +769,34 @@ export function AgentChat() {
       )}
 
       <div className="agent-input-container">
-        {!activeCheckpoint && (
-          <div className="agent-mode-toggle" data-tour="agent-mode">
-            {(['conversate', 'execute'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setChatMode(mode)}
-                className={`agent-mode-pill ${chatMode === mode ? 'active' : ''}`}
-                title={mode === 'conversate'
-                  ? 'Talk through ideas — Morpheus replies but does not modify the project'
-                  : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-        )}
         <div className="agent-input-wrapper">
           <textarea
             className="agent-input"
             placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDownCapture={handleComposerKeyDown}
+            onKeyDown={handleComposerKeyDown}
             rows={1}
             disabled={isSending || Boolean(checkpointAction)}
           />
+          {!activeCheckpoint && (
+            <div className="agent-mode-toggle agent-mode-toggle-inline" data-tour="agent-mode" aria-label="Chat mode">
+              {(['conversate', 'execute'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setChatMode(mode)}
+                  className={`agent-mode-pill agent-mode-pill-${mode} ${chatMode === mode ? 'active' : ''}`}
+                  aria-pressed={chatMode === mode}
+                  title={mode === 'conversate'
+                    ? 'Talk through ideas — Morpheus replies but does not modify the project'
+                    : 'Apply changes — Morpheus updates the project, regenerates assets, and requeues phases'}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          )}
           {activeCheckpoint ? (
             <button
               type="button"
