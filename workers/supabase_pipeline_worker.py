@@ -2170,6 +2170,116 @@ async def _enforce_reclaim_policy_on_claim(
 
 _STALE_REVISION_RELEASE_COOLDOWN_SECONDS = 60
 
+# Mirrors the ``interval '30 minutes'`` window in the relaxed-running branch
+# of ``claim_screenwire_pipeline_job`` (migration
+# ``20260508140000_claim_rpc_relax_revision_for_stale_running``). A row whose
+# ``started_at`` predates ``now()`` by more than this window must have been
+# claimed via the relaxed branch — the only path that ignores
+# ``dispatch_revision`` — which means the originating deploy is dead and the
+# revision pin is no longer authoritative. Use a slight grace below the SQL
+# threshold (28 min) so we never false-classify a fresh claim whose started_at
+# happens to land seconds inside the boundary because of clock skew.
+_RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
+
+
+def _is_rescue_claim(job: dict[str, Any]) -> bool:
+    """Detect a stale-running rescue claim from the relaxed SQL branch.
+
+    The SQL ``claim_screenwire_pipeline_job`` RPC has two branches: a strict
+    ``queued`` branch (revision-filtered) and a relaxed ``running`` branch
+    that fires once a running row has been idle for >30 minutes. The relaxed
+    branch ignores ``dispatch_revision`` because by then the originating
+    deploy is presumed dead, but it preserves ``started_at`` from the
+    original run. The Python release-on-revision-mismatch path
+    (:func:`_release_stale_revision_claim`) would otherwise immediately
+    bounce these rescue rows back to ``queued`` with the dead deploy's
+    ``dispatch_revision`` still pinned, creating a 60-second release loop.
+    Treat any claim whose ``started_at`` predates the relaxed-running
+    threshold as a rescue and adopt it instead of releasing.
+    """
+    started_at = _parse_utc_datetime(job.get("started_at"))
+    if started_at is None:
+        return False
+    age = (datetime.now(timezone.utc) - started_at).total_seconds()
+    return age >= _RESCUE_CLAIM_MIN_START_AGE_SECONDS
+
+
+async def _adopt_rescue_claim(persistence, job: dict) -> dict:
+    """Strip the dead-deploy revision pin so we can run a relaxed-branch row.
+
+    The relaxed-running RPC branch handed us a row whose ``dispatch_revision``
+    points at a deploy that no longer exists. Clear that pin (and any
+    ``required_worker_revision`` pair) so subsequent claim cycles — and any
+    downstream release path that might trigger — never re-bounce this row.
+    Stamp a ``rescue_claim_*`` audit triple onto the payload and return the
+    mutated job for the caller to run.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        return job
+
+    target_phase = int(job.get("target_phase") or 0)
+    active_phase = int(job.get("active_phase") or target_phase or 0)
+    payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
+    prior_dispatch_revision = _job_dispatch_revision(job)
+    rescue_payload = _clear_dispatch_revision_metadata(dict(payload))
+    rescue_payload["rescue_claim_at"] = _utc_iso()
+    rescue_payload["rescue_claim_by"] = WORKER_NAME
+    rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None
+    rescue_payload["rescue_claim_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=active_phase,
+            target_phase=target_phase,
+            payload=rescue_payload,
+            worker_name=WORKER_NAME,
+            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        )
+    except Exception as exc:  # pragma: no cover - best-effort adopt
+        log_exception(
+            LOGGER,
+            "worker_rescue_claim_adopt_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+            prior_dispatch_revision=prior_dispatch_revision,
+        )
+        # Fail-open: the row is already running with us as the claimer.
+        # Continue with the in-memory mutation so the run still proceeds and
+        # downstream emits the rescue audit fields.
+        mutated = dict(job)
+        mutated["payload"] = rescue_payload
+        return mutated
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_rescue_claim_adopted",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        prior_dispatch_revision=prior_dispatch_revision,
+        message=(
+            "Adopted a stale-running rescue claim and cleared the dead "
+            "deploy's dispatch_revision pin."
+        ),
+    )
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = rescue_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = rescue_payload
+    return mutated
+
 
 async def _release_stale_revision_claim(persistence, job: dict) -> None:
     """Release a claimed row that was dispatched by a different build.
@@ -3814,10 +3924,18 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             if not _job_matches_worker_revision(job):
-                await _release_stale_revision_claim(persistence, job)
-                slot_sem.release()
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-                continue
+                if _is_rescue_claim(job):
+                    # The SQL relaxed-running branch handed us a row whose
+                    # dispatch_revision points at a dead deploy. Strip the
+                    # pin and adopt the run instead of bouncing it back to
+                    # queued — without this, the release path would loop
+                    # the row in/out of queued every cooldown window.
+                    job = await _adopt_rescue_claim(persistence, job)
+                else:
+                    await _release_stale_revision_claim(persistence, job)
+                    slot_sem.release()
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    continue
             # Fix 6 / M5 — per-row attempt cap + exponential backoff +
             # dead-letter. The RPC has already flipped the row to
             # status='running', so we must decide here whether this claim
