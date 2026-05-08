@@ -98,7 +98,11 @@ async def _http_exception_handler(request: Request, exc: StarletteHTTPException)
             request.method,
             cid or "-",
         )
-    return _build_problem(exc.status_code, detail, request)
+    resp = _build_problem(exc.status_code, detail, request)
+    if exc.headers:
+        for key, value in exc.headers.items():
+            resp.headers.append(key, value)
+    return resp
 
 
 async def _validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
