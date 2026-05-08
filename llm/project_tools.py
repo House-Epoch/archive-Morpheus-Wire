@@ -1135,17 +1135,21 @@ def make_project_tool_executor(
         focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
         focused = [fid for fid in focused if fid in available]
         if focused:
-            indices = [available.index(fid) for fid in focused]
-            start = min(indices)
-            end = max(indices) + 1
-            while end - start < cap and (start > 0 or end < len(available)):
-                if start > 0:
-                    start -= 1
-                if end - start >= cap:
-                    break
-                if end < len(available):
-                    end += 1
-            return available[start:end][:cap]
+            indices = sorted({available.index(fid) for fid in focused})
+            first = indices[0]
+            last = indices[-1]
+            selected_span = last - first + 1
+            max_start = max(0, len(available) - cap)
+            if selected_span >= cap:
+                start = (first + last - cap + 1) // 2
+            else:
+                before_count = (cap - selected_span) // 2
+                start = first - before_count
+            start = max(0, min(start, max_start))
+            end = min(len(available), start + cap)
+            if end - start < cap and start > 0:
+                start = max(0, end - cap)
+            return available[start:end]
         if checked_ids:
             return [fid for fid in checked_ids if fid in available][:cap]
         return available[:cap]

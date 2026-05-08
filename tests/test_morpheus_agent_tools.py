@@ -300,10 +300,10 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             return {
                 "status": "complete",
                 "summary": "REP found a user-requested continuity correction.",
-                "anchor_frame_id": "f_001",
+                "anchor_frame_id": "f_005",
                 "user_request_matches": [
                     {
-                        "frame_id": "f_008",
+                        "frame_id": "f_005",
                         "matched_request": "keep Lin downstairs",
                         "confidence": 0.91,
                         "reason": "The request targets the selected frame span.",
@@ -311,11 +311,11 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
                 ],
                 "fixes": [
                     {
-                        "target_frame_id": "f_008",
+                        "target_frame_id": "f_005",
                         "source": "user_requested",
                         "severity": "hard",
                         "issue_type": "user_requested_location_correction",
-                        "anchor_frame_id": "f_001",
+                        "anchor_frame_id": "f_005",
                         "visual_evidence": "The anchor keeps the street-level setup consistent.",
                         "manifest_mismatch": "The target should not show the upstairs location.",
                         "edit_prompt": "Edit the target to keep Lin downstairs at street level while preserving frame references.",
@@ -338,8 +338,8 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             "audit_storyboard_continuity",
             json.dumps(
                 {
-                    "frame_ids": [f"f_{index:03d}" for index in range(1, 11)],
-                    "user_request": "Frames 8-10 should keep Lin downstairs on the street.",
+                    "frame_ids": ["f_004", "f_005", "f_006"],
+                    "user_request": "Frames 4-6 should keep Lin downstairs on the street.",
                     "max_frames": 8,
                 }
             ),
@@ -349,10 +349,10 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     rep = report["rep_storyboard_audit"]
     assert captured["model"] == "grok-4-1-fast-reasoning"
     assert captured["image_count"] == 8
-    assert "Frames 8-10 should keep Lin downstairs" in captured["text"]
-    assert report["frame_window"] == [f"f_{index:03d}" for index in range(1, 9)]
+    assert "Frames 4-6 should keep Lin downstairs" in captured["text"]
+    assert report["frame_window"] == [f"f_{index:03d}" for index in range(2, 10)]
     assert rep["model"] == "grok-4-1-fast-reasoning"
-    assert rep["anchor_frame_id"] == "f_001"
-    assert rep["fixes"][0]["target_frame_id"] == "f_008"
-    assert rep["fixes"][0]["input_image_path"] == "frames/f_001.png"
+    assert rep["anchor_frame_id"] == "f_005"
+    assert rep["fixes"][0]["target_frame_id"] == "f_005"
+    assert rep["fixes"][0]["input_image_path"] == "frames/f_005.png"
     assert rep["fixes"][0]["recommended_tool_sequence"]
