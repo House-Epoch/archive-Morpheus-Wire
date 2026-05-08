@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -41,6 +42,26 @@ _PERMISSION_REQUEST_RE = re.compile(
     r"\b(confirm|permission|approve|approved|reply yes|say yes|proceed|go ahead)\b",
     re.IGNORECASE,
 )
+_APPROVAL_PLAN_RE = re.compile(
+    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
+    re.DOTALL,
+)
+
+
+def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
+    """Extract a hidden approval-plan payload from Morpheus text."""
+    raw = text or ""
+    match = _APPROVAL_PLAN_RE.search(raw)
+    if not match:
+        return raw, None
+    visible = raw[: match.start()].rstrip()
+    try:
+        payload = json.loads(match.group("payload"))
+    except Exception:
+        return visible, None
+    if not isinstance(payload, dict):
+        return visible, None
+    return visible, payload
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -241,7 +262,13 @@ OPERATIONAL:
         )
 
         if intent.intent == "execute" and not approved_task:
-            return self._permission_request(effective_prompt, intent)
+            return self._permission_request(
+                effective_prompt,
+                intent,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+            )
 
         if intent.intent != "execute":
             # Even when the classifier says "chat", run with tools bound.
@@ -373,6 +400,11 @@ OPERATIONAL:
         for message in reversed(prior_messages):
             role = str(message.get("role") or "").strip().lower()
             content = str(message.get("content") or "").strip()
+            approval_plan = message.get("approvalPlan") or message.get("approval_plan")
+            if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
+                task = str(approval_plan.get("task") or "").strip()
+                if task:
+                    return task
             if not content:
                 continue
             if role in {"agent", "assistant", "system"} and not saw_permission_request:
@@ -386,13 +418,93 @@ OPERATIONAL:
                 break
         return pending_user_request or None
 
-    def _permission_request(self, prompt: str, intent: MorpheusIntent) -> str:
-        task = (intent.execute_task or prompt or "").strip()
+    @staticmethod
+    def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
+        task = (intent.execute_task or "").strip()
+        if not task or re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", task):
+            task = (prompt or "").strip()
+        return task
+
+    def _permission_request(
+        self,
+        prompt: str,
+        intent: MorpheusIntent,
+        *,
+        system_prompt: str = "",
+        cache_key: str = "",
+        max_tool_turns: int = 8,
+    ) -> str:
+        task = self._approval_task(prompt, intent)
         if not task:
             return "I can make project changes after you confirm the exact edit you want applied."
+        raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
+        if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
+            steps = [
+                "Read the active project context and selected/focused items so I target the right frames or entities.",
+                "Confirm the smallest manifest/source edit needed before touching generated media.",
+                "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
+                "Report exactly what changed, what still needs review, and any follow-up render step.",
+            ]
+        else:
+            steps = raw_steps[:6]
+        plan = {
+            "kind": "morpheus_approval_plan",
+            "status": "pending",
+            "task": task,
+            "title": "Review execution plan",
+            "summary": "No project files or media will change until you approve this plan.",
+            "steps": steps,
+            "acceptLabel": "Accept plan",
+            "declineLabel": "Decline",
+            "reinstructLabel": "Reinstruct",
+        }
+        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
+        learned = ""
+        if hasattr(self.client, "generate_text_with_tools"):
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+            )
+            planning_prompt = (
+                "The user appears to want a project change, but you must not mutate anything yet.\n"
+                "Research first using only read-only tools. If the user references selected/focused "
+                "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
+                "user_request set to the user's wording and frame_ids inferred from the current focus "
+                "selection when available.\n\n"
+                "Return a conversational approval preview, not a tool call. Include:\n"
+                "1. What you learned about the selected frames/entities.\n"
+                "2. What seems mismatched or ambiguous.\n"
+                "3. The exact change direction you propose.\n"
+                "4. One short question only if the desired change is still unclear.\n\n"
+                "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
+                "after you have described what you learned.\n\n"
+                f"User request:\n{task}"
+            )
+            try:
+                with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
+                    learned = self.client.generate_text_with_tools(
+                        prompt=planning_prompt,
+                        system_prompt=system_prompt,
+                        tools=build_project_tools(allow_mutations=False),
+                        tool_executor=tool_executor,
+                        model=self.CONVERSATE_MODEL,
+                        task_hint="morpheus-approval-plan",
+                        cache_key=f"{cache_key}:approval-plan" if cache_key else "",
+                        max_tool_turns=min(max_tool_turns, 8),
+                    )
+                learned = _strip_unexecuted_tool_xml(learned or "").strip()
+            except Exception as exc:
+                LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
+                learned = ""
+        if learned:
+            return learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
         return (
-            "I can make that project change, but I need confirmation before writing to the manifest or launching media edits. "
-            f"Confirm and I will apply: {task}"
+            "I can help make that change. Before I write to the manifest or launch any media edits, "
+            "review the execution plan below and adjust anything that feels off.\n\n"
+            f"What I understand: {task}\n\n"
+            "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+            f"\n{marker}"
         )
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
@@ -438,6 +550,14 @@ OPERATIONAL:
         r")\b",
         re.IGNORECASE,
     )
+    _IMPLIED_CORRECTION_PATTERN = re.compile(
+        r"\b("
+        r"wrong|incorrect|off|misaligned|mismatch(?:ed)?|inconsistent|"
+        r"do(?:es)?\s+not\s+line\s+up|don['’]?t\s+line\s+up|"
+        r"not\s+line\s+up|not\s+matching|out\s+of\s+continuity"
+        r")\b",
+        re.IGNORECASE,
+    )
 
     def _classify_intent(
         self,
@@ -453,6 +573,18 @@ OPERATIONAL:
                 reasoning="Imperative action verb detected; permission request required before execution.",
                 execute_task=content,
                 task_steps=[content],
+            )
+        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="The user described a visual/project defect; research and approval are required before correction.",
+                execute_task=content,
+                task_steps=[
+                    "Inspect the current focus selection and nearby project context.",
+                    "Run a read-only storyboard continuity audit when focused storyboards or frames are involved.",
+                    "Summarize the likely mismatch and propose the smallest targeted correction.",
+                    "Wait for approval before manifest or media changes.",
+                ],
             )
 
         classifier_prompt = (

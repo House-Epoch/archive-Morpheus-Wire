@@ -435,6 +435,19 @@ export interface AgentMessage {
   focusTarget?: AgentFocusItem;
   focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
+  approvalPlan?: AgentApprovalPlan;
+}
+
+export interface AgentApprovalPlan {
+  kind?: 'morpheus_approval_plan' | string;
+  status?: 'pending' | string;
+  task: string;
+  title?: string;
+  summary?: string;
+  steps: string[];
+  acceptLabel?: string;
+  declineLabel?: string;
+  reinstructLabel?: string;
 }
 
 export interface AgentMessageAttachment {

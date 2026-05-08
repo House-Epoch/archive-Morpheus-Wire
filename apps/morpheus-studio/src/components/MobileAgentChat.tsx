@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
+import { Check, Film, PanelLeft, Pencil, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -104,15 +104,16 @@ export function MobileAgentChat() {
     });
   }, [currentProjectId, focusedItem]);
 
-  const handleSend = async () => {
-    if (activeCheckpoint) {
+  const handleSend = async (overrideContent?: string) => {
+    if (activeCheckpoint && typeof overrideContent !== 'string') {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
     if (isTyping) return;
-    if (!inputValue.trim()) return;
+    const draftContent = typeof overrideContent === 'string' ? overrideContent : inputValue;
+    if (!draftContent.trim()) return;
 
-    const content = inputValue.trim();
+    const content = draftContent.trim();
     const focusTarget = focusedItem
       ? {
           type: String(focusedItem.type),
@@ -142,7 +143,9 @@ export function MobileAgentChat() {
       focusTargets,
     });
 
-    setInputValue('');
+    if (typeof overrideContent !== 'string') {
+      setInputValue('');
+    }
     setFocusedItem(null);
     clearSelection();
     setIsTyping(true);
@@ -211,6 +214,71 @@ export function MobileAgentChat() {
             </button>
           );
         })}
+      </div>
+    );
+  };
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return;
+    if (action === 'accept') {
+      void handleSend('yes do it');
+      return;
+    }
+    if (action === 'decline') {
+      void handleSend('Decline this plan. Do not make changes.');
+      return;
+    }
+    setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const renderApprovalPlan = (message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return null;
+    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    return (
+      <div className="morpheus-approval-card morpheus-approval-card-mobile">
+        <div className="morpheus-approval-kicker">Approval required</div>
+        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
+        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
+        <div className="morpheus-approval-task">{plan.task}</div>
+        {steps.length > 0 && (
+          <ol className="morpheus-approval-steps">
+            {steps.map((step, index) => (
+              <li key={`${message.id}-step-${index}`}>{step}</li>
+            ))}
+          </ol>
+        )}
+        <div className="morpheus-approval-actions">
+          <button
+            type="button"
+            className="morpheus-approval-action accept"
+            onClick={() => handleApprovalAction('accept', message)}
+            disabled={isTyping}
+          >
+            <Check size={14} />
+            {plan.acceptLabel || 'Accept plan'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action decline"
+            onClick={() => handleApprovalAction('decline', message)}
+            disabled={isTyping}
+          >
+            <XCircle size={14} />
+            {plan.declineLabel || 'Decline'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action reinstruct"
+            onClick={() => handleApprovalAction('reinstruct', message)}
+            disabled={isTyping}
+          >
+            <RotateCcw size={14} />
+            {plan.reinstructLabel || 'Reinstruct'}
+          </button>
+        </div>
       </div>
     );
   };
@@ -372,6 +440,7 @@ export function MobileAgentChat() {
                 {message.content}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
+              {message.role === 'agent' && renderApprovalPlan(message)}
               <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

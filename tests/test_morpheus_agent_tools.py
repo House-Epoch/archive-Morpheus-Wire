@@ -7,7 +7,12 @@ from pathlib import Path
 from PIL import Image
 
 from graph.store import GraphStore
-from llm.morpheus_agent import DEFAULT_MORPHEUS_AGENT_MODEL, MorpheusAgent, extract_visual_references
+from llm.morpheus_agent import (
+    DEFAULT_MORPHEUS_AGENT_MODEL,
+    MorpheusAgent,
+    extract_approval_plan,
+    extract_visual_references,
+)
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -93,8 +98,11 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
         conversation_history=[],
     )
 
-    assert "confirm" in response.lower()
-    assert "Lin is downstairs" in response
+    visible, plan = extract_approval_plan(response)
+    assert "review the execution plan" in visible.lower()
+    assert plan is not None
+    assert "Lin is downstairs" in plan["task"]
+    assert plan["status"] == "pending"
 
 
 def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) -> None:
@@ -106,11 +114,82 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
     )
     history = [
         {"role": "user", "content": "Change frame f_008 so Lin is downstairs on the street."},
-        {"role": "agent", "content": "Confirm and I will apply: Change frame f_008 so Lin is downstairs on the street."},
+        {
+            "role": "agent",
+            "content": "I checked the project and this needs a targeted frame correction.",
+            "approvalPlan": {
+                "task": "Change frame f_008 so Lin is downstairs on the street.",
+                "steps": ["Patch the frame location.", "Regenerate the affected image."],
+            },
+        },
         {"role": "user", "content": "yes do it"},
     ]
 
     assert agent._approved_pending_task("yes do it", history) == "Change frame f_008 so Lin is downstairs on the street."
+
+
+def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> None:
+    class FakePlanningClient:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def generate_text_with_tools(self, **kwargs):
+            self.calls.append(kwargs)
+            return (
+                "I checked the focused storyboard range and found the selected shots likely break continuity: "
+                "the middle frames read as a different setup from the surrounding street-level sequence."
+            )
+
+    client = FakePlanningClient()
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    response = agent.run(
+        "these shots do not line up with the rest",
+        system_prompt="Current focus selection: storyboard::f_008 (Storyboard 8); storyboard::f_009 (Storyboard 9); storyboard::f_010 (Storyboard 10).",
+        conversation_history=[],
+    )
+
+    visible, plan = extract_approval_plan(response)
+    assert "checked the focused storyboard range" in visible
+    assert "audit_storyboard_continuity" not in visible
+    assert plan is not None
+    assert plan["task"] == "these shots do not line up with the rest"
+    assert "Inspect the current focus selection" in plan["steps"][0]
+    assert len(client.calls) == 1
+    tool_names = {tool["name"] for tool in client.calls[0]["tools"]}  # type: ignore[index]
+    assert "audit_storyboard_continuity" in tool_names
+    assert "update_manifest_frame_blocks" not in tool_names
+    assert "regenerate_frame_image" not in tool_names
+
+
+def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+
+    response = agent._permission_request(
+        "these shots do not line up with the rest",
+        intent=type(
+            "Intent",
+            (),
+            {
+                "execute_task": "audit_storyboard_continuity",
+                "task_steps": ["audit_storyboard_continuity"],
+            },
+        )(),
+    )
+
+    _, plan = extract_approval_plan(response)
+    assert plan is not None
+    assert plan["task"] == "these shots do not line up with the rest"
 
 
 def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, monkeypatch) -> None:

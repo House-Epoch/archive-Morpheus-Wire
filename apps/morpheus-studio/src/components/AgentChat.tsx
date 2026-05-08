@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, RotateCcw, SendHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -113,6 +113,7 @@ export function AgentChat() {
   const [renameDraft, setRenameDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -307,7 +308,7 @@ export function AgentChat() {
   const currentConversation = conversations.find((c) => c.id === currentConversationId) || null;
   const conversationLabel = currentConversation?.title || 'Conversations';
 
-  const handleSend = async () => {
+  const handleSend = async (overrideContent?: string) => {
     // Re-entry guard FIRST so a stuck isSending=true (from a prior throw
     // that escaped finally) cannot silently swallow a fresh send.
     if (isSending) {
@@ -315,13 +316,14 @@ export function AgentChat() {
       toast.warning('Hold on — Morpheus is still processing the previous message.');
       return;
     }
-    if (!inputValue.trim()) return;
+    const draftContent = typeof overrideContent === 'string' ? overrideContent : inputValue;
+    if (!draftContent.trim()) return;
     const sentAt = Date.now();
 
     // Checkpoint flow. If we're at a review gate, the chat surface routes
     // through the checkpoint API instead of the morpheus chat. We only
     // reach this branch when a non-empty input + active checkpoint coincide.
-    if (activeCheckpoint) {
+    if (activeCheckpoint && typeof overrideContent !== 'string') {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
@@ -332,7 +334,7 @@ export function AgentChat() {
       return;
     }
 
-    const content = inputValue.trim();
+    const content = draftContent.trim();
     const focusTarget = focusedItem
       ? {
           type: String(focusedItem.type),
@@ -365,7 +367,9 @@ export function AgentChat() {
       focusTargets,
     });
 
-    setInputValue('');
+    if (typeof overrideContent !== 'string') {
+      setInputValue('');
+    }
     setFocusedItem(null);
     clearSelection();
 
@@ -485,6 +489,71 @@ export function AgentChat() {
             </button>
           );
         })}
+      </div>
+    );
+  };
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return;
+    if (action === 'accept') {
+      void handleSend('yes do it');
+      return;
+    }
+    if (action === 'decline') {
+      void handleSend('Decline this plan. Do not make changes.');
+      return;
+    }
+    setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const renderApprovalPlan = (message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return null;
+    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    return (
+      <div className="morpheus-approval-card">
+        <div className="morpheus-approval-kicker">Approval required</div>
+        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
+        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
+        <div className="morpheus-approval-task">{plan.task}</div>
+        {steps.length > 0 && (
+          <ol className="morpheus-approval-steps">
+            {steps.map((step, index) => (
+              <li key={`${message.id}-step-${index}`}>{step}</li>
+            ))}
+          </ol>
+        )}
+        <div className="morpheus-approval-actions">
+          <button
+            type="button"
+            className="morpheus-approval-action accept"
+            onClick={() => handleApprovalAction('accept', message)}
+            disabled={isSending}
+          >
+            <Check size={14} />
+            {plan.acceptLabel || 'Accept plan'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action decline"
+            onClick={() => handleApprovalAction('decline', message)}
+            disabled={isSending}
+          >
+            <XCircle size={14} />
+            {plan.declineLabel || 'Decline'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action reinstruct"
+            onClick={() => handleApprovalAction('reinstruct', message)}
+            disabled={isSending}
+          >
+            <RotateCcw size={14} />
+            {plan.reinstructLabel || 'Reinstruct'}
+          </button>
+        </div>
       </div>
     );
   };
@@ -719,6 +788,7 @@ export function AgentChat() {
                 )}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
+              {message.role === 'agent' && renderApprovalPlan(message)}
               <span className="chat-timestamp">
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -768,6 +838,7 @@ export function AgentChat() {
       <div className="agent-input-container">
         <div className="agent-input-wrapper">
           <textarea
+            ref={inputRef}
             className="agent-input"
             placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}

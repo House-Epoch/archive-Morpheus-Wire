@@ -47,7 +47,7 @@ from tenacity import (
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from llm.morpheus_agent import MorpheusAgent, extract_visual_references
+from llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
@@ -8339,15 +8339,18 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         len(response_text or ""),
         conv_id,
     )
-    display_text, attachments = extract_visual_references(response_text)
+    approval_text, approval_plan = extract_approval_plan(response_text)
+    display_text, attachments = extract_visual_references(approval_text)
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text if display_text or attachments else response_text,
+        "content": display_text if display_text or attachments else approval_text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "attachments": attachments,
     }
+    if approval_plan:
+        agent_message["approvalPlan"] = approval_plan
     history.append(agent_message)
     _save_conversation_history(conv_id, history)
     # Auto-title from the first user message — only if title is still the

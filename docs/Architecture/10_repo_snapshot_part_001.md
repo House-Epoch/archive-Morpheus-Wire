@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T10:10:00.636472+00:00`
+- Generated at: `2026-05-08T10:25:53.832854+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `536`
 - Text files embedded: `502`
 - Binary files summarized: `34`
-- Total bytes scanned: `11559895`
+- Total bytes scanned: `11579940`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -31686,6 +31686,114 @@ button.outline-section-item {
   font-size: 11px;
 }
 
+.morpheus-approval-card {
+  width: min(100%, 460px);
+  margin-top: 4px;
+  padding: 14px;
+  border: 1px solid rgba(245, 177, 71, 0.36);
+  border-radius: 8px;
+  background: rgba(245, 177, 71, 0.08);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.morpheus-approval-card-mobile {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.morpheus-approval-kicker {
+  margin-bottom: 8px;
+  color: rgb(245, 177, 71);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.morpheus-approval-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.morpheus-approval-summary {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.morpheus-approval-task {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.morpheus-approval-steps {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.morpheus-approval-steps li + li {
+  margin-top: 4px;
+}
+
+.morpheus-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.morpheus-approval-action {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.morpheus-approval-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.morpheus-approval-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.morpheus-approval-action.accept {
+  border-color: rgba(16, 185, 129, 0.52);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(32, 212, 157, 0.1));
+}
+
+.morpheus-approval-action.decline {
+  border-color: rgba(239, 68, 68, 0.36);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.morpheus-approval-action.reinstruct {
+  border-color: rgba(101, 211, 255, 0.4);
+  background: rgba(101, 211, 255, 0.1);
+}
+
 .chat-bubble {
   max-width: min(86%, 460px);
   display: flex;
@@ -37572,7 +37680,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, RotateCcw, SendHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -37683,6 +37791,7 @@ export function AgentChat() {
   const [renameDraft, setRenameDraft] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -37877,7 +37986,7 @@ export function AgentChat() {
   const currentConversation = conversations.find((c) => c.id === currentConversationId) || null;
   const conversationLabel = currentConversation?.title || 'Conversations';
 
-  const handleSend = async () => {
+  const handleSend = async (overrideContent?: string) => {
     // Re-entry guard FIRST so a stuck isSending=true (from a prior throw
     // that escaped finally) cannot silently swallow a fresh send.
     if (isSending) {
@@ -37885,13 +37994,14 @@ export function AgentChat() {
       toast.warning('Hold on — Morpheus is still processing the previous message.');
       return;
     }
-    if (!inputValue.trim()) return;
+    const draftContent = typeof overrideContent === 'string' ? overrideContent : inputValue;
+    if (!draftContent.trim()) return;
     const sentAt = Date.now();
 
     // Checkpoint flow. If we're at a review gate, the chat surface routes
     // through the checkpoint API instead of the morpheus chat. We only
     // reach this branch when a non-empty input + active checkpoint coincide.
-    if (activeCheckpoint) {
+    if (activeCheckpoint && typeof overrideContent !== 'string') {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
@@ -37902,7 +38012,7 @@ export function AgentChat() {
       return;
     }
 
-    const content = inputValue.trim();
+    const content = draftContent.trim();
     const focusTarget = focusedItem
       ? {
           type: String(focusedItem.type),
@@ -37935,7 +38045,9 @@ export function AgentChat() {
       focusTargets,
     });
 
-    setInputValue('');
+    if (typeof overrideContent !== 'string') {
+      setInputValue('');
+    }
     setFocusedItem(null);
     clearSelection();
 
@@ -38055,6 +38167,71 @@ export function AgentChat() {
             </button>
           );
         })}
+      </div>
+    );
+  };
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return;
+    if (action === 'accept') {
+      void handleSend('yes, accept this plan');
+      return;
+    }
+    if (action === 'decline') {
+      void handleSend('Decline this plan. Do not make changes.');
+      return;
+    }
+    setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const renderApprovalPlan = (message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return null;
+    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    return (
+      <div className="morpheus-approval-card">
+        <div className="morpheus-approval-kicker">Approval required</div>
+        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
+        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
+        <div className="morpheus-approval-task">{plan.task}</div>
+        {steps.length > 0 && (
+          <ol className="morpheus-approval-steps">
+            {steps.map((step, index) => (
+              <li key={`${message.id}-step-${index}`}>{step}</li>
+            ))}
+          </ol>
+        )}
+        <div className="morpheus-approval-actions">
+          <button
+            type="button"
+            className="morpheus-approval-action accept"
+            onClick={() => handleApprovalAction('accept', message)}
+            disabled={isSending}
+          >
+            <Check size={14} />
+            {plan.acceptLabel || 'Accept plan'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action decline"
+            onClick={() => handleApprovalAction('decline', message)}
+            disabled={isSending}
+          >
+            <XCircle size={14} />
+            {plan.declineLabel || 'Decline'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action reinstruct"
+            onClick={() => handleApprovalAction('reinstruct', message)}
+            disabled={isSending}
+          >
+            <RotateCcw size={14} />
+            {plan.reinstructLabel || 'Reinstruct'}
+          </button>
+        </div>
       </div>
     );
   };
@@ -38289,6 +38466,7 @@ export function AgentChat() {
                 )}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
+              {message.role === 'agent' && renderApprovalPlan(message)}
               <span className="chat-timestamp">
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -38338,6 +38516,7 @@ export function AgentChat() {
       <div className="agent-input-container">
         <div className="agent-input-wrapper">
           <textarea
+            ref={inputRef}
             className="agent-input"
             placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}
@@ -44762,7 +44941,7 @@ export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLight
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
+import { Check, Film, PanelLeft, Pencil, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
@@ -44865,15 +45044,16 @@ export function MobileAgentChat() {
     });
   }, [currentProjectId, focusedItem]);
 
-  const handleSend = async () => {
-    if (activeCheckpoint) {
+  const handleSend = async (overrideContent?: string) => {
+    if (activeCheckpoint && typeof overrideContent !== 'string') {
       await handleCheckpointAction(activeCheckpoint, 'edit');
       return;
     }
     if (isTyping) return;
-    if (!inputValue.trim()) return;
+    const draftContent = typeof overrideContent === 'string' ? overrideContent : inputValue;
+    if (!draftContent.trim()) return;
 
-    const content = inputValue.trim();
+    const content = draftContent.trim();
     const focusTarget = focusedItem
       ? {
           type: String(focusedItem.type),
@@ -44903,7 +45083,9 @@ export function MobileAgentChat() {
       focusTargets,
     });
 
-    setInputValue('');
+    if (typeof overrideContent !== 'string') {
+      setInputValue('');
+    }
     setFocusedItem(null);
     clearSelection();
     setIsTyping(true);
@@ -44972,6 +45154,71 @@ export function MobileAgentChat() {
             </button>
           );
         })}
+      </div>
+    );
+  };
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return;
+    if (action === 'accept') {
+      void handleSend('yes, accept this plan');
+      return;
+    }
+    if (action === 'decline') {
+      void handleSend('Decline this plan. Do not make changes.');
+      return;
+    }
+    setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const renderApprovalPlan = (message: AgentMessage) => {
+    const plan = message.approvalPlan;
+    if (!plan) return null;
+    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    return (
+      <div className="morpheus-approval-card morpheus-approval-card-mobile">
+        <div className="morpheus-approval-kicker">Approval required</div>
+        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
+        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
+        <div className="morpheus-approval-task">{plan.task}</div>
+        {steps.length > 0 && (
+          <ol className="morpheus-approval-steps">
+            {steps.map((step, index) => (
+              <li key={`${message.id}-step-${index}`}>{step}</li>
+            ))}
+          </ol>
+        )}
+        <div className="morpheus-approval-actions">
+          <button
+            type="button"
+            className="morpheus-approval-action accept"
+            onClick={() => handleApprovalAction('accept', message)}
+            disabled={isTyping}
+          >
+            <Check size={14} />
+            {plan.acceptLabel || 'Accept plan'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action decline"
+            onClick={() => handleApprovalAction('decline', message)}
+            disabled={isTyping}
+          >
+            <XCircle size={14} />
+            {plan.declineLabel || 'Decline'}
+          </button>
+          <button
+            type="button"
+            className="morpheus-approval-action reinstruct"
+            onClick={() => handleApprovalAction('reinstruct', message)}
+            disabled={isTyping}
+          >
+            <RotateCcw size={14} />
+            {plan.reinstructLabel || 'Reinstruct'}
+          </button>
+        </div>
       </div>
     );
   };
@@ -45133,6 +45380,7 @@ export function MobileAgentChat() {
                 {message.content}
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
+              {message.role === 'agent' && renderApprovalPlan(message)}
               <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -76162,6 +76410,19 @@ export interface AgentMessage {
   focusTarget?: AgentFocusItem;
   focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
+  approvalPlan?: AgentApprovalPlan;
+}
+
+export interface AgentApprovalPlan {
+  kind?: 'morpheus_approval_plan' | string;
+  status?: 'pending' | string;
+  task: string;
+  title?: string;
+  summary?: string;
+  steps: string[];
+  acceptLabel?: string;
+  declineLabel?: string;
+  reinstructLabel?: string;
 }
 
 export interface AgentMessageAttachment {
@@ -124867,6 +125128,7 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import logging
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -124905,6 +125167,26 @@ _PERMISSION_REQUEST_RE = re.compile(
     r"\b(confirm|permission|approve|approved|reply yes|say yes|proceed|go ahead)\b",
     re.IGNORECASE,
 )
+_APPROVAL_PLAN_RE = re.compile(
+    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
+    re.DOTALL,
+)
+
+
+def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
+    """Extract a hidden approval-plan payload from Morpheus text."""
+    raw = text or ""
+    match = _APPROVAL_PLAN_RE.search(raw)
+    if not match:
+        return raw, None
+    visible = raw[: match.start()].rstrip()
+    try:
+        payload = json.loads(match.group("payload"))
+    except Exception:
+        return visible, None
+    if not isinstance(payload, dict):
+        return visible, None
+    return visible, payload
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -125105,7 +125387,13 @@ OPERATIONAL:
         )
 
         if intent.intent == "execute" and not approved_task:
-            return self._permission_request(effective_prompt, intent)
+            return self._permission_request(
+                effective_prompt,
+                intent,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+            )
 
         if intent.intent != "execute":
             # Even when the classifier says "chat", run with tools bound.
@@ -125237,6 +125525,11 @@ OPERATIONAL:
         for message in reversed(prior_messages):
             role = str(message.get("role") or "").strip().lower()
             content = str(message.get("content") or "").strip()
+            approval_plan = message.get("approvalPlan") or message.get("approval_plan")
+            if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
+                task = str(approval_plan.get("task") or "").strip()
+                if task:
+                    return task
             if not content:
                 continue
             if role in {"agent", "assistant", "system"} and not saw_permission_request:
@@ -125250,13 +125543,93 @@ OPERATIONAL:
                 break
         return pending_user_request or None
 
-    def _permission_request(self, prompt: str, intent: MorpheusIntent) -> str:
-        task = (intent.execute_task or prompt or "").strip()
+    @staticmethod
+    def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
+        task = (intent.execute_task or "").strip()
+        if not task or re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", task):
+            task = (prompt or "").strip()
+        return task
+
+    def _permission_request(
+        self,
+        prompt: str,
+        intent: MorpheusIntent,
+        *,
+        system_prompt: str = "",
+        cache_key: str = "",
+        max_tool_turns: int = 8,
+    ) -> str:
+        task = self._approval_task(prompt, intent)
         if not task:
             return "I can make project changes after you confirm the exact edit you want applied."
+        raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
+        if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
+            steps = [
+                "Read the active project context and selected/focused items so I target the right frames or entities.",
+                "Confirm the smallest manifest/source edit needed before touching generated media.",
+                "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
+                "Report exactly what changed, what still needs review, and any follow-up render step.",
+            ]
+        else:
+            steps = raw_steps[:6]
+        plan = {
+            "kind": "morpheus_approval_plan",
+            "status": "pending",
+            "task": task,
+            "title": "Review execution plan",
+            "summary": "No project files or media will change until you approve this plan.",
+            "steps": steps,
+            "acceptLabel": "Accept plan",
+            "declineLabel": "Decline",
+            "reinstructLabel": "Reinstruct",
+        }
+        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
+        learned = ""
+        if hasattr(self.client, "generate_text_with_tools"):
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+            )
+            planning_prompt = (
+                "The user appears to want a project change, but you must not mutate anything yet.\n"
+                "Research first using only read-only tools. If the user references selected/focused "
+                "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
+                "user_request set to the user's wording and frame_ids inferred from the current focus "
+                "selection when available.\n\n"
+                "Return a conversational approval preview, not a tool call. Include:\n"
+                "1. What you learned about the selected frames/entities.\n"
+                "2. What seems mismatched or ambiguous.\n"
+                "3. The exact change direction you propose.\n"
+                "4. One short question only if the desired change is still unclear.\n\n"
+                "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
+                "after you have described what you learned.\n\n"
+                f"User request:\n{task}"
+            )
+            try:
+                with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
+                    learned = self.client.generate_text_with_tools(
+                        prompt=planning_prompt,
+                        system_prompt=system_prompt,
+                        tools=build_project_tools(allow_mutations=False),
+                        tool_executor=tool_executor,
+                        model=self.CONVERSATE_MODEL,
+                        task_hint="morpheus-approval-plan",
+                        cache_key=f"{cache_key}:approval-plan" if cache_key else "",
+                        max_tool_turns=min(max_tool_turns, 8),
+                    )
+                learned = _strip_unexecuted_tool_xml(learned or "").strip()
+            except Exception as exc:
+                LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
+                learned = ""
+        if learned:
+            return learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
         return (
-            "I can make that project change, but I need confirmation before writing to the manifest or launching media edits. "
-            f"Confirm and I will apply: {task}"
+            "I can help make that change. Before I write to the manifest or launch any media edits, "
+            "review the execution plan below and adjust anything that feels off.\n\n"
+            f"What I understand: {task}\n\n"
+            "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+            f"\n{marker}"
         )
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
@@ -125302,6 +125675,14 @@ OPERATIONAL:
         r")\b",
         re.IGNORECASE,
     )
+    _IMPLIED_CORRECTION_PATTERN = re.compile(
+        r"\b("
+        r"wrong|incorrect|off|misaligned|mismatch(?:ed)?|inconsistent|"
+        r"do(?:es)?\s+not\s+line\s+up|don['’]?t\s+line\s+up|"
+        r"not\s+line\s+up|not\s+matching|out\s+of\s+continuity"
+        r")\b",
+        re.IGNORECASE,
+    )
 
     def _classify_intent(
         self,
@@ -125317,6 +125698,18 @@ OPERATIONAL:
                 reasoning="Imperative action verb detected; permission request required before execution.",
                 execute_task=content,
                 task_steps=[content],
+            )
+        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="The user described a visual/project defect; research and approval are required before correction.",
+                execute_task=content,
+                task_steps=[
+                    "Inspect the current focus selection and nearby project context.",
+                    "Run a read-only storyboard continuity audit when focused storyboards or frames are involved.",
+                    "Summarize the likely mismatch and propose the smallest targeted correction.",
+                    "Wait for approval before manifest or media changes.",
+                ],
             )
 
         classifier_prompt = (
@@ -125445,12 +125838,18 @@ Run a multi-agent REP internally:
 - User-request matcher: identify which fixes are explicitly requested by the
   user and which are inferred continuity fixes.
 - Anchor selector: choose the most visually consistent anchor image that
-  should be used as the input image for image-edit regeneration.
+  should be used as image2, the continuity reference for image-edit regeneration.
 - Edit-prompt compiler: write concise edit prompts that can be passed to an
   image edit tool with the anchor/input image and the target frame reference
   images.
 - Sensitivity aggregator: only mark a fix high confidence when it remains
   stable if one visual cue is ambiguous.
+
+Image edit contract:
+- image1 is always the target frame image being edited.
+- image2 is always the most stable anchor/reference frame image.
+- Each edit_prompt must start from "Edit image1" and include the required
+  correction plus "maintain complete continuity to reference frame image2."
 
 Return JSON only. Do not mutate the project. Do not claim generation happened.
 """
@@ -125533,6 +125932,17 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _format_storyboard_edit_prompt(value: Any) -> str:
+    prompt = _clip_tool_text(value, 1400)
+    if not prompt:
+        prompt = "apply the requested visual continuity correction"
+    if not prompt.lower().startswith("edit image1"):
+        prompt = f"Edit image1: {prompt}"
+    if "reference frame image2" not in prompt.lower():
+        prompt = prompt.rstrip(" .") + ". Maintain complete continuity to reference frame image2."
+    return prompt
 
 
 
@@ -126501,17 +126911,21 @@ def make_project_tool_executor(
         focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
         focused = [fid for fid in focused if fid in available]
         if focused:
-            indices = [available.index(fid) for fid in focused]
-            start = min(indices)
-            end = max(indices) + 1
-            while end - start < cap and (start > 0 or end < len(available)):
-                if start > 0:
-                    start -= 1
-                if end - start >= cap:
-                    break
-                if end < len(available):
-                    end += 1
-            return available[start:end][:cap]
+            indices = sorted({available.index(fid) for fid in focused})
+            first = indices[0]
+            last = indices[-1]
+            selected_span = last - first + 1
+            max_start = max(0, len(available) - cap)
+            if selected_span >= cap:
+                start = (first + last - cap + 1) // 2
+            else:
+                before_count = (cap - selected_span) // 2
+                start = first - before_count
+            start = max(0, min(start, max_start))
+            end = min(len(available), start + cap)
+            if end - start < cap and start > 0:
+                start = max(0, end - cap)
+            return available[start:end]
         if checked_ids:
             return [fid for fid in checked_ids if fid in available][:cap]
         return available[:cap]
@@ -126599,16 +127013,33 @@ def make_project_tool_executor(
                     "severity": severity,
                     "issue_type": _clip_tool_text(item.get("issue_type"), 120),
                     "anchor_frame_id": fix_anchor,
-                    "input_image_path": anchor_fact.get("image_path") or "",
+                    "image1_role": "target_edit_image",
+                    "image1_path": target_fact.get("image_path") or "",
+                    "image2_role": "stable_anchor_reference_frame",
+                    "image2_path": anchor_fact.get("image_path") or "",
+                    "input_image_path": target_fact.get("image_path") or "",
+                    "anchor_reference_image_path": anchor_fact.get("image_path") or "",
                     "target_image_path": target_fact.get("image_path") or "",
                     "frame_reference_images": target_fact.get("frame_reference_images") or [],
                     "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
                     "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
-                    "edit_prompt": _clip_tool_text(item.get("edit_prompt"), 1400),
+                    "edit_prompt": _format_storyboard_edit_prompt(item.get("edit_prompt")),
                     "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
+                    "edit_job_images": [
+                        {
+                            "slot": "image1",
+                            "role": "target_edit_image",
+                            "path": target_fact.get("image_path") or "",
+                        },
+                        {
+                            "slot": "image2",
+                            "role": "stable_anchor_reference_frame",
+                            "path": anchor_fact.get("image_path") or "",
+                        },
+                    ],
                     "recommended_tool_sequence": [
                         "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
-                        "Then use edit_image_with_nanobanana with input_image_path plus the edit_prompt, or regenerate_frame_image when the anchor is unusable.",
+                        "Then run an image edit job with image1_path as the target image and image2_path as the stable continuity reference.",
                     ],
                 }
             )
@@ -153143,7 +153574,7 @@ from tenacity import (
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from llm.morpheus_agent import MorpheusAgent, extract_visual_references
+from llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
@@ -161435,15 +161866,18 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         len(response_text or ""),
         conv_id,
     )
-    display_text, attachments = extract_visual_references(response_text)
+    approval_text, approval_plan = extract_approval_plan(response_text)
+    display_text, attachments = extract_visual_references(approval_text)
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text if display_text or attachments else response_text,
+        "content": display_text if display_text or attachments else approval_text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "attachments": attachments,
     }
+    if approval_plan:
+        agent_message["approvalPlan"] = approval_plan
     history.append(agent_message)
     _save_conversation_history(conv_id, history)
     # Auto-title from the first user message — only if title is still the
@@ -187496,7 +187930,12 @@ from pathlib import Path
 from PIL import Image
 
 from graph.store import GraphStore
-from llm.morpheus_agent import DEFAULT_MORPHEUS_AGENT_MODEL, MorpheusAgent, extract_visual_references
+from llm.morpheus_agent import (
+    DEFAULT_MORPHEUS_AGENT_MODEL,
+    MorpheusAgent,
+    extract_approval_plan,
+    extract_visual_references,
+)
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -187582,8 +188021,11 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
         conversation_history=[],
     )
 
-    assert "confirm" in response.lower()
-    assert "Lin is downstairs" in response
+    visible, plan = extract_approval_plan(response)
+    assert "review the execution plan" in visible.lower()
+    assert plan is not None
+    assert "Lin is downstairs" in plan["task"]
+    assert plan["status"] == "pending"
 
 
 def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) -> None:
@@ -187595,11 +188037,82 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
     )
     history = [
         {"role": "user", "content": "Change frame f_008 so Lin is downstairs on the street."},
-        {"role": "agent", "content": "Confirm and I will apply: Change frame f_008 so Lin is downstairs on the street."},
+        {
+            "role": "agent",
+            "content": "I checked the project and this needs a targeted frame correction.",
+            "approvalPlan": {
+                "task": "Change frame f_008 so Lin is downstairs on the street.",
+                "steps": ["Patch the frame location.", "Regenerate the affected image."],
+            },
+        },
         {"role": "user", "content": "yes do it"},
     ]
 
     assert agent._approved_pending_task("yes do it", history) == "Change frame f_008 so Lin is downstairs on the street."
+
+
+def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> None:
+    class FakePlanningClient:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def generate_text_with_tools(self, **kwargs):
+            self.calls.append(kwargs)
+            return (
+                "I checked the focused storyboard range and found the selected shots likely break continuity: "
+                "the middle frames read as a different setup from the surrounding street-level sequence."
+            )
+
+    client = FakePlanningClient()
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    response = agent.run(
+        "these shots do not line up with the rest",
+        system_prompt="Current focus selection: storyboard::f_008 (Storyboard 8); storyboard::f_009 (Storyboard 9); storyboard::f_010 (Storyboard 10).",
+        conversation_history=[],
+    )
+
+    visible, plan = extract_approval_plan(response)
+    assert "checked the focused storyboard range" in visible
+    assert "audit_storyboard_continuity" not in visible
+    assert plan is not None
+    assert plan["task"] == "these shots do not line up with the rest"
+    assert "Inspect the current focus selection" in plan["steps"][0]
+    assert len(client.calls) == 1
+    tool_names = {tool["name"] for tool in client.calls[0]["tools"]}  # type: ignore[index]
+    assert "audit_storyboard_continuity" in tool_names
+    assert "update_manifest_frame_blocks" not in tool_names
+    assert "regenerate_frame_image" not in tool_names
+
+
+def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "skills",
+        client=object(),  # type: ignore[arg-type]
+    )
+
+    response = agent._permission_request(
+        "these shots do not line up with the rest",
+        intent=type(
+            "Intent",
+            (),
+            {
+                "execute_task": "audit_storyboard_continuity",
+                "task_steps": ["audit_storyboard_continuity"],
+            },
+        )(),
+    )
+
+    _, plan = extract_approval_plan(response)
+    assert plan is not None
+    assert plan["task"] == "these shots do not line up with the rest"
 
 
 def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, monkeypatch) -> None:
@@ -187789,10 +188302,10 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             return {
                 "status": "complete",
                 "summary": "REP found a user-requested continuity correction.",
-                "anchor_frame_id": "f_001",
+                "anchor_frame_id": "f_005",
                 "user_request_matches": [
                     {
-                        "frame_id": "f_008",
+                        "frame_id": "f_005",
                         "matched_request": "keep Lin downstairs",
                         "confidence": 0.91,
                         "reason": "The request targets the selected frame span.",
@@ -187800,14 +188313,14 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
                 ],
                 "fixes": [
                     {
-                        "target_frame_id": "f_008",
+                        "target_frame_id": "f_006",
                         "source": "user_requested",
                         "severity": "hard",
                         "issue_type": "user_requested_location_correction",
-                        "anchor_frame_id": "f_001",
+                        "anchor_frame_id": "f_005",
                         "visual_evidence": "The anchor keeps the street-level setup consistent.",
                         "manifest_mismatch": "The target should not show the upstairs location.",
-                        "edit_prompt": "Edit the target to keep Lin downstairs at street level while preserving frame references.",
+                        "edit_prompt": "keep Lin downstairs at street level while preserving frame references",
                         "confidence": 0.91,
                     }
                 ],
@@ -187827,8 +188340,8 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             "audit_storyboard_continuity",
             json.dumps(
                 {
-                    "frame_ids": [f"f_{index:03d}" for index in range(1, 11)],
-                    "user_request": "Frames 8-10 should keep Lin downstairs on the street.",
+                    "frame_ids": ["f_004", "f_005", "f_006"],
+                    "user_request": "Frames 4-6 should keep Lin downstairs on the street.",
                     "max_frames": 8,
                 }
             ),
@@ -187838,12 +188351,21 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     rep = report["rep_storyboard_audit"]
     assert captured["model"] == "grok-4-1-fast-reasoning"
     assert captured["image_count"] == 8
-    assert "Frames 8-10 should keep Lin downstairs" in captured["text"]
-    assert report["frame_window"] == [f"f_{index:03d}" for index in range(1, 9)]
+    assert "Frames 4-6 should keep Lin downstairs" in captured["text"]
+    assert report["frame_window"] == [f"f_{index:03d}" for index in range(2, 10)]
     assert rep["model"] == "grok-4-1-fast-reasoning"
-    assert rep["anchor_frame_id"] == "f_001"
-    assert rep["fixes"][0]["target_frame_id"] == "f_008"
-    assert rep["fixes"][0]["input_image_path"] == "frames/f_001.png"
+    assert rep["anchor_frame_id"] == "f_005"
+    assert rep["fixes"][0]["target_frame_id"] == "f_006"
+    assert rep["fixes"][0]["image1_path"] == "frames/f_006.png"
+    assert rep["fixes"][0]["image2_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["input_image_path"] == "frames/f_006.png"
+    assert rep["fixes"][0]["anchor_reference_image_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["edit_job_images"] == [
+        {"slot": "image1", "role": "target_edit_image", "path": "frames/f_006.png"},
+        {"slot": "image2", "role": "stable_anchor_reference_frame", "path": "frames/f_005.png"},
+    ]
+    assert rep["fixes"][0]["edit_prompt"].startswith("Edit image1")
+    assert "reference frame image2" in rep["fixes"][0]["edit_prompt"]
     assert rep["fixes"][0]["recommended_tool_sequence"]
 ```
 
