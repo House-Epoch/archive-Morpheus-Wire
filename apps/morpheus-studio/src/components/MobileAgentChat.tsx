@@ -13,6 +13,10 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   accept: 'Accept',
 };
 
+function isProjectStillOpen(projectId: string): boolean {
+  return useMorpheusStore.getState().currentProject?.id === projectId;
+}
+
 export function MobileAgentChat() {
   const { 
     messages, 
@@ -67,6 +71,29 @@ export function MobileAgentChat() {
 
   const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
     useCheckpointActions(inputValue, setInputValue, 'mobile checkpoint');
+
+  useEffect(() => {
+    if (!currentProjectId) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { messages: history } = await API.chat.getHistory(currentProjectId);
+        if (!cancelled && isProjectStillOpen(currentProjectId)) {
+          setMessages(history);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Failed to hydrate mobile chat history:', error);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId, setMessages]);
 
   useEffect(() => {
     if (!currentProjectId) {
@@ -125,15 +152,19 @@ export function MobileAgentChat() {
       return;
     }
 
+    const requestProjectId = currentProject.id;
     try {
-      await API.chat.sendMessage(currentProject.id, { content, mode: chatMode, focusTarget, focusTargets });
+      await API.chat.sendMessage(requestProjectId, { content, mode: chatMode, focusTarget, focusTargets });
+      if (!isProjectStillOpen(requestProjectId)) return;
       const [history, snapshot] = await Promise.all([
-        API.chat.getHistory(currentProject.id),
-        API.workspace.get(currentProject.id),
+        API.chat.getHistory(requestProjectId),
+        API.workspace.get(requestProjectId),
       ]);
+      if (!isProjectStillOpen(requestProjectId)) return;
       hydrateWorkspace(snapshot);
       setMessages(history.messages);
     } catch (error) {
+      if (!isProjectStillOpen(requestProjectId)) return;
       console.error('Failed to send mobile Morpheus message:', error);
       addMessage({
         role: 'agent',

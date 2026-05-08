@@ -55,6 +55,17 @@ const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   accept: 'Accept',
 };
 
+function isProjectStillOpen(projectId: string): boolean {
+  return useMorpheusStore.getState().currentProject?.id === projectId;
+}
+
+function isConversationStillOpen(projectId: string, conversationId: string | null): boolean {
+  const state = useMorpheusStore.getState();
+  if (state.currentProject?.id !== projectId) return false;
+  if (!conversationId) return true;
+  return state.currentConversationId === conversationId;
+}
+
 export function AgentChat() {
   const {
     messages,
@@ -132,20 +143,21 @@ export function AgentChat() {
     let cancelled = false;
     (async () => {
       try {
-        const list = await API.chat.listConversations(projectId);
-        if (cancelled) return;
+        const requestProjectId = projectId;
+        const list = await API.chat.listConversations(requestProjectId);
+        if (cancelled || !isProjectStillOpen(requestProjectId)) return;
         setConversations(list);
-        const persisted = readPersistedActiveConv(projectId);
+        const persisted = readPersistedActiveConv(requestProjectId);
         const pick =
           (persisted && list.find((c) => c.id === persisted)?.id) ||
           list[0]?.id ||
           null;
         setCurrentConversationId(pick);
         if (pick) {
-          const { messages: msgs } = await API.chat.getHistory(projectId, pick);
-          if (!cancelled) setMessages(msgs);
+          const { messages: msgs } = await API.chat.getHistory(requestProjectId, pick);
+          if (!cancelled && isConversationStillOpen(requestProjectId, pick)) setMessages(msgs);
         } else {
-          setMessages([]);
+          if (!cancelled && isProjectStillOpen(requestProjectId)) setMessages([]);
         }
       } catch (error) {
         console.error('[AgentChat] failed to hydrate conversations:', error);
@@ -185,9 +197,12 @@ export function AgentChat() {
       setCurrentConversationId(conversationId);
       setConversationsOpen(false);
       try {
-        const { messages: msgs } = await API.chat.getHistory(projectId, conversationId);
+        const requestProjectId = projectId;
+        const { messages: msgs } = await API.chat.getHistory(requestProjectId, conversationId);
+        if (!isConversationStillOpen(requestProjectId, conversationId)) return;
         setMessages(msgs);
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] failed to switch conversation:', error);
         toast.error('Could not load that conversation.');
       }
@@ -198,7 +213,9 @@ export function AgentChat() {
   const handleNewConversation = useCallback(async () => {
     if (!projectId) return;
     try {
-      const created = await API.chat.createConversation(projectId);
+      const requestProjectId = projectId;
+      const created = await API.chat.createConversation(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       upsertConversation(created);
       setCurrentConversationId(created.id);
       setMessages([]);
@@ -206,6 +223,7 @@ export function AgentChat() {
       setInputValue('');
       setFocusedItem(null);
     } catch (error) {
+      if (!isProjectStillOpen(projectId)) return;
       console.error('[AgentChat] failed to create conversation:', error);
       toast.error('Could not start a new conversation.');
     }
@@ -220,10 +238,13 @@ export function AgentChat() {
         return;
       }
       try {
-        const updated = await API.chat.renameConversation(projectId, conversationId, title);
+        const requestProjectId = projectId;
+        const updated = await API.chat.renameConversation(requestProjectId, conversationId, title);
+        if (!isProjectStillOpen(requestProjectId)) return;
         upsertConversation(updated);
         setRenamingId(null);
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] rename failed:', error);
         toast.error('Could not rename that conversation.');
       }
@@ -248,22 +269,27 @@ export function AgentChat() {
         if (!proceed) return;
       }
       try {
-        await API.chat.deleteConversation(projectId, conversationId);
+        const requestProjectId = projectId;
+        await API.chat.deleteConversation(requestProjectId, conversationId);
+        if (!isProjectStillOpen(requestProjectId)) return;
         removeConversation(conversationId);
         if (currentConversationId === conversationId) {
           // Refresh list and pick the new top.
-          const list = await API.chat.listConversations(projectId);
+          const list = await API.chat.listConversations(requestProjectId);
+          if (!isProjectStillOpen(requestProjectId)) return;
           setConversations(list);
           const next = list[0]?.id || null;
           setCurrentConversationId(next);
           if (next) {
-            const { messages: msgs } = await API.chat.getHistory(projectId, next);
+            const { messages: msgs } = await API.chat.getHistory(requestProjectId, next);
+            if (!isConversationStillOpen(requestProjectId, next)) return;
             setMessages(msgs);
           } else {
             setMessages([]);
           }
         }
       } catch (error) {
+        if (!isProjectStillOpen(projectId)) return;
         console.error('[AgentChat] delete failed:', error);
         toast.error('Could not delete that conversation.');
       }
@@ -336,35 +362,42 @@ export function AgentChat() {
     clearSelection();
 
     setIsSending(true);
+    const requestProjectId = currentProject.id;
+    const requestConversationId = currentConversationId;
     console.info('[AgentChat] POST /chat', {
-      projectId: currentProject.id,
+      projectId: requestProjectId,
       mode: wireMode,
       contentLen: content.length,
-      conversationId: currentConversationId,
+      conversationId: requestConversationId,
     });
     try {
-      const { conversationId: serverConvId } = await API.chat.sendMessage(currentProject.id, {
+      const { conversationId: serverConvId } = await API.chat.sendMessage(requestProjectId, {
         content,
         mode: wireMode,
         focusTarget,
         focusTargets,
-        conversationId: currentConversationId || undefined,
+        conversationId: requestConversationId || undefined,
       });
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (requestConversationId && !isConversationStillOpen(requestProjectId, requestConversationId)) return;
       // Server may have seeded a conversation if we sent without one
       // (first message in a freshly-opened project) — sync up.
-      const activeConvId = serverConvId || currentConversationId;
-      if (serverConvId && serverConvId !== currentConversationId) {
+      const activeConvId = serverConvId || requestConversationId;
+      if (serverConvId && serverConvId !== requestConversationId) {
         setCurrentConversationId(serverConvId);
       }
       const [history, snapshot, convList] = await Promise.all([
-        API.chat.getHistory(currentProject.id, activeConvId || undefined),
-        API.workspace.get(currentProject.id),
-        API.chat.listConversations(currentProject.id),
+        API.chat.getHistory(requestProjectId, activeConvId || undefined),
+        API.workspace.get(requestProjectId),
+        API.chat.listConversations(requestProjectId),
       ]);
+      if (!isProjectStillOpen(requestProjectId)) return;
+      if (activeConvId && !isConversationStillOpen(requestProjectId, activeConvId)) return;
       hydrateWorkspace(snapshot);
       setMessages(history.messages);
       setConversations(convList);
     } catch (error) {
+      if (!isConversationStillOpen(requestProjectId, requestConversationId)) return;
       console.error('[AgentChat] send failed:', error);
       const message =
         error instanceof Error ? error.message : 'Unknown error sending message.';
@@ -433,9 +466,11 @@ export function AgentChat() {
   // has no shell access — this is the only path to lift legacy graphs.
   const handleSchemaRefresh = useCallback(async () => {
     if (!currentProject || isRefreshingSchema) return;
+    const requestProjectId = currentProject.id;
     setIsRefreshingSchema(true);
     try {
-      const result = await API.workspace.refreshSchema(currentProject.id);
+      const result = await API.workspace.refreshSchema(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       if (result.applied) {
         const total = result.total ?? 0;
         toast.success(`Updated ${total} entit${total === 1 ? 'y' : 'ies'} with world grounding.`);
@@ -447,10 +482,12 @@ export function AgentChat() {
       // carries stale=true (worker overwriting graph mid-flight, etc.)
       // can't bring the banner back. The user has explicitly resolved
       // this prompt — re-asking would feel broken.
-      setSchemaRefreshedFor(currentProject.id);
-      const fresh = await API.workspace.get(currentProject.id);
+      setSchemaRefreshedFor(requestProjectId);
+      const fresh = await API.workspace.get(requestProjectId);
+      if (!isProjectStillOpen(requestProjectId)) return;
       hydrateWorkspace(fresh);
     } catch (error) {
+      if (!isProjectStillOpen(requestProjectId)) return;
       console.error('[AgentChat] schema refresh failed:', error);
       toast.error('Could not update schema. Try again or check the diagnostics tab.');
     } finally {
