@@ -16,7 +16,12 @@ import {
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
-import { fetchOperationsSnapshot, type OperationsSnapshot } from '../../lib/teamConsoleApi';
+import {
+  fetchOperationsSnapshot,
+  resolvePipelineEvent,
+  reopenPipelineEvent,
+  type OperationsSnapshot,
+} from '../../lib/teamConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
 
@@ -100,6 +105,10 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   const [activeTab, setActiveTab] = useState<OpsTabId>('projects');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [errorsOnly, setErrorsOnly] = useState(false);
+  const [unresolvedOnly, setUnresolvedOnly] = useState(true);
+  const [resolutionOverrides, setResolutionOverrides] = useState<
+    Record<string, { resolved_at: string | null; resolved_by: string | null; resolution_note: string | null }>
+  >({});
 
   // Fetch teams on mount (same pattern as ReportsHub)
   useEffect(() => {
@@ -165,13 +174,60 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
     return evts;
   }, [snapshot, selectedProjectId, errorsOnly]);
 
+  const applyOverride = (evt: OperationsEvent): OperationsEvent => {
+    const ov = resolutionOverrides[evt.id];
+    if (!ov) return evt;
+    return { ...evt, ...ov };
+  };
+
   const errorEvents = useMemo(() => {
     if (!snapshot) return [];
-    return snapshot.recent_events.filter(
-      (e) => (e.level === 'error' || e.level === 'critical') &&
-        (!selectedProjectId || e.project_id === selectedProjectId),
-    );
-  }, [snapshot, selectedProjectId]);
+    return snapshot.recent_events
+      .filter(
+        (e) => (e.level === 'error' || e.level === 'critical') &&
+          (!selectedProjectId || e.project_id === selectedProjectId),
+      )
+      .map(applyOverride)
+      .filter((e) => (unresolvedOnly ? !e.resolved_at : true));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, selectedProjectId, unresolvedOnly, resolutionOverrides]);
+
+  const handleResolve = async (evt: OperationsEvent, note: string) => {
+    if (!teamId || !accessToken) return;
+    const nowIso = new Date().toISOString();
+    setResolutionOverrides((prev) => ({
+      ...prev,
+      [evt.id]: { resolved_at: nowIso, resolved_by: 'you', resolution_note: note || null },
+    }));
+    try {
+      await resolvePipelineEvent(teamId, evt.id, { accessToken, note });
+    } catch (err) {
+      setResolutionOverrides((prev) => {
+        const next = { ...prev };
+        delete next[evt.id];
+        return next;
+      });
+      throw err;
+    }
+  };
+
+  const handleReopen = async (evt: OperationsEvent) => {
+    if (!teamId || !accessToken) return;
+    setResolutionOverrides((prev) => ({
+      ...prev,
+      [evt.id]: { resolved_at: null, resolved_by: null, resolution_note: null },
+    }));
+    try {
+      await reopenPipelineEvent(teamId, evt.id, { accessToken });
+    } catch (err) {
+      setResolutionOverrides((prev) => {
+        const next = { ...prev };
+        delete next[evt.id];
+        return next;
+      });
+      throw err;
+    }
+  };
 
   if (!accessToken) {
     return (
@@ -416,22 +472,40 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           <div className="team-console-section-heading">
             <div>
               <p className="team-console-eyebrow">Errors</p>
-              <h3>{errorEvents.length} error{errorEvents.length !== 1 ? 's' : ''}</h3>
+              <h3>
+                {errorEvents.length} {unresolvedOnly ? 'open' : ''} error{errorEvents.length !== 1 ? 's' : ''}
+              </h3>
             </div>
-            {selectedProjectId && (
-              <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
-                Clear filter
-              </button>
-            )}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#475569', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={unresolvedOnly}
+                  onChange={(e) => setUnresolvedOnly(e.target.checked)}
+                />
+                Unresolved only
+              </label>
+              {selectedProjectId && (
+                <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
+                  Clear filter
+                </button>
+              )}
+            </div>
           </div>
           <div className="team-console-permission-table">
             {errorEvents.map((evt) => (
-              <EventRow key={evt.id} evt={evt} variant="error" />
+              <EventRow
+                key={evt.id}
+                evt={evt}
+                variant="error"
+                onResolve={(note) => handleResolve(evt, note)}
+                onReopen={() => handleReopen(evt)}
+              />
             ))}
             {!errorEvents.length && (
               <div className="team-console-usage-empty">
                 <CheckCircle size={20} className="text-emerald-500" />
-                <p>No errors found. Everything looks healthy.</p>
+                <p>{unresolvedOnly ? 'No open errors. Everything looks healthy.' : 'No errors found.'}</p>
               </div>
             )}
           </div>
@@ -515,12 +589,26 @@ function CopyButton({ getText, label = 'Copy' }: { getText: () => string; label?
   );
 }
 
-function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | 'error' }) {
+function EventRow({
+  evt,
+  variant,
+  onResolve,
+  onReopen,
+}: {
+  evt: OperationsEvent;
+  variant: 'event' | 'error';
+  onResolve?: (note: string) => Promise<void>;
+  onReopen?: () => Promise<void>;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const [pending, setPending] = useState<'resolve' | 'reopen' | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
+  const [showNoteInput, setShowNoteInput] = useState(false);
   const hasDetails = evt.details && Object.keys(evt.details).length > 0;
   const message = evt.message ?? '';
   const isLongMessage = message.length > 140 || message.includes('\n');
   const canExpand = hasDetails || isLongMessage;
+  const isResolved = !!evt.resolved_at;
 
   return (
     <div className="team-console-permission-row">
@@ -558,7 +646,90 @@ function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | '
               {evt.error_type}
             </span>
           )}
+          {evt.repeat_count > 1 && (
+            <span
+              className="team-console-pill"
+              style={{
+                background: 'rgba(245,158,11,0.14)',
+                color: '#92400e',
+                fontSize: 10,
+                padding: '2px 8px',
+              }}
+              title={`Compressed: ${evt.repeat_count} identical emissions`}
+            >
+              ×{evt.repeat_count}
+            </span>
+          )}
+          {isResolved && (
+            <span
+              className="team-console-pill"
+              style={{
+                background: 'rgba(34,197,94,0.14)',
+                color: '#15803d',
+                fontSize: 10,
+                padding: '2px 8px',
+              }}
+              title={`Resolved by ${evt.resolved_by ?? 'staff'} at ${evt.resolved_at}`}
+            >
+              <CheckCircle size={10} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 3 }} />
+              Resolved
+            </span>
+          )}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+            {variant === 'error' && onResolve && !isResolved && (
+              <button
+                type="button"
+                onClick={() => setShowNoteInput((v) => !v)}
+                disabled={pending !== null}
+                title="Mark this error resolved"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(34,197,94,0.4)',
+                  borderRadius: 6,
+                  background: 'rgba(34,197,94,0.08)',
+                  color: '#15803d',
+                  cursor: pending !== null ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <CheckCircle size={11} />
+                Resolve
+              </button>
+            )}
+            {variant === 'error' && onReopen && isResolved && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setPending('reopen');
+                  try {
+                    await onReopen();
+                  } finally {
+                    setPending(null);
+                  }
+                }}
+                disabled={pending !== null}
+                title="Reopen this resolved error"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(15,23,42,0.12)',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.6)',
+                  color: '#475569',
+                  cursor: pending !== null ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Reopen
+              </button>
+            )}
             {canExpand && (
               <button
                 type="button"
@@ -599,6 +770,96 @@ function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | '
             {evt.phase && `Phase ${evt.phase} · `}
             {message || '—'}
           </span>
+        )}
+        {isResolved && evt.resolution_note && (
+          <div
+            style={{
+              marginTop: 6,
+              padding: '6px 8px',
+              background: 'rgba(34,197,94,0.08)',
+              borderLeft: '2px solid #15803d',
+              borderRadius: 4,
+              fontSize: 12,
+              color: '#166534',
+            }}
+          >
+            <strong style={{ marginRight: 6 }}>Note:</strong>
+            {evt.resolution_note}
+          </div>
+        )}
+        {showNoteInput && !isResolved && onResolve && (
+          <div
+            style={{
+              marginTop: 8,
+              display: 'flex',
+              gap: 6,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Resolution note (optional — what fixed this?)"
+              value={resolveNote}
+              onChange={(e) => setResolveNote(e.target.value)}
+              disabled={pending !== null}
+              style={{
+                flex: 1,
+                minWidth: 220,
+                padding: '5px 8px',
+                fontSize: 12,
+                border: '1px solid rgba(15,23,42,0.16)',
+                borderRadius: 6,
+              }}
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!onResolve) return;
+                setPending('resolve');
+                try {
+                  await onResolve(resolveNote.trim());
+                  setShowNoteInput(false);
+                  setResolveNote('');
+                } finally {
+                  setPending(null);
+                }
+              }}
+              disabled={pending !== null}
+              style={{
+                padding: '5px 10px',
+                fontSize: 11,
+                fontWeight: 600,
+                border: '1px solid rgba(34,197,94,0.4)',
+                borderRadius: 6,
+                background: '#15803d',
+                color: 'white',
+                cursor: pending !== null ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {pending === 'resolve' ? 'Saving…' : 'Confirm resolve'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNoteInput(false);
+                setResolveNote('');
+              }}
+              disabled={pending !== null}
+              style={{
+                padding: '5px 10px',
+                fontSize: 11,
+                fontWeight: 600,
+                border: '1px solid rgba(15,23,42,0.12)',
+                borderRadius: 6,
+                background: 'transparent',
+                color: '#475569',
+                cursor: pending !== null ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+          </div>
         )}
         {expanded && (
           <div style={{ marginTop: 6 }}>
