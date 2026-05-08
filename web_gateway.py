@@ -2499,12 +2499,18 @@ async def correlation_unhandled_exception_handler(
     request: Request, exc: Exception
 ) -> Response:
     cid = current_correlation_id()
+    error_type = type(exc).__name__
+    # ClientDisconnect is benign — the browser closed the connection before
+    # the server finished responding (tab close, navigation, timeout).
+    # Log at WARNING instead of ERROR to avoid polluting the error feed.
+    is_client_disconnect = error_type in ("ClientDisconnect", "ConnectionResetError", "BrokenPipeError")
+    log_level = logging.WARNING if is_client_disconnect else logging.ERROR
     gateway_log(
-        logging.ERROR,
+        log_level,
         "gateway_unhandled_exception",
         path=str(request.url.path),
         method=request.method,
-        error_type=type(exc).__name__,
+        error_type=error_type,
         error=str(exc)[:500],
         correlation_id=cid,
     )
