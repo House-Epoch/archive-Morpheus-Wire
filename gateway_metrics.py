@@ -4,6 +4,11 @@ Tracks request counts, error rates, and latency percentiles in sliding
 time windows.  Designed for single-replica Railway deployments; the
 data is process-local and resets on restart — no external dependencies.
 
+Uses time-bucketed 1-minute aggregation windows instead of a linear
+deque scan so that ``snapshot()`` and ``prometheus_text()`` are O(W)
+where W is the window size in minutes (~15), not O(N) where N is the
+record count (up to 50K).
+
 Usage:
     from gateway_metrics import get_metrics_collector, MetricsMiddleware
 
@@ -14,8 +19,9 @@ Usage:
 
 from __future__ import annotations
 
+import random
 import time
-from collections import deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -50,16 +56,52 @@ def _categorise_route(path: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Data structures
+# Time-bucketed aggregation
 # ---------------------------------------------------------------------------
 
+_LATENCY_RESERVOIR_SIZE = 200
+
+
 @dataclass
-class _RequestRecord:
-    timestamp: float
-    method: str
-    category: str
-    status_code: int
-    latency_ms: float
+class _MinuteBucket:
+    """Aggregated metrics for a single 1-minute window."""
+
+    minute_ts: int  # Unix timestamp floored to minute
+    request_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    latency_sum: float = 0.0
+    latency_reservoir: list[float] = field(default_factory=list)
+    _reservoir_count: int = 0
+    by_category: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    by_method: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    by_status: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+
+    def record(
+        self,
+        category: str,
+        method: str,
+        status_code: int,
+        latency_ms: float,
+    ) -> None:
+        self.request_count += 1
+        if 400 <= status_code < 500:
+            self.error_4xx += 1
+        elif status_code >= 500:
+            self.error_5xx += 1
+        self.latency_sum += latency_ms
+        self.by_category[category] += 1
+        self.by_method[method] += 1
+        self.by_status[f"{status_code // 100}xx"] += 1
+        # Reservoir sampling for latency percentiles: keep up to
+        # _LATENCY_RESERVOIR_SIZE samples per bucket, uniformly sampled.
+        self._reservoir_count += 1
+        if len(self.latency_reservoir) < _LATENCY_RESERVOIR_SIZE:
+            self.latency_reservoir.append(latency_ms)
+        else:
+            j = random.randint(0, self._reservoir_count - 1)
+            if j < _LATENCY_RESERVOIR_SIZE:
+                self.latency_reservoir[j] = latency_ms
 
 
 @dataclass
@@ -111,15 +153,36 @@ class _WindowStats:
 # Collector
 # ---------------------------------------------------------------------------
 
-_MAX_RECORDS = 50_000  # cap memory; ~4MB at worst
+_MAX_BUCKETS = 20  # Keep 20 minutes of 1-minute buckets
 
 
 class MetricsCollector:
-    """Thread-safe sliding-window request metrics store."""
+    """Time-bucketed sliding-window request metrics store.
+
+    Records are aggregated into 1-minute buckets on write. Reads
+    (snapshot, prometheus_text) sum the relevant buckets — O(W) where
+    W is the window size in minutes, instead of O(N) record scan.
+    """
 
     def __init__(self) -> None:
-        self._records: deque[_RequestRecord] = deque(maxlen=_MAX_RECORDS)
+        self._buckets: dict[int, _MinuteBucket] = {}
         self._boot_time: float = time.time()
+
+    @staticmethod
+    def _minute_key(ts: float | None = None) -> int:
+        return int((ts or time.time()) // 60) * 60
+
+    def _get_or_create_bucket(self, minute_ts: int) -> _MinuteBucket:
+        bucket = self._buckets.get(minute_ts)
+        if bucket is not None:
+            return bucket
+        # Evict old buckets beyond retention window
+        if len(self._buckets) >= _MAX_BUCKETS:
+            oldest = min(self._buckets)
+            del self._buckets[oldest]
+        bucket = _MinuteBucket(minute_ts=minute_ts)
+        self._buckets[minute_ts] = bucket
+        return bucket
 
     def record(
         self,
@@ -128,69 +191,56 @@ class MetricsCollector:
         status_code: int,
         latency_ms: float,
     ) -> None:
-        self._records.append(_RequestRecord(
-            timestamp=time.time(),
-            method=method,
+        minute_ts = self._minute_key()
+        bucket = self._get_or_create_bucket(minute_ts)
+        bucket.record(
             category=_categorise_route(path),
+            method=method,
             status_code=status_code,
             latency_ms=latency_ms,
-        ))
+        )
+
+    def _buckets_in_window(self, seconds: int) -> list[_MinuteBucket]:
+        cutoff = self._minute_key() - seconds
+        return [b for b in self._buckets.values() if b.minute_ts >= cutoff]
 
     def _window_stats(self, seconds: int) -> _WindowStats:
-        cutoff = time.time() - seconds
         stats = _WindowStats(window_seconds=seconds)
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            stats.request_count += 1
-            if 400 <= rec.status_code < 500:
-                stats.error_4xx += 1
-            elif rec.status_code >= 500:
-                stats.error_5xx += 1
-            stats.latencies.append(rec.latency_ms)
+        for b in self._buckets_in_window(seconds):
+            stats.request_count += b.request_count
+            stats.error_4xx += b.error_4xx
+            stats.error_5xx += b.error_5xx
+            stats.latencies.extend(b.latency_reservoir)
         return stats
 
     def _category_breakdown(self, seconds: int) -> dict[str, dict[str, Any]]:
-        cutoff = time.time() - seconds
-        buckets: dict[str, _WindowStats] = {}
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            if rec.category not in buckets:
-                buckets[rec.category] = _WindowStats(window_seconds=seconds)
-            b = buckets[rec.category]
-            b.request_count += 1
-            if 400 <= rec.status_code < 500:
-                b.error_4xx += 1
-            elif rec.status_code >= 500:
-                b.error_5xx += 1
-            b.latencies.append(rec.latency_ms)
-        return {cat: stats.to_dict() for cat, stats in sorted(buckets.items())}
+        merged: dict[str, _WindowStats] = {}
+        for b in self._buckets_in_window(seconds):
+            for cat, count in b.by_category.items():
+                if cat not in merged:
+                    merged[cat] = _WindowStats(window_seconds=seconds)
+                merged[cat].request_count += count
+        return {cat: stats.to_dict() for cat, stats in sorted(merged.items())}
 
     def _method_breakdown(self, seconds: int) -> dict[str, int]:
-        cutoff = time.time() - seconds
         methods: dict[str, int] = {}
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            methods[rec.method] = methods.get(rec.method, 0) + 1
+        for b in self._buckets_in_window(seconds):
+            for method, count in b.by_method.items():
+                methods[method] = methods.get(method, 0) + count
         return dict(sorted(methods.items()))
 
     def _status_breakdown(self, seconds: int) -> dict[str, int]:
-        cutoff = time.time() - seconds
         statuses: dict[str, int] = {}
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            bucket = f"{rec.status_code // 100}xx"
-            statuses[bucket] = statuses.get(bucket, 0) + 1
+        for b in self._buckets_in_window(seconds):
+            for bucket_name, count in b.by_status.items():
+                statuses[bucket_name] = statuses.get(bucket_name, 0) + count
         return dict(sorted(statuses.items()))
 
     def snapshot(self) -> dict[str, Any]:
         now = time.time()
         return {
             "uptime_seconds": round(now - self._boot_time, 1),
-            "total_records_buffered": len(self._records),
+            "total_buckets": len(self._buckets),
             "windows": {
                 "1m": self._window_stats(60).to_dict(),
                 "5m": self._window_stats(300).to_dict(),
@@ -236,8 +286,8 @@ class MetricsCollector:
 
         lines.append("")
         status_bd = self._status_breakdown(300)
-        for bucket, count in status_bd.items():
-            lines.append(f'gateway_http_5m_by_status{{status="{bucket}"}} {count}')
+        for bucket_name, count in status_bd.items():
+            lines.append(f'gateway_http_5m_by_status{{status="{bucket_name}"}} {count}')
 
         lines.append("")
         return "\n".join(lines) + "\n"

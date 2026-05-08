@@ -35,7 +35,7 @@ jobs:
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
             --deselect tests/test_dialogue_extension_tracking.py::test_dialogue_extension_continues_past_planned_count_until_green
       - name: Dependency audit
-        run: pip-audit --strict --desc 2>&1 || true
+        run: pip-audit --strict --desc
 
   frontend:
     name: Frontend (Node 22)
