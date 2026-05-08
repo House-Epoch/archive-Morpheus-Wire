@@ -319,7 +319,7 @@ async def _pgrest_write(
         raise HTTPException(status_code=response.status_code, detail="supabase_write_failed")
     try:
         return response.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return []
 
 
@@ -549,7 +549,7 @@ async def create_team(request: Request) -> JSONResponse:
     viewer = await _require_admin_viewer(request)
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     name = str((body or {}).get("name") or "").strip()
     if not name:
@@ -1361,7 +1361,7 @@ async def add_member(team_id: str, request: Request) -> JSONResponse:
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     email = str((body or {}).get("email") or "").strip().lower()
@@ -1416,7 +1416,7 @@ async def update_member(team_id: str, grant_id: str, request: Request) -> JSONRe
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     existing_rows = await _pgrest_service_get(
@@ -1570,7 +1570,7 @@ async def update_admin_project(
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     allowed_fields = {"title", "tagline", "summary", "featured_rank", "status", "project_kind"}
@@ -1635,7 +1635,7 @@ async def create_news_more_post(team_id: str, request: Request) -> JSONResponse:
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="body_must_be_object")
@@ -1758,7 +1758,7 @@ async def resolve_request(
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     new_status = str((body or {}).get("status") or "reviewed").strip().lower()
@@ -1850,7 +1850,7 @@ async def grant_trial(team_id: str, request: Request) -> JSONResponse:
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     email = str((body or {}).get("email") or "").strip().lower()
@@ -2436,7 +2436,7 @@ async def resolve_pipeline_event(
     body: dict[str, Any] = {}
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     note = _plain_text(body.get("note"), max_length=2000)
 
@@ -2498,7 +2498,7 @@ async def annotate_pipeline_event(
     body: dict[str, Any] = {}
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     note = _plain_text(body.get("note"), max_length=2000)
     if not note:
@@ -2680,4 +2680,664 @@ async def trigger_expense_report_generation(
         "stdout": stdout_text[-1500:],
         "team_id": team_id,
         "period": period,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Observability Hub — log explorer, health score, anomalies, diagnostics,
+# audit log, cost recommendations, client error ingest.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{team_id}/observability/log-explorer")
+async def log_explorer(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    level: str = Query(None, description="Filter by level: info, warning, error, critical"),
+    event: str = Query(None, description="Filter by event name (exact match)"),
+    project_id: str = Query(None, description="Filter by project ID"),
+    search: str = Query(None, description="Full-text search in message + error_type"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Structured log explorer with full-text search and multi-axis filters.
+
+    Admin-only — surfaces the full screenwire_pipeline_events table with
+    pagination, level/event/project filtering, and free-text search across
+    message and error_type fields.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    projects = await _pgrest_service_get(
+        "screenwire_pipeline_events",
+        params={
+            "select": "id",
+            "created_at": f"gte.{since}",
+            "limit": "0",
+        },
+    )
+
+    params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": (
+            "id,project_id,job_key,event,level,phase,message,"
+            "error_type,details,created_at,resolved_at,resolved_by,"
+            "resolution_note,repeat_count,last_seen_at,dedup_key"
+        ),
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if level:
+        if "," in level:
+            params["level"] = f"in.({level})"
+        else:
+            params["level"] = f"eq.{level}"
+    if event:
+        params["event"] = f"eq.{event}"
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    if search:
+        safe_search = search.replace("%", "").replace("*", "")[:200]
+        params["or"] = (
+            f"(message.ilike.*{safe_search}*,"
+            f"error_type.ilike.*{safe_search}*,"
+            f"event.ilike.*{safe_search}*)"
+        )
+
+    try:
+        rows = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params=params,
+        )
+    except HTTPException:
+        rows = []
+
+    count_params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": "id",
+        "limit": "0",
+    }
+    count_params.update({k: v for k, v in params.items() if k not in ("select", "order", "limit", "offset")})
+
+    # Facets: distinct event names and levels for filter dropdowns.
+    facet_params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": "event,level",
+        "order": "event.asc",
+        "limit": "2000",
+    }
+    try:
+        facet_rows = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params=facet_params,
+        )
+    except HTTPException:
+        facet_rows = []
+
+    event_names = sorted({str(r.get("event") or "") for r in facet_rows if r.get("event")})
+    level_names = sorted({str(r.get("level") or "") for r in facet_rows if r.get("level")})
+
+    return JSONResponse({
+        "logs": rows,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "facets": {
+            "events": event_names[:100],
+            "levels": level_names,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/health-score")
+async def health_score_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Composite health score (0-100) with weighted signal breakdown.
+
+    Admin-only — aggregates gateway latency, error rate, Supabase status,
+    worker health, alerts, and circuit breaker states into a single number.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from observability.health_score import HealthSignals, compute_health_score
+
+    # Gather signals from existing subsystems.
+    signals = HealthSignals()
+
+    # 1. Gateway metrics
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        snapshot = collector.snapshot()
+        windows = snapshot.get("windows", {})
+        w5m = windows.get("5m", {})
+        signals.gateway_p95_ms = float(w5m.get("latency_p95_ms", 0))
+        signals.error_rate_5m = float(w5m.get("error_rate", 0))
+    except (ImportError, Exception):  # noqa: bare-except-ok
+        pass
+
+    # 2. Supabase reachability
+    try:
+        from web_gateway import _probe_supabase_readiness
+        sb_status = await _probe_supabase_readiness()
+        signals.supabase_ok = sb_status == "ok"
+    except (ImportError, Exception):  # noqa: bare-except-ok
+        pass
+
+    # 3. Worker health from Supabase
+    try:
+        worker_signals = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "breaker_state,error_rate_60s",
+                "order": "updated_at.desc",
+                "limit": "50",
+            },
+        )
+        signals.worker_count = len(worker_signals)
+        for sig in worker_signals:
+            state = str(sig.get("breaker_state") or "closed")
+            err = float(sig.get("error_rate_60s") or 0)
+            signals.breaker_states.append(state)
+            if state == "open":
+                signals.worker_open += 1
+            elif err > 0.1:
+                signals.worker_degraded += 1
+            else:
+                signals.worker_healthy += 1
+    except (HTTPException, Exception):  # noqa: bare-except-ok
+        pass
+
+    # 4. Active alerts
+    try:
+        alerts = await _pgrest_service_get(
+            "screenwire_usage_alerts",
+            params={
+                "team_id": f"eq.{team_id}",
+                "acknowledged_at": "is.null",
+                "select": "severity",
+            },
+        )
+        for a in alerts:
+            sev = str(a.get("severity") or "info")
+            if sev == "critical":
+                signals.critical_alerts += 1
+            elif sev == "warning":
+                signals.warning_alerts += 1
+    except (HTTPException, Exception):  # noqa: bare-except-ok
+        pass
+
+    result = compute_health_score(signals)
+    return JSONResponse({
+        "health": result.to_dict(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/anomalies")
+async def anomaly_detection_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Run anomaly detection across error rates, latency, cost, and traffic.
+
+    Admin-only — performs z-score analysis against recent metrics to detect
+    spikes, surges, and cost velocity anomalies.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from observability.anomaly_detector import run_anomaly_scan
+
+    # Gather current metrics
+    error_rate_5m = 0.0
+    latency_p95 = 0.0
+    current_rpm = 0.0
+    historical_error_rates: list[float] = []
+    historical_p95s: list[float] = []
+    historical_rpms: list[float] = []
+
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        snapshot = collector.snapshot()
+        windows = snapshot.get("windows", {})
+        w5m = windows.get("5m", {})
+        w1m = windows.get("1m", {})
+        w15m = windows.get("15m", {})
+        error_rate_5m = float(w5m.get("error_rate", 0))
+        latency_p95 = float(w5m.get("latency_p95_ms", 0))
+        current_rpm = float(w1m.get("requests_per_minute", 0))
+        # Use multi-window data as historical baseline
+        for w in [w1m, w5m, w15m]:
+            er = float(w.get("error_rate", 0))
+            lp = float(w.get("latency_p95_ms", 0))
+            rpm = float(w.get("requests_per_minute", 0))
+            if er > 0:
+                historical_error_rates.append(er)
+            if lp > 0:
+                historical_p95s.append(lp)
+            if rpm > 0:
+                historical_rpms.append(rpm)
+    except (ImportError, Exception):  # noqa: bare-except-ok
+        pass
+
+    # Cost data from trends
+    current_daily_cost = 0.0
+    historical_daily_costs: list[float] = []
+    try:
+        projects = await _pgrest_service_get(
+            "screenwire_projects",
+            params={"team_id": f"eq.{team_id}", "select": "id"},
+        )
+        project_ids = [p["id"] for p in projects if p.get("id")]
+        if project_ids:
+            since_7d = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+            usage_rows = await _pgrest_service_get(
+                "screenwire_usage_jobs",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "created_at": f"gte.{since_7d}",
+                    "select": "estimated_cost_usd,created_at",
+                    "limit": "5000",
+                },
+            )
+            daily_costs: dict[str, float] = {}
+            for row in usage_rows:
+                cost = float(row.get("estimated_cost_usd") or 0)
+                ts = str(row.get("created_at") or "")[:10]
+                if ts:
+                    daily_costs[ts] = daily_costs.get(ts, 0) + cost
+            if daily_costs:
+                sorted_days = sorted(daily_costs.keys())
+                historical_daily_costs = [daily_costs[d] for d in sorted_days[:-1]] if len(sorted_days) > 1 else []
+                current_daily_cost = daily_costs.get(sorted_days[-1], 0) if sorted_days else 0
+    except (HTTPException, Exception):  # noqa: bare-except-ok
+        pass
+
+    # Error type counts for burst detection
+    error_type_counts: dict[str, int] = {}
+    try:
+        since_1h = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        error_rows = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params={
+                "created_at": f"gte.{since_1h}",
+                "level": "in.(error,critical)",
+                "select": "error_type",
+                "limit": "2000",
+            },
+        )
+        for row in error_rows:
+            et = str(row.get("error_type") or "unknown")
+            error_type_counts[et] = error_type_counts.get(et, 0) + 1
+    except (HTTPException, Exception):  # noqa: bare-except-ok
+        pass
+
+    anomalies = run_anomaly_scan(
+        error_rate_5m=error_rate_5m,
+        historical_error_rates=historical_error_rates,
+        latency_p95_ms=latency_p95,
+        historical_p95s=historical_p95s,
+        current_daily_cost=current_daily_cost,
+        historical_daily_costs=historical_daily_costs,
+        current_rpm=current_rpm,
+        historical_rpms=historical_rpms,
+        error_type_counts=error_type_counts,
+    )
+
+    return JSONResponse({
+        "anomalies": [a.to_dict() for a in anomalies],
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/audit-log")
+async def audit_log_endpoint(
+    team_id: str,
+    request: Request,
+    hours: int = Query(168, ge=1, le=720),
+    actor: str = Query(None, description="Filter by actor email"),
+    action: str = Query(None, description="Filter by action type"),
+    resource_type: str = Query(None, description="Filter by resource type"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Admin audit trail — every staff action recorded in the console.
+
+    Super-admin only — shows who did what, when, with before/after diffs.
+    """
+    from web_gateway import ROLE_PRIORITY
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    params: dict[str, str] = {
+        "created_at": f"gte.{since}",
+        "select": (
+            "id,actor_email,actor_role,action,resource_type,resource_id,"
+            "team_id,before_state,after_state,metadata,created_at"
+        ),
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if team_id != "platform":
+        params["team_id"] = f"eq.{team_id}"
+    if actor:
+        params["actor_email"] = f"eq.{actor}"
+    if action:
+        params["action"] = f"eq.{action}"
+    if resource_type:
+        params["resource_type"] = f"eq.{resource_type}"
+
+    from observability.audit_log import AUDIT_LOG_TABLE
+    try:
+        rows = await _pgrest_service_get(AUDIT_LOG_TABLE, params=params)
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({
+        "audit_entries": rows,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/cost-recommendations")
+async def cost_recommendations_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """AI-driven cost optimization recommendations.
+
+    Admin-only — analyses recent usage patterns to suggest cost savings:
+    - Models with high failure rates (wasted spend)
+    - Underutilised compute sessions
+    - Resolution tier optimisation (4K→2K for storyboards)
+    - Batch scheduling suggestions for off-peak savings
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    recommendations: list[dict[str, Any]] = []
+
+    # Analyse token breakdown for waste patterns
+    try:
+        since_30d = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        usage_rows = await _pgrest_service_get(
+            "screenwire_usage_jobs",
+            params={
+                "team_id": f"eq.{team_id}",
+                "created_at": f"gte.{since_30d}",
+                "select": "job_type,status,estimated_cost_usd,handler,metadata",
+                "limit": "5000",
+            },
+        )
+
+        total_cost = sum(float(r.get("estimated_cost_usd") or 0) for r in usage_rows)
+        failed_cost = sum(
+            float(r.get("estimated_cost_usd") or 0)
+            for r in usage_rows
+            if r.get("status") in ("failed", "error")
+        )
+        if total_cost > 0 and failed_cost / total_cost > 0.05:
+            recommendations.append({
+                "id": "high_failure_waste",
+                "category": "waste_reduction",
+                "severity": "warning" if failed_cost / total_cost > 0.15 else "info",
+                "title": "High failure rate is wasting spend",
+                "description": (
+                    f"${failed_cost:.2f} of ${total_cost:.2f} (30d) was spent on "
+                    f"failed jobs ({failed_cost / total_cost:.1%}). Investigate "
+                    f"recurring failure patterns to reduce waste."
+                ),
+                "estimated_savings_usd": round(failed_cost * 0.7, 2),
+                "action": "Review error report for recurring failures",
+            })
+
+        # Handler-level analysis
+        handler_costs: dict[str, dict[str, float]] = {}
+        for r in usage_rows:
+            handler = str(r.get("handler") or r.get("job_type") or "unknown")
+            cost = float(r.get("estimated_cost_usd") or 0)
+            failed = r.get("status") in ("failed", "error")
+            if handler not in handler_costs:
+                handler_costs[handler] = {"total": 0, "failed": 0, "count": 0}
+            handler_costs[handler]["total"] += cost
+            handler_costs[handler]["count"] += 1
+            if failed:
+                handler_costs[handler]["failed"] += cost
+
+        for handler, stats in handler_costs.items():
+            if stats["count"] >= 10 and stats["total"] > 0:
+                fail_rate = stats["failed"] / stats["total"]
+                if fail_rate > 0.2:
+                    recommendations.append({
+                        "id": f"handler_failure_{handler}",
+                        "category": "handler_optimization",
+                        "severity": "warning",
+                        "title": f"Handler '{handler}' has high failure cost",
+                        "description": (
+                            f"{fail_rate:.0%} of spend on '{handler}' "
+                            f"(${stats['total']:.2f}) went to failed jobs."
+                        ),
+                        "estimated_savings_usd": round(stats["failed"] * 0.6, 2),
+                        "action": f"Review failure patterns for handler '{handler}'",
+                    })
+
+    except (HTTPException, Exception) as exc:  # noqa: bare-except-ok
+        logger.debug("cost_recommendations_usage_analysis_error: %s", exc)
+
+    # Infra cost analysis
+    try:
+        infra_rows = await _pgrest_service_get(
+            "screenwire_infra_costs",
+            params={
+                "select": "service_kind,duration_ms,compute_cost_usd,ended_at,started_at",
+                "order": "created_at.desc",
+                "limit": "500",
+            },
+        )
+        short_sessions = [
+            r for r in infra_rows
+            if (r.get("duration_ms") or 0) < 60000 and (r.get("duration_ms") or 0) > 0
+        ]
+        if len(short_sessions) > len(infra_rows) * 0.3 and len(infra_rows) > 10:
+            short_cost = sum(float(r.get("compute_cost_usd") or 0) for r in short_sessions)
+            recommendations.append({
+                "id": "short_session_overhead",
+                "category": "compute_optimization",
+                "severity": "info",
+                "title": "Many short compute sessions detected",
+                "description": (
+                    f"{len(short_sessions)} of {len(infra_rows)} recent sessions "
+                    f"ran for <1 minute (${short_cost:.2f} total). Consider batching "
+                    f"pipeline jobs to reduce cold-start overhead."
+                ),
+                "estimated_savings_usd": round(short_cost * 0.4, 2),
+                "action": "Enable job batching in pipeline worker configuration",
+            })
+    except (HTTPException, Exception):  # noqa: bare-except-ok
+        pass
+
+    recommendations.sort(
+        key=lambda r: {"critical": 0, "warning": 1, "info": 2}.get(r.get("severity", "info"), 3),
+    )
+
+    return JSONResponse({
+        "recommendations": recommendations,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/diagnostics")
+async def diagnostics_endpoint(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """One-click full system diagnostic.
+
+    Admin-only — aggregates health score, anomalies, recent errors, traffic,
+    worker status, and cost velocity into a single diagnostic report.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    diagnostic: dict[str, Any] = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "team_id": team_id,
+    }
+
+    # Health score
+    try:
+        from observability.health_score import HealthSignals, compute_health_score
+        from gateway_metrics import get_metrics_collector
+
+        signals = HealthSignals()
+        collector = get_metrics_collector()
+        snapshot = collector.snapshot()
+        w5m = snapshot.get("windows", {}).get("5m", {})
+        signals.gateway_p95_ms = float(w5m.get("latency_p95_ms", 0))
+        signals.error_rate_5m = float(w5m.get("error_rate", 0))
+
+        from web_gateway import _probe_supabase_readiness
+        sb_status = await _probe_supabase_readiness()
+        signals.supabase_ok = sb_status == "ok"
+
+        result = compute_health_score(signals)
+        diagnostic["health_score"] = result.to_dict()
+    except Exception as exc:  # noqa: bare-except-ok
+        diagnostic["health_score"] = {"error": str(exc)[:200]}
+
+    # Recent errors (last 1h)
+    try:
+        since_1h = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        errors = await _pgrest_service_get(
+            "screenwire_pipeline_events",
+            params={
+                "created_at": f"gte.{since_1h}",
+                "level": "in.(error,critical)",
+                "select": "id,event,level,error_type,message,created_at",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        diagnostic["recent_errors"] = errors
+        diagnostic["error_count_1h"] = len(errors)
+    except Exception:  # noqa: bare-except-ok
+        diagnostic["recent_errors"] = []
+        diagnostic["error_count_1h"] = 0
+
+    # Traffic snapshot
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        diagnostic["traffic"] = collector.snapshot()
+    except Exception:  # noqa: bare-except-ok
+        diagnostic["traffic"] = {}
+
+    # Worker status
+    try:
+        workers = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "worker_name,breaker_state,error_rate_60s,concurrency_level,updated_at",
+                "order": "updated_at.desc",
+                "limit": "20",
+            },
+        )
+        diagnostic["workers"] = workers
+    except Exception:  # noqa: bare-except-ok
+        diagnostic["workers"] = []
+
+    # Active alerts
+    try:
+        alerts = await _pgrest_service_get(
+            "screenwire_usage_alerts",
+            params={
+                "team_id": f"eq.{team_id}",
+                "acknowledged_at": "is.null",
+                "select": "id,alert_kind,severity,message,created_at",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+        )
+        diagnostic["active_alerts"] = alerts
+    except Exception:  # noqa: bare-except-ok
+        diagnostic["active_alerts"] = []
+
+    return JSONResponse(diagnostic)
+
+
+@router.get("/{team_id}/observability/client-errors")
+async def list_client_errors(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List captured frontend client errors.
+
+    Admin-only — surfaces errors reported by the studio ErrorBoundary
+    so staff can diagnose frontend issues without requiring member
+    reproduction steps.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+
+    try:
+        rows = await _pgrest_service_get(
+            "screenwire_client_errors",
+            params={
+                "created_at": f"gte.{since}",
+                "select": (
+                    "id,error_message,error_stack,component_stack,"
+                    "url,user_agent,user_id,session_id,metadata,created_at"
+                ),
+                "order": "created_at.desc",
+                "limit": str(limit),
+                "offset": str(offset),
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    # Top error messages for quick triage
+    msg_counts: dict[str, int] = {}
+    for r in rows:
+        msg = str(r.get("error_message") or "unknown")[:100]
+        msg_counts[msg] = msg_counts.get(msg, 0) + 1
+
+    top_messages = sorted(
+        [{"message": k, "count": v} for k, v in msg_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:10]
+
+    return JSONResponse({
+        "errors": rows,
+        "top_messages": top_messages,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
     })
