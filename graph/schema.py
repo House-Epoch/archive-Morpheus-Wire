@@ -1573,6 +1573,57 @@ class FramePromptNode(BaseModel):
     frame: Optional[FrameNode] = None
 
 
+class VideoPromptDialogueTurn(BaseModel):
+    """Ordered dialogue/performance item for a video prompt packet."""
+
+    frame_id: str = ""
+    cast_id: str = ""
+    speaker_id: str = ""
+    speaker_tag: str = ""
+    tone_delivery: str = ""
+    text: str = ""
+    text_coordinate: str = ""
+
+
+class VideoPromptNode(BaseModel):
+    """Prompt-facing video packet built directly from FrameNode fields.
+
+    The composition order intentionally mirrors the Phase 6 handoff:
+    dialogue/tone/speaker first, then the REP-authored bundle prompt, then
+    frame-authored visual/audio/camera fields.
+    """
+
+    video_prompt_id: str
+    frame_id: str = ""
+    frame_ids: list[str] = Field(default_factory=list)
+    bundle_id: str = ""
+    bundle_type: str = ""
+    dialogue_turns: list[VideoPromptDialogueTurn] = Field(default_factory=list)
+    dialogue_text: str = ""
+    dialogue_performance_prompt: str = ""
+    video_bundle_prompt: str = ""
+    background_visual_description: str = ""
+    sfx_description: str = ""
+    atmospheric_sound_description: str = ""
+    shot_description: str = ""
+    lighting: str = ""
+    emotion: str = ""
+    source_order: list[str] = Field(default_factory=lambda: [
+        "dialogue",
+        "tone_delivery",
+        "speaker_id",
+        "video_bundle_prompt",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+        "shot_description",
+        "lighting",
+        "emotion",
+    ])
+    motion_prompt: str = ""
+    prompt_text: str = ""
+
+
 class BeatPromptNode(BaseModel):
     """Prompt-facing beat packet containing its frame prompt ids."""
 
@@ -1720,6 +1771,7 @@ class NarrativeGraph(BaseModel):
     prop_prompt_nodes: dict[str, PropPromptNode] = Field(default_factory=dict)
     beat_prompt_nodes: dict[str, BeatPromptNode] = Field(default_factory=dict)
     frame_prompt_nodes: dict[str, FramePromptNode] = Field(default_factory=dict)
+    video_prompt_nodes: dict[str, VideoPromptNode] = Field(default_factory=dict)
 
     # Storyboard grids (guidance-only sequential batches of up to 6 frames)
     storyboard_grids: dict[str, StoryboardGrid] = Field(default_factory=dict)

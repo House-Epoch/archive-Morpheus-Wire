@@ -81,19 +81,37 @@ def _extract_pose_signal(character: dict[str, Any], prefix: str) -> str:
 
 
 def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any]:
-    dialogue_text = (prompt_data.get("dialogue_line") or "").strip()
-    prompt_source = "rep_video_prompt" if str(prompt_data.get("rep_video_prompt") or "").strip() else "prompt"
-    original_prompt = str(prompt_data.get(prompt_source) or "")
+    video_prompt_node = prompt_data.get("video_prompt_node") or {}
+    if hasattr(video_prompt_node, "model_dump"):
+        video_prompt_node = video_prompt_node.model_dump(mode="json")
+    if not isinstance(video_prompt_node, dict):
+        video_prompt_node = {}
+
+    dialogue_text = (
+        str(video_prompt_node.get("dialogue_text") or "").strip()
+        or str(prompt_data.get("dialogue_line") or "").strip()
+    )
+    rep_prompt_ready = bool(str(prompt_data.get("rep_video_prompt") or "").strip())
+    node_motion_prompt = str(video_prompt_node.get("motion_prompt") or "").strip()
+    node_is_bundle_prompt = bool(str(video_prompt_node.get("video_bundle_prompt") or "").strip())
+    if node_motion_prompt and (node_is_bundle_prompt or not rep_prompt_ready):
+        prompt_source = "video_prompt_node"
+        original_prompt = node_motion_prompt
+    else:
+        prompt_source = "rep_video_prompt" if rep_prompt_ready else "prompt"
+        original_prompt = str(prompt_data.get(prompt_source) or "")
     motion_prompt = _strip_audio_dialogue_lines(original_prompt, dialogue_text)
     bundle_prompt = str(prompt_data.get("video_bundle_prompt") or "").strip()
-    if bundle_prompt:
+    if bundle_prompt and prompt_source != "video_prompt_node":
         motion_prompt = f"{bundle_prompt}\n\n{motion_prompt}".strip()
         prompt_source = f"video_bundle_prompt+{prompt_source}"
-    full_prompt = (
-        f"{dialogue_text}\n\n{motion_prompt}".strip()
-        if dialogue_text
-        else motion_prompt.strip()
-    )
+    full_prompt = str(video_prompt_node.get("prompt_text") or "").strip() if prompt_source == "video_prompt_node" else ""
+    if not full_prompt:
+        full_prompt = (
+            f"{dialogue_text}\n\n{motion_prompt}".strip()
+            if dialogue_text
+            else motion_prompt.strip()
+        )
 
     direction_signals: list[dict[str, str]] = []
     for character in (prompt_data.get("cast_bible_snapshot") or {}).get("characters") or []:
@@ -144,6 +162,7 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "video_bundle_frame_ids": prompt_data.get("video_bundle_frame_ids") or [],
         "video_bundle_prompt": prompt_data.get("video_bundle_prompt") or "",
         "video_bundle_prompt_status": prompt_data.get("video_bundle_prompt_status") or "",
+        "video_prompt_node": video_prompt_node,
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
         "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",

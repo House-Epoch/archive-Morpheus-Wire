@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image
 
 from graph.api import build_shot_packet
-from graph.prompt_assembler import assemble_image_prompt
+from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
 from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -117,7 +117,7 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
         frame=frame,
     )
 
-    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+    prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert prompt_data["assembled_from"] == "frame_prompt_node"
     assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
@@ -126,6 +126,17 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
     assert "dlg_direct_001" in prompt_data["prompt"]
+
+
+def test_frame_prompt_node_direct_path_rejects_legacy_graphs(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    try:
+        frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
+    except KeyError as exc:
+        assert "FramePromptNode missing for f_001" in str(exc)
+    else:
+        raise AssertionError("direct FramePromptNode path should reject missing prompt nodes")
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:

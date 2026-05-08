@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T06:16:14.072016+00:00`
+- Generated at: `2026-05-08T07:04:22.780736+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `529`
-- Text files embedded: `495`
+- Included files: `530`
+- Text files embedded: `496`
 - Binary files summarized: `34`
-- Total bytes scanned: `11433445`
+- Total bytes scanned: `11452959`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -105886,10 +105886,33 @@ def _assemble_image_prompt_from_frame_prompt_node(
     }
 
 
+def frame_prompt_node_to_handler_prompt(
+    graph: NarrativeGraph,
+    frame_id: str,
+    project_dir: str | Path | None = None,
+) -> dict:
+    """Build the direct FrameHandler prompt packet from FramePromptNode.
+
+    Fresh Stage 1/Stage 2 graphs should use this path. It reads the
+    FramePromptNode plus its FrameNode truth fields and resolved reference
+    media, then returns the exact dict consumed by ``sw_generate_frame`` /
+    FrameHandler. Legacy ShotPacket assembly is intentionally not used here.
+    """
+    prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
+    if prompt is None:
+        raise KeyError(f"FramePromptNode missing for {frame_id}")
+    return prompt
+
+
 def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
-    """Build the final single-frame prompt for a frame.
+    """Legacy compatibility wrapper for frame image prompt construction.
+
+    Fresh graphs should call ``frame_prompt_node_to_handler_prompt`` so the
+    FramePromptNode feeds the FrameHandler directly. This wrapper keeps older
+    graphs and audit tools alive by falling back to ShotPacket assembly only
+    when the direct prompt node is absent.
 
     Storyboards act only as continuity guidance through `ref_images`. The
     prompt itself is assembled from the canonical shot packet.
@@ -106079,7 +106102,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     full_prompt = "\n\n".join(section for section in sections if section).strip()
 
-    return {
+    result = {
         "frame_id": frame_id,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
@@ -106100,6 +106123,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_coverage_roles": [str(item["role"]) for item in dialogue_coverage],
         "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
     }
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -106479,7 +106503,11 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_line": dialogue_text or None,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
+        "background_visual_description": frame_scalar("background_visual_description"),
         "sfx_description": sfx_text,
+        "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
+        "shot_description": frame_scalar("shot_description"),
+        "lighting": frame_scalar("lighting"),
         "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
@@ -106504,6 +106532,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
         "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
     }
+    from .video_prompt_node import dump_video_prompt_node
+    result["video_prompt_node"] = dump_video_prompt_node(result)
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -115423,6 +115454,57 @@ class FramePromptNode(BaseModel):
     frame: Optional[FrameNode] = None
 
 
+class VideoPromptDialogueTurn(BaseModel):
+    """Ordered dialogue/performance item for a video prompt packet."""
+
+    frame_id: str = ""
+    cast_id: str = ""
+    speaker_id: str = ""
+    speaker_tag: str = ""
+    tone_delivery: str = ""
+    text: str = ""
+    text_coordinate: str = ""
+
+
+class VideoPromptNode(BaseModel):
+    """Prompt-facing video packet built directly from FrameNode fields.
+
+    The composition order intentionally mirrors the Phase 6 handoff:
+    dialogue/tone/speaker first, then the REP-authored bundle prompt, then
+    frame-authored visual/audio/camera fields.
+    """
+
+    video_prompt_id: str
+    frame_id: str = ""
+    frame_ids: list[str] = Field(default_factory=list)
+    bundle_id: str = ""
+    bundle_type: str = ""
+    dialogue_turns: list[VideoPromptDialogueTurn] = Field(default_factory=list)
+    dialogue_text: str = ""
+    dialogue_performance_prompt: str = ""
+    video_bundle_prompt: str = ""
+    background_visual_description: str = ""
+    sfx_description: str = ""
+    atmospheric_sound_description: str = ""
+    shot_description: str = ""
+    lighting: str = ""
+    emotion: str = ""
+    source_order: list[str] = Field(default_factory=lambda: [
+        "dialogue",
+        "tone_delivery",
+        "speaker_id",
+        "video_bundle_prompt",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+        "shot_description",
+        "lighting",
+        "emotion",
+    ])
+    motion_prompt: str = ""
+    prompt_text: str = ""
+
+
 class BeatPromptNode(BaseModel):
     """Prompt-facing beat packet containing its frame prompt ids."""
 
@@ -115570,6 +115652,7 @@ class NarrativeGraph(BaseModel):
     prop_prompt_nodes: dict[str, PropPromptNode] = Field(default_factory=dict)
     beat_prompt_nodes: dict[str, BeatPromptNode] = Field(default_factory=dict)
     frame_prompt_nodes: dict[str, FramePromptNode] = Field(default_factory=dict)
+    video_prompt_nodes: dict[str, VideoPromptNode] = Field(default_factory=dict)
 
     # Storyboard grids (guidance-only sequential batches of up to 6 frames)
     storyboard_grids: dict[str, StoryboardGrid] = Field(default_factory=dict)
@@ -117237,6 +117320,7 @@ from PIL import Image, ImageOps
 from graph.api import get_frame_cast_state_models
 from graph.reference_collector import ReferenceImageCollector
 from graph.schema import DialogueNode, FrameNode, NarrativeGraph
+from graph.video_prompt_node import dump_video_prompt_node
 from media_paths import cast_composite_path, frame_image_path
 
 
@@ -118033,7 +118117,291 @@ def apply_video_bundle_to_prompt(prompt_state: dict[str, Any], bundle: dict[str,
         "video_bundle_content_fingerprint": bundle.get("content_fingerprint") or "",
         "reference_images": _dedupe_refs(reference_images),
     })
+    updated["video_prompt_node"] = dump_video_prompt_node(updated)
     return updated
+```
+
+## `graph/video_prompt_node.py`
+
+```python
+"""Direct VideoPromptNode projection from FrameNode-authored fields."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from graph.schema import VideoPromptDialogueTurn, VideoPromptNode
+
+
+VIDEO_PROMPT_SOURCE_ORDER = [
+    "dialogue",
+    "tone_delivery",
+    "speaker_id",
+    "video_bundle_prompt",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
+    "shot_description",
+    "lighting",
+    "emotion",
+]
+
+
+def _compact_text(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if isinstance(value, dict):
+        return dict(value)
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json", exclude_none=True)
+    return {}
+
+
+def _ordered_frames(prompt_state: dict[str, Any]) -> list[dict[str, Any]]:
+    context = _as_dict(prompt_state.get("video_bundle_compiled_context"))
+    frames = [_as_dict(frame) for frame in context.get("frames") or []]
+    if not frames:
+        frames = [{
+            "frame_id": prompt_state.get("frame_id") or "",
+            "sequence_index": prompt_state.get("sequence_index") or 0,
+            "dialogue": prompt_state.get("dialogue_turns") or [],
+            "dialogue_line": prompt_state.get("dialogue_line") or prompt_state.get("dialogue") or "",
+            "speaker_tag": prompt_state.get("speaker_tag") or "",
+            "tone_delivery": prompt_state.get("tone_delivery") or "",
+            "background_visual_description": prompt_state.get("background_visual_description") or "",
+            "sfx_description": prompt_state.get("sfx_description") or "",
+            "atmospheric_sound_description": prompt_state.get("atmospheric_sound_description") or "",
+            "shot_description": prompt_state.get("shot_description") or "",
+            "lighting": prompt_state.get("lighting") or "",
+            "emotion": prompt_state.get("emotion") or "",
+        }]
+
+    frame_order = [
+        str(frame_id)
+        for frame_id in prompt_state.get("video_bundle_frame_ids") or []
+        if str(frame_id).strip()
+    ]
+    order_by_frame = {frame_id: index for index, frame_id in enumerate(frame_order)}
+
+    def sort_key(frame: dict[str, Any]) -> tuple[int, int, str]:
+        frame_id = str(frame.get("frame_id") or "")
+        try:
+            sequence_index = int(frame.get("sequence_index") or 0)
+        except (TypeError, ValueError):
+            sequence_index = 0
+        return (order_by_frame.get(frame_id, 10**9), sequence_index, frame_id)
+
+    return sorted(frames, key=sort_key)
+
+
+def _turn_from_payload(frame_id: str, payload: dict[str, Any]) -> VideoPromptDialogueTurn | None:
+    text = _compact_text(payload.get("text") or payload.get("line") or payload.get("dialogue_line"))
+    speaker_id = _compact_text(payload.get("speaker_id") or payload.get("cast_id"))
+    speaker_tag = _compact_text(payload.get("speaker_tag") or payload.get("speaker") or payload.get("name"))
+    tone_delivery = _compact_text(
+        payload.get("tone_delivery")
+        or payload.get("performance_direction")
+        or payload.get("delivery")
+    )
+    text_coordinate = _compact_text(payload.get("text_coordinate") or payload.get("dialogue_id"))
+    if not any((text, speaker_id, speaker_tag, tone_delivery, text_coordinate)):
+        return None
+    return VideoPromptDialogueTurn(
+        frame_id=frame_id,
+        cast_id=speaker_id,
+        speaker_id=speaker_id,
+        speaker_tag=speaker_tag,
+        tone_delivery=tone_delivery,
+        text=text,
+        text_coordinate=text_coordinate,
+    )
+
+
+def _dialogue_turns_from_frames(
+    frames: list[dict[str, Any]],
+    prompt_state: dict[str, Any],
+) -> list[VideoPromptDialogueTurn]:
+    turns: list[VideoPromptDialogueTurn] = []
+    for frame in frames:
+        frame_id = str(frame.get("frame_id") or "")
+        for raw_turn in frame.get("dialogue") or []:
+            turn = _turn_from_payload(frame_id, _as_dict(raw_turn))
+            if turn is not None:
+                turns.append(turn)
+        if not frame.get("dialogue"):
+            fallback = {
+                "dialogue_line": frame.get("dialogue_line") or "",
+                "speaker_tag": frame.get("speaker_tag") or "",
+                "tone_delivery": frame.get("tone_delivery") or "",
+                "text_coordinate": frame.get("text_coordinate") or "",
+            }
+            turn = _turn_from_payload(frame_id, fallback)
+            if turn is not None:
+                turns.append(turn)
+
+    if turns:
+        return turns
+
+    context = _as_dict(prompt_state.get("video_bundle_compiled_context"))
+    for raw_turn in context.get("dialogue_turns") or []:
+        payload = _as_dict(raw_turn)
+        frame_id = _compact_text(payload.get("start_frame") or payload.get("frame_id"))
+        turn = _turn_from_payload(frame_id, payload)
+        if turn is not None:
+            turns.append(turn)
+    return turns
+
+
+def _dedupe_dialogue_text(turns: list[VideoPromptDialogueTurn]) -> str:
+    seen: set[str] = set()
+    lines: list[str] = []
+    for turn in turns:
+        text = _compact_text(turn.text)
+        if not text:
+            continue
+        key = _compact_text(turn.text_coordinate) or text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        prefix = _compact_text(turn.speaker_tag or turn.speaker_id)
+        lines.append(f'{prefix}: "{text}"' if prefix else f'"{text}"')
+    return "\n".join(lines)
+
+
+def _dialogue_audit_block(turns: list[VideoPromptDialogueTurn]) -> str:
+    lines: list[str] = []
+    for turn in turns:
+        text = _compact_text(turn.text)
+        speaker = _compact_text(turn.speaker_id or turn.speaker_tag)
+        tag = _compact_text(turn.speaker_tag)
+        tone = _compact_text(turn.tone_delivery)
+        parts = []
+        if speaker:
+            parts.append(f"speaker_id {speaker}")
+        if tag and tag != speaker:
+            parts.append(f"speaker_tag {tag}")
+        if tone:
+            parts.append(f"tone_delivery {tone}")
+        if text:
+            parts.append(f'"{text}"')
+        line = "; ".join(parts)
+        if line:
+            lines.append(f"{turn.frame_id}: {line}" if turn.frame_id else line)
+    return "\n".join(lines)
+
+
+def _dialogue_motion_block(turns: list[VideoPromptDialogueTurn]) -> str:
+    lines: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+    for turn in turns:
+        speaker = _compact_text(turn.speaker_id or turn.speaker_tag)
+        tone = _compact_text(turn.tone_delivery)
+        key = (turn.frame_id, speaker, tone)
+        if key in seen or not any(key):
+            continue
+        seen.add(key)
+        detail = []
+        if speaker:
+            detail.append(f"speaker_id {speaker}")
+        if tone:
+            detail.append(f"tone_delivery {tone}")
+        if detail:
+            lines.append(f"{turn.frame_id}: " + "; ".join(detail))
+    return "\n".join(lines)
+
+
+def _aggregate_frame_field(frames: list[dict[str, Any]], field_name: str) -> str:
+    lines: list[str] = []
+    for frame in frames:
+        frame_id = str(frame.get("frame_id") or "")
+        value = _compact_text(frame.get(field_name))
+        if not value:
+            continue
+        lines.append(f"{frame_id}: {value}" if frame_id else value)
+    return "\n".join(lines)
+
+
+def _join_prompt_parts(parts: list[str]) -> str:
+    cleaned: list[str] = []
+    for part in parts:
+        lines = [_compact_text(line) for line in str(part or "").splitlines()]
+        block = "\n".join(line for line in lines if line)
+        if block:
+            cleaned.append(block)
+    return "\n\n".join(cleaned)
+
+
+def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> VideoPromptNode:
+    """Build the direct video prompt packet in the operator-defined order."""
+    frames = _ordered_frames(prompt_state)
+    frame_ids = [
+        str(frame.get("frame_id") or "")
+        for frame in frames
+        if str(frame.get("frame_id") or "").strip()
+    ]
+    anchor_frame_id = str(prompt_state.get("frame_id") or (frame_ids[0] if frame_ids else "") or "")
+    bundle_id = _compact_text(prompt_state.get("video_bundle_id"))
+    turns = _dialogue_turns_from_frames(frames, prompt_state)
+
+    dialogue_audit = _dialogue_audit_block(turns)
+    dialogue_motion = _dialogue_motion_block(turns)
+    video_bundle_prompt = _compact_text(prompt_state.get("video_bundle_prompt"))
+    background_visual_description = _aggregate_frame_field(frames, "background_visual_description")
+    sfx_description = _aggregate_frame_field(frames, "sfx_description")
+    atmospheric_sound_description = _aggregate_frame_field(frames, "atmospheric_sound_description")
+    shot_description = _aggregate_frame_field(frames, "shot_description")
+    lighting = _aggregate_frame_field(frames, "lighting")
+    emotion = _aggregate_frame_field(frames, "emotion")
+
+    motion_prompt = _join_prompt_parts([
+        dialogue_motion,
+        video_bundle_prompt,
+        background_visual_description,
+        sfx_description,
+        atmospheric_sound_description,
+        shot_description,
+        lighting,
+        emotion,
+    ])
+    prompt_text = _join_prompt_parts([
+        dialogue_audit,
+        video_bundle_prompt,
+        background_visual_description,
+        sfx_description,
+        atmospheric_sound_description,
+        shot_description,
+        lighting,
+        emotion,
+    ])
+
+    return VideoPromptNode(
+        video_prompt_id=bundle_id or anchor_frame_id,
+        frame_id=anchor_frame_id,
+        frame_ids=frame_ids or ([anchor_frame_id] if anchor_frame_id else []),
+        bundle_id=bundle_id,
+        bundle_type=_compact_text(prompt_state.get("video_bundle_type")),
+        dialogue_turns=turns,
+        dialogue_text=_dedupe_dialogue_text(turns),
+        dialogue_performance_prompt=dialogue_motion,
+        video_bundle_prompt=video_bundle_prompt,
+        background_visual_description=background_visual_description,
+        sfx_description=sfx_description,
+        atmospheric_sound_description=atmospheric_sound_description,
+        shot_description=shot_description,
+        lighting=lighting,
+        emotion=emotion,
+        source_order=list(VIDEO_PROMPT_SOURCE_ORDER),
+        motion_prompt=motion_prompt,
+        prompt_text=prompt_text,
+    )
+
+
+def dump_video_prompt_node(prompt_state: dict[str, Any]) -> dict[str, Any]:
+    return build_video_prompt_node_from_prompt_state(prompt_state).model_dump(mode="json")
 ```
 
 ## `handlers/__init__.py`
@@ -144292,7 +144660,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
     return to the older continuously topped-up worker pool.
     """
-    from graph.prompt_assembler import assemble_image_prompt
+    from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from graph.store import GraphStore
 
@@ -144308,6 +144676,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     total = len(graph.frame_order)
     graph_dirty = False
     available_frame_refs: dict[str, str] = {}
+    legacy_image_prompt_warned = False
 
     pending_jobs: list[tuple[int, str, str, dict]] = []
 
@@ -144391,7 +144760,17 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 graph_dirty = False
             continue
 
-        prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        try:
+            prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        except KeyError:
+            if not legacy_image_prompt_warned:
+                log_warn(
+                    "Phase 5 is falling back to legacy ShotPacket image prompt assembly "
+                    "because at least one FramePromptNode is missing. Fresh graphs should "
+                    "feed FramePromptNode directly to the frame handler."
+                )
+                legacy_image_prompt_warned = True
+            prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
         ladder_ref = None
         if FRAME_CONTINUITY_LADDER:
             ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
@@ -145445,6 +145824,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     )
     from graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
+    from graph.schema import VideoPromptNode
     from graph.store import GraphStore
     from graph.video_bundle_planner import (
         apply_video_bundle_to_prompt,
@@ -145557,6 +145937,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
     rep_prompt_updates: dict[str, str] = {}
+    video_prompt_nodes_updated = False
     queued_video_pushes: set[str] = set()
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
@@ -145566,6 +145947,13 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             bundle = bundle_by_frame.get(fid)
             if bundle is not None:
                 prompt_data = apply_video_bundle_to_prompt(prompt_data, bundle)
+            video_prompt_node = prompt_data.get("video_prompt_node")
+            if video_prompt_node:
+                try:
+                    graph.video_prompt_nodes[fid] = VideoPromptNode.model_validate(video_prompt_node)
+                    video_prompt_nodes_updated = True
+                except Exception as exc:
+                    log_warn(f"  [{i}/{total}] {fid}: video prompt node validation failed — {exc}")
             if video_prompt_file.exists():
                 try:
                     existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
@@ -145932,7 +146320,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if stats["extended"] or stats["extension_failed"]:
         log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
-    if not dry_run and graph is not None and store is not None and (video_updates or rep_prompt_updates):
+    if not dry_run and graph is not None and store is not None and (
+        video_updates or rep_prompt_updates or video_prompt_nodes_updated
+    ):
         for fid, rep_prompt_text in rep_prompt_updates.items():
             frame = graph.frames.get(fid)
             if frame is not None:
@@ -183353,7 +183743,7 @@ from pathlib import Path
 from PIL import Image
 
 from graph.api import build_shot_packet
-from graph.prompt_assembler import assemble_image_prompt
+from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
 from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
@@ -183465,7 +183855,7 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
         frame=frame,
     )
 
-    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+    prompt_data = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert prompt_data["assembled_from"] == "frame_prompt_node"
     assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
@@ -183474,6 +183864,17 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
     assert "dlg_direct_001" in prompt_data["prompt"]
+
+
+def test_frame_prompt_node_direct_path_rejects_legacy_graphs(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    try:
+        frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=tmp_path)
+    except KeyError as exc:
+        assert "FramePromptNode missing for f_001" in str(exc)
+    else:
+        raise AssertionError("direct FramePromptNode path should reject missing prompt nodes")
 
 
 def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
@@ -188934,6 +189335,13 @@ def test_visual_push_decisions_create_single_bundle_with_cast_grid_reference(tmp
         "frames/composed/f_004_gen.png",
         cast_grid,
     ]
+    assert prompt_state["video_prompt_node"]["bundle_id"] == visual_bundle["bundle_id"]
+    assert prompt_state["video_prompt_node"]["source_order"][:4] == [
+        "dialogue",
+        "tone_delivery",
+        "speaker_id",
+        "video_bundle_prompt",
+    ]
 
 
 def test_dialogue_boundary_splits_visual_push_candidates(tmp_path):
@@ -188957,21 +189365,77 @@ def test_dialogue_boundary_splits_visual_push_candidates(tmp_path):
     assert not any(bundle["frame_ids"] == ["f_001", "f_002"] for bundle in bundles)
 
 
-def test_bundle_prompt_projects_into_single_video_request():
-    payload = build_video_request_projection({
-        "frame_id": "f_003",
-        "prompt": "Generate a cinematic motion clip.",
-        "video_bundle_id": "vpb_002",
-        "video_bundle_type": "visual_video_push",
-        "video_bundle_frame_ids": ["f_003", "f_004"],
-        "video_bundle_prompt": "Hold one continuous take as Nova and Ion cross frame together.",
-        "reference_images": ["cast/composites/video_bundle_refs/vpb_002_cast_grid_abc.png"],
-        "dialogue_line": "",
-        "duration": 8,
-    })
+def test_bundle_prompt_projects_into_video_prompt_node_request():
+    prompt_state = apply_video_bundle_to_prompt(
+        {
+            "frame_id": "f_003",
+            "prompt": "Generate a cinematic motion clip.",
+            "reference_images": ["locations/primary/loc_rooftop.png"],
+            "duration": 8,
+        },
+        {
+            "bundle_id": "vpb_002",
+            "bundle_type": "visual_video_push",
+            "frame_ids": ["f_003", "f_004"],
+            "dialogue_ids": ["dlg_001"],
+            "video_bundle_prompt": "Hold one continuous take as Nova and Ion cross frame together.",
+            "video_bundle_prompt_status": "complete",
+            "compiled_context": {
+                "frame_media_paths": {"f_004": "frames/composed/f_004_gen.png"},
+                "video_reference_images_by_frame": {},
+                "bundle_cast_reference_image": "cast/composites/video_bundle_refs/vpb_002_cast_grid_abc.png",
+                "frames": [
+                    {
+                        "frame_id": "f_003",
+                        "sequence_index": 3,
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_nova",
+                                "speaker_tag": "Nova",
+                                "tone_delivery": "urgent whisper",
+                                "text": "Keep moving.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "rain crosses the rooftop",
+                        "sfx_description": "boots on wet concrete",
+                        "atmospheric_sound_description": "distant thunder",
+                        "shot_description": "medium two-shot tracking right",
+                        "lighting": "cold rim light",
+                        "emotion": "focused urgency",
+                    },
+                    {
+                        "frame_id": "f_004",
+                        "sequence_index": 4,
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_nova",
+                                "speaker_tag": "Nova",
+                                "tone_delivery": "urgent whisper",
+                                "text": "Keep moving.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "the service hatch nears frame right",
+                        "shot_description": "continue the same tracking move",
+                    },
+                ],
+            },
+        },
+    )
+    payload = build_video_request_projection(prompt_state)
 
-    assert payload["prompt_source"] == "video_bundle_prompt+prompt"
-    assert payload["motion_prompt"].startswith("Hold one continuous take")
+    assert payload["prompt_source"] == "video_prompt_node"
+    assert payload["dialogue_text"] == 'Nova: "Keep moving."'
+    assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
+    motion = payload["motion_prompt"]
+    assert motion.index("speaker_id cast_nova") < motion.index("Hold one continuous take")
+    assert motion.index("Hold one continuous take") < motion.index("rain crosses the rooftop")
+    assert motion.index("rain crosses the rooftop") < motion.index("boots on wet concrete")
+    assert motion.index("boots on wet concrete") < motion.index("distant thunder")
+    assert motion.index("distant thunder") < motion.index("medium two-shot tracking right")
+    assert motion.index("medium two-shot tracking right") < motion.index("cold rim light")
+    assert motion.index("cold rim light") < motion.index("focused urgency")
     assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
 
 
@@ -192227,19 +192691,37 @@ def _extract_pose_signal(character: dict[str, Any], prefix: str) -> str:
 
 
 def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any]:
-    dialogue_text = (prompt_data.get("dialogue_line") or "").strip()
-    prompt_source = "rep_video_prompt" if str(prompt_data.get("rep_video_prompt") or "").strip() else "prompt"
-    original_prompt = str(prompt_data.get(prompt_source) or "")
+    video_prompt_node = prompt_data.get("video_prompt_node") or {}
+    if hasattr(video_prompt_node, "model_dump"):
+        video_prompt_node = video_prompt_node.model_dump(mode="json")
+    if not isinstance(video_prompt_node, dict):
+        video_prompt_node = {}
+
+    dialogue_text = (
+        str(video_prompt_node.get("dialogue_text") or "").strip()
+        or str(prompt_data.get("dialogue_line") or "").strip()
+    )
+    rep_prompt_ready = bool(str(prompt_data.get("rep_video_prompt") or "").strip())
+    node_motion_prompt = str(video_prompt_node.get("motion_prompt") or "").strip()
+    node_is_bundle_prompt = bool(str(video_prompt_node.get("video_bundle_prompt") or "").strip())
+    if node_motion_prompt and (node_is_bundle_prompt or not rep_prompt_ready):
+        prompt_source = "video_prompt_node"
+        original_prompt = node_motion_prompt
+    else:
+        prompt_source = "rep_video_prompt" if rep_prompt_ready else "prompt"
+        original_prompt = str(prompt_data.get(prompt_source) or "")
     motion_prompt = _strip_audio_dialogue_lines(original_prompt, dialogue_text)
     bundle_prompt = str(prompt_data.get("video_bundle_prompt") or "").strip()
-    if bundle_prompt:
+    if bundle_prompt and prompt_source != "video_prompt_node":
         motion_prompt = f"{bundle_prompt}\n\n{motion_prompt}".strip()
         prompt_source = f"video_bundle_prompt+{prompt_source}"
-    full_prompt = (
-        f"{dialogue_text}\n\n{motion_prompt}".strip()
-        if dialogue_text
-        else motion_prompt.strip()
-    )
+    full_prompt = str(video_prompt_node.get("prompt_text") or "").strip() if prompt_source == "video_prompt_node" else ""
+    if not full_prompt:
+        full_prompt = (
+            f"{dialogue_text}\n\n{motion_prompt}".strip()
+            if dialogue_text
+            else motion_prompt.strip()
+        )
 
     direction_signals: list[dict[str, str]] = []
     for character in (prompt_data.get("cast_bible_snapshot") or {}).get("characters") or []:
@@ -192290,6 +192772,7 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
         "video_bundle_frame_ids": prompt_data.get("video_bundle_frame_ids") or [],
         "video_bundle_prompt": prompt_data.get("video_bundle_prompt") or "",
         "video_bundle_prompt_status": prompt_data.get("video_bundle_prompt_status") or "",
+        "video_prompt_node": video_prompt_node,
         "motion_prompt": motion_prompt,
         "full_prompt": full_prompt,
         "prompt_sheet_video_text": prompt_data.get("prompt_sheet_video_text") or "",

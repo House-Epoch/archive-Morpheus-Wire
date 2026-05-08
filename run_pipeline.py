@@ -13046,7 +13046,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
     return to the older continuously topped-up worker pool.
     """
-    from graph.prompt_assembler import assemble_image_prompt
+    from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from graph.store import GraphStore
 
@@ -13062,6 +13062,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     total = len(graph.frame_order)
     graph_dirty = False
     available_frame_refs: dict[str, str] = {}
+    legacy_image_prompt_warned = False
 
     pending_jobs: list[tuple[int, str, str, dict]] = []
 
@@ -13145,7 +13146,17 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 graph_dirty = False
             continue
 
-        prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        try:
+            prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        except KeyError:
+            if not legacy_image_prompt_warned:
+                log_warn(
+                    "Phase 5 is falling back to legacy ShotPacket image prompt assembly "
+                    "because at least one FramePromptNode is missing. Fresh graphs should "
+                    "feed FramePromptNode directly to the frame handler."
+                )
+                legacy_image_prompt_warned = True
+            prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
         ladder_ref = None
         if FRAME_CONTINUITY_LADDER:
             ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
@@ -14199,6 +14210,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     )
     from graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
+    from graph.schema import VideoPromptNode
     from graph.store import GraphStore
     from graph.video_bundle_planner import (
         apply_video_bundle_to_prompt,
@@ -14311,6 +14323,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
     rep_prompt_updates: dict[str, str] = {}
+    video_prompt_nodes_updated = False
     queued_video_pushes: set[str] = set()
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
@@ -14320,6 +14333,13 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             bundle = bundle_by_frame.get(fid)
             if bundle is not None:
                 prompt_data = apply_video_bundle_to_prompt(prompt_data, bundle)
+            video_prompt_node = prompt_data.get("video_prompt_node")
+            if video_prompt_node:
+                try:
+                    graph.video_prompt_nodes[fid] = VideoPromptNode.model_validate(video_prompt_node)
+                    video_prompt_nodes_updated = True
+                except Exception as exc:
+                    log_warn(f"  [{i}/{total}] {fid}: video prompt node validation failed — {exc}")
             if video_prompt_file.exists():
                 try:
                     existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
@@ -14686,7 +14706,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if stats["extended"] or stats["extension_failed"]:
         log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
-    if not dry_run and graph is not None and store is not None and (video_updates or rep_prompt_updates):
+    if not dry_run and graph is not None and store is not None and (
+        video_updates or rep_prompt_updates or video_prompt_nodes_updated
+    ):
         for fid, rep_prompt_text in rep_prompt_updates.items():
             frame = graph.frames.get(fid)
             if frame is not None:

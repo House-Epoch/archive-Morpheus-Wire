@@ -43,6 +43,7 @@ graph TD
     graph_state_variant_rep["graph.state_variant_rep"]
     graph_store["graph.store"]
     graph_video_bundle_planner["graph.video_bundle_planner"]
+    graph_video_prompt_node["graph.video_prompt_node"]
     handlers["handlers"]
     handlers__placeholders["handlers._placeholders"]
     handlers_base["handlers.base"]
@@ -180,6 +181,7 @@ graph TD
     graph_prompt_assembler --> graph_reference_collector
     graph_prompt_assembler --> graph_schema
     graph_prompt_assembler --> graph_store
+    graph_prompt_assembler --> graph_video_prompt_node
     graph_prompt_assembler --> media_paths
     graph_prompt_assembler --> telemetry
     graph_prompt_pair_validator --> graph_api
@@ -215,7 +217,9 @@ graph TD
     graph_video_bundle_planner --> graph_api
     graph_video_bundle_planner --> graph_reference_collector
     graph_video_bundle_planner --> graph_schema
+    graph_video_bundle_planner --> graph_video_prompt_node
     graph_video_bundle_planner --> media_paths
+    graph_video_prompt_node --> graph_schema
     handlers --> handlers_base
     handlers --> handlers_cast_image
     handlers --> handlers_frame

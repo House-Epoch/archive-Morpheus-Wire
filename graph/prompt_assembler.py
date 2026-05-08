@@ -2449,10 +2449,33 @@ def _assemble_image_prompt_from_frame_prompt_node(
     }
 
 
+def frame_prompt_node_to_handler_prompt(
+    graph: NarrativeGraph,
+    frame_id: str,
+    project_dir: str | Path | None = None,
+) -> dict:
+    """Build the direct FrameHandler prompt packet from FramePromptNode.
+
+    Fresh Stage 1/Stage 2 graphs should use this path. It reads the
+    FramePromptNode plus its FrameNode truth fields and resolved reference
+    media, then returns the exact dict consumed by ``sw_generate_frame`` /
+    FrameHandler. Legacy ShotPacket assembly is intentionally not used here.
+    """
+    prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
+    if prompt is None:
+        raise KeyError(f"FramePromptNode missing for {frame_id}")
+    return prompt
+
+
 def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
-    """Build the final single-frame prompt for a frame.
+    """Legacy compatibility wrapper for frame image prompt construction.
+
+    Fresh graphs should call ``frame_prompt_node_to_handler_prompt`` so the
+    FramePromptNode feeds the FrameHandler directly. This wrapper keeps older
+    graphs and audit tools alive by falling back to ShotPacket assembly only
+    when the direct prompt node is absent.
 
     Storyboards act only as continuity guidance through `ref_images`. The
     prompt itself is assembled from the canonical shot packet.
@@ -2642,7 +2665,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     full_prompt = "\n\n".join(section for section in sections if section).strip()
 
-    return {
+    result = {
         "frame_id": frame_id,
         "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
@@ -2663,6 +2686,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_coverage_roles": [str(item["role"]) for item in dialogue_coverage],
         "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
     }
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -3042,7 +3066,11 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_line": dialogue_text or None,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
+        "background_visual_description": frame_scalar("background_visual_description"),
         "sfx_description": sfx_text,
+        "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
+        "shot_description": frame_scalar("shot_description"),
+        "lighting": frame_scalar("lighting"),
         "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
@@ -3067,6 +3095,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
         "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
     }
+    from .video_prompt_node import dump_video_prompt_node
+    result["video_prompt_node"] = dump_video_prompt_node(result)
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

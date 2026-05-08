@@ -132,6 +132,13 @@ def test_visual_push_decisions_create_single_bundle_with_cast_grid_reference(tmp
         "frames/composed/f_004_gen.png",
         cast_grid,
     ]
+    assert prompt_state["video_prompt_node"]["bundle_id"] == visual_bundle["bundle_id"]
+    assert prompt_state["video_prompt_node"]["source_order"][:4] == [
+        "dialogue",
+        "tone_delivery",
+        "speaker_id",
+        "video_bundle_prompt",
+    ]
 
 
 def test_dialogue_boundary_splits_visual_push_candidates(tmp_path):
@@ -155,21 +162,77 @@ def test_dialogue_boundary_splits_visual_push_candidates(tmp_path):
     assert not any(bundle["frame_ids"] == ["f_001", "f_002"] for bundle in bundles)
 
 
-def test_bundle_prompt_projects_into_single_video_request():
-    payload = build_video_request_projection({
-        "frame_id": "f_003",
-        "prompt": "Generate a cinematic motion clip.",
-        "video_bundle_id": "vpb_002",
-        "video_bundle_type": "visual_video_push",
-        "video_bundle_frame_ids": ["f_003", "f_004"],
-        "video_bundle_prompt": "Hold one continuous take as Nova and Ion cross frame together.",
-        "reference_images": ["cast/composites/video_bundle_refs/vpb_002_cast_grid_abc.png"],
-        "dialogue_line": "",
-        "duration": 8,
-    })
+def test_bundle_prompt_projects_into_video_prompt_node_request():
+    prompt_state = apply_video_bundle_to_prompt(
+        {
+            "frame_id": "f_003",
+            "prompt": "Generate a cinematic motion clip.",
+            "reference_images": ["locations/primary/loc_rooftop.png"],
+            "duration": 8,
+        },
+        {
+            "bundle_id": "vpb_002",
+            "bundle_type": "visual_video_push",
+            "frame_ids": ["f_003", "f_004"],
+            "dialogue_ids": ["dlg_001"],
+            "video_bundle_prompt": "Hold one continuous take as Nova and Ion cross frame together.",
+            "video_bundle_prompt_status": "complete",
+            "compiled_context": {
+                "frame_media_paths": {"f_004": "frames/composed/f_004_gen.png"},
+                "video_reference_images_by_frame": {},
+                "bundle_cast_reference_image": "cast/composites/video_bundle_refs/vpb_002_cast_grid_abc.png",
+                "frames": [
+                    {
+                        "frame_id": "f_003",
+                        "sequence_index": 3,
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_nova",
+                                "speaker_tag": "Nova",
+                                "tone_delivery": "urgent whisper",
+                                "text": "Keep moving.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "rain crosses the rooftop",
+                        "sfx_description": "boots on wet concrete",
+                        "atmospheric_sound_description": "distant thunder",
+                        "shot_description": "medium two-shot tracking right",
+                        "lighting": "cold rim light",
+                        "emotion": "focused urgency",
+                    },
+                    {
+                        "frame_id": "f_004",
+                        "sequence_index": 4,
+                        "dialogue": [
+                            {
+                                "cast_id": "cast_nova",
+                                "speaker_tag": "Nova",
+                                "tone_delivery": "urgent whisper",
+                                "text": "Keep moving.",
+                                "text_coordinate": "dlg_001",
+                            }
+                        ],
+                        "background_visual_description": "the service hatch nears frame right",
+                        "shot_description": "continue the same tracking move",
+                    },
+                ],
+            },
+        },
+    )
+    payload = build_video_request_projection(prompt_state)
 
-    assert payload["prompt_source"] == "video_bundle_prompt+prompt"
-    assert payload["motion_prompt"].startswith("Hold one continuous take")
+    assert payload["prompt_source"] == "video_prompt_node"
+    assert payload["dialogue_text"] == 'Nova: "Keep moving."'
+    assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
+    motion = payload["motion_prompt"]
+    assert motion.index("speaker_id cast_nova") < motion.index("Hold one continuous take")
+    assert motion.index("Hold one continuous take") < motion.index("rain crosses the rooftop")
+    assert motion.index("rain crosses the rooftop") < motion.index("boots on wet concrete")
+    assert motion.index("boots on wet concrete") < motion.index("distant thunder")
+    assert motion.index("distant thunder") < motion.index("medium two-shot tracking right")
+    assert motion.index("medium two-shot tracking right") < motion.index("cold rim light")
+    assert motion.index("cold rim light") < motion.index("focused urgency")
     assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
 
 

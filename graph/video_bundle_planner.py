@@ -19,6 +19,7 @@ from PIL import Image, ImageOps
 from graph.api import get_frame_cast_state_models
 from graph.reference_collector import ReferenceImageCollector
 from graph.schema import DialogueNode, FrameNode, NarrativeGraph
+from graph.video_prompt_node import dump_video_prompt_node
 from media_paths import cast_composite_path, frame_image_path
 
 
@@ -815,4 +816,5 @@ def apply_video_bundle_to_prompt(prompt_state: dict[str, Any], bundle: dict[str,
         "video_bundle_content_fingerprint": bundle.get("content_fingerprint") or "",
         "reference_images": _dedupe_refs(reference_images),
     })
+    updated["video_prompt_node"] = dump_video_prompt_node(updated)
     return updated
