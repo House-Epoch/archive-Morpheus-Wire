@@ -1,31 +1,31 @@
 # Architecture Summary
 
-- Generated at: `2026-05-08T03:01:42.086939+00:00`
+- Generated at: `2026-05-08T10:25:53.866373+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `525`
-- Python modules indexed: `126`
-- Internal dependency edges: `307`
+- Files scanned: `536`
+- Python modules indexed: `133`
+- Internal dependency edges: `334`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `apps`: `202` files, `5141038` bytes
-- `supabase`: `60` files, `229689` bytes
-- `.`: `47` files, `2122509` bytes
-- `graph`: `34` files, `1484745` bytes
+- `apps`: `202` files, `5170542` bytes
+- `supabase`: `64` files, `239943` bytes
+- `.`: `47` files, `2162614` bytes
+- `graph`: `36` files, `1562188` bytes
+- `tests`: `34` files, `289346` bytes
 - `skills`: `31` files, `188495` bytes
-- `tests`: `30` files, `238999` bytes
 - `agent_prompts`: `27` files, `315511` bytes
-- `AGENT_READ_HERE_FIRST`: `18` files, `295503` bytes
+- `AGENT_READ_HERE_FIRST`: `18` files, `297248` bytes
 - `src`: `16` files, `116954` bytes
+- `handlers`: `11` files, `145669` bytes
 - `scripts`: `11` files, `143861` bytes
-- `handlers`: `10` files, `135494` bytes
 - `build_specs`: `7` files, `82741` bytes
 - `templates`: `7` files, `19846` bytes
-- `llm`: `5` files, `147402` bytes
+- `llm`: `5` files, `192370` bytes
 - `public`: `5` files, `361706` bytes
 - `.agents`: `3` files, `17264` bytes
 - `tools`: `3` files, `51760` bytes
@@ -35,17 +35,17 @@
 - `.devin`: `1` files, `104` bytes
 - `PROJECT_STATUS`: `1` files, `20888` bytes
 - `runtime`: `1` files, `3464` bytes
-- `workers`: `1` files, `164401` bytes
+- `workers`: `1` files, `164460` bytes
 
 ## Largest Files
 
-- `run_pipeline.py`: `637817` bytes
-- `server.py`: `412288` bytes
+- `run_pipeline.py`: `663119` bytes
+- `server.py`: `418849` bytes
 - `apps/morpheus-studio/package-lock.json`: `334080` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
-- `apps/morpheus-studio/src/App.css`: `253780` bytes
+- `apps/morpheus-studio/src/App.css`: `260805` bytes
 - `graph/cc_parser.py`: `249733` bytes
-- `workspace_api.py`: `235038` bytes
+- `workspace_api.py`: `238165` bytes
 - `apps/morpheus-studio/public/media-styles/live_soft_light.jpg`: `228708` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_3d.jpg`: `214135` bytes
 - `web_gateway.py`: `209231` bytes
@@ -55,18 +55,18 @@
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_live.jpg`: `188187` bytes
 - `apps/morpheus-studio/public/media-styles/live_clear.jpg`: `177213` bytes
 - `graph/phase2_node_rep.py`: `176316` bytes
-- `workers/supabase_pipeline_worker.py`: `164401` bytes
-- `graph/prompt_assembler.py`: `154037` bytes
-- `supabase_persistence.py`: `130408` bytes
-- `graph/api.py`: `127380` bytes
+- `graph/prompt_assembler.py`: `169566` bytes
+- `workers/supabase_pipeline_worker.py`: `164460` bytes
+- `supabase_persistence.py`: `132803` bytes
+- `graph/api.py`: `125373` bytes
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260508T030141Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260508T030141Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260508T030141Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260508T030141Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260508T030141Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260508T102553Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260508T102553Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260508T102553Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260508T102553Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260508T102553Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

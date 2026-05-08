@@ -52,6 +52,9 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "video_clip": ModelRoute(
         primary="xai/grok-imagine-r2v",
     ),
+    "xai_image": ModelRoute(
+        primary="grok-imagine-image-pro",
+    ),
 }
 
 
@@ -86,6 +89,7 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
+    "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
 }
 
 
@@ -272,7 +276,43 @@ class FrameOutput(HandlerOutput):
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  5. Video Clip
+#  5. xAI Image
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class XAIImageInput(HandlerInput):
+    """
+    Direct xAI image generation/editing request.
+
+    Model: grok-imagine-image-pro by default, env-overridable via
+    MORPHEUSWIRE_XAI_IMAGE_MODEL or MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL.
+    Reference images are collapsed into one rescue sheet before calling
+    /images/edits so the fallback is independent from Replicate's
+    nano-banana input schema.
+    """
+
+    prompt: str
+    output_path: Path
+    reference_images: list[Path] = Field(default_factory=list)
+    aspect_ratio: str = "16:9"
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: str = ""
+    asset_id: str = ""
+    rescue_reason: str = ""
+
+
+class XAIImageOutput(HandlerOutput):
+    """Output from direct xAI image generation/editing."""
+
+    image_path: Optional[Path] = None
+    reference_count: int = 0
+    response_id: Optional[str] = None
+    endpoint: str = ""
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  6. Video Clip
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 

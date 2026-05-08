@@ -303,6 +303,27 @@ def validate_graph_media_path(
         return expected
     if normalized.endswith(f"/{expected}"):
         return expected
+    if str(kind).strip().lower() == "frame_video" and suffix.lower() in {".mp4", ".webm", ".mov"}:
+        clips_marker = "video/clips/"
+        normalized_posix = normalized.replace("\\", "/")
+        clips_index = normalized_posix.find(clips_marker)
+        if clips_index >= 0:
+            rel = normalized_posix[clips_index:]
+            parts = Path(rel).parts
+            if (
+                len(parts) == 3
+                and parts[:2] == ("video", "clips")
+                and parts[2].startswith(f"{entity_id}_")
+                and ".." not in parts
+            ):
+                return rel
+        marker = "video/clips/bundles/"
+        marker_index = normalized_posix.find(marker)
+        if marker_index >= 0:
+            rel = normalized_posix[marker_index:]
+            parts = Path(rel).parts
+            if len(parts) == 4 and parts[:3] == ("video", "clips", "bundles") and ".." not in parts:
+                return rel
     raise ValueError(
         f"Non-canonical {kind} media path for {entity_id}: expected {expected!r}, got {normalized!r}"
     )

@@ -13,9 +13,11 @@ Usage:
 import argparse
 import asyncio
 import atexit
+import base64
 import hashlib
 import json
 import math
+import mimetypes
 import os
 import re
 import signal
@@ -13025,6 +13027,48 @@ _SENSITIVE_FRAME_TOKENS = (
 )
 
 
+_REUSABLE_FRAME_IMAGE_STATUSES = {
+    "image_composed",
+    "generated",
+    "complete",
+    "video_complete",
+}
+
+
+def _existing_frame_image_reuse_reason(
+    graph: Any,
+    frame_id: str,
+    out_rel: str,
+    out_path: Path,
+) -> str | None:
+    """Return the reason an existing frame image should be reused, or None.
+
+    A file on disk is not enough after direct graph edits. Edited frames clear
+    their composed_image_path/status, and deployed workers may still have a
+    stale convention-named PNG from an older run. Reuse only when graph state
+    says this exact output is current.
+    """
+    if not out_path.exists() or out_path.stat().st_size <= 1000:
+        return None
+
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return "missing frame node"
+
+    if bool(getattr(frame, "remake", False)):
+        return None
+
+    composed_image_path = str(getattr(frame, "composed_image_path", "") or "").strip()
+    if composed_image_path != out_rel:
+        return None
+
+    status = str(getattr(frame, "status", "") or "").strip().lower()
+    if status not in _REUSABLE_FRAME_IMAGE_STATUSES:
+        return None
+
+    return f"status={status}, graph path matches"
+
+
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
     parts = [
         str(prompt_data.get("prompt", "")),
@@ -13044,7 +13088,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
     return to the older continuously topped-up worker pool.
     """
-    from graph.prompt_assembler import assemble_image_prompt
+    from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from graph.store import GraphStore
 
@@ -13060,6 +13104,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     total = len(graph.frame_order)
     graph_dirty = False
     available_frame_refs: dict[str, str] = {}
+    legacy_image_prompt_warned = False
 
     pending_jobs: list[tuple[int, str, str, dict]] = []
 
@@ -13125,7 +13170,8 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         out_rel = frame_image_path(frame_id)
         out_path = PROJECT_DIR / out_rel
 
-        if out_path.exists() and out_path.stat().st_size > 1000:
+        reuse_reason = _existing_frame_image_reuse_reason(graph, frame_id, out_rel, out_path)
+        if reuse_reason:
             mark_frame_composed(
                 graph,
                 frame_id,
@@ -13136,14 +13182,31 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             )
             skipped += 1
             available_frame_refs[frame_id] = out_rel
-            log(f"  [{i}/{total}] {frame_id}: composed frame exists ({out_path.stat().st_size:,}B) — skipping")
+            log(
+                f"  [{i}/{total}] {frame_id}: composed frame exists "
+                f"({out_path.stat().st_size:,}B, {reuse_reason}) — skipping"
+            )
             graph_dirty = True
             if FRAME_CONTINUITY_LADDER and not dry_run:
                 save_graph_projection(graph, PROJECT_DIR, store=store)
                 graph_dirty = False
             continue
+        if out_path.exists() and out_path.stat().st_size > 1000:
+            log_warn(
+                f"  [{i}/{total}] {frame_id}: existing composed frame is stale for current graph state; regenerating"
+            )
 
-        prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        try:
+            prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=PROJECT_DIR)
+        except KeyError:
+            if not legacy_image_prompt_warned:
+                log_warn(
+                    "Phase 5 is falling back to legacy ShotPacket image prompt assembly "
+                    "because at least one FramePromptNode is missing. Fresh graphs should "
+                    "feed FramePromptNode directly to the frame handler."
+                )
+                legacy_image_prompt_warned = True
+            prompt_data = assemble_image_prompt(graph, frame_id, project_dir=PROJECT_DIR)
         ladder_ref = None
         if FRAME_CONTINUITY_LADDER:
             ladder_ref = _select_frame_ladder_reference(graph, frame_id, available_frame_refs)
@@ -13449,13 +13512,28 @@ _VIDEO_EXTENSION_TAIL_SECONDS = 3.0
 _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
     os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
+_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER = (
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER") or "replicate"
+).strip().lower()
 _VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
-    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL") or "whisper-1"
+    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL")
+    or (
+        "vaibhavs10/incredibly-fast-whisper"
+        if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "replicate"
+        else "whisper-1"
+    )
 ).strip()
 _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS = max(
     1,
     int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
 )
+try:
+    _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = max(
+        0.5,
+        min(1.0, float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD") or "0.96")),
+    )
+except (TypeError, ValueError):
+    _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = 0.96
 
 _WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9']+")
 
@@ -13481,22 +13559,21 @@ def _word_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
 
 
-def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
-    """Subtract the spoken transcript from the front of the authored line.
+def _dialogue_word_matches(text: str) -> list[re.Match[str]]:
+    return list(_WORD_TOKEN_RE.finditer(text or ""))
 
-    Whisper rarely returns a perfect string match. This uses ordered word
-    matching against the authored dialogue prefix, then returns the remaining
-    original text with punctuation preserved.
-    """
-    original = _clean_dialogue_for_tracking(original_dialogue)
-    if not original:
-        return ""
+
+def _dialogue_word_keys(text: str) -> list[str]:
+    return [_word_key(match.group(0)) for match in _dialogue_word_matches(text) if _word_key(match.group(0))]
+
+
+def _matched_dialogue_prefix_word_count(original: str, transcript: str) -> int:
     transcript_words = [_word_key(match.group(0)) for match in _WORD_TOKEN_RE.finditer(transcript or "")]
     transcript_words = [word for word in transcript_words if word]
     if not transcript_words:
-        return original
+        return 0
 
-    original_matches = list(_WORD_TOKEN_RE.finditer(original))
+    original_matches = _dialogue_word_matches(original)
     original_words = [_word_key(match.group(0)) for match in original_matches]
     consumed = 0
     for spoken in transcript_words:
@@ -13512,12 +13589,139 @@ def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str
         if spoken in lookahead:
             consumed += lookahead.index(spoken) + 2
 
-    if consumed <= 0:
-        return original
-    if consumed >= len(original_matches):
+    return consumed
+
+
+def _default_dialogue_ending_phrase(original_dialogue: str) -> str:
+    """Return a compact final phrase that can stand in for full-line completion."""
+    original = _clean_dialogue_for_tracking(original_dialogue)
+    if not original:
         return ""
-    remaining = original[original_matches[consumed].start() :]
-    return remaining.lstrip(" \t\n\r,.;:!?-")
+    segments = [segment.strip() for segment in re.split(r"[.!?;:]+", original) if segment.strip()]
+    candidate = segments[-1] if segments else original
+    words = [match.group(0) for match in _dialogue_word_matches(candidate)]
+    if len(words) < 3:
+        words = [match.group(0) for match in _dialogue_word_matches(original)]
+    return " ".join(words[-6:]).strip()
+
+
+def _dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
+    phrase_words = _dialogue_word_keys(phrase)
+    transcript_words = _dialogue_word_keys(transcript)
+    if not phrase_words or not transcript_words or len(phrase_words) > len(transcript_words):
+        return False
+    for index in range(0, len(transcript_words) - len(phrase_words) + 1):
+        if transcript_words[index:index + len(phrase_words)] == phrase_words:
+            return True
+    return False
+
+
+def _dialogue_completion_after_transcript(
+    original_dialogue: str,
+    transcript: str,
+    *,
+    ending_phrase: str = "",
+) -> dict[str, Any]:
+    """Measure whether Whisper indicates the authored dialogue is complete."""
+    original = _clean_dialogue_for_tracking(original_dialogue)
+    if not original:
+        return {
+            "status": "green:no_dialogue",
+            "is_green": True,
+            "remaining_dialogue": "",
+            "match_ratio": 1.0,
+            "matched_word_count": 0,
+            "total_word_count": 0,
+            "ending_phrase": "",
+            "ending_phrase_completed": True,
+        }
+
+    original_matches = _dialogue_word_matches(original)
+    total_words = len(original_matches)
+    consumed = _matched_dialogue_prefix_word_count(original, transcript)
+    match_ratio = (consumed / total_words) if total_words else 1.0
+    resolved_ending_phrase = (ending_phrase or _default_dialogue_ending_phrase(original)).strip()
+    ending_phrase_completed = _dialogue_phrase_in_transcript(resolved_ending_phrase, transcript)
+    full_line_green = bool(total_words and consumed >= total_words)
+    threshold_green = bool(total_words and match_ratio >= _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD and ending_phrase_completed)
+    is_green = full_line_green or threshold_green or ending_phrase_completed
+
+    if is_green:
+        remaining = ""
+    elif consumed <= 0:
+        remaining = original
+    else:
+        remaining = original[original_matches[min(consumed, total_words - 1)].start() :].lstrip(" \t\n\r,.;:!?-")
+
+    if full_line_green:
+        status = "green:full_dialogue"
+    elif ending_phrase_completed:
+        status = "green:ending_phrase"
+    elif transcript and transcript.strip():
+        status = "needs_extension"
+    else:
+        status = "needs_extension:no_transcript"
+
+    return {
+        "status": status,
+        "is_green": is_green,
+        "remaining_dialogue": remaining,
+        "match_ratio": round(match_ratio, 4),
+        "matched_word_count": consumed,
+        "total_word_count": total_words,
+        "ending_phrase": resolved_ending_phrase,
+        "ending_phrase_completed": ending_phrase_completed,
+    }
+
+
+def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
+    """Subtract the spoken transcript from the front of the authored line.
+
+    Whisper rarely returns a perfect string match. This uses ordered word
+    matching against the authored dialogue prefix, then returns the remaining
+    original text with punctuation preserved.
+    """
+    return str(
+        _dialogue_completion_after_transcript(
+            original_dialogue,
+            transcript,
+        ).get("remaining_dialogue") or ""
+    )
+
+
+def _dialogue_transcription_can_track(*, dry_run: bool = False) -> bool:
+    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
+        return False
+    if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "replicate":
+        return bool(os.getenv("REPLICATE_API_TOKEN"))
+    if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "openai":
+        return bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    return (
+        bool(os.getenv("REPLICATE_API_TOKEN"))
+        or bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    )
+
+
+def _build_transcript_dialogue_extension_plan(
+    *,
+    dialogue_text: str,
+    fallback_prompt: str,
+    duration: int,
+) -> dict[str, Any] | None:
+    clean_dialogue = _clean_dialogue_for_tracking(dialogue_text)
+    if not clean_dialogue:
+        return None
+    return {
+        "dialogue_id": "",
+        "dialogue_text": clean_dialogue,
+        "speaker": "",
+        "extension_count": _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+        "extension_total_duration_sec": float(_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS * max(2, min(10, int(duration or 4)))),
+        "extension_segment_duration_sec": max(2, min(10, int(duration or 4))),
+        "extension_prompt": fallback_prompt,
+        "ending_phrase": _default_dialogue_ending_phrase(clean_dialogue),
+        "extension_reason": "whisper_dialogue_completion_check",
+    }
 
 
 def _video_duration_seconds(path: Path) -> float:
@@ -13578,16 +13782,191 @@ def _extract_video_audio(source_path: Path, audio_path: Path,
     )
 
 
-def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
-                            dry_run: bool = False) -> str:
-    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
+def _file_to_data_uri(file_path: Path) -> str:
+    mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+    return f"data:{mime_type};base64,{base64.b64encode(file_path.read_bytes()).decode()}"
+
+
+def _transcript_text_from_model_output(output: Any) -> str:
+    if output is None:
         return ""
+    if isinstance(output, str):
+        return output.strip()
+    if isinstance(output, dict):
+        for key in ("text", "transcription", "transcript", "output"):
+            value = output.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            if isinstance(value, (dict, list)):
+                nested = _transcript_text_from_model_output(value)
+                if nested:
+                    return nested
+        for key in ("chunks", "segments", "words"):
+            value = output.get(key)
+            if isinstance(value, list):
+                text = " ".join(
+                    _transcript_text_from_model_output(item)
+                    for item in value
+                ).strip()
+                if text:
+                    return re.sub(r"\s+", " ", text)
+    if isinstance(output, list):
+        text = " ".join(_transcript_text_from_model_output(item) for item in output).strip()
+        return re.sub(r"\s+", " ", text)
+    return str(output).strip()
+
+
+def _poll_replicate_prediction_sync(prediction_id: str, headers: dict[str, str]) -> dict[str, Any]:
+    import httpx
+
+    url = f"https://api.replicate.com/v1/predictions/{prediction_id}"
+    with httpx.Client(timeout=60) as client:
+        for _attempt in range(1, 121):
+            time.sleep(2)
+            response = client.get(url, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("status") in {"succeeded", "failed", "canceled"}:
+                return payload
+    raise TimeoutError(f"Replicate transcription prediction timed out: {prediction_id}")
+
+
+def _replicate_model_reference_parts(model: str) -> tuple[str, str]:
+    normalized = str(model or "").strip()
+    if not normalized:
+        return "", ""
+    if "/versions/" in normalized:
+        before, version_tail = normalized.rsplit("/versions/", 1)
+        version = version_tail.split("/", 1)[0].strip()
+        owner_name = before.split("replicate.com/", 1)[-1].strip("/")
+        return owner_name, version
+    if ":" in normalized and not normalized.startswith(("http://", "https://")):
+        owner_name, version = normalized.rsplit(":", 1)
+        return owner_name.strip("/"), version.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{32,}", normalized):
+        return "", normalized
+    return normalized.strip("/"), ""
+
+
+def _replicate_latest_model_version(client: Any, model: str, headers: dict[str, str]) -> str:
+    owner_name, explicit_version = _replicate_model_reference_parts(model)
+    if explicit_version:
+        return explicit_version
+    if "/" not in owner_name:
+        return ""
+    owner, name = owner_name.split("/", 1)
+    response = client.get(f"https://api.replicate.com/v1/models/{owner}/{name}", headers=headers)
+    response.raise_for_status()
+    payload = response.json()
+    latest = payload.get("latest_version") if isinstance(payload, dict) else None
+    if isinstance(latest, dict):
+        return str(latest.get("id") or "").strip()
+    return ""
+
+
+def _transcribe_audio_with_replicate(frame_id: str, audio_path: Path) -> str:
+    import httpx
+
+    token = os.getenv("REPLICATE_API_TOKEN", "").strip()
+    if not token:
+        log_warn(
+            f"  {frame_id}: REPLICATE_API_TOKEN not set — "
+            "dialogue extension will use authored text without transcript subtraction"
+        )
+        return ""
+    if not audio_path.exists():
+        return ""
+
+    model = _VIDEO_DIALOGUE_TRANSCRIPTION_MODEL or "vaibhavs10/incredibly-fast-whisper"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+    pred_input: dict[str, Any] = {
+        "audio": _file_to_data_uri(audio_path),
+        "task": "transcribe",
+    }
+    try:
+        pred_input["batch_size"] = max(1, int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE") or "24"))
+    except (TypeError, ValueError):
+        pred_input["batch_size"] = 24
+    language = os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE", "").strip()
+    if language:
+        pred_input["language"] = language
+    timestamp = os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP", "chunk").strip()
+    if timestamp:
+        pred_input["timestamp"] = timestamp
+
+    try:
+        with httpx.Client(timeout=120) as client:
+            owner_name, explicit_version = _replicate_model_reference_parts(model)
+            if explicit_version:
+                response = client.post(
+                    "https://api.replicate.com/v1/predictions",
+                    json={"version": explicit_version, "input": pred_input},
+                    headers=headers,
+                )
+            else:
+                response = client.post(
+                    f"https://api.replicate.com/v1/models/{owner_name}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                if response.status_code == 404:
+                    # Community models (including vaibhavs10/incredibly-fast-whisper)
+                    # run through predictions.create with an explicit version.
+                    version = _replicate_latest_model_version(client, owner_name, headers)
+                    if version:
+                        response = client.post(
+                            "https://api.replicate.com/v1/predictions",
+                            json={"version": version, "input": pred_input},
+                            headers=headers,
+                        )
+            response.raise_for_status()
+            prediction = response.json()
+        if prediction.get("status") not in {"succeeded", "failed", "canceled"}:
+            prediction_id = str(prediction.get("id") or "").strip()
+            if not prediction_id:
+                log_warn(f"  {frame_id}: Replicate transcription returned no prediction id")
+                return ""
+            prediction = _poll_replicate_prediction_sync(prediction_id, headers)
+        if prediction.get("status") != "succeeded":
+            log_warn(f"  {frame_id}: Replicate transcription failed ({prediction.get('error') or prediction.get('status')})")
+            return ""
+        return _transcript_text_from_model_output(prediction.get("output"))
+    except Exception as exc:
+        log_warn(f"  {frame_id}: Replicate transcription failed ({type(exc).__name__})")
+        return ""
+
+
+def _transcribe_audio_with_openai(frame_id: str, audio_path: Path) -> str:
     api_key = os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY")
     if not api_key:
         log_warn(
             f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set — "
-            "dialogue extension will use the authored line without transcript subtraction"
+            "dialogue extension will use authored text without transcript subtraction"
         )
+        return ""
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key)
+        with audio_path.open("rb") as handle:
+            response = client.audio.transcriptions.create(
+                model=_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL or "whisper-1",
+                file=handle,
+                response_format="text",
+            )
+        return str(response or "").strip()
+    except Exception as exc:
+        log_warn(f"  {frame_id}: OpenAI dialogue transcription failed ({type(exc).__name__})")
+        return ""
+
+
+def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
+                            dry_run: bool = False) -> str:
+    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
         return ""
     if not source_video_path.exists():
         return ""
@@ -13599,20 +13978,17 @@ def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
         log_warn(f"  {frame_id}: audio extraction failed — using full remaining dialogue")
         return ""
 
-    try:
-        from openai import OpenAI
+    provider = _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER
+    if provider == "replicate":
+        transcript = _transcribe_audio_with_replicate(frame_id, audio_path)
+        if transcript or not (os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY")):
+            return transcript
+        return _transcribe_audio_with_openai(frame_id, audio_path)
+    if provider == "openai":
+        return _transcribe_audio_with_openai(frame_id, audio_path)
 
-        client = OpenAI(api_key=api_key)
-        with audio_path.open("rb") as handle:
-            response = client.audio.transcriptions.create(
-                model=_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL,
-                file=handle,
-                response_format="text",
-            )
-        return str(response or "").strip()
-    except Exception as exc:
-        log_warn(f"  {frame_id}: dialogue transcription failed ({type(exc).__name__})")
-        return ""
+    transcript = _transcribe_audio_with_replicate(frame_id, audio_path)
+    return transcript or _transcribe_audio_with_openai(frame_id, audio_path)
 
 
 def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
@@ -13706,6 +14082,12 @@ def _dialogue_extension_prompt(
     speaker = str(extension_plan.get("speaker") or "").strip()
     speaker_prefix = f" for {speaker}" if speaker else ""
     remaining = _clean_dialogue_for_tracking(remaining_dialogue)
+    ending_phrase = str(
+        extension_plan.get("ending_phrase")
+        or extension_plan.get("completion_ending_phrase")
+        or _default_dialogue_ending_phrase(extension_plan.get("dialogue_text") or remaining)
+        or ""
+    ).strip()
     if not remaining:
         return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
     prompt = (
@@ -13714,6 +14096,8 @@ def _dialogue_extension_prompt(
         "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
         f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
     )
+    if ending_phrase:
+        prompt += f" End cleanly once this final phrase is spoken: {ending_phrase}"
     if transcript:
         prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
     return prompt.strip()
@@ -13751,31 +14135,53 @@ def _extend_dialogue_clip_from_remaining_text(
         str(extension_plan.get("dialogue_text") or "").strip()
         or str(original_dialogue_text or "").strip()
     )
-    transcription_can_track = (
-        _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
-        and bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    transcription_can_track = _dialogue_transcription_can_track(dry_run=dry_run)
+    try:
+        planned_segments = max(1, int(extension_plan.get("extension_count") or 1))
+    except (TypeError, ValueError):
+        planned_segments = 1
+    max_segments = (
+        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+        if transcription_can_track
+        else min(planned_segments, _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS)
     )
-    max_segments = min(
-        max(1, int(extension_plan.get("extension_count") or 1)) if transcription_can_track else 1,
-        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-    )
+    ending_phrase = str(
+        extension_plan.get("ending_phrase")
+        or extension_plan.get("completion_ending_phrase")
+        or _default_dialogue_ending_phrase(authored_dialogue)
+        or ""
+    ).strip()
     current_source = source_video_path
     audit_rows: list[dict[str, Any]] = []
     last_result: subprocess.CompletedProcess | None = None
+    extensions_attempted = 0
 
-    for segment_index in range(max_segments):
+    while extensions_attempted <= max_segments:
         transcript = _transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
-        remaining = _remaining_dialogue_after_transcript(authored_dialogue, transcript)
+        completion = _dialogue_completion_after_transcript(
+            authored_dialogue,
+            transcript,
+            ending_phrase=ending_phrase,
+        )
+        remaining = str(completion.get("remaining_dialogue") or "")
         audit_rows.append(
             {
-                "segment_index": segment_index,
+                "segment_index": extensions_attempted,
                 "source_video": project_relative_path(PROJECT_DIR, current_source) if PROJECT_DIR else str(current_source),
                 "transcript": transcript,
                 "remaining_dialogue": remaining,
+                "completion": completion,
             }
         )
-        if _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED and transcript and not remaining:
-            log_ok(f"  {frame_id}: transcript covered authored dialogue — no extension needed")
+
+        if completion.get("is_green"):
+            log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
+            break
+        if extensions_attempted >= max_segments:
+            log_warn(
+                f"  {frame_id}: dialogue extension stopped at max segment cap "
+                f"({_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}); status={completion.get('status')}"
+            )
             break
 
         prompt = _dialogue_extension_prompt(
@@ -13784,11 +14190,12 @@ def _extend_dialogue_clip_from_remaining_text(
             fallback_prompt=fallback_prompt,
             transcript=transcript,
         )
-        is_last_planned_segment = segment_index == max_segments - 1
+        next_segment_index = extensions_attempted + 1
+        is_last_allowed_segment = next_segment_index >= max_segments
         segment_out = (
             out_path
-            if is_last_planned_segment
-            else out_path.with_name(f"{out_path.stem}_seg{segment_index + 1:02d}{out_path.suffix}")
+            if is_last_allowed_segment
+            else out_path.with_name(f"{out_path.stem}_seg{next_segment_index:02d}{out_path.suffix}")
         )
         last_result = _extend_video_clip_from_tail(
             frame_id,
@@ -13801,6 +14208,7 @@ def _extend_dialogue_clip_from_remaining_text(
         if last_result is not None and last_result.returncode != 0:
             _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
             return last_result
+        extensions_attempted += 1
         current_source = segment_out
 
     if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
@@ -13843,10 +14251,24 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if not dry_run and not refine_enabled:
         log_warn("XAI_API_KEY not set — skipping REP video prompt wave and using graph prompts as-is")
 
-    from graph.frame_prompt_refiner import refine_rep_video_prompt
+    import asyncio as _aio
+
+    from graph.frame_prompt_refiner import (
+        judge_rep_video_push_boundaries,
+        refine_rep_video_bundle_prompt,
+        refine_rep_video_prompt,
+    )
     from graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
+    from graph.schema import VideoPromptNode
     from graph.store import GraphStore
+    from graph.video_bundle_planner import (
+        apply_video_bundle_to_prompt,
+        build_video_push_judge_contexts,
+        merge_existing_video_bundle_prompts,
+        plan_video_prompt_bundles,
+        write_video_prompt_bundles,
+    )
 
     graph = None
     store = None
@@ -13886,6 +14308,64 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 + f"\n...[truncated {omitted} chars for phase-6 REP video prompt context]"
             )
 
+    video_bundles: list[dict[str, Any]] = []
+    bundle_by_frame: dict[str, dict[str, Any]] = {}
+    bundle_anchor_by_id: dict[str, str] = {}
+    bundle_clip_rel_by_id: dict[str, str] = {}
+    visual_push_report: dict[str, Any] = {"status": "skipped:no_graph", "decisions": []}
+    if graph is not None:
+        visual_push_decisions: list[dict[str, Any]] = []
+        judge_enabled = os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_JUDGE", "1").strip().lower() not in {"0", "false", "off", "no"}
+        if refine_enabled and judge_enabled and not dry_run:
+            contexts = build_video_push_judge_contexts(graph, base, frame_ids)
+            if sum(1 for item in contexts if item.get("image_exists")) >= 2:
+                visual_push_report = _aio.run(judge_rep_video_push_boundaries(contexts, base))
+                visual_push_decisions = list(visual_push_report.get("decisions") or [])
+                log(
+                    "REP visual push judge: "
+                    f"{visual_push_report.get('status')} "
+                    f"({len(visual_push_decisions)} adjacent decision(s))"
+                )
+            else:
+                visual_push_report = {"status": "skipped:missing_frame_images", "decisions": []}
+                log_warn("REP visual push judge skipped — fewer than two rendered frame images exist")
+        elif judge_enabled and not refine_enabled:
+            visual_push_report = {"status": "skipped:no_api_key", "decisions": []}
+
+        video_bundles = plan_video_prompt_bundles(
+            graph,
+            base,
+            visual_push_decisions=visual_push_decisions,
+            dry_run=dry_run,
+        )
+        reused_bundle_prompts = 0 if dry_run else merge_existing_video_bundle_prompts(base, video_bundles)
+        if reused_bundle_prompts:
+            log(f"Reused {reused_bundle_prompts} video bundle prompt checkpoint(s)")
+        if refine_enabled and not dry_run:
+            refined_bundles: list[dict[str, Any]] = []
+            for bundle in video_bundles:
+                refined_bundles.append(_aio.run(refine_rep_video_bundle_prompt(bundle, base)))
+            video_bundles = refined_bundles
+        elif not refine_enabled and not dry_run:
+            for bundle in video_bundles:
+                if not str(bundle.get("video_bundle_prompt") or "").strip():
+                    bundle["video_bundle_prompt_status"] = "skipped:no_api_key"
+        if not dry_run:
+            write_video_prompt_bundles(base, video_bundles)
+
+        for bundle in video_bundles:
+            bundle_id = str(bundle.get("bundle_id") or "").strip()
+            bundle_frames = [str(frame_id) for frame_id in bundle.get("frame_ids") or [] if str(frame_id).strip()]
+            if not bundle_id or not bundle_frames:
+                continue
+            bundle_anchor_by_id[bundle_id] = bundle_frames[0]
+            bundle_clip_rel_by_id[bundle_id] = f"video/clips/bundles/{bundle_id}.mp4"
+            for frame_id in bundle_frames:
+                bundle_by_frame[frame_id] = bundle
+        if video_bundles:
+            multi_frame_pushes = sum(1 for bundle in video_bundles if len(bundle.get("frame_ids") or []) > 1)
+            log(f"Video bundles planned: {len(video_bundles)} total, {multi_frame_pushes} multi-frame push(es)")
+
     # ── Build frame work list
     frame_items = []
     image_paths_by_fid: dict[str, Path] = {}
@@ -13893,11 +14373,23 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
     rep_prompt_updates: dict[str, str] = {}
+    video_prompt_nodes_updated = False
+    queued_video_pushes: set[str] = set()
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
         existing_prompt_data: dict[str, Any] = {}
         if graph is not None:
             prompt_data = assemble_video_prompt(graph, fid, project_dir=base)
+            bundle = bundle_by_frame.get(fid)
+            if bundle is not None:
+                prompt_data = apply_video_bundle_to_prompt(prompt_data, bundle)
+            video_prompt_node = prompt_data.get("video_prompt_node")
+            if video_prompt_node:
+                try:
+                    graph.video_prompt_nodes[fid] = VideoPromptNode.model_validate(video_prompt_node)
+                    video_prompt_nodes_updated = True
+                except Exception as exc:
+                    log_warn(f"  [{i}/{total}] {fid}: video prompt node validation failed — {exc}")
             if video_prompt_file.exists():
                 try:
                     existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
@@ -13918,29 +14410,57 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             missing += 1
             continue
         image_paths_by_fid[fid] = image_path
+        update_frame_ids = [fid]
+        bundle = bundle_by_frame.get(fid)
+        bundle_id = str((bundle or {}).get("bundle_id") or "").strip()
+        push_key = fid
+        multi_frame_bundle = False
+        if bundle_id:
+            bundle_frame_ids = [str(frame_id) for frame_id in (bundle or {}).get("frame_ids") or [] if str(frame_id).strip()]
+            update_frame_ids = bundle_frame_ids or [fid]
+            multi_frame_bundle = len(update_frame_ids) > 1
+            if multi_frame_bundle:
+                push_key = bundle_id
+                out_rel = bundle_clip_rel_by_id.get(bundle_id) or f"video/clips/bundles/{bundle_id}.mp4"
+                out_path = base / out_rel
+                prompt_data["video_bundle_output_path"] = out_rel
+                if not dry_run:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                if fid != bundle_anchor_by_id.get(bundle_id, fid):
+                    if not dry_run:
+                        video_prompt_file.write_text(
+                            json.dumps(prompt_data, indent=2, ensure_ascii=False),
+                            encoding="utf-8",
+                        )
+                    continue
+                if push_key in queued_video_pushes:
+                    continue
+                queued_video_pushes.add(push_key)
         existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
         if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime:
             prompt_data["rep_video_prompt"] = existing_rep_prompt
             prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
-        out_path = clips_dir / f"{fid}.mp4"
+        if not multi_frame_bundle:
+            out_path = clips_dir / f"{fid}.mp4"
         extension_plan = _first_dialogue_extension_plan(prompt_data)
-        extended_out_path = clips_dir / f"{fid}_extended.mp4"
+        extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
         if out_path.exists() and out_path.stat().st_size > 5000:
             if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
-                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
+                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
                 continue
             if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
-                video_updates[fid] = project_relative_path(base, extended_out_path) or str(extended_out_path)
+                rel_path = project_relative_path(base, extended_out_path) or str(extended_out_path)
             else:
-                video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                rel_path = project_relative_path(base, out_path) or str(out_path)
+            for update_fid in update_frame_ids:
+                video_updates[update_fid] = rel_path
             existing_clip_skips += 1
             log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) — skipping refinement/generation")
             continue
-        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
+        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
 
     # ── Pipelined refine → generate
-    import asyncio as _aio
     import threading
     from queue import Queue
 
@@ -13964,15 +14484,22 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
-        idx, fid, image_path, prompt_data, video_prompt_file, out_path = item
+        idx, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids = item
         prompt_state = dict(prompt_data)
         prompt_state["refined_by"] = ""
         checkpoint_current = bool(prompt_state.pop("_rep_video_prompt_checkpoint_current", False))
+        bundle_prompt_ready = bool(str(prompt_state.get("video_bundle_prompt") or "").strip())
 
         if dry_run:
             prompt_state["refined_by"] = "skipped:dry_run"
             with stats_lock:
                 stats["refine_skipped"] += 1
+        elif bundle_prompt_ready:
+            prompt_state["refined_by"] = "skipped:video_bundle_prompt"
+            prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "skipped:video_bundle_prompt")
+            with stats_lock:
+                stats["refine_skipped"] += 1
+            log(f"  [{idx}/{total}] {fid}: video bundle prompt ready — skipping per-frame REP prompt")
         elif checkpoint_current and str(prompt_state.get("rep_video_prompt") or "").strip():
             prompt_state["refined_by"] = "skipped:rep_video_prompt_checkpoint"
             prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "checkpoint_reused")
@@ -14022,7 +14549,18 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
         if rep_prompt_text:
             with stats_lock:
                 rep_prompt_updates[fid] = rep_prompt_text
-        dur = max(2, min(10, math.ceil(float(prompt_state.get("duration", 5)))))
+        bundle_context = prompt_state.get("video_bundle_compiled_context") or {}
+        bundle_frames = bundle_context.get("frames") or []
+        bundle_duration = 0.0
+        if len(prompt_state.get("video_bundle_frame_ids") or []) > 1:
+            for frame_payload in bundle_frames:
+                try:
+                    bundle_duration += float(frame_payload.get("suggested_duration") or 0)
+                except (TypeError, ValueError):
+                    continue
+            if bundle_duration <= 0:
+                bundle_duration = float(prompt_state.get("duration", 5)) * len(prompt_state.get("video_bundle_frame_ids") or [])
+        dur = max(2, min(10, math.ceil(float(bundle_duration or prompt_state.get("duration", 5)))))
         prompt_state["duration"] = dur
         if not dry_run:
             video_prompt_file.write_text(
@@ -14043,6 +14581,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
             dur,
             out_path,
             extension_plan,
+            list(update_frame_ids or [fid]),
             list(projected_payload.get("reference_images") or prompt_state.get("reference_images") or []),
             str(projected_payload.get("prompt_sheet_video_text") or prompt_state.get("prompt_sheet_video_text") or ""),
         ))
@@ -14056,7 +14595,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 gen_queue.task_done()
                 break
             try:
-                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan, ref_images, prompt_sheet_video_text = item
+                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan, update_frame_ids, ref_images, prompt_sheet_video_text = item
                 log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
                 result = _generate_video_clip(
                     fid,
@@ -14071,21 +14610,32 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                 )
                 final_video_path = out_path
                 extension_failed = False
-                if (result is None or result.returncode == 0) and extension_plan and out_path.exists():
-                    requested_count = int(extension_plan.get("extension_count") or 1)
+                dialogue_completion_plan = extension_plan
+                if (
+                    dialogue_completion_plan is None
+                    and dialogue_text.strip()
+                    and _dialogue_transcription_can_track(dry_run=dry_run)
+                ):
+                    dialogue_completion_plan = _build_transcript_dialogue_extension_plan(
+                        dialogue_text=dialogue_text,
+                        fallback_prompt=video_prompt,
+                        duration=dur,
+                    )
+                if (result is None or result.returncode == 0) and dialogue_completion_plan and out_path.exists():
+                    requested_count = int(dialogue_completion_plan.get("extension_count") or 1)
                     if requested_count > _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS:
                         log_warn(
                             f"  {fid}: dialogue extension needs {requested_count} segment(s); "
                             f"capping chained extension at {_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}"
                         )
-                    extension_duration = int(extension_plan.get("extension_segment_duration_sec") or 10)
-                    extension_prompt = str(extension_plan.get("extension_prompt") or video_prompt).strip()
+                    extension_duration = int(dialogue_completion_plan.get("extension_segment_duration_sec") or 10)
+                    extension_prompt = str(dialogue_completion_plan.get("extension_prompt") or video_prompt).strip()
                     extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
-                    log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → extending dialogue clip")
+                    log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → verifying/extending dialogue clip")
                     ext_result = _extend_dialogue_clip_from_remaining_text(
                         fid,
                         out_path,
-                        extension_plan,
+                        dialogue_completion_plan,
                         fallback_prompt=extension_prompt,
                         original_dialogue_text=dialogue_text,
                         duration=extension_duration,
@@ -14094,8 +14644,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                     )
                     if ext_result is None or ext_result.returncode == 0:
                         final_video_path = extended_out_path if extended_out_path.exists() else out_path
-                        with stats_lock:
-                            stats["extended"] += 1
+                        if extended_out_path.exists() or dry_run:
+                            with stats_lock:
+                                stats["extended"] += 1
                     else:
                         extension_failed = True
                         with stats_lock:
@@ -14111,17 +14662,21 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                     if result is None:
                         stats["gen_skipped"] += 1
                         if final_video_path.exists():
-                            video_updates[fid] = project_relative_path(base, final_video_path) or str(final_video_path)
+                            rel_path = project_relative_path(base, final_video_path) or str(final_video_path)
+                            for update_fid in update_frame_ids:
+                                video_updates[update_fid] = rel_path
                         if extension_failed:
                             status = "skipped (extension failed)"
                             color = YELLOW
                         else:
-                            status = "skipped" if not extension_plan else "extended"
-                            color = YELLOW if not extension_plan else CYAN
+                            status = "skipped" if not dialogue_completion_plan else "dialogue verified/extended"
+                            color = YELLOW if not dialogue_completion_plan else CYAN
                     elif result.returncode == 0:
                         stats["generated"] += 1
                         if final_video_path.exists():
-                            video_updates[fid] = project_relative_path(base, final_video_path) or str(final_video_path)
+                            rel_path = project_relative_path(base, final_video_path) or str(final_video_path)
+                            for update_fid in update_frame_ids:
+                                video_updates[update_fid] = rel_path
                         if extension_failed:
                             status = "generated (extension failed)"
                             color = YELLOW
@@ -14201,7 +14756,9 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     if stats["extended"] or stats["extension_failed"]:
         log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
-    if not dry_run and graph is not None and store is not None and (video_updates or rep_prompt_updates):
+    if not dry_run and graph is not None and store is not None and (
+        video_updates or rep_prompt_updates or video_prompt_nodes_updated
+    ):
         for fid, rep_prompt_text in rep_prompt_updates.items():
             frame = graph.frames.get(fid)
             if frame is not None:
@@ -14218,7 +14775,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
         save_graph_projection(graph, base, store=store)
 
     if not dry_run:
-        clips = list(clips_dir.glob("*.mp4"))
+        clips = list(clips_dir.rglob("*.mp4"))
         log_ok(f"{len(clips)} video clip(s) in {video_clips_dir()}/")
         log("Clips created by Phase 6:")
         list_dir_files(clips_dir)
@@ -14239,8 +14796,8 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     # to `phase_6_video_generation_blocked` so the failure surface is uniform with phase_3.
     if not dry_run:
         try:
-            _expected_clip_count = len(frame_ids)
-            _produced_clip_count = len(list(clips_dir.glob("*.mp4")))
+            _expected_clip_count = len(video_bundles) if video_bundles else len(frame_ids)
+            _produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
             if _expected_clip_count > 0 and _produced_clip_count == 0:
                 blocked_details = {
                     "expected_clips": _expected_clip_count,
@@ -14362,27 +14919,49 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     sorted_frames = sorted(frames, key=frame_sort_key)
 
     ordered_clips: list[Path] = []
+
+    def _append_ordered_clip(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+            if ordered_clips and ordered_clips[-1].resolve() == resolved:
+                return
+        except Exception:
+            if ordered_clips and ordered_clips[-1] == path:
+                return
+        ordered_clips.append(path)
+
     for frame in sorted_frames:
         seq = frame.get("sequenceIndex", "")
         fid = frame.get("frameId", "")
+        video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if video_ref:
+            ref_path = Path(video_ref)
+            if not ref_path.is_absolute():
+                ref_path = base / ref_path
+            if ref_path.exists():
+                _append_ordered_clip(ref_path)
+                continue
+            log_warn(f"  Manifest videoPath missing for frame {fid}: {video_ref}")
         # Try chunk pattern first (multi-chunk clips)
         chunk_pattern = list(clips_dir.glob(f"{seq}_{fid}_c*.mp4"))
         if chunk_pattern:
-            ordered_clips.extend(sorted(chunk_pattern))
+            for clip in sorted(chunk_pattern):
+                _append_ordered_clip(clip)
         elif seq and (clips_dir / f"{seq}_{fid}.mp4").exists():
-            ordered_clips.append(clips_dir / f"{seq}_{fid}.mp4")
+            _append_ordered_clip(clips_dir / f"{seq}_{fid}.mp4")
         elif (clips_dir / f"{fid}.mp4").exists():
-            ordered_clips.append(clips_dir / f"{fid}.mp4")
+            _append_ordered_clip(clips_dir / f"{fid}.mp4")
         else:
             # Glob for any file containing the frame id
             fallback = sorted(clips_dir.glob(f"*{fid}*.mp4"))
             if fallback:
-                ordered_clips.extend(fallback)
+                for clip in fallback:
+                    _append_ordered_clip(clip)
             else:
                 log_warn(f"  No clip found for frame {fid} — skipping")
 
     if not ordered_clips and not dry_run:
-        ordered_clips = sorted(clips_dir.glob("*.mp4"))
+        ordered_clips = sorted(clips_dir.rglob("*.mp4"))
         if not ordered_clips:
             log_warn(f"No clips found in {video_clips_dir()}/ — export will be skipped")
         log_warn(f"manifest.frames[] had no clip refs -- using {len(ordered_clips)} "

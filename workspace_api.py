@@ -244,7 +244,7 @@ def patch_graph_node(
     ):
         mark_pipeline_invalidation(
             project_dir,
-            4,
+            5,
             "graph_downstream_updated",
             source=modified_by,
             subject_type=node_type,
@@ -4202,6 +4202,9 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "sequence": 0,
         "imageUrl": _project_file_url(project_dir, rel_image),
         "videoUrl": _project_file_url(project_dir, rel_video),
+        "imagePath": rel_image,
+        "videoPath": rel_video,
+        "mediaShape": "image_frame",
         "prompt": override.get("prompt") or source_frame.get("prompt") or "",
         "status": "complete" if rel_image else "pending",
         "duration": max(2, min(10, _safe_float(override.get("duration"), source_duration or 5.0))),
@@ -4219,6 +4222,73 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "direction": override.get("direction"),
     }
     return frame
+
+
+def _video_push_base_id(video_path: str | None, fallback: str) -> str:
+    source = Path(str(video_path or fallback)).stem or str(fallback)
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", source).strip("_")
+    return slug or str(fallback)
+
+
+def _annotate_timeline_video_pushes(timeline: list[dict[str, Any]]) -> None:
+    """Annotate contiguous timeline frames that resolve to the same generated clip.
+
+    Phase 6 can now produce one clip from several continuous frames. The image
+    timeline remains one cell per frame, but the video timeline needs clip-level
+    metadata so the client does not assume frame/video 1:1 alignment.
+    """
+    cursor = 0
+    while cursor < len(timeline):
+        frame = timeline[cursor]
+        video_url = frame.get("videoUrl")
+        video_path = frame.get("videoPath")
+        if not video_url:
+            cursor += 1
+            continue
+
+        key = str(video_path or video_url)
+        end = cursor + 1
+        while end < len(timeline):
+            next_frame = timeline[end]
+            if not next_frame.get("videoUrl"):
+                break
+            next_key = str(next_frame.get("videoPath") or next_frame.get("videoUrl"))
+            if next_key != key:
+                break
+            end += 1
+
+        segment = timeline[cursor:end]
+        span = len(segment)
+        frame_ids = [str(item.get("id") or "") for item in segment if item.get("id")]
+        sequences = [_safe_int(item.get("sequence"), 0) for item in segment]
+        start_sequence = min(sequences) if sequences else _safe_int(frame.get("sequence"), cursor + 1)
+        end_sequence = max(sequences) if sequences else start_sequence
+        push_id = f"vpush_{start_sequence}_{_video_push_base_id(str(video_path or ''), str(frame.get('id') or start_sequence))}"
+        push_duration = round(sum(_safe_float(item.get("duration"), 0.0) for item in segment), 1)
+        video_shape = "bundle" if span > 1 else "single"
+
+        for offset, item in enumerate(segment):
+            if span == 1:
+                role = "single"
+            elif offset == 0:
+                role = "start"
+            elif offset == span - 1:
+                role = "end"
+            else:
+                role = "middle"
+            item["videoPushId"] = push_id
+            item["videoPushFrameIds"] = frame_ids
+            item["videoPushStartFrameId"] = frame_ids[0] if frame_ids else item.get("id")
+            item["videoPushEndFrameId"] = frame_ids[-1] if frame_ids else item.get("id")
+            item["videoPushStartSequence"] = start_sequence
+            item["videoPushEndSequence"] = end_sequence
+            item["videoPushSpan"] = span
+            item["videoPushIndex"] = offset
+            item["videoPushRole"] = role
+            item["videoPushDuration"] = push_duration
+            item["videoShape"] = video_shape
+
+        cursor = end
 
 
 def _entity_path_candidates(entity_type: str, entity_id: str) -> list[str]:
@@ -4942,6 +5012,9 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
+            "imagePath": image_display_rel,
+            "videoPath": video_rel,
+            "mediaShape": "image_frame",
             "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
             "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(10, base_duration)),
@@ -4977,6 +5050,8 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
 
     for index, frame in enumerate(timeline, start=1):
         frame["sequence"] = index
+
+    _annotate_timeline_video_pushes(timeline)
 
     return timeline
 

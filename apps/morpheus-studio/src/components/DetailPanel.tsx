@@ -191,7 +191,6 @@ export function DetailPanel() {
     focusedItem,
     uploadEntityImage,
     injectFocusToChat,
-    clearSelection,
     reports,
   } = useMorpheusStore();
 
@@ -1417,23 +1416,6 @@ export function DetailPanel() {
           setUploadTargetEntity(null);
         }}
       />
-
-      {/* Selection info bar */}
-      {selectedItems.length > 0 && (
-        <div className="detail-selection-bar">
-          <span className="detail-selection-copy">
-            {selectedItems.length} item{selectedItems.length > 1 ? 's' : ''} selected
-          </span>
-          <button
-            type="button"
-            onClick={clearSelection}
-            className="detail-selection-clear"
-          >
-            Clear
-          </button>
-        </div>
-      )}
-
 
       {/* Just tabs - no header bar */}
       <div className="detail-tabs">

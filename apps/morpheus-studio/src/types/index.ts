@@ -260,6 +260,20 @@ export interface TimelineFrame {
   imageUrl?: string;
   thumbnailUrl?: string;
   videoUrl?: string;
+  imagePath?: string | null;
+  videoPath?: string | null;
+  mediaShape?: 'image_frame' | string;
+  videoShape?: 'single' | 'bundle' | string;
+  videoPushId?: string;
+  videoPushFrameIds?: string[];
+  videoPushStartFrameId?: string;
+  videoPushEndFrameId?: string;
+  videoPushStartSequence?: number;
+  videoPushEndSequence?: number;
+  videoPushSpan?: number;
+  videoPushIndex?: number;
+  videoPushRole?: 'single' | 'start' | 'middle' | 'end' | string;
+  videoPushDuration?: number;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   duration: number; // 2-15 seconds
@@ -419,7 +433,21 @@ export interface AgentMessage {
     projectId?: string;
   };
   focusTarget?: AgentFocusItem;
+  focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
+  approvalPlan?: AgentApprovalPlan;
+}
+
+export interface AgentApprovalPlan {
+  kind?: 'morpheus_approval_plan' | string;
+  status?: 'pending' | string;
+  task: string;
+  title?: string;
+  summary?: string;
+  steps: string[];
+  acceptLabel?: string;
+  declineLabel?: string;
+  reinstructLabel?: string;
 }
 
 export interface AgentMessageAttachment {

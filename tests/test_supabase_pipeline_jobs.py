@@ -22,7 +22,11 @@ def _client_with_captured_upserts():
     async def fake_owner(project_id):
         return {}
 
+    async def fake_select(*args, **kwargs):
+        return []
+
     client.upsert_rows = fake_upsert
+    client.select_rows = fake_select
     client._project_owner_fallback = fake_owner
     return client, captured
 
@@ -44,6 +48,7 @@ def test_running_job_update_does_not_clear_existing_cancel_request():
     )
 
     assert "cancel_requested" not in captured[0]
+    assert "payload" not in captured[0]
 
 
 def test_terminal_job_update_writes_explicit_cancel_state():
@@ -65,3 +70,86 @@ def test_terminal_job_update_writes_explicit_cancel_state():
 
     assert captured[0]["cancel_requested"] is True
 
+
+def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+        )
+    )
+
+    assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
+
+
+def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+            payload={"dispatch_revision": "customrev0000"},
+        )
+    )
+
+    assert captured[0]["payload"]["dispatch_revision"] == "customrev0000"
+
+
+def test_running_job_payload_preserves_dispatch_metadata():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "payload": {
+                    "correlation_id": "cid-123",
+                    "dispatch_revision": "abcdef123456",
+                    "target_frames": ["f_008", "f_009", "f_010"],
+                    "worker_origin": "deploy-hermetic-v2",
+                    "operator_patch": "orchids_manifest_first_lin_downstairs_f008_f010",
+                    "rebuild_source": "creative_output/manifest.md",
+                }
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="running",
+            progress=42,
+            message="Generating final frames",
+            active_phase=5,
+            target_phase=5,
+            payload={
+                "subStage": "generate f_010",
+                "workerOrigin": "deploy-hermetic-v2",
+            },
+            worker_name="worker",
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert payload["subStage"] == "generate f_010"
+    assert payload["workerOrigin"] == "deploy-hermetic-v2"
+    assert payload["dispatch_revision"] == "abcdef123456"
+    assert payload["target_frames"] == ["f_008", "f_009", "f_010"]
+    assert payload["operator_patch"] == "orchids_manifest_first_lin_downstairs_f008_f010"
+    assert payload["rebuild_source"] == "creative_output/manifest.md"

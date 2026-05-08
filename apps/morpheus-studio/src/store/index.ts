@@ -468,60 +468,67 @@ export const useMorpheusStore = create<MorpheusState>()(
       schemaUpdate: null,
       reports: {},
       hydrateWorkspace: (snapshot) => {
-        set((state) => ({
-          // Shallow-merge into existing currentProject when the IDs match so
-          // that partial WS snapshots (status/progress absent) do not overwrite
-          // those fields with undefined and stale the getContinueGate check.
-          // Full snapshots from HTTP polls or workflow.approve override every
-          // field they include, which is the normal desired behaviour.
-          currentProject:
-            state.currentProject?.id === snapshot.project.id
-              ? { ...state.currentProject, ...snapshot.project }
-              : snapshot.project,
-          projects: state.projects.some((project) => project.id === snapshot.project.id)
+        let shouldPrecache = false;
+        set((state) => {
+          const projects = state.projects.some((project) => project.id === snapshot.project.id)
             ? state.projects.map((project) =>
                 project.id === snapshot.project.id
                   ? { ...project, ...snapshot.project }
                   : project
               )
-            : [snapshot.project, ...state.projects],
-          creativeConcept: snapshot.creativeConcept,
-          skeletonPlan: snapshot.skeletonPlan,
-          scriptText: snapshot.scriptText,
-          entities: snapshot.entities,
-          storyboardFrames: snapshot.storyboardFrames,
-          timelineFrames: snapshot.timelineFrames,
-          dialogueBlocks: snapshot.dialogueBlocks,
-          workers: snapshot.workers || [],
-          messages: snapshot.messages
-            ? [
-                ...state.messages.filter(
-                  (message) =>
-                    message.role === 'system' && message.checkpoint?.projectId === snapshot.project.id
-                ),
-                ...snapshot.messages.filter((message) => message.role !== 'system'),
-              ]
-            : state.messages,
-          workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
-          // Allow snapshot to clear the banner by sending an explicit null —
-          // a partial WS update that omits the field shouldn't accidentally
-          // wipe a known block. Treat undefined as "no change", null/value as
-          // authoritative.
-          pipelineBlocked:
-            snapshot.pipelineBlocked === undefined
-              ? state.pipelineBlocked
-              : snapshot.pipelineBlocked,
-          schemaUpdate:
-            snapshot.schemaUpdate === undefined
-              ? state.schemaUpdate
-              : snapshot.schemaUpdate,
-          reports: snapshot.reports || {},
-        }));
-        // Fire a background preload pass for every entity/storyboard/timeline
-        // thumb + clip poster as soon as the snapshot commits. Browser HTTP
-        // cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
+            : [snapshot.project, ...state.projects];
+
+          // Background requests, websocket pushes, and chat replies can finish
+          // after the operator has switched projects or gone back home. Those
+          // snapshots may refresh the project list card, but they must not
+          // rebind the active workspace or navigation state.
+          if (state.currentProject?.id !== snapshot.project.id) {
+            return { projects };
+          }
+
+          shouldPrecache = true;
+          return {
+            // Shallow-merge into the existing currentProject so partial WS
+            // snapshots (status/progress absent) do not overwrite those fields
+            // with undefined and stale the getContinueGate check.
+            currentProject: { ...state.currentProject, ...snapshot.project },
+            projects,
+            creativeConcept: snapshot.creativeConcept,
+            skeletonPlan: snapshot.skeletonPlan,
+            scriptText: snapshot.scriptText,
+            entities: snapshot.entities,
+            storyboardFrames: snapshot.storyboardFrames,
+            timelineFrames: snapshot.timelineFrames,
+            dialogueBlocks: snapshot.dialogueBlocks,
+            workers: snapshot.workers || [],
+            // Conversation history is owned by /chat/conversations now. A
+            // workspace poll can be empty or legacy-shaped, so preserve the
+            // loaded conversation and let AgentChat apply explicit history
+            // reads only.
+            messages: state.messages,
+            workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
+            // Allow snapshot to clear the banner by sending an explicit null —
+            // a partial WS update that omits the field shouldn't accidentally
+            // wipe a known block. Treat undefined as "no change", null/value as
+            // authoritative.
+            pipelineBlocked:
+              snapshot.pipelineBlocked === undefined
+                ? state.pipelineBlocked
+                : snapshot.pipelineBlocked,
+            schemaUpdate:
+              snapshot.schemaUpdate === undefined
+                ? state.schemaUpdate
+                : snapshot.schemaUpdate,
+            reports: snapshot.reports || {},
+          };
+        });
+        // Fire a background preload pass only for the active workspace. Browser
+        // HTTP cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
         // subsequently render their <img src=...> the bytes are already hot.
         // Kicks off async after the set() so it can't block the render tick.
+        if (!shouldPrecache) {
+          return;
+        }
         try {
           precacheWorkspaceMedia(snapshot);
         } catch (error) {
@@ -579,7 +586,7 @@ export const useMorpheusStore = create<MorpheusState>()(
           return { selectedItems: [...state.selectedItems, item] };
         });
       },
-      clearSelection: () => set({ selectedItems: [] }),
+      clearSelection: () => set({ selectedItems: [], focusedItem: null, highlightedItem: null }),
       isItemSelected: (id) => {
         return get().selectedItems.some((i) => i.id === id);
       },
