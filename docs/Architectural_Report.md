@@ -1,13 +1,13 @@
 # Architectural Report
 
-- Generated at: `2026-05-08T12:31:41.284263+00:00`
+- Generated at: `2026-05-08T12:56:37.794195+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `539`
-- Text files embedded in snapshot: `505`
+- Files scanned: `540`
+- Text files embedded in snapshot: `506`
 - Binary files summarized in snapshot: `34`
-- Python modules indexed: `143`
-- Internal dependency edges: `349`
+- Python modules indexed: `144`
+- Internal dependency edges: `350`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 

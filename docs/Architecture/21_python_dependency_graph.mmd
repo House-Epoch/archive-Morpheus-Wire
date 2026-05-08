@@ -60,6 +60,7 @@ graph TD
     idempotency["idempotency"]
     image_tagger["image_tagger"]
     infra_cost_tracker["infra_cost_tracker"]
+    jwt_local["jwt_local"]
     llm["llm"]
     llm_agent_runner["llm.agent_runner"]
     llm_morpheus_agent["llm.morpheus_agent"]
@@ -466,6 +467,7 @@ graph TD
     web_gateway --> graph_api
     web_gateway --> idempotency
     web_gateway --> infra_cost_tracker
+    web_gateway --> jwt_local
     web_gateway --> media_mirror
     web_gateway --> media_paths
     web_gateway --> observability_otel_setup
