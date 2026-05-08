@@ -311,14 +311,14 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
                 ],
                 "fixes": [
                     {
-                        "target_frame_id": "f_005",
+                        "target_frame_id": "f_006",
                         "source": "user_requested",
                         "severity": "hard",
                         "issue_type": "user_requested_location_correction",
                         "anchor_frame_id": "f_005",
                         "visual_evidence": "The anchor keeps the street-level setup consistent.",
                         "manifest_mismatch": "The target should not show the upstairs location.",
-                        "edit_prompt": "Edit the target to keep Lin downstairs at street level while preserving frame references.",
+                        "edit_prompt": "keep Lin downstairs at street level while preserving frame references",
                         "confidence": 0.91,
                     }
                 ],
@@ -353,6 +353,15 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     assert report["frame_window"] == [f"f_{index:03d}" for index in range(2, 10)]
     assert rep["model"] == "grok-4-1-fast-reasoning"
     assert rep["anchor_frame_id"] == "f_005"
-    assert rep["fixes"][0]["target_frame_id"] == "f_005"
-    assert rep["fixes"][0]["input_image_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["target_frame_id"] == "f_006"
+    assert rep["fixes"][0]["image1_path"] == "frames/f_006.png"
+    assert rep["fixes"][0]["image2_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["input_image_path"] == "frames/f_006.png"
+    assert rep["fixes"][0]["anchor_reference_image_path"] == "frames/f_005.png"
+    assert rep["fixes"][0]["edit_job_images"] == [
+        {"slot": "image1", "role": "target_edit_image", "path": "frames/f_006.png"},
+        {"slot": "image2", "role": "stable_anchor_reference_frame", "path": "frames/f_005.png"},
+    ]
+    assert rep["fixes"][0]["edit_prompt"].startswith("Edit image1")
+    assert "reference frame image2" in rep["fixes"][0]["edit_prompt"]
     assert rep["fixes"][0]["recommended_tool_sequence"]

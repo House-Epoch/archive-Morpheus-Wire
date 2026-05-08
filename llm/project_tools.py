@@ -79,12 +79,18 @@ Run a multi-agent REP internally:
 - User-request matcher: identify which fixes are explicitly requested by the
   user and which are inferred continuity fixes.
 - Anchor selector: choose the most visually consistent anchor image that
-  should be used as the input image for image-edit regeneration.
+  should be used as image2, the continuity reference for image-edit regeneration.
 - Edit-prompt compiler: write concise edit prompts that can be passed to an
   image edit tool with the anchor/input image and the target frame reference
   images.
 - Sensitivity aggregator: only mark a fix high confidence when it remains
   stable if one visual cue is ambiguous.
+
+Image edit contract:
+- image1 is always the target frame image being edited.
+- image2 is always the most stable anchor/reference frame image.
+- Each edit_prompt must start from "Edit image1" and include the required
+  correction plus "maintain complete continuity to reference frame image2."
 
 Return JSON only. Do not mutate the project. Do not claim generation happened.
 """
@@ -167,6 +173,17 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _format_storyboard_edit_prompt(value: Any) -> str:
+    prompt = _clip_tool_text(value, 1400)
+    if not prompt:
+        prompt = "apply the requested visual continuity correction"
+    if not prompt.lower().startswith("edit image1"):
+        prompt = f"Edit image1: {prompt}"
+    if "reference frame image2" not in prompt.lower():
+        prompt = prompt.rstrip(" .") + ". Maintain complete continuity to reference frame image2."
+    return prompt
 
 
 
@@ -1237,16 +1254,33 @@ def make_project_tool_executor(
                     "severity": severity,
                     "issue_type": _clip_tool_text(item.get("issue_type"), 120),
                     "anchor_frame_id": fix_anchor,
-                    "input_image_path": anchor_fact.get("image_path") or "",
+                    "image1_role": "target_edit_image",
+                    "image1_path": target_fact.get("image_path") or "",
+                    "image2_role": "stable_anchor_reference_frame",
+                    "image2_path": anchor_fact.get("image_path") or "",
+                    "input_image_path": target_fact.get("image_path") or "",
+                    "anchor_reference_image_path": anchor_fact.get("image_path") or "",
                     "target_image_path": target_fact.get("image_path") or "",
                     "frame_reference_images": target_fact.get("frame_reference_images") or [],
                     "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
                     "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
-                    "edit_prompt": _clip_tool_text(item.get("edit_prompt"), 1400),
+                    "edit_prompt": _format_storyboard_edit_prompt(item.get("edit_prompt")),
                     "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
+                    "edit_job_images": [
+                        {
+                            "slot": "image1",
+                            "role": "target_edit_image",
+                            "path": target_fact.get("image_path") or "",
+                        },
+                        {
+                            "slot": "image2",
+                            "role": "stable_anchor_reference_frame",
+                            "path": anchor_fact.get("image_path") or "",
+                        },
+                    ],
                     "recommended_tool_sequence": [
                         "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
-                        "Then use edit_image_with_nanobanana with input_image_path plus the edit_prompt, or regenerate_frame_image when the anchor is unusable.",
+                        "Then run an image edit job with image1_path as the target image and image2_path as the stable continuity reference.",
                     ],
                 }
             )
