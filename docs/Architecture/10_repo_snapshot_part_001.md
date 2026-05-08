@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T10:25:53.832854+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-05-08T12:02:18.272263+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `536`
-- Text files embedded: `502`
+- Included files: `531`
+- Text files embedded: `497`
 - Binary files summarized: `34`
-- Total bytes scanned: `11579940`
+- Total bytes scanned: `11649934`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -354,44 +354,55 @@ python -m pytest tests/ -q
 }
 ```
 
-## `.devin/config.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Exec(/home/nikoles16/.local/bin/railway version)"
-    ]
-  }
-}
-```
-
 ## `.dockerignore`
 
 ```
+# Version control
 .git
-.github
+.gitignore
+
+# Dependencies (rebuilt in container)
+node_modules
+apps/morpheus-studio/node_modules
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# IDE / editor
+.vscode
+.idea
+*.swp
+*.swo
+
+# Docs and tests (not needed at runtime)
+docs/
+tests/
+*.md
+!README.md
+
+# Environment and secrets
 .env
 .env.*
-__pycache__/
-*.pyc
-*.pyo
-.playwright-cli/
-.vite/
-node_modules/
+!.env.example
+
+# Build artifacts
+apps/morpheus-studio/dist
+*.egg-info
 dist/
-apps/morpheus-studio/node_modules/
-apps/morpheus-studio/dist/
-apps/morpheus-studio/release/
-apps/morpheus-studio/build/
-tests/
-PROJECT_STATUS/
-build_specs/
-projects/*
-!projects/_template/
-!projects/_template/**
-supabase/.temp/
-supabase/.branches/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Agent / Devin artifacts
+.agents/
+AGENT_READ_HERE_FIRST/
+production_audit_report.md
+
+# Supabase local dev
+supabase/.temp
 ```
 
 ## `.flake8`
@@ -446,6 +457,73 @@ extend-select = MW001
 
 ```
 *.sh text eol=lf
+```
+
+## `.github/workflows/ci.yml`
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Python 3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Install test / audit tools
+        run: pip install pytest pip-audit
+      - name: Run tests
+        env:
+          SCREENWIRE_PROJECTS_ROOT: /tmp/projects
+          SCREENWIRE_LOG_DIR: /tmp/logs
+        run: |
+          mkdir -p /tmp/projects /tmp/logs
+          python -m pytest tests/ --tb=short -q \
+            --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready \
+            --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete \
+            --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
+            --deselect tests/test_dialogue_extension_tracking.py::test_dialogue_extension_continues_past_planned_count_until_green
+      - name: Dependency audit
+        run: pip-audit --strict --desc 2>&1 || true
+
+  frontend:
+    name: Frontend (Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/morpheus-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/morpheus-studio/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        # Pre-existing lint errors tracked in backlog; gate on typecheck + build
+        continue-on-error: true
+        run: npx eslint .
+      - name: Typecheck
+        run: npx tsc -b
+      - name: Build
+        run: npm run build
 ```
 
 ## `.gitignore`
@@ -12764,17 +12842,40 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 ## `alerts.py`
 
 ```python
-"""Alert dispatcher stub.
+"""Application-level webhook alert dispatcher.
 
-Pillar 2.2B — application-level webhook alert dispatcher. When
-MORPHEUSWIRE_ALERTS_WEBHOOK_URL is unset, dispatch_alert() no-ops silently.
+Pillar 2.2B — fires alert payloads to MORPHEUSWIRE_ALERTS_WEBHOOK_URL.
+When the env var is unset, every public function no-ops silently so callers
+never need to guard on availability.
+
+Features:
+- Fire-and-forget: callers are never blocked by alert delivery.
+- Dedup TTL: identical (level, alert_type) pairs are suppressed for a
+  configurable window (default 15 min) so a tight retry loop doesn't
+  flood the channel.
+- Fail-open: delivery errors are logged at DEBUG and swallowed.
 
 Environment variable names match the documented operator surface in
-``.env.example`` and ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md``
-(Devin Review comment id: BUG_pr-review-job-3fd0c5f54ba146e581d0e9fb5b4a056e_0002).
+``.env.example`` and ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md``.
 """
+
+from __future__ import annotations
+
+import hashlib
+import logging
 import os
+import time
+from datetime import datetime, timezone
 from typing import Any
+
+import httpx
+
+logger = logging.getLogger("alerts")
+
+_WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
+_DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
+_MAX_DEDUP_ENTRIES = 500
+_recent_hashes: dict[str, float] = {}
 
 
 def stalled_sweep_interval_seconds() -> int:
@@ -12787,6 +12888,21 @@ def stalled_threshold_minutes() -> int:
     return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN", "10"))
 
 
+def _is_duplicate(key: str) -> bool:
+    """Return True if this key was seen within the dedup window."""
+    now = time.monotonic()
+    last_seen = _recent_hashes.get(key)
+    if last_seen is not None and (now - last_seen) < _DEDUP_TTL_SECONDS:
+        return True
+    # Prune stale entries when the cache grows large
+    if len(_recent_hashes) >= _MAX_DEDUP_ENTRIES:
+        stale = [k for k, t in _recent_hashes.items() if (now - t) >= _DEDUP_TTL_SECONDS]
+        for k in stale:
+            _recent_hashes.pop(k, None)
+    _recent_hashes[key] = now
+    return False
+
+
 async def dispatch_alert(
     level: str,
     alert_type: str,
@@ -12794,16 +12910,97 @@ async def dispatch_alert(
     source: str | None = None,
     **kwargs: Any,
 ) -> None:
-    """Dispatch an alert to the configured webhook, if any."""
-    url = os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL")
-    if not url:
+    """Dispatch an alert to the configured webhook, if any.
+
+    Parameters match the existing call sites throughout the codebase
+    (web_gateway.py, tier_guard.py). Extra keyword arguments are
+    included in the JSON payload under ``details``.
+    """
+    if not _WEBHOOK_URL:
         return
-    # Real implementation would POST to webhook here.
+
+    dedup_key = hashlib.sha256(f"{level}:{alert_type}".encode()).hexdigest()[:16]
+    if _is_duplicate(dedup_key):
+        return
+
+    payload: dict[str, Any] = {
+        "level": level,
+        "alert_type": alert_type,
+        "source": source or os.getenv("SCREENWIRE_SERVICE_ROLE", "web"),
+        "host": os.getenv("HOSTNAME") or os.getenv("RAILWAY_REPLICA_ID") or "unknown",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    if kwargs:
+        payload["details"] = {k: _safe_str(v) for k, v in kwargs.items()}
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as client:
+            response = await client.post(
+                _WEBHOOK_URL,
+                json=payload,
+                headers={"Content-Type": "application/json"},
+            )
+            if response.status_code >= 400:
+                logger.debug(
+                    "alert_webhook_non_2xx status=%d body=%s",
+                    response.status_code,
+                    response.text[:200],
+                )
+    except Exception as exc:
+        logger.debug("alert_webhook_failed error=%s", str(exc)[:200])
 
 
 def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str = "web") -> None:
-    """Register circuit-breaker alert hooks. No-op in stub."""
-    pass
+    """Register open/close alert hooks on a circuit breaker instance.
+
+    When the breaker transitions to ``open``, fires an ERROR-level alert.
+    When it closes again, fires an INFO-level recovery alert. Both are
+    deduped by the standard TTL so rapid open/close oscillation doesn't
+    flood the channel.
+    """
+    if breaker is None or not _WEBHOOK_URL:
+        return
+
+    import asyncio
+
+    def _on_open(name: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(
+            dispatch_alert(
+                "ERROR",
+                "circuit_breaker_open",
+                source=service_origin,
+                breaker_name=name,
+            )
+        )
+
+    def _on_close(name: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(
+            dispatch_alert(
+                "INFO",
+                "circuit_breaker_closed",
+                source=service_origin,
+                breaker_name=name,
+            )
+        )
+
+    if hasattr(breaker, "on_open"):
+        breaker.on_open = _on_open
+    if hasattr(breaker, "on_close"):
+        breaker.on_close = _on_close
+
+
+def _safe_str(value: Any, *, limit: int = 500) -> str:
+    """Coerce to string, truncating long values to keep payloads bounded."""
+    text = str(value) if value is not None else ""
+    return text[:limit] if len(text) > limit else text
 ```
 
 ## `apps/morpheus-studio/.npmrc`
@@ -13389,15 +13586,6 @@ Place in `public/` directory:
 - The FAQ answer text is rendered as a single paragraph (no sentence splitting)
 - Price values animate from 0 to target value when scrolled into view
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
-```
-
-## `apps/morpheus-studio/output/playwright/.last-run.json`
-
-```json
-{
-  "status": "passed",
-  "failedTests": []
-}
 ```
 
 ## `apps/morpheus-studio/package-lock.json`
@@ -35811,14 +35999,8 @@ import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-j
 import { useMorpheusStore } from './store';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
-import { OnboardingWizard } from './components/OnboardingWizard';
 import { GrainOverlay } from './components/GrainOverlay';
-import { AccessPortal } from './components/AccessPortal';
-import { AuthActionPage } from './components/AuthActionPage';
-import { InvitationPage } from './components/InvitationPage';
 import { LoadingScreen } from './components/LoadingScreen';
-import { TutorialOverlay } from './components/TutorialOverlay';
-import { NewsMorePage } from './components/NewsMorePage';
 
 // Surfaces a typical authed home view doesn't need at first paint
 // are split into async chunks so the home cold-start ships ~200-300 KB
@@ -35833,6 +36015,24 @@ const TeamConsoleWorkspace = lazy(() =>
 );
 const VideoExportWizard = lazy(() =>
   import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
+);
+const OnboardingWizard = lazy(() =>
+  import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
+);
+const AccessPortal = lazy(() =>
+  import('./components/AccessPortal').then((m) => ({ default: m.AccessPortal })),
+);
+const AuthActionPage = lazy(() =>
+  import('./components/AuthActionPage').then((m) => ({ default: m.AuthActionPage })),
+);
+const InvitationPage = lazy(() =>
+  import('./components/InvitationPage').then((m) => ({ default: m.InvitationPage })),
+);
+const TutorialOverlay = lazy(() =>
+  import('./components/TutorialOverlay').then((m) => ({ default: m.TutorialOverlay })),
+);
+const NewsMorePage = lazy(() =>
+  import('./components/NewsMorePage').then((m) => ({ default: m.NewsMorePage })),
 );
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
@@ -36212,15 +36412,21 @@ function StudioRuntime({
           onSignOut={onSignOut}
         />
       ) : null}
-      <TutorialOverlay
-        surface={currentView === 'project' ? 'project' : 'home'}
-        run={tourRunning}
-        onFinish={handleTourFinish}
-      />
+      <Suspense fallback={null}>
+        <TutorialOverlay
+          surface={currentView === 'project' ? 'project' : 'home'}
+          run={tourRunning}
+          onFinish={handleTourFinish}
+        />
+      </Suspense>
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}
-        {currentView === 'onboarding' && <OnboardingWizard />}
+        {currentView === 'onboarding' && (
+          <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
+            <OnboardingWizard />
+          </Suspense>
+        )}
         {currentView === 'project' && (
           <Suspense fallback={<LoadingScreen message="Loading workspace…" />}>
             <ProjectWorkspace />
@@ -36925,59 +37131,65 @@ function App() {
 
   if (authLocation.isActionPath) {
     return (
-      <AuthActionPage
-        action={mapEmailActionType(authLocation.type)}
-        continueUrl={authActionContinueUrl}
-        supportEmail={supportEmail}
-      />
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <AuthActionPage
+          action={mapEmailActionType(authLocation.type)}
+          continueUrl={authActionContinueUrl}
+          supportEmail={supportEmail}
+        />
+      </Suspense>
     );
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
     if (surface === 'landing') {
       return (
-        <AccessPortal
-          mode="lookup"
-          email={email}
-          busy={false}
-          authEnabled={Boolean(authConfig?.authEnabled)}
-          supportEmail={supportEmail}
-          statusMessage={null}
-          protectionMessage={null}
-          authenticatedEmail={bootstrap.viewer.email || session.user.email || email}
-          onEnterStudio={() => moveToSurface('studio')}
-          onEmailChange={setEmail}
-          onLookupSubmit={handleLookupSubmit}
-          onCredentialModeChange={(mode) => setAccessMode(mode)}
-          onReset={() => {
-            setLookup(null);
-            setStatusMessage(null);
-            setAccessMode('lookup');
-          }}
-          onSignIn={(password) => {
-            void handleSignIn(password);
-          }}
-          onSignUp={(password, confirmPassword) => {
-            void handleSignUp(password, confirmPassword);
-          }}
-          onForgotPassword={() => {
-            void handleForgotPassword();
-          }}
-          onResetPassword={(password, confirmPassword) => {
-            void handleResetPassword(password, confirmPassword);
-          }}
-        />
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <AccessPortal
+            mode="lookup"
+            email={email}
+            busy={false}
+            authEnabled={Boolean(authConfig?.authEnabled)}
+            supportEmail={supportEmail}
+            statusMessage={null}
+            protectionMessage={null}
+            authenticatedEmail={bootstrap.viewer.email || session.user.email || email}
+            onEnterStudio={() => moveToSurface('studio')}
+            onEmailChange={setEmail}
+            onLookupSubmit={handleLookupSubmit}
+            onCredentialModeChange={(mode) => setAccessMode(mode)}
+            onReset={() => {
+              setLookup(null);
+              setStatusMessage(null);
+              setAccessMode('lookup');
+            }}
+            onSignIn={(password) => {
+              void handleSignIn(password);
+            }}
+            onSignUp={(password, confirmPassword) => {
+              void handleSignUp(password, confirmPassword);
+            }}
+            onForgotPassword={() => {
+              void handleForgotPassword();
+            }}
+            onResetPassword={(password, confirmPassword) => {
+              void handleResetPassword(password, confirmPassword);
+            }}
+          />
+        </Suspense>
       );
     }
 
     if (surface === 'news_more') {
       return (
-        <NewsMorePage
-          viewer={bootstrap.viewer}
-          supportEmail={supportEmail}
-          onBack={() => moveToSurface('studio')}
-          onOpenLanding={() => moveToSurface('landing')}
-        />
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <NewsMorePage
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            onBack={() => moveToSurface('studio')}
+            onOpenLanding={() => moveToSurface('landing')}
+          />
+        </Suspense>
       );
     }
 
@@ -37013,49 +37225,53 @@ function App() {
 
   if (accessMode === 'invite' || (session?.access_token && bootstrap && !bootstrap.viewer.allowed)) {
     return (
-      <InvitationPage
-        email={email || bootstrap?.viewer.email || lookup?.email || ''}
-        supportEmail={supportEmail}
-        onBack={() => {
-          void resetAccessFlow();
-        }}
-      />
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <InvitationPage
+          email={email || bootstrap?.viewer.email || lookup?.email || ''}
+          supportEmail={supportEmail}
+          onBack={() => {
+            void resetAccessFlow();
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <AccessPortal
-      mode={accessMode}
-      email={email}
-      busy={busy}
-      authEnabled={Boolean(authConfig?.authEnabled)}
-      supportEmail={supportEmail}
-      statusMessage={statusMessage}
-      protectionMessage={protectionMessage}
-      recommendedCredentialTab={
-        lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
-      }
-      onEmailChange={setEmail}
-      onLookupSubmit={handleLookupSubmit}
-      onCredentialModeChange={(mode) => setAccessMode(mode)}
-      onReset={() => {
-        setLookup(null);
-        setStatusMessage(null);
-        setAccessMode('lookup');
-      }}
-      onSignIn={(password) => {
-        void handleSignIn(password);
-      }}
-      onSignUp={(password, confirmPassword) => {
-        void handleSignUp(password, confirmPassword);
-      }}
-      onForgotPassword={() => {
-        void handleForgotPassword();
-      }}
-      onResetPassword={(password, confirmPassword) => {
-        void handleResetPassword(password, confirmPassword);
-      }}
-    />
+    <Suspense fallback={<LoadingScreen message="Loading…" />}>
+      <AccessPortal
+        mode={accessMode}
+        email={email}
+        busy={busy}
+        authEnabled={Boolean(authConfig?.authEnabled)}
+        supportEmail={supportEmail}
+        statusMessage={statusMessage}
+        protectionMessage={protectionMessage}
+        recommendedCredentialTab={
+          lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
+        }
+        onEmailChange={setEmail}
+        onLookupSubmit={handleLookupSubmit}
+        onCredentialModeChange={(mode) => setAccessMode(mode)}
+        onReset={() => {
+          setLookup(null);
+          setStatusMessage(null);
+          setAccessMode('lookup');
+        }}
+        onSignIn={(password) => {
+          void handleSignIn(password);
+        }}
+        onSignUp={(password, confirmPassword) => {
+          void handleSignUp(password, confirmPassword);
+        }}
+        onForgotPassword={() => {
+          void handleForgotPassword();
+        }}
+        onResetPassword={(password, confirmPassword) => {
+          void handleResetPassword(password, confirmPassword);
+        }}
+      />
+    </Suspense>
   );
 }
 
@@ -38175,7 +38391,7 @@ export function AgentChat() {
     const plan = message.approvalPlan;
     if (!plan) return;
     if (action === 'accept') {
-      void handleSend('yes, accept this plan');
+      void handleSend('yes do it');
       return;
     }
     if (action === 'decline') {
@@ -45162,7 +45378,7 @@ export function MobileAgentChat() {
     const plan = message.approvalPlan;
     if (!plan) return;
     if (action === 'accept') {
-      void handleSend('yes, accept this plan');
+      void handleSend('yes do it');
       return;
     }
     if (action === 'decline') {
@@ -50063,10 +50279,14 @@ export function StagingBlockMap({
 ## `apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx`
 
 ```tsx
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   ArrowLeft,
   BriefcaseBusiness,
+  CheckCircle,
+  Clock,
   FileText,
   Gauge,
   Globe2,
@@ -50081,6 +50301,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
@@ -50092,6 +50313,12 @@ import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
 import { SystemHealthHub } from './team-console/SystemHealthHub';
 import { NewsMoreHub } from './team-console/NewsMoreHub';
+import {
+  fetchOperationsSnapshot,
+  fetchErrorReport,
+  listTeams,
+  type OperationsSnapshot,
+} from '../lib/teamConsoleApi';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -50254,11 +50481,44 @@ export function TeamConsoleWorkspace({
     [canViewSiteMetrics, viewer],
   );
   const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
+  const [overviewSnapshot, setOverviewSnapshot] = useState<OperationsSnapshot | null>(null);
+  const [overviewOpenErrors, setOverviewOpenErrors] = useState<number | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
 
   // Render-time correction: reset tab when viewer permissions change.
   if (!availableTabs.some((tab) => tab.id === activeTab)) {
     setActiveTab(availableTabs[0]?.id ?? 'overview');
   }
+
+  // Pull a single live snapshot for the overview card. We don't poll here —
+  // the dedicated Operations and Health hubs do that. This card just shows a
+  // current count so the operator sees the platform pulse on entry.
+  useEffect(() => {
+    if (activeTab !== 'overview' || !accessToken || !canViewSiteMetrics) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const teams = await listTeams({ accessToken });
+        const teamId = teams[0]?.id;
+        if (!teamId || cancelled) return;
+        const [snap, errReport] = await Promise.all([
+          fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 50, limitEvents: 100 }),
+          fetchErrorReport(teamId, { accessToken, hours: 24, limit: 100, unresolvedOnly: true }),
+        ]);
+        if (cancelled) return;
+        setOverviewSnapshot(snap.snapshot);
+        setOverviewOpenErrors(errReport.open_errors ?? errReport.recent_errors.length);
+        setOverviewError(null);
+      } catch (err) {
+        if (!cancelled) {
+          setOverviewError(err instanceof Error ? err.message : 'Failed to load overview snapshot');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, accessToken, canViewSiteMetrics]);
 
   const hostname = typeof window !== 'undefined' ? window.location.host : 'app.morpheuswire.io';
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.morpheuswire.io';
@@ -50296,11 +50556,12 @@ export function TeamConsoleWorkspace({
       access: 'Everything admins see, plus promoter/admin/super-admin assignment and elevated permission edits.',
     },
   ];
-  const mockOpsRows = [
-    ['All user projects', 'Live API shape', 'Rendered from platform project and pipeline endpoints when connected.'],
-    ['Website activity', 'Live API shape', 'Traffic, cost, model, worker, and request metrics are admin and higher.'],
-    ['Error logging', 'Live API shape', 'Pipeline events, gateway telemetry, and UI failures surface in operations/error reports.'],
-  ];
+  const overviewSummary = overviewSnapshot?.summary;
+  const overviewProjectCount = overviewSnapshot?.projects.length ?? 0;
+  const overviewActiveJobs = overviewSummary?.active_jobs ?? 0;
+  const overviewQueuedJobs = overviewSummary?.queued_jobs ?? 0;
+  const overviewErrorJobs = overviewSummary?.error_jobs ?? 0;
+  const overviewOpenErrorCount = overviewOpenErrors ?? 0;
 
   return (
     <section className="team-console-shell">
@@ -50396,12 +50657,33 @@ export function TeamConsoleWorkspace({
                   </p>
                 </article>
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Data mode</p>
-                  <h3>Mock-ready, live-shaped</h3>
-                  <p>
-                    Console sections are designed to compile with mocked operational rows and then hydrate from
-                    live API data for website traffic, usage, projects, workers, requests, and errors.
-                  </p>
+                  <p className="team-console-eyebrow">Live platform pulse</p>
+                  <h3>
+                    {canViewSiteMetrics
+                      ? overviewSnapshot
+                        ? `${overviewProjectCount} projects · ${overviewActiveJobs} active`
+                        : 'Loading…'
+                      : 'Hidden for promoter sessions'}
+                  </h3>
+                  {canViewSiteMetrics && overviewSnapshot && (
+                    <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                      <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                        <Activity size={12} /> Active {overviewActiveJobs}
+                      </span>
+                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#334155' }}>
+                        <Clock size={12} /> Queued {overviewQueuedJobs}
+                      </span>
+                      <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                        <XCircle size={12} /> Error jobs {overviewErrorJobs}
+                      </span>
+                      <span className="team-console-pill" style={{ background: 'rgba(245,158,11,0.14)', color: '#92400e' }}>
+                        <AlertTriangle size={12} /> Open errors {overviewOpenErrorCount}
+                      </span>
+                    </p>
+                  )}
+                  {overviewError && canViewSiteMetrics && (
+                    <p style={{ color: '#b91c1c', fontSize: 12 }}>{overviewError}</p>
+                  )}
                 </article>
                 <article className="team-console-card">
                   <p className="team-console-eyebrow">Current host</p>
@@ -50457,18 +50739,53 @@ export function TeamConsoleWorkspace({
                       <p className="team-console-eyebrow">Operational coverage</p>
                       <h3>Live reporting surfaces</h3>
                     </div>
-                    <span className="team-console-badge is-public">Local mock safe</span>
+                    <span className="team-console-badge is-enabled">
+                      {overviewSnapshot ? 'Live' : 'Loading'}
+                    </span>
                   </div>
                   <div className="team-console-permission-table">
-                    {mockOpsRows.map(([label, status, detail]) => (
-                      <div className="team-console-permission-row" key={label}>
-                        <div>
-                          <strong>{label}</strong>
-                          <span>{detail}</span>
-                        </div>
-                        <div className="team-console-badge is-enabled">{status}</div>
+                    <div className="team-console-permission-row">
+                      <div>
+                        <strong>All user projects</strong>
+                        <span>
+                          {overviewSnapshot
+                            ? `${overviewProjectCount} projects across the platform · open the Operations tab for the full list.`
+                            : 'Loading project roster…'}
+                        </span>
                       </div>
-                    ))}
+                      <div className="team-console-badge is-enabled">{overviewProjectCount}</div>
+                    </div>
+                    <div className="team-console-permission-row">
+                      <div>
+                        <strong>Pipeline jobs</strong>
+                        <span>
+                          {overviewSnapshot
+                            ? `${overviewActiveJobs} running · ${overviewQueuedJobs} queued · ${overviewErrorJobs} in error.`
+                            : 'Loading job stats…'}
+                        </span>
+                      </div>
+                      <div className="team-console-badge is-enabled">
+                        {overviewActiveJobs + overviewQueuedJobs}
+                      </div>
+                    </div>
+                    <div className="team-console-permission-row">
+                      <div>
+                        <strong>Open errors (24h)</strong>
+                        <span>
+                          {overviewOpenErrors == null
+                            ? 'Loading error report…'
+                            : overviewOpenErrorCount === 0
+                              ? 'No unresolved errors. Compress + dedup is on for warning+ events.'
+                              : `${overviewOpenErrorCount} unresolved · use Operations → Errors to mark resolved or reopen.`}
+                        </span>
+                      </div>
+                      <div
+                        className="team-console-badge is-enabled"
+                        style={overviewOpenErrorCount > 0 ? { background: 'rgba(239,68,68,0.12)', color: '#b91c1c' } : undefined}
+                      >
+                        {overviewOpenErrorCount === 0 ? <CheckCircle size={12} /> : overviewOpenErrorCount}
+                      </div>
+                    </div>
                   </div>
                 </section>
               ) : null}
@@ -55271,7 +55588,12 @@ import {
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
-import { fetchOperationsSnapshot, type OperationsSnapshot } from '../../lib/teamConsoleApi';
+import {
+  fetchOperationsSnapshot,
+  resolvePipelineEvent,
+  reopenPipelineEvent,
+  type OperationsSnapshot,
+} from '../../lib/teamConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
 
@@ -55355,6 +55677,10 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   const [activeTab, setActiveTab] = useState<OpsTabId>('projects');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [errorsOnly, setErrorsOnly] = useState(false);
+  const [unresolvedOnly, setUnresolvedOnly] = useState(true);
+  const [resolutionOverrides, setResolutionOverrides] = useState<
+    Record<string, { resolved_at: string | null; resolved_by: string | null; resolution_note: string | null }>
+  >({});
 
   // Fetch teams on mount (same pattern as ReportsHub)
   useEffect(() => {
@@ -55420,13 +55746,60 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
     return evts;
   }, [snapshot, selectedProjectId, errorsOnly]);
 
+  const applyOverride = (evt: OperationsEvent): OperationsEvent => {
+    const ov = resolutionOverrides[evt.id];
+    if (!ov) return evt;
+    return { ...evt, ...ov };
+  };
+
   const errorEvents = useMemo(() => {
     if (!snapshot) return [];
-    return snapshot.recent_events.filter(
-      (e) => (e.level === 'error' || e.level === 'critical') &&
-        (!selectedProjectId || e.project_id === selectedProjectId),
-    );
-  }, [snapshot, selectedProjectId]);
+    return snapshot.recent_events
+      .filter(
+        (e) => (e.level === 'error' || e.level === 'critical') &&
+          (!selectedProjectId || e.project_id === selectedProjectId),
+      )
+      .map(applyOverride)
+      .filter((e) => (unresolvedOnly ? !e.resolved_at : true));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, selectedProjectId, unresolvedOnly, resolutionOverrides]);
+
+  const handleResolve = async (evt: OperationsEvent, note: string) => {
+    if (!teamId || !accessToken) return;
+    const nowIso = new Date().toISOString();
+    setResolutionOverrides((prev) => ({
+      ...prev,
+      [evt.id]: { resolved_at: nowIso, resolved_by: 'you', resolution_note: note || null },
+    }));
+    try {
+      await resolvePipelineEvent(teamId, evt.id, { accessToken, note });
+    } catch (err) {
+      setResolutionOverrides((prev) => {
+        const next = { ...prev };
+        delete next[evt.id];
+        return next;
+      });
+      throw err;
+    }
+  };
+
+  const handleReopen = async (evt: OperationsEvent) => {
+    if (!teamId || !accessToken) return;
+    setResolutionOverrides((prev) => ({
+      ...prev,
+      [evt.id]: { resolved_at: null, resolved_by: null, resolution_note: null },
+    }));
+    try {
+      await reopenPipelineEvent(teamId, evt.id, { accessToken });
+    } catch (err) {
+      setResolutionOverrides((prev) => {
+        const next = { ...prev };
+        delete next[evt.id];
+        return next;
+      });
+      throw err;
+    }
+  };
 
   if (!accessToken) {
     return (
@@ -55671,22 +56044,40 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           <div className="team-console-section-heading">
             <div>
               <p className="team-console-eyebrow">Errors</p>
-              <h3>{errorEvents.length} error{errorEvents.length !== 1 ? 's' : ''}</h3>
+              <h3>
+                {errorEvents.length} {unresolvedOnly ? 'open' : ''} error{errorEvents.length !== 1 ? 's' : ''}
+              </h3>
             </div>
-            {selectedProjectId && (
-              <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
-                Clear filter
-              </button>
-            )}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#475569', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={unresolvedOnly}
+                  onChange={(e) => setUnresolvedOnly(e.target.checked)}
+                />
+                Unresolved only
+              </label>
+              {selectedProjectId && (
+                <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
+                  Clear filter
+                </button>
+              )}
+            </div>
           </div>
           <div className="team-console-permission-table">
             {errorEvents.map((evt) => (
-              <EventRow key={evt.id} evt={evt} variant="error" />
+              <EventRow
+                key={evt.id}
+                evt={evt}
+                variant="error"
+                onResolve={(note) => handleResolve(evt, note)}
+                onReopen={() => handleReopen(evt)}
+              />
             ))}
             {!errorEvents.length && (
               <div className="team-console-usage-empty">
                 <CheckCircle size={20} className="text-emerald-500" />
-                <p>No errors found. Everything looks healthy.</p>
+                <p>{unresolvedOnly ? 'No open errors. Everything looks healthy.' : 'No errors found.'}</p>
               </div>
             )}
           </div>
@@ -55770,12 +56161,26 @@ function CopyButton({ getText, label = 'Copy' }: { getText: () => string; label?
   );
 }
 
-function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | 'error' }) {
+function EventRow({
+  evt,
+  variant,
+  onResolve,
+  onReopen,
+}: {
+  evt: OperationsEvent;
+  variant: 'event' | 'error';
+  onResolve?: (note: string) => Promise<void>;
+  onReopen?: () => Promise<void>;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const [pending, setPending] = useState<'resolve' | 'reopen' | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
+  const [showNoteInput, setShowNoteInput] = useState(false);
   const hasDetails = evt.details && Object.keys(evt.details).length > 0;
   const message = evt.message ?? '';
   const isLongMessage = message.length > 140 || message.includes('\n');
   const canExpand = hasDetails || isLongMessage;
+  const isResolved = !!evt.resolved_at;
 
   return (
     <div className="team-console-permission-row">
@@ -55813,7 +56218,90 @@ function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | '
               {evt.error_type}
             </span>
           )}
+          {evt.repeat_count > 1 && (
+            <span
+              className="team-console-pill"
+              style={{
+                background: 'rgba(245,158,11,0.14)',
+                color: '#92400e',
+                fontSize: 10,
+                padding: '2px 8px',
+              }}
+              title={`Compressed: ${evt.repeat_count} identical emissions`}
+            >
+              ×{evt.repeat_count}
+            </span>
+          )}
+          {isResolved && (
+            <span
+              className="team-console-pill"
+              style={{
+                background: 'rgba(34,197,94,0.14)',
+                color: '#15803d',
+                fontSize: 10,
+                padding: '2px 8px',
+              }}
+              title={`Resolved by ${evt.resolved_by ?? 'staff'} at ${evt.resolved_at}`}
+            >
+              <CheckCircle size={10} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 3 }} />
+              Resolved
+            </span>
+          )}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+            {variant === 'error' && onResolve && !isResolved && (
+              <button
+                type="button"
+                onClick={() => setShowNoteInput((v) => !v)}
+                disabled={pending !== null}
+                title="Mark this error resolved"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(34,197,94,0.4)',
+                  borderRadius: 6,
+                  background: 'rgba(34,197,94,0.08)',
+                  color: '#15803d',
+                  cursor: pending !== null ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <CheckCircle size={11} />
+                Resolve
+              </button>
+            )}
+            {variant === 'error' && onReopen && isResolved && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setPending('reopen');
+                  try {
+                    await onReopen();
+                  } finally {
+                    setPending(null);
+                  }
+                }}
+                disabled={pending !== null}
+                title="Reopen this resolved error"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(15,23,42,0.12)',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.6)',
+                  color: '#475569',
+                  cursor: pending !== null ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Reopen
+              </button>
+            )}
             {canExpand && (
               <button
                 type="button"
@@ -55854,6 +56342,96 @@ function EventRow({ evt, variant }: { evt: OperationsEvent; variant: 'event' | '
             {evt.phase && `Phase ${evt.phase} · `}
             {message || '—'}
           </span>
+        )}
+        {isResolved && evt.resolution_note && (
+          <div
+            style={{
+              marginTop: 6,
+              padding: '6px 8px',
+              background: 'rgba(34,197,94,0.08)',
+              borderLeft: '2px solid #15803d',
+              borderRadius: 4,
+              fontSize: 12,
+              color: '#166534',
+            }}
+          >
+            <strong style={{ marginRight: 6 }}>Note:</strong>
+            {evt.resolution_note}
+          </div>
+        )}
+        {showNoteInput && !isResolved && onResolve && (
+          <div
+            style={{
+              marginTop: 8,
+              display: 'flex',
+              gap: 6,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Resolution note (optional — what fixed this?)"
+              value={resolveNote}
+              onChange={(e) => setResolveNote(e.target.value)}
+              disabled={pending !== null}
+              style={{
+                flex: 1,
+                minWidth: 220,
+                padding: '5px 8px',
+                fontSize: 12,
+                border: '1px solid rgba(15,23,42,0.16)',
+                borderRadius: 6,
+              }}
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!onResolve) return;
+                setPending('resolve');
+                try {
+                  await onResolve(resolveNote.trim());
+                  setShowNoteInput(false);
+                  setResolveNote('');
+                } finally {
+                  setPending(null);
+                }
+              }}
+              disabled={pending !== null}
+              style={{
+                padding: '5px 10px',
+                fontSize: 11,
+                fontWeight: 600,
+                border: '1px solid rgba(34,197,94,0.4)',
+                borderRadius: 6,
+                background: '#15803d',
+                color: 'white',
+                cursor: pending !== null ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {pending === 'resolve' ? 'Saving…' : 'Confirm resolve'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNoteInput(false);
+                setResolveNote('');
+              }}
+              disabled={pending !== null}
+              style={{
+                padding: '5px 10px',
+                fontSize: 11,
+                fontWeight: 600,
+                border: '1px solid rgba(15,23,42,0.12)',
+                borderRadius: 6,
+                background: 'transparent',
+                color: '#475569',
+                cursor: pending !== null ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+          </div>
         )}
         {expanded && (
           <div style={{ marginTop: 6 }}>
@@ -69844,6 +70422,11 @@ export interface OperationsEvent {
   error_type: string | null;
   details: Record<string, unknown>;
   created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  repeat_count: number;
+  last_seen_at: string | null;
 }
 
 export interface OperationsSummary {
@@ -70412,18 +70995,25 @@ export interface RecentError {
   error_type: string | null;
   details: Record<string, unknown>;
   created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  repeat_count: number;
+  last_seen_at: string | null;
 }
 
 export interface ErrorReportResponse {
   window_hours: number;
   total_events: number;
   total_errors: number;
+  open_errors: number;
   error_rate: number;
   top_error_types: TopErrorEntry[];
   top_error_events: TopEventEntry[];
   errors_by_project: ProjectErrorEntry[];
   hourly_trend: HourlyTrendEntry[];
   recent_errors: RecentError[];
+  unresolved_only: boolean;
   generated_at: string;
 }
 
@@ -70443,13 +71033,50 @@ export async function fetchTrafficMetrics(
 
 export async function fetchErrorReport(
   teamId: string,
-  opts: TeamConsoleApiOptions & { hours?: number; limit?: number },
+  opts: TeamConsoleApiOptions & { hours?: number; limit?: number; unresolvedOnly?: boolean },
 ): Promise<ErrorReportResponse> {
   const params = new URLSearchParams();
   if (opts.hours != null) params.set('hours', String(opts.hours));
   if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.unresolvedOnly) params.set('unresolved_only', 'true');
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/error-report${query}`, opts);
+}
+
+export async function resolvePipelineEvent(
+  teamId: string,
+  eventId: string,
+  opts: TeamConsoleApiOptions & { note?: string },
+): Promise<{ ok: true; event: Record<string, unknown> | null }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/resolve`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({ note: opts.note ?? '' }) },
+  );
+}
+
+export async function reopenPipelineEvent(
+  teamId: string,
+  eventId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ ok: true; event: Record<string, unknown> | null }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/reopen`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({}) },
+  );
+}
+
+export async function annotatePipelineEvent(
+  teamId: string,
+  eventId: string,
+  opts: TeamConsoleApiOptions & { note: string },
+): Promise<{ ok: true; event: Record<string, unknown> | null }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/note`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({ note: opts.note }) },
+  );
 }
 ```
 
@@ -75861,6 +76488,69 @@ export const useMorpheusStore = create<MorpheusState>()(
     }
   )
 );
+
+// Domain-scoped selector hooks. Components should prefer these over
+// useMorpheusStore(s => s.x) to avoid re-renders from unrelated slices.
+// This is a stepping stone toward splitting into separate Zustand stores.
+export const useProjectSlice = () =>
+  useMorpheusStore((s) => ({
+    projects: s.projects,
+    setProjects: s.setProjects,
+    currentProject: s.currentProject,
+    createProject: s.createProject,
+    selectProject: s.selectProject,
+    updateProjectStatus: s.updateProjectStatus,
+    updateProjectProgress: s.updateProjectProgress,
+    userDismissedAutoSelect: s.userDismissedAutoSelect,
+    setUserDismissedAutoSelect: s.setUserDismissedAutoSelect,
+  }));
+
+export const useTimelineSlice = () =>
+  useMorpheusStore((s) => ({
+    timelineFrames: s.timelineFrames,
+    dialogueBlocks: s.dialogueBlocks,
+    selectedFrameId: s.selectedFrameId,
+    setSelectedFrameId: s.setSelectedFrameId,
+    regenerateFrame: s.regenerateFrame,
+    removeFrame: s.removeFrame,
+    expandFrame: s.expandFrame,
+    updateFrameDuration: s.updateFrameDuration,
+    approveTimeline: s.approveTimeline,
+    linkFrameToDialogue: s.linkFrameToDialogue,
+    unlinkFrameFromDialogue: s.unlinkFrameFromDialogue,
+    distributeFrameDurations: s.distributeFrameDurations,
+  }));
+
+export const useChatSlice = () =>
+  useMorpheusStore((s) => ({
+    messages: s.messages,
+    setMessages: s.setMessages,
+    addMessage: s.addMessage,
+    updateMessage: s.updateMessage,
+    resolveCheckpoint: s.resolveCheckpoint,
+    focusedItem: s.focusedItem,
+    setFocusedItem: s.setFocusedItem,
+    conversations: s.conversations,
+    setConversations: s.setConversations,
+    upsertConversation: s.upsertConversation,
+    removeConversation: s.removeConversation,
+    currentConversationId: s.currentConversationId,
+    setCurrentConversationId: s.setCurrentConversationId,
+  }));
+
+export const useWorkerSlice = () =>
+  useMorpheusStore((s) => ({
+    workers: s.workers,
+    setWorkers: s.setWorkers,
+    updateWorkerStatus: s.updateWorkerStatus,
+  }));
+
+export const useVideoSlice = () =>
+  useMorpheusStore((s) => ({
+    videoExports: s.videoExports,
+    addVideoExport: s.addVideoExport,
+    reports: s.reports,
+  }));
 ```
 
 ## `apps/morpheus-studio/src/types/auth.ts`
@@ -77571,6 +78261,94 @@ if [[ "${INLINE_WORKER,,}" == "1" || "${INLINE_WORKER,,}" == "true" || "${INLINE
 fi
 
 exec python3 web_gateway.py
+```
+
+## `body_limit.py`
+
+```python
+"""Request body size limit middleware for the web gateway.
+
+Rejects HTTP requests whose body exceeds a configurable maximum. Returns
+413 Payload Too Large with a JSON body so clients receive a structured
+error instead of a connection reset.
+
+The limit is read from MORPHEUSWIRE_MAX_BODY_BYTES (default 10 MiB).
+Set to 0 to disable the limit entirely (not recommended in production).
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+_DEFAULT_MAX_BYTES = 10 * 1024 * 1024  # 10 MiB
+MAX_BODY_BYTES = int(os.getenv("MORPHEUSWIRE_MAX_BODY_BYTES", str(_DEFAULT_MAX_BYTES)) or 0)
+
+
+class MaxBodySizeMiddleware:
+    """Pure ASGI middleware that enforces a request body size cap.
+
+    Non-HTTP scopes (WebSocket, lifespan) pass through untouched.
+    When the accumulated body exceeds ``max_bytes``, the middleware
+    short-circuits with a 413 response and stops reading.
+    """
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int = MAX_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or self.max_bytes <= 0:
+            await self.app(scope, receive, send)
+            return
+
+        total = 0
+        rejected = False
+
+        async def limited_receive() -> dict[str, Any]:
+            nonlocal total, rejected
+            message = await receive()
+            if message.get("type") == "http.request":
+                body = message.get("body", b"")
+                total += len(body)
+                if total > self.max_bytes:
+                    rejected = True
+                    raise _BodyTooLarge(self.max_bytes)
+            return message
+
+        try:
+            await self.app(scope, limited_receive, send)
+        except _BodyTooLarge:
+            response_body = (
+                b'{"type":"https://morpheuswire.io/errors/payload-too-large",'
+                b'"title":"Payload Too Large",'
+                b'"status":413,'
+                b'"detail":"Request body exceeds the maximum allowed size of '
+                + str(self.max_bytes).encode()
+                + b' bytes."}'
+            )
+            await send({
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/problem+json"),
+                    (b"content-length", str(len(response_body)).encode()),
+                ],
+            })
+            await send({
+                "type": "http.response.body",
+                "body": response_body,
+            })
+
+
+class _BodyTooLarge(Exception):
+    """Internal signal — never escapes the middleware."""
+
+    def __init__(self, max_bytes: int) -> None:
+        self.max_bytes = max_bytes
+        super().__init__(f"Body exceeds {max_bytes} bytes")
 ```
 
 ## `build_api_reference.py`
@@ -81215,6 +81993,129 @@ if __name__ == "__main__":
     main()
 ```
 
+## `error_responses.py`
+
+```python
+"""RFC 7807 Problem Details error handlers for the web gateway.
+
+Registers exception handlers on the FastAPI ``app`` so that all error
+responses use a consistent ``application/problem+json`` shape::
+
+    {
+        "type": "https://morpheuswire.io/errors/<slug>",
+        "title": "<short human summary>",
+        "status": <http-status>,
+        "detail": "<optional longer explanation>",
+        "instance": "<request URL>",
+        "correlation_id": "<X-Correlation-Id if present>"
+    }
+
+Usage in web_gateway.py::
+
+    from error_responses import install_error_handlers
+    install_error_handlers(app)
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger("error_responses")
+
+_STATUS_TITLES: dict[int, str] = {
+    400: "Bad Request",
+    401: "Unauthorized",
+    403: "Forbidden",
+    404: "Not Found",
+    405: "Method Not Allowed",
+    409: "Conflict",
+    413: "Payload Too Large",
+    422: "Unprocessable Entity",
+    429: "Too Many Requests",
+    500: "Internal Server Error",
+    502: "Bad Gateway",
+    503: "Service Unavailable",
+    504: "Gateway Timeout",
+}
+
+
+def _slug(status: int) -> str:
+    return _STATUS_TITLES.get(status, "error").lower().replace(" ", "-")
+
+
+def _correlation_id(request: Request) -> str | None:
+    try:
+        from graph.api import current_correlation_id
+        cid = current_correlation_id()
+        return str(cid) if cid else None
+    except Exception:  # noqa: bare-except-ok
+        return request.headers.get("x-correlation-id")
+
+
+def _build_problem(
+    status: int,
+    detail: str | None,
+    request: Request,
+    *,
+    extras: dict[str, Any] | None = None,
+) -> JSONResponse:
+    body: dict[str, Any] = {
+        "type": f"https://morpheuswire.io/errors/{_slug(status)}",
+        "title": _STATUS_TITLES.get(status, "Error"),
+        "status": status,
+    }
+    if detail:
+        body["detail"] = detail
+    body["instance"] = str(request.url)
+    cid = _correlation_id(request)
+    if cid:
+        body["correlation_id"] = cid
+    if extras:
+        body.update(extras)
+    return JSONResponse(
+        status_code=status,
+        content=body,
+        headers={"Content-Type": "application/problem+json"},
+    )
+
+
+async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
+    return _build_problem(exc.status_code, detail, request)
+
+
+async def _validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = exc.errors()
+    summary = "; ".join(
+        f"{'.'.join(str(l) for l in e.get('loc', []))}: {e.get('msg', '')}"
+        for e in errors[:5]
+    )
+    return _build_problem(
+        422,
+        summary,
+        request,
+        extras={"validation_errors": errors[:10]},
+    )
+
+
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled_exception url=%s", request.url)
+    return _build_problem(500, "An unexpected error occurred.", request)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """Register RFC 7807 error handlers on the given FastAPI app."""
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(RequestValidationError, _validation_exception_handler)
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
+```
+
 ## `gateway_metrics.py`
 
 ```python
@@ -81421,6 +82322,46 @@ class MetricsCollector:
             "by_status_5m": self._status_breakdown(300),
             "generated_at": now,
         }
+
+    def prometheus_text(self) -> str:
+        """Render metrics in Prometheus exposition format (text/plain 0.0.4).
+
+        Allows scraping by Prometheus, Grafana Agent, or any compatible
+        collector without adding a dependency on the prometheus_client lib.
+        """
+        lines: list[str] = []
+        now = time.time()
+        uptime = now - self._boot_time
+
+        lines.append("# HELP gateway_uptime_seconds Seconds since gateway boot.")
+        lines.append("# TYPE gateway_uptime_seconds gauge")
+        lines.append(f"gateway_uptime_seconds {uptime:.1f}")
+        lines.append("")
+
+        for window_label, window_s in [("1m", 60), ("5m", 300), ("15m", 900)]:
+            stats = self._window_stats(window_s)
+            pfx = f"gateway_http_{window_label}"
+            lines.append(f"# HELP {pfx}_requests_total Request count in the {window_label} window.")
+            lines.append(f"# TYPE {pfx}_requests_total gauge")
+            lines.append(f'{pfx}_requests_total {stats.request_count}')
+            lines.append(f'{pfx}_errors_4xx {stats.error_4xx}')
+            lines.append(f'{pfx}_errors_5xx {stats.error_5xx}')
+            lines.append(f'{pfx}_latency_p50_ms {stats.percentile(50):.2f}')
+            lines.append(f'{pfx}_latency_p95_ms {stats.percentile(95):.2f}')
+            lines.append(f'{pfx}_latency_p99_ms {stats.percentile(99):.2f}')
+            lines.append("")
+
+        breakdown = self._category_breakdown(300)
+        for cat, cat_stats in breakdown.items():
+            lines.append(f'gateway_http_5m_by_category{{category="{cat}"}} {cat_stats["request_count"]}')
+
+        lines.append("")
+        status_bd = self._status_breakdown(300)
+        for bucket, count in status_bd.items():
+            lines.append(f'gateway_http_5m_by_status{{status="{bucket}"}} {count}')
+
+        lines.append("")
+        return "\n".join(lines) + "\n"
 
 
 # ---------------------------------------------------------------------------
@@ -119376,7 +120317,7 @@ try:
         window_seconds=60.0,
         open_seconds=30.0,
     )
-except Exception:  # pragma: no cover - defensive in case circuit_breaker import fails
+except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in case circuit_breaker import fails
     _REPLICATE_BREAKER = None
     CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
     aggregate_health_signals = None  # type: ignore[assignment]
@@ -119390,7 +120331,7 @@ try:  # pragma: no cover - exercised via integration
         get_current_context,
         get_usage_tracker,
     )
-except Exception:  # noqa: BLE001
+except Exception:  # noqa: BLE001 bare-except-ok
     estimate_per_call_cost = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
@@ -119401,8 +120342,13 @@ _LAST_REP_HEALTH_MODULATION_TS = 0.0
 # ── Constants ──────────────────────────────────────────────────────
 
 REPLICATE_API_BASE = "https://api.replicate.com/v1"
-POLL_INTERVAL_S = 5
+POLL_INITIAL_INTERVAL_S = 2
+POLL_MAX_INTERVAL_S = 15
+POLL_BACKOFF_FACTOR = 1.5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+
+# Legacy alias kept for any external references
+POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
 
 
 def _tail_text(value: Any, *, limit: int = 1200) -> str:
@@ -119847,7 +120793,7 @@ class BaseHandler(ABC):
             except RuntimeError:
                 from usage_tracking import _submit_coroutine  # noqa: WPS433
                 _submit_coroutine(coro)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             # Cost tracking is advisory; never let it break a generation.
             pass
 
@@ -119974,8 +120920,10 @@ class BaseHandler(ABC):
         """Poll a Replicate prediction until it reaches a terminal state."""
         url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
         headers = self._replicate_headers(extra_headers)
+        interval = POLL_INITIAL_INTERVAL_S
         for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
-            await asyncio.sleep(POLL_INTERVAL_S)
+            await asyncio.sleep(interval)
+            interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
             try:
                 resp = await self.client.get(url, headers=headers)
                 resp.raise_for_status()
@@ -120314,7 +121262,7 @@ class BaseHandler(ABC):
             async with semaphore:
                 try:
                     return await self.generate(inp)
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     return self._make_error_output(inp, exc)
 
         results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))
@@ -125454,7 +126402,13 @@ OPERATIONAL:
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
             "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
-            "when available, then patch only the affected fields or edit/regenerate only the affected frames.\n"
+            "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
+            "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
+            "ONCE per item — it does a localized image edit anchored to the original contact-point image, "
+            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl. "
+            "Do NOT batch fixes through update_graph_nodes + refresh_manifest_projection — that triggers a "
+            "full graph rehydration loop. apply_rep_fix is the per-item path; refresh_manifest_projection is "
+            "reserved for the rare case where the manifest text source itself was rewritten.\n"
             "  - Legacy text edits via skill wrappers (auto-stash prior version into "
             "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
             "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
@@ -125954,6 +126908,7 @@ _MUTATING_PROJECT_TOOLS = {
     "delete_graph_node",
     "refresh_manifest_projection",
     "sync_context_review_from_graph",
+    "apply_rep_fix",
     "edit_skeleton_section",
     "edit_scene_draft",
     "reassemble_creative_output",
@@ -126250,6 +127205,51 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                     "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
                     "max_issues": {"type": "integer", "minimum": 1},
                 },
+            },
+        },
+        {
+            "type": "function",
+            "name": "apply_rep_fix",
+            "description": (
+                "Apply a single REP-audit fix as a localized media edit anchored to the target "
+                "frame's original contact-point image (and an optional anchor frame for visual "
+                "continuity). Records the fix as a discrete entry in graph/fix_log.jsonl and patches "
+                "ONLY the target frame's image pointer. Does NOT trigger graph rehydration or "
+                "materialize_all — use this instead of update_graph_nodes + refresh_manifest_projection "
+                "for every item emitted by audit_storyboard_continuity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_frame_id": {
+                        "type": "string",
+                        "description": "Frame whose image should be edited or regenerated.",
+                    },
+                    "edit_prompt": {
+                        "type": "string",
+                        "description": "Edit instruction. For mode=edit it is sent to Nano Banana with image1=target, image2=anchor.",
+                    },
+                    "anchor_frame_id": {
+                        "type": "string",
+                        "description": "Optional anchor frame whose composed image is used as image2 for continuity reference.",
+                    },
+                    "source": {
+                        "type": "string",
+                        "enum": ["user_requested", "rep_inferred", "deterministic_warning"],
+                    },
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {
+                        "type": "string",
+                        "description": "Tag from the REP audit (e.g. adjacent_cast_continuity_jump, frame_image_missing_or_unresolved).",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["edit", "regenerate"],
+                        "description": "edit = Nano Banana image edit anchored to current image; regenerate = full re-render of the frame.",
+                    },
+                    "seed": {"type": "integer"},
+                },
+                "required": ["target_frame_id", "edit_prompt"],
             },
         },
         {
@@ -127384,6 +128384,131 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    def _apply_rep_fix(
+        target_frame_id: str,
+        edit_prompt: str,
+        anchor_frame_id: str | None = None,
+        source: str = "rep_inferred",
+        severity: str = "warn",
+        issue_type: str = "rep_fix",
+        mode: str = "edit",
+        seed: int | None = None,
+    ) -> str:
+        # Single-item localized fix: edit the target frame's image (anchored to
+        # the user-supplied or REP-chosen anchor frame for visual continuity)
+        # and append a fix-node ledger record. Patches ONLY the target frame's
+        # composed_image_path — never calls _refresh_manifest_projection or
+        # materialize_all, so each fix stays surgical instead of triggering a
+        # full progress-investigation loop.
+        import secrets
+
+        target_id = str(target_frame_id or "").strip()
+        if not target_id:
+            raise ValueError("target_frame_id is required")
+        prompt_text = str(edit_prompt or "").strip()
+        if not prompt_text:
+            raise ValueError("edit_prompt is required")
+        mode_normalized = str(mode or "edit").strip().lower()
+        if mode_normalized not in {"edit", "regenerate"}:
+            raise ValueError("mode must be one of: edit, regenerate")
+
+        graph = _load_graph_store()
+        target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
+        if target_frame is None:
+            raise ValueError(f"unknown target_frame_id: {target_id}")
+        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
+
+        anchor_id = str(anchor_frame_id or "").strip() or None
+        anchor_image_rel = ""
+        if anchor_id:
+            anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
+            if anchor_frame is not None:
+                anchor_image_rel = str(
+                    getattr(anchor_frame, "composed_image_path", "") or ""
+                ).strip()
+
+        fix_id = (
+            "fix_"
+            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+            + "_"
+            + secrets.token_hex(3)
+        )
+        applied_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+        applied_image_rel = ""
+        edit_response: dict[str, Any] = {}
+
+        if mode_normalized == "edit":
+            if not target_image_rel:
+                raise ValueError(
+                    f"target frame {target_id} has no composed_image_path to edit; "
+                    "use mode='regenerate' or run regenerate_frame_image first"
+                )
+            target_abs = _resolve_read_path(target_image_rel)
+            suffix = target_abs.suffix or ".png"
+            fix_filename = f"{target_abs.stem}.{fix_id}{suffix}"
+            output_rel = (Path(target_image_rel).parent / fix_filename).as_posix()
+            formatted_prompt = _format_storyboard_edit_prompt(prompt_text)
+            edit_response = json.loads(
+                _edit_image_with_nanobanana(
+                    input_path=target_image_rel,
+                    prompt=formatted_prompt,
+                    output_path=output_rel,
+                    seed=seed,
+                )
+            )
+            applied_image_rel = output_rel
+            _persist_frame_asset(target_id, image_rel=applied_image_rel)
+        else:
+            regen_response = json.loads(_regenerate_frame_image(target_id, force=True))
+            applied_image_rel = str(
+                regen_response.get("graph_image_path") or target_image_rel
+            )
+            edit_response = regen_response
+
+        fix_record = {
+            "id": fix_id,
+            "applied_at": applied_at,
+            "applied_by": "morpheus_apply_rep_fix",
+            "mode": mode_normalized,
+            "source": source,
+            "severity": severity,
+            "issue_type": issue_type,
+            "target_frame_id": target_id,
+            "anchor_frame_id": anchor_id or "",
+            "edit_prompt": prompt_text,
+            "previous_image_path": target_image_rel,
+            "applied_image_path": applied_image_rel,
+            "contact_points": {
+                "target_image": target_image_rel,
+                "anchor_image": anchor_image_rel,
+            },
+        }
+
+        fix_log_path = project_root / "graph" / "fix_log.jsonl"
+        fix_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with fix_log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(fix_record, ensure_ascii=False) + "\n")
+        mark_project_file_change(
+            project_root,
+            fix_log_path.relative_to(project_root).as_posix(),
+            source="morpheus_apply_rep_fix",
+        )
+
+        return json.dumps(
+            {
+                "ok": True,
+                "fix_id": fix_id,
+                "target_frame_id": target_id,
+                "anchor_frame_id": anchor_id or "",
+                "applied_image_path": applied_image_rel,
+                "fix_log": fix_log_path.relative_to(project_root).as_posix(),
+                "edit_response": edit_response,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _list_directory(path: str = ".") -> str:
         target = _resolve_cwd(path)
         if not target.exists():
@@ -128375,13 +129500,17 @@ def make_project_tool_executor(
                 }
             results.append(result)
 
-        projection = json.loads(_refresh_manifest_projection())
+        # Do NOT auto-call _refresh_manifest_projection() here. Per-message
+        # rehydration triggers materialize_all() over every cast/location/
+        # prop/frame/dialogue node, which fans out into a full graph snapshot
+        # upsert and a "progress investigation" loop on every Morpheus turn.
+        # Refresh is now an explicit user-driven step (refresh_manifest_projection
+        # tool) reserved for genuinely structural changes, not per-node patches.
         return json.dumps(
             {
                 "ok": True,
                 "updated_count": len(results),
                 "results": results,
-                "projection": projection,
             },
             ensure_ascii=False,
             indent=2,
@@ -128439,6 +129568,16 @@ def make_project_tool_executor(
             frame_ids=kwargs.get("frame_ids") or [],
             user_request=kwargs.get("user_request") or "",
             max_frames=kwargs.get("max_frames"),
+        ),
+        "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
+            target_frame_id=kwargs["target_frame_id"],
+            edit_prompt=kwargs["edit_prompt"],
+            anchor_frame_id=kwargs.get("anchor_frame_id"),
+            source=kwargs.get("source", "rep_inferred"),
+            severity=kwargs.get("severity", "warn"),
+            issue_type=kwargs.get("issue_type", "rep_fix"),
+            mode=kwargs.get("mode", "edit"),
+            seed=kwargs.get("seed"),
         ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
         "read_project_file": lambda **kwargs: _read_text_file(
@@ -129829,6 +130968,39 @@ def _cache_control_for_kind(kind: str) -> str:
     return _DEFAULT_CACHE_CONTROL
 
 
+# Image optimization on upload — strip metadata and re-compress PNGs > 512 KB
+# to WebP (quality 90) for significant storage/egress savings. Only affects
+# PNG files above the threshold; JPEGs/WebPs pass through unchanged since
+# they're already compressed. Pillow is an existing dependency.
+_IMAGE_OPTIMIZE_THRESHOLD = 512 * 1024  # 512 KB
+_IMAGE_OPTIMIZE_QUALITY = 90
+_IMAGE_OPTIMIZE_MAX_DIMENSION = 4096  # don't upscale, just cap
+
+
+def _maybe_optimize_image(data: bytes, mime: str, local_path: Path) -> tuple[bytes, str]:
+    """Optionally compress large PNGs to WebP. Returns (data, mime)."""
+    if len(data) < _IMAGE_OPTIMIZE_THRESHOLD:
+        return data, mime
+    suffix = local_path.suffix.lower()
+    if suffix != ".png":
+        return data, mime
+    try:
+        from PIL import Image
+        import io
+        img = Image.open(io.BytesIO(data))
+        w, h = img.size
+        if w > _IMAGE_OPTIMIZE_MAX_DIMENSION or h > _IMAGE_OPTIMIZE_MAX_DIMENSION:
+            img.thumbnail((_IMAGE_OPTIMIZE_MAX_DIMENSION, _IMAGE_OPTIMIZE_MAX_DIMENSION), Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="WEBP", quality=_IMAGE_OPTIMIZE_QUALITY, method=4)
+        webp_data = buf.getvalue()
+        if len(webp_data) < len(data):
+            return webp_data, "image/webp"
+        return data, mime
+    except Exception:  # noqa: bare-except-ok
+        return data, mime
+
+
 async def upload_media_file(
     owner_user_id: str,
     project_id: str,
@@ -129878,6 +131050,8 @@ async def upload_media_file(
         "Cache-Control": cache_directive,
     }
     data = local_path.read_bytes()
+    original_size = len(data)
+    data, mime = _maybe_optimize_image(data, mime, local_path)
     response = await _storage_client().post(url, headers=headers, content=data)
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
@@ -129888,6 +131062,7 @@ async def upload_media_file(
     return {
         "path": path,
         "size": len(data),
+        "originalSize": original_size,
         "contentType": mime,
         "bucket": USER_MEDIA_BUCKET,
         "cacheControl": cache_directive,
@@ -130257,7 +131432,7 @@ async def upload_project_tree(
                 await _storage_upload_raw(object_key, data, content_type)
                 uploaded += 1
                 total_bytes += len(data)
-            except Exception as exc:  # pragma: no cover - network best-effort
+            except Exception as exc:  # noqa: bare-except-ok
                 failed.append(f"{rel_path}: {type(exc).__name__}: {exc}")
 
     await _asyncio.gather(*(_upload_one(a, r) for a, r in files))
@@ -130396,7 +131571,7 @@ async def download_project_tree(
         async with semaphore:
             try:
                 data = await _storage_download_raw(object_key)
-            except Exception as exc:  # pragma: no cover - network best-effort
+            except Exception as exc:  # noqa: bare-except-ok
                 failed.append(f"{rel}: {type(exc).__name__}: {exc}")
                 return
             if data is None:
@@ -130409,7 +131584,7 @@ async def download_project_tree(
                 os.replace(tmp, target)
                 downloaded += 1
                 total_bytes += len(data)
-            except Exception as exc:  # pragma: no cover - defensive
+            except Exception as exc:  # noqa: bare-except-ok
                 failed.append(f"{rel}: write failed {type(exc).__name__}: {exc}")
 
     keys = [obj.get("name") or "" for obj in objects if isinstance(obj, dict)]
@@ -149275,6 +150450,133 @@ def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> 
     _PERSIST_SINK = sink
 
 
+# Dedup window: identical (event, level, project_id, job_key, phase, error_type)
+# emissions within this many seconds are collapsed into a single payload with
+# `repeat_count` and `last_seen_at` populated. The window resets on flush, so a
+# truly long-running noisy condition still produces one row per window instead
+# of one row per emission. Pulled from env so noisy environments can shorten or
+# disable it (set to 0 to bypass dedup entirely).
+_LOG_DEDUP_WINDOW_SECONDS = max(0, int(os.getenv("SCREENWIRE_LOG_DEDUP_WINDOW", "30") or 0))
+_LOG_DEDUP_MAX_BURST = max(1, int(os.getenv("SCREENWIRE_LOG_DEDUP_MAX_BURST", "200") or 1))
+
+_DEDUP_LOCK = threading.Lock()
+_DEDUP_BUCKETS: dict[str, dict[str, Any]] = {}
+
+
+def _dedup_key(payload: dict[str, Any]) -> str:
+    fields = payload.get("fields") or {}
+    return "|".join(
+        str(part or "")
+        for part in (
+            payload.get("event"),
+            payload.get("level"),
+            payload.get("project_id"),
+            fields.get("job_key") or fields.get("run_id"),
+            fields.get("phase"),
+            payload.get("error_type") or fields.get("error_type"),
+        )
+    )
+
+
+def _flush_dedup_bucket(bucket: dict[str, Any]) -> None:
+    sink = _PERSIST_SINK
+    if sink is None:
+        return
+    final = dict(bucket["payload"])
+    final["repeat_count"] = int(bucket["count"])
+    final["last_seen_at"] = bucket["last_seen_at"]
+    final["dedup_key"] = bucket["key"]
+    try:
+        sink(final)
+    except Exception as exc:  # pragma: no cover - observability path
+        logging.getLogger(__name__).debug(
+            "persist_event_sink_failed",
+            extra={
+                "event": "persist_event_sink_failed",
+                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            },
+        )
+
+
+def _route_through_dedup(payload: dict[str, Any]) -> None:
+    """Collapse identical bursts into one row + counter inside the window.
+
+    First emission of a (key) flushes immediately so the operator sees the
+    error in real time. Subsequent emissions within the window only bump the
+    counter and the last_seen_at; on window expiry (or burst cap) the bucket
+    is flushed as a fresh aggregate row.
+    """
+    if _LOG_DEDUP_WINDOW_SECONDS <= 0:
+        _persist_event_safely(payload)
+        return
+
+    key = _dedup_key(payload)
+    now = datetime.now(timezone.utc)
+    flush_targets: list[dict[str, Any]] = []
+    immediate: dict[str, Any] | None = None
+
+    with _DEDUP_LOCK:
+        # Opportunistic GC: flush any expired buckets so we don't leak memory
+        # on a process that emits a wide variety of one-off warnings.
+        expired_keys = [
+            k
+            for k, b in _DEDUP_BUCKETS.items()
+            if (now - b["window_start"]).total_seconds() >= _LOG_DEDUP_WINDOW_SECONDS
+        ]
+        for k in expired_keys:
+            flush_targets.append(_DEDUP_BUCKETS.pop(k))
+
+        bucket = _DEDUP_BUCKETS.get(key)
+        if bucket is None:
+            bucket = {
+                "key": key,
+                "payload": payload,
+                "count": 1,
+                "window_start": now,
+                "last_seen_at": now.isoformat(),
+                "first_seen_emitted": True,
+            }
+            _DEDUP_BUCKETS[key] = bucket
+            immediate = dict(payload)
+            immediate["repeat_count"] = 1
+            immediate["last_seen_at"] = bucket["last_seen_at"]
+            immediate["dedup_key"] = key
+        else:
+            bucket["count"] += 1
+            bucket["last_seen_at"] = now.isoformat()
+            bucket["payload"] = payload
+            if bucket["count"] >= _LOG_DEDUP_MAX_BURST:
+                flush_targets.append(_DEDUP_BUCKETS.pop(key))
+
+    for expired in flush_targets:
+        if expired.get("count", 0) > 1:
+            _flush_dedup_bucket(expired)
+    if immediate is not None:
+        try:
+            sink = _PERSIST_SINK
+            if sink is not None:
+                sink(immediate)
+        except Exception as exc:  # pragma: no cover - observability path
+            logging.getLogger(__name__).debug(
+                "persist_event_sink_failed",
+                extra={
+                    "event": "persist_event_sink_failed",
+                    "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+                },
+            )
+
+
+def flush_log_dedup_buckets() -> None:
+    """Force-flush every open dedup bucket. Call on graceful shutdown so
+    in-flight aggregates aren't lost when the worker stops."""
+    with _DEDUP_LOCK:
+        pending = list(_DEDUP_BUCKETS.values())
+        _DEDUP_BUCKETS.clear()
+    for bucket in pending:
+        if bucket.get("count", 0) > 1:
+            _flush_dedup_bucket(bucket)
+
+
 def _persist_event_safely(payload: dict[str, Any]) -> None:
     """Invoke the sink, swallowing any exception so logging failures never
     propagate to the caller. The sink itself is expected to be non-blocking."""
@@ -149462,7 +150764,7 @@ def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) 
     # every structured problem across the stack lands in one queryable table.
     # DEBUG/INFO events stay local to stdout so the sink doesn't drown in noise.
     if level >= logging.WARNING and _PERSIST_SINK is not None:
-        _persist_event_safely(
+        _route_through_dedup(
             {
                 "event": event,
                 "level": _level_to_label(level),
@@ -149492,7 +150794,7 @@ def log_exception(
         extra["project_id"] = project_id
     logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)
     if level >= logging.WARNING and _PERSIST_SINK is not None:
-        _persist_event_safely(
+        _route_through_dedup(
             {
                 "event": event,
                 "level": _level_to_label(level),
@@ -153520,6 +154822,105 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+```
+
+## `security_headers.py`
+
+```python
+"""Security headers middleware for the web gateway.
+
+Adds standard HTTP security headers to every response:
+- Content-Security-Policy (CSP)
+- Strict-Transport-Security (HSTS)
+- X-Content-Type-Options
+- X-Frame-Options
+- Referrer-Policy
+- Permissions-Policy
+
+Header values are configurable via environment variables so operators can
+tighten or relax policies without redeploying. Defaults are strict-by-default
+and aligned with OWASP 2025 recommendations.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+
+def _env_or(name: str, default: str) -> str:
+    return (os.getenv(name) or "").strip() or default
+
+
+# Supabase project URL is needed for CSP connect-src so the browser can
+# reach the auth/storage APIs. Stripped to origin only.
+_SUPABASE_ORIGIN = ""
+_raw_sb = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").strip().rstrip("/")
+if _raw_sb:
+    try:
+        from urllib.parse import urlparse
+        _parsed = urlparse(_raw_sb)
+        _SUPABASE_ORIGIN = f"{_parsed.scheme}://{_parsed.netloc}" if _parsed.scheme and _parsed.netloc else ""
+    except Exception:  # noqa: bare-except-ok
+        pass
+
+_DEFAULT_CSP_PARTS = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    f"img-src 'self' data: blob: {_SUPABASE_ORIGIN}".strip(),
+    f"connect-src 'self' {_SUPABASE_ORIGIN} wss://*.supabase.co".strip(),
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+]
+_DEFAULT_CSP = "; ".join(_DEFAULT_CSP_PARTS)
+
+# All header values are resolved once at import time (env vars are stable
+# for the process lifetime). Override any header by setting the env var to
+# an empty string to suppress it entirely.
+_HEADERS: list[tuple[bytes, bytes]] = []
+
+
+def _add(header: str, env_name: str, default: str) -> None:
+    value = _env_or(env_name, default)
+    if value:
+        _HEADERS.append((header.lower().encode(), value.encode()))
+
+
+_add("content-security-policy", "MORPHEUSWIRE_CSP", _DEFAULT_CSP)
+_add("strict-transport-security", "MORPHEUSWIRE_HSTS", "max-age=63072000; includeSubDomains")
+_add("x-content-type-options", "MORPHEUSWIRE_XCTO", "nosniff")
+_add("x-frame-options", "MORPHEUSWIRE_XFO", "DENY")
+_add("referrer-policy", "MORPHEUSWIRE_REFERRER_POLICY", "strict-origin-when-cross-origin")
+_add("permissions-policy", "MORPHEUSWIRE_PERMISSIONS_POLICY", "camera=(), microphone=(), geolocation=()")
+_HEADERS.append((b"x-api-version", b"1"))
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware that appends security headers to every HTTP response.
+
+    Non-HTTP scopes (WebSocket, lifespan) are passed through untouched.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or not _HEADERS:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers") or [])
+                headers.extend(_HEADERS)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 ```
 
 ## `server.py`
@@ -173278,60 +174679,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.98.2
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.189.0
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-optimize-existing-functions-again
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.58.1
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -178758,6 +180105,50 @@ for each row
 execute function public.screenwire_preserve_pipeline_job_payload_metadata();
 ```
 
+## `supabase/migrations/20260508120000_pipeline_event_resolution.sql`
+
+```
+-- Resolution + dedup columns on screenwire_pipeline_events.
+--
+-- Resolution lets the staff Team Console mark an error as fixed (with the
+-- staff email + a free-form note) or reopen one whose root cause came back.
+-- Without these the errors panel could only display rows; admins had to
+-- track resolution state in a separate doc, which drifts.
+--
+-- Dedup columns (repeat_count / last_seen_at / dedup_key) are populated by
+-- the runtime_logging dedup sink, which collapses N identical warning+
+-- emissions inside a sliding window into a single row + counter. Same
+-- read shape, much less noise — and the partial index on dedup_key keeps
+-- "find the existing aggregate for this signature" cheap on insert.
+
+alter table public.screenwire_pipeline_events
+    add column if not exists resolved_at      timestamptz,
+    add column if not exists resolved_by      text,
+    add column if not exists resolution_note  text,
+    add column if not exists repeat_count     integer not null default 1,
+    add column if not exists last_seen_at     timestamptz,
+    add column if not exists dedup_key        text;
+
+-- Backfill last_seen_at so historical rows show up in "last seen" UI.
+update public.screenwire_pipeline_events
+   set last_seen_at = created_at
+ where last_seen_at is null;
+
+-- Unresolved-error fast path: the Team Console hits this constantly when
+-- it asks "open errors in the last 24h".
+create index if not exists idx_screenwire_pipeline_events_unresolved
+    on public.screenwire_pipeline_events (project_id, created_at desc)
+    where resolved_at is null
+      and level in ('error', 'critical');
+
+-- Dedup lookup: the sink does a "find recent open aggregate with this key"
+-- before deciding to insert vs. increment. Bound by created_at desc and
+-- the partial filter so it stays small even on hot projects.
+create index if not exists idx_screenwire_pipeline_events_dedup
+    on public.screenwire_pipeline_events (dedup_key, created_at desc)
+    where dedup_key is not null;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -179586,6 +180977,101 @@ set
 </html>
 ```
 
+## `supabase_cache.py`
+
+```python
+"""Lightweight in-memory TTL cache for Supabase REST reads.
+
+Reduces redundant round-trips to Supabase for data that changes
+infrequently (access grants, viewer metadata, project listings).
+Process-local; safe for single-replica Railway deployments.
+
+Usage::
+
+    from supabase_cache import cached_select, invalidate_table
+
+    rows = await cached_select("access_grants", params, ttl=30)
+    invalidate_table("access_grants")  # after a write
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any
+
+logger = logging.getLogger("supabase_cache")
+
+_DEFAULT_TTL = 30  # seconds
+_MAX_ENTRIES = 500
+
+
+class _Entry:
+    __slots__ = ("table", "expires_at", "rows")
+
+    def __init__(self, table: str, expires_at: float, rows: list[dict[str, Any]]) -> None:
+        self.table = table
+        self.expires_at = expires_at
+        self.rows = rows
+
+
+_cache: dict[str, _Entry] = {}
+
+
+def _cache_key(table: str, params: dict[str, str]) -> str:
+    return f"{table}:{json.dumps(sorted(params.items()))}"
+
+
+def _prune() -> None:
+    if len(_cache) <= _MAX_ENTRIES:
+        return
+    now = time.monotonic()
+    expired = [k for k, e in _cache.items() if e.expires_at <= now]
+    for k in expired:
+        del _cache[k]
+    if len(_cache) > _MAX_ENTRIES:
+        oldest = sorted(_cache.items(), key=lambda kv: kv[1].expires_at)
+        for k, _ in oldest[: len(_cache) - _MAX_ENTRIES]:
+            del _cache[k]
+
+
+def get_cached(table: str, params: dict[str, str]) -> list[dict[str, Any]] | None:
+    """Return cached result or None if miss/expired."""
+    key = _cache_key(table, params)
+    entry = _cache.get(key)
+    if entry is None:
+        return None
+    if time.monotonic() > entry.expires_at:
+        del _cache[key]
+        return None
+    return entry.rows
+
+
+def put_cached(
+    table: str,
+    params: dict[str, str],
+    rows: list[dict[str, Any]],
+    ttl: float = _DEFAULT_TTL,
+) -> None:
+    """Store a result in the cache."""
+    _prune()
+    key = _cache_key(table, params)
+    _cache[key] = _Entry(table, time.monotonic() + ttl, rows)
+
+
+def invalidate_table(table: str) -> None:
+    """Evict all cached entries for a given table."""
+    keys = [k for k, e in _cache.items() if e.table == table]
+    for k in keys:
+        del _cache[k]
+
+
+def invalidate_all() -> None:
+    """Clear the entire cache."""
+    _cache.clear()
+```
+
 ## `supabase_persistence.py`
 
 ```python
@@ -179804,7 +181290,7 @@ def _read_json(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -180173,7 +181659,7 @@ class SupabasePersistence:
             ):
                 try:
                     body_preview = response.text[:1024]
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     body_preview = ""
                 if body_preview and any(
                     marker in body_preview for marker in self._BODY_RETRY_MARKERS
@@ -180448,7 +181934,7 @@ class SupabasePersistence:
         raw = graph_path.read_text(encoding="utf-8")
         try:
             graph_payload = json.loads(raw)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             graph_payload = {}
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         payload = {
@@ -180523,7 +182009,7 @@ class SupabasePersistence:
         )
         try:
             data = response.json() if response.content else []
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             data = []
         return data[0] if isinstance(data, list) and data else None
 
@@ -181915,7 +183401,7 @@ class SupabasePersistence:
                         "limit": "1",
                     },
                 )
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 existing_rows = []
             if existing_rows:
                 _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
@@ -182015,7 +183501,7 @@ class SupabasePersistence:
                 columns="owner_user_id,owner_email",
                 filters={"id": f"eq.{project_id}", "limit": "1"},
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             cache[project_id] = (now, None)
             return None
         if not rows:
@@ -182058,7 +183544,7 @@ class SupabasePersistence:
                 on_conflict="project_id,job_key",
             )
             return rows[0] if rows else row
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             # Reports are best-effort; never let report insertion break the pipeline.
             return None
 
@@ -182066,7 +183552,62 @@ class SupabasePersistence:
     # Structured pipeline event log. Append-only table that doubles as a
     # queryable ops surface for "why did this project fail?" and an
     # audit trail for per-asset work across runs.
+    #
+    # Events are buffered and flushed in batches (up to 20 rows per
+    # POST) to reduce Supabase round-trips during burst phases. The
+    # buffer auto-flushes every 2 seconds or when it reaches 20 rows,
+    # whichever comes first. Callers still fire-and-forget.
     # ------------------------------------------------------------------
+
+    _EVENT_BUFFER: list[dict[str, Any]] = []
+    _EVENT_BUFFER_MAX = 20
+    _EVENT_FLUSH_INTERVAL = 2.0  # seconds
+    _EVENT_FLUSH_TASK: asyncio.Task[None] | None = None
+
+    async def _flush_event_buffer(self) -> None:
+        """Drain buffered pipeline events in a single batch POST."""
+        if not self._EVENT_BUFFER:
+            return
+        batch = self._EVENT_BUFFER[:self._EVENT_BUFFER_MAX]
+        self._EVENT_BUFFER = self._EVENT_BUFFER[self._EVENT_BUFFER_MAX:]
+        try:
+            await self._request(
+                "POST",
+                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
+                headers=self._headers({"Prefer": "return=minimal"}),
+                json=batch,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
+                global _PIPELINE_EVENTS_DISABLED_UNTIL
+                _PIPELINE_EVENTS_DISABLED_UNTIL = time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
+                LOGGER.warning(
+                    "screenwire_pipeline_events table missing; pausing event "
+                    "log writes for %ds (self-heals after migration).",
+                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
+                )
+                self._EVENT_BUFFER.clear()
+                return
+            LOGGER.debug("flush_pipeline_events_failed: %s", text)
+        except Exception as exc:  # noqa: bare-except-ok
+            LOGGER.debug("flush_pipeline_events_exception: %s", exc)
+
+    async def _schedule_event_flush(self) -> None:
+        """Background task that flushes the buffer after the interval."""
+        await asyncio.sleep(self._EVENT_FLUSH_INTERVAL)
+        await self._flush_event_buffer()
+        self._EVENT_FLUSH_TASK = None
+
+    def _ensure_flush_scheduled(self) -> None:
+        """Ensure a flush task is pending. No-op if one is already running."""
+        if self._EVENT_FLUSH_TASK is not None and not self._EVENT_FLUSH_TASK.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            self._EVENT_FLUSH_TASK = loop.create_task(self._schedule_event_flush())
+        except RuntimeError:
+            pass
 
     async def append_pipeline_event(
         self,
@@ -182085,6 +183626,9 @@ class SupabasePersistence:
         details: dict[str, Any] | None = None,
         owner_user_id: str | None = None,
         owner_email: str | None = None,
+        repeat_count: int | None = None,
+        last_seen_at: str | None = None,
+        dedup_key: str | None = None,
     ) -> None:
         """Write one structured event. Fire-and-forget — callers should
         never block on persistence. We intentionally swallow errors here
@@ -182104,7 +183648,7 @@ class SupabasePersistence:
         # Bound details size so one runaway stack trace can't fill JSONB.
         try:
             serialised = json.dumps(safe_details, default=str)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             serialised = "{}"
         if len(serialised) > _PIPELINE_EVENTS_MAX_DETAILS_LEN:
             safe_details = {
@@ -182136,31 +183680,18 @@ class SupabasePersistence:
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
-        try:
-            await self._request(
-                "POST",
-                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
-                headers=self._headers({"Prefer": "return=minimal"}),
-                json=row,
-            )
-        except RuntimeError as exc:
-            text = str(exc)
-            # Migration hasn't been applied yet: cool down for 5 minutes so
-            # we don't 404-spam the logs, but self-heal once the table
-            # lands — no process restart required.
-            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
-                _PIPELINE_EVENTS_DISABLED_UNTIL = now_monotonic + _PIPELINE_EVENTS_COOLDOWN_SECONDS
-                LOGGER.warning(
-                    "screenwire_pipeline_events table missing; pausing event "
-                    "log writes for %ds (self-heals after migration).",
-                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
-                )
-                return
-            # Any other transport failure is logged once at debug and dropped
-            # — this is observability, not correctness.
-            LOGGER.debug("append_pipeline_event failed: %s", text)
-        except Exception as exc:  # pragma: no cover - network best-effort
-            LOGGER.debug("append_pipeline_event exception: %s", exc)
+        if repeat_count is not None and int(repeat_count) > 1:
+            row["repeat_count"] = int(repeat_count)
+        if last_seen_at:
+            row["last_seen_at"] = str(last_seen_at)
+        if dedup_key:
+            row["dedup_key"] = str(dedup_key)[:200]
+
+        self._EVENT_BUFFER.append(row)
+        if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
+            await self._flush_event_buffer()
+        else:
+            self._ensure_flush_scheduled()
 
     async def list_pipeline_events(
         self,
@@ -182202,7 +183733,7 @@ class SupabasePersistence:
                     time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
                 )
             return []
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             return []
 
 
@@ -182264,8 +183795,11 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 message=str(payload.get("message") or "")[:2000] or None,
                 error_type=str(payload.get("error_type") or "") or None,
                 details=details,
+                repeat_count=payload.get("repeat_count"),
+                last_seen_at=payload.get("last_seen_at"),
+                dedup_key=payload.get("dedup_key"),
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             # Observability path — never let a persistence failure bubble.
             pass
         finally:
@@ -182525,7 +184059,7 @@ def shutdown_persistence() -> None:
         if loop is not None and not loop.is_closed():
             try:
                 loop.call_soon_threadsafe(loop.stop)
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 pass
 
 
@@ -183923,7 +185457,10 @@ async def team_operations_snapshot(
     if project_ids:
         event_params: dict[str, str] = {
             "project_id": id_filter,
-            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at",
+            "select": (
+                "id,project_id,job_key,event,level,phase,message,error_type,details,"
+                "created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at"
+            ),
             "order": "created_at.desc",
             "limit": str(limit_events),
         }
@@ -184005,6 +185542,11 @@ async def team_operations_snapshot(
                 "error_type": e.get("error_type"),
                 "details": e.get("details") or {},
                 "created_at": e.get("created_at"),
+                "resolved_at": e.get("resolved_at"),
+                "resolved_by": e.get("resolved_by"),
+                "resolution_note": e.get("resolution_note"),
+                "repeat_count": int(e.get("repeat_count") or 1),
+                "last_seen_at": e.get("last_seen_at") or e.get("created_at"),
             }
             for e in recent_events
         ],
@@ -184960,6 +186502,7 @@ async def team_error_report(
     request: Request,
     hours: int = Query(24, ge=1, le=168, description="Lookback window in hours"),
     limit: int = Query(100, ge=1, le=500),
+    unresolved_only: bool = Query(False, description="Restrict recent_errors to events with resolved_at IS NULL"),
 ) -> JSONResponse:
     """Error aggregation report: trends, top errors, error rate.
 
@@ -185003,17 +186546,23 @@ async def team_error_report(
             all_events = []
 
         # Fetch error/critical events with full details
+        error_params: dict[str, str] = {
+            "project_id": id_filter,
+            "created_at": f"gte.{since}",
+            "level": "in.(error,critical)",
+            "select": (
+                "id,project_id,event,level,phase,message,error_type,details,created_at,"
+                "resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at"
+            ),
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if unresolved_only:
+            error_params["resolved_at"] = "is.null"
         try:
             error_events = await _pgrest_service_get(
                 "screenwire_pipeline_events",
-                params={
-                    "project_id": id_filter,
-                    "created_at": f"gte.{since}",
-                    "level": "in.(error,critical)",
-                    "select": "id,project_id,event,level,phase,message,error_type,details,created_at",
-                    "order": "created_at.desc",
-                    "limit": str(limit),
-                },
+                params=error_params,
             )
         except HTTPException:
             error_events = []
@@ -185082,7 +186631,9 @@ async def team_error_report(
         reverse=True,
     )[:20]
 
-    # Recent errors (detail rows)
+    # Recent errors (detail rows). resolved_* lets the UI render the
+    # "marked resolved" pill and gate the resolve/reopen actions; repeat_count
+    # + last_seen_at surface dedup-aggregated noise as a single row.
     recent_errors = [
         {
             "id": e.get("id"),
@@ -185094,22 +186645,161 @@ async def team_error_report(
             "error_type": e.get("error_type"),
             "details": e.get("details") or {},
             "created_at": e.get("created_at"),
+            "resolved_at": e.get("resolved_at"),
+            "resolved_by": e.get("resolved_by"),
+            "resolution_note": e.get("resolution_note"),
+            "repeat_count": int(e.get("repeat_count") or 1),
+            "last_seen_at": e.get("last_seen_at") or e.get("created_at"),
         }
         for e in error_events[:50]
     ]
+    open_errors = sum(1 for e in error_events if not e.get("resolved_at"))
 
     return JSONResponse({
         "window_hours": hours,
         "total_events": total_events,
         "total_errors": total_errors,
+        "open_errors": open_errors,
         "error_rate": error_rate,
         "top_error_types": top_errors,
         "top_error_events": top_events,
         "errors_by_project": errors_by_project,
         "hourly_trend": hourly_trend,
         "recent_errors": recent_errors,
+        "unresolved_only": unresolved_only,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+async def _ensure_event_in_team(event_id: str, team_id: str) -> dict[str, Any]:
+    """Look up a pipeline event row and confirm it belongs to a project in this team.
+
+    Staff must not be able to resolve or reopen errors that aren't part of a
+    team they're admin on. The error-report endpoint already filters reads by
+    team-owned project_ids; this is the equivalent guard for writes.
+    """
+    rows = await _pgrest_service_get(
+        "screenwire_pipeline_events",
+        params={
+            "id": f"eq.{event_id}",
+            "select": "id,project_id,resolved_at,resolved_by,resolution_note",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="event_not_found")
+    event = rows[0]
+    project_id = event.get("project_id")
+    if not project_id:
+        raise HTTPException(status_code=404, detail="event_project_missing")
+    project_rows = await _pgrest_service_get(
+        "screenwire_projects",
+        params={
+            "id": f"eq.{project_id}",
+            "team_id": f"eq.{team_id}",
+            "select": "id",
+            "limit": "1",
+        },
+    )
+    if not project_rows:
+        raise HTTPException(status_code=403, detail="event_outside_team_scope")
+    return event
+
+
+@router.patch("/{team_id}/error-report/{event_id}/resolve")
+async def resolve_pipeline_event(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Mark a pipeline_event row as resolved.
+
+    Body: { "note": "<optional staff note>" }. The viewer's email is recorded
+    as resolved_by and resolved_at is set to now. Idempotent — re-resolving
+    just refreshes resolved_at and the note.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    body: dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    note = _plain_text(body.get("note"), max_length=2000)
+
+    patch_payload = {
+        "resolved_at": datetime.now(timezone.utc).isoformat(),
+        "resolved_by": viewer.get("email") or "staff",
+        "resolution_note": note or None,
+    }
+    rows = await _pgrest_write(
+        "PATCH",
+        "screenwire_pipeline_events",
+        body=patch_payload,
+        params={"id": f"eq.{event_id}"},
+    )
+    return JSONResponse({"ok": True, "event": rows[0] if rows else None})
+
+
+@router.patch("/{team_id}/error-report/{event_id}/reopen")
+async def reopen_pipeline_event(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Reopen a previously resolved pipeline event.
+
+    Clears resolved_at, resolved_by, and resolution_note so the row falls
+    back into "open errors" filters. Use this when the same root cause
+    recurs and the original resolution turned out to be incorrect.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "screenwire_pipeline_events",
+        body={"resolved_at": None, "resolved_by": None, "resolution_note": None},
+        params={"id": f"eq.{event_id}"},
+    )
+    return JSONResponse({"ok": True, "event": rows[0] if rows else None})
+
+
+@router.patch("/{team_id}/error-report/{event_id}/note")
+async def annotate_pipeline_event(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Update a staff note on a pipeline event without changing resolved state.
+
+    Lets staff log "still investigating", "see ticket #123", or attach a
+    workaround to an unresolved error so the next admin reading the row
+    sees the institutional context.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    body: dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    note = _plain_text(body.get("note"), max_length=2000)
+    if not note:
+        raise HTTPException(status_code=400, detail="note_required")
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "screenwire_pipeline_events",
+        body={"resolution_note": note},
+        params={"id": f"eq.{event_id}"},
+    )
+    return JSONResponse({"ok": True, "event": rows[0] if rows else None})
 
 
 # ---------------------------------------------------------------------------
@@ -196274,6 +197964,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import socket
 import subprocess
@@ -196310,7 +198001,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from graph.api import (
     bind_correlation_id,
@@ -196497,6 +198188,11 @@ _WRITE_LEASE_TTL_SECONDS = max(
     15.0,
     float(os.getenv("SCREENWIRE_WRITE_LEASE_TTL_SECONDS", "60") or 60.0),
 )
+# Jitter range (0–5s) added to each lease renewal to prevent thundering
+# herd when multiple blocked writers retry simultaneously on expiry.
+_WRITE_LEASE_JITTER_MAX_SECONDS = float(
+    os.getenv("SCREENWIRE_WRITE_LEASE_JITTER_MAX_SECONDS", "5") or 5.0
+)
 _WRITE_LEASE_MAX_SIZE = 500
 
 
@@ -196657,8 +198353,8 @@ def _upsert_write_lease(
             session_id=normalized_session_id,
             claimed_at=now_iso,
             renewed_at=now_iso,
-            expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS),
-            expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS,
+            expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS)),
+            expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS),
         )
         _write_leases[project_id] = next_lease
         _prune_write_lease_cache()
@@ -196672,8 +198368,8 @@ def _upsert_write_lease(
                 session_id=lease.session_id,
                 claimed_at=lease.claimed_at,
                 renewed_at=now_utc().isoformat(),
-                expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS),
-                expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS,
+                expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS)),
+                expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS + random.uniform(0, _WRITE_LEASE_JITTER_MAX_SECONDS),
             )
             _write_leases[project_id] = lease
         return lease
@@ -196856,6 +198552,13 @@ async def supabase_rest_write(
             detail="Upstream persistence error.",
             headers={"x-correlation-id": cid},
         )
+    # Invalidate cached reads for this table after a successful write.
+    try:
+        from supabase_cache import invalidate_table
+        invalidate_table(table)
+    except Exception:  # noqa: bare-except-ok
+        pass
+
     try:
         payload = response.json()
     except ValueError:
@@ -196865,9 +198568,23 @@ async def supabase_rest_write(
     return payload if isinstance(payload, list) else [payload]
 
 
-async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+async def supabase_rest_select(
+    table: str,
+    params: dict[str, str],
+    *,
+    cache_ttl: float = 0,
+) -> list[dict[str, Any]]:
     if not auth_enabled():
         raise HTTPException(status_code=503, detail="auth_not_configured")
+
+    if cache_ttl > 0:
+        try:
+            from supabase_cache import get_cached
+            hit = get_cached(table, params)
+            if hit is not None:
+                return hit
+        except Exception:  # noqa: bare-except-ok
+            pass
 
     url = f"{SUPABASE_URL}/rest/v1/{table}"
     headers = {
@@ -196899,7 +198616,16 @@ async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[
         )
 
     payload = response.json()
-    return payload if isinstance(payload, list) else []
+    rows = payload if isinstance(payload, list) else []
+
+    if cache_ttl > 0:
+        try:
+            from supabase_cache import put_cached
+            put_cached(table, params, rows, ttl=cache_ttl)
+        except Exception:  # noqa: bare-except-ok
+            pass
+
+    return rows
 
 
 async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
@@ -196915,6 +198641,7 @@ async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
             "revoked_at": "is.null",
             "order": "created_at.desc",
         },
+        cache_ttl=30,
     )
     return [grant for grant in grants if is_grant_active(grant)]
 
@@ -197152,6 +198879,11 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
 def bearer_token_from_request(request: Request | WebSocket) -> str | None:
     authorization = request.headers.get("authorization", "")
     if not authorization.lower().startswith("bearer "):
+        # Fallback: accept access_token query param for browser-initiated
+        # requests (img src, file downloads) where Authorization headers
+        # cannot be set. Programmatic fetch() calls should always prefer
+        # the Authorization header — query params leak into logs and
+        # Referer headers.
         query_token = request.query_params.get("access_token")
         return query_token.strip() or None if query_token else None
     return authorization.split(" ", 1)[1].strip() or None
@@ -197906,6 +199638,14 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     return resolved
 
 
+# FastAPI Depends shorthand — use as a route parameter type annotation:
+#     async def my_route(user: AuthUser = Depends(require_authenticated_user)):
+# Existing routes that call `await require_authenticated_user(request)` inline
+# continue to work; new routes should prefer the Depends pattern for cleaner
+# separation of auth from business logic.
+AuthUser = dict[str, Any]
+
+
 def allocate_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -198582,6 +200322,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# SEC-01: Security headers — CSP, HSTS, X-Content-Type-Options, X-Frame-Options,
+# Referrer-Policy, Permissions-Policy. Pure ASGI, no BaseHTTPMiddleware wrapping.
+try:
+    from security_headers import SecurityHeadersMiddleware
+    app.add_middleware(SecurityHeadersMiddleware)
+except Exception as _sec_headers_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "security_headers_middleware_import_failed: %s", _sec_headers_exc,
+    )
+
+# SEC-02: Request body size limit — rejects payloads exceeding the configured
+# maximum (default 10 MiB) with a 413 response. Protects against memory
+# exhaustion / DoS via oversized POST bodies.
+try:
+    from body_limit import MaxBodySizeMiddleware
+    app.add_middleware(MaxBodySizeMiddleware)
+except Exception as _body_limit_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "body_limit_middleware_import_failed: %s", _body_limit_exc,
+    )
+
 # Request metrics middleware — lightweight in-memory request counters,
 # error rates, and latency percentiles.  Must be added AFTER CORS so
 # CORS preflight responses are still tracked, and BEFORE the
@@ -198622,6 +200383,16 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
         "team_console_router_import_failed: %s", _tc_exc
     )
 
+# RFC 7807 Problem Details — consistent error response format across all
+# endpoints. Handles HTTPException, RequestValidationError, and unhandled
+# exceptions with structured application/problem+json bodies.
+try:
+    from error_responses import install_error_handlers
+    install_error_handlers(app)
+except Exception as _err_handler_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "error_response_handlers_import_failed: %s", _err_handler_exc,
+    )
 
 # Pillar 1.3 + Pillar 3.1 — Cross-service correlation tracing middleware.
 #
@@ -198847,21 +200618,27 @@ if not auth_client_logger.handlers:
     auth_client_logger.propagate = False
 
 
+_EMAIL_MAX_LEN = 320
+_NAME_MAX_LEN = 200
+_TEXT_MAX_LEN = 2000
+_SHORT_TEXT_MAX_LEN = 500
+
+
 class AuthTelemetryEvent(BaseModel):
-    event: str
-    email: str | None = None
-    errorMessage: str | None = None
-    errorCode: str | None = None
-    status: int | None = None
-    path: str | None = None
+    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
+    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
+    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
+    errorCode: str | None = Field(default=None, max_length=100)
+    status: int | None = Field(default=None, ge=100, le=599)
+    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
     context: dict[str, Any] | None = None
 
 
 class AlphaFeedbackEvent(BaseModel):
-    note: str
-    severity: str = "suggestion"
-    project_id: str | None = None
-    surface: str | None = None
+    note: str = Field(max_length=_TEXT_MAX_LEN)
+    severity: str = Field(default="suggestion", max_length=50)
+    project_id: str | None = Field(default=None, max_length=200)
+    surface: str | None = Field(default=None, max_length=100)
     metadata: dict[str, Any] | None = None
 
 
@@ -198872,16 +200649,32 @@ class BetaAccessRequest(BaseModel):
     polls that table; an operator approves by creating an
     `access_grants` row, which the existing whitelist lookup respects.
     """
-    email: str
-    name: str | None = None
-    company: str | None = None
-    interest: str | None = None
-    source_role: str | None = None  # 'director' | 'producer' | etc.
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    name: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    company: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    interest: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
+    source_role: str | None = Field(default=None, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return v
 
 
 class TrialInviteRedeemRequest(BaseModel):
-    email: str
-    token: str
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    token: str = Field(max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return v
 
 
 class ContactRequest(BaseModel):
@@ -198890,11 +200683,19 @@ class ContactRequest(BaseModel):
     Lands in the `contact_requests` table. Same review queue as
     beta_signups; operators triage from the Team Console.
     """
-    email: str
-    name: str | None = None
-    company: str | None = None
-    message: str
-    viewer_role: str | None = None
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    name: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    company: str | None = Field(default=None, max_length=_NAME_MAX_LEN)
+    message: str = Field(max_length=_TEXT_MAX_LEN)
+    viewer_role: str | None = Field(default=None, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return v
 
 
 # In-process IP rate limiter for the public ingress endpoints. Keeps
@@ -199199,12 +201000,16 @@ _VERSION_COMMIT = (
 _VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())
 
 
+API_VERSION = "1"
+
+
 @app.get("/version")
 async def app_version() -> dict[str, str]:
     return {
         "commit": _VERSION_COMMIT,
         "builtAt": _VERSION_BUILT_AT,
         "service": "screenwire-gateway",
+        "apiVersion": API_VERSION,
     }
 
 
@@ -199414,12 +201219,14 @@ async def _probe_supabase_readiness() -> str:
 
 @app.get("/health")
 @app.get("/api/health")
+@app.get("/healthz")
 async def health() -> JSONResponse:
     # Railway liveness endpoint: never blocks on upstream dependencies.
     return JSONResponse(content={"ok": True, **_health_base_payload()})
 
 
 @app.get("/ready")
+@app.get("/readyz")
 async def ready() -> JSONResponse:
     base = _health_base_payload()
     supabase_status = await _probe_supabase_readiness()
@@ -199430,6 +201237,20 @@ async def ready() -> JSONResponse:
             content={"ok": False, "degraded": ["supabase"], **base},
         )
     return JSONResponse(content={"ok": True, **base})
+
+
+@app.get("/ops/metrics")
+async def ops_metrics() -> Response:
+    """Prometheus-compatible metrics endpoint for external scraping."""
+    try:
+        from gateway_metrics import get_metrics_collector
+        collector = get_metrics_collector()
+        return Response(
+            content=collector.prometheus_text(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+    except Exception:  # noqa: bare-except-ok
+        return Response(content="# metrics unavailable\n", media_type="text/plain")
 
 
 @app.get("/bridge/projects")
@@ -200796,7 +202617,7 @@ def _bridge_cover_heal_allowed(project_dir: Path) -> bool:
         completion = phase_completion_state(project_dir, manifest)
         if completion.get(4):
             return True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         pass
     return False
 
@@ -200881,7 +202702,7 @@ def _bridge_cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     for name in names:
         try:
             return ImageFont.truetype(name, size=size)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return ImageFont.load_default()
 

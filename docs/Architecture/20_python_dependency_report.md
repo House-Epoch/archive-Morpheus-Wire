@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-08T10:25:53.865480+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `133`
-- Internal dependency edges: `334`
+- Generated at: `2026-05-08T12:02:18.351798+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Python modules indexed: `137`
+- Internal dependency edges: `339`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -15,65 +15,65 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `run_pipeline` -> `41` internal imports
 - `server` -> `20` internal imports
-- `web_gateway` -> `13` internal imports
+- `web_gateway` -> `17` internal imports
 - `llm.project_tools` -> `9` internal imports
-- `handlers` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
+- `handlers` -> `8` internal imports
 - `workers.supabase_pipeline_worker` -> `8` internal imports
 - `handlers.base` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `graph.frame_enricher` -> `7` internal imports
-- `graph.cc_parser` -> `7` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `graph.frame_enricher` -> `7` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.continuity_validator` -> `6` internal imports
 - `handlers.xai_image` -> `5` internal imports
-- `handlers.frame` -> `5` internal imports
-- `workspace_api` -> `5` internal imports
 - `graph.video_bundle_planner` -> `5` internal imports
+- `graph.runtime_state` -> `5` internal imports
+- `handlers.frame` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `22` internal dependents
 - `media_paths` <- `19` internal dependents
-- `supabase_persistence` <- `17` internal dependents
+- `graph.api` <- `18` internal dependents
 - `graph.store` <- `17` internal dependents
-- `graph.api` <- `17` internal dependents
+- `supabase_persistence` <- `17` internal dependents
 - `llm.xai_client` <- `14` internal dependents
 - `run_pipeline` <- `13` internal dependents
 - `workspace_api` <- `11` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `graph.prompt_assembler` <- `10` internal dependents
-- `screenwire_contracts` <- `8` internal dependents
 - `handlers.models` <- `8` internal dependents
+- `screenwire_contracts` <- `8` internal dependents
+- `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
 - `graph.cc_parser` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
-- `graph.runtime_state` <- `6` internal dependents
-- `graph.reference_collector` <- `6` internal dependents
 - `server` <- `6` internal dependents
 - `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
+- `graph.reference_collector` <- `6` internal dependents
+- `graph.runtime_state` <- `6` internal dependents
 - `graph.materializer` <- `6` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `109` time(s)
+- `__future__` referenced `114` time(s)
 - `pathlib` referenced `88` time(s)
-- `typing` referenced `74` time(s)
-- `json` referenced `64` time(s)
-- `os` referenced `58` time(s)
-- `logging` referenced `51` time(s)
-- `asyncio` referenced `49` time(s)
+- `typing` referenced `78` time(s)
+- `json` referenced `65` time(s)
+- `os` referenced `60` time(s)
+- `logging` referenced `54` time(s)
+- `asyncio` referenced `50` time(s)
 - `re` referenced `46` time(s)
-- `datetime` referenced `41` time(s)
-- `time` referenced `32` time(s)
+- `datetime` referenced `42` time(s)
+- `time` referenced `34` time(s)
 - `sys` referenced `31` time(s)
 - `argparse` referenced `25` time(s)
 - `dataclasses` referenced `25` time(s)
-- `hashlib` referenced `19` time(s)
-- `urllib` referenced `11` time(s)
+- `hashlib` referenced `20` time(s)
+- `urllib` referenced `12` time(s)
 - `shutil` referenced `10` time(s)
 - `collections` referenced `10` time(s)
 - `subprocess` referenced `10` time(s)
@@ -84,8 +84,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tempfile` referenced `6` time(s)
 - `threading` referenced `6` time(s)
 - `uuid` referenced `5` time(s)
+- `io` referenced `5` time(s)
 - `contextvars` referenced `4` time(s)
-- `io` referenced `4` time(s)
 - `importlib` referenced `4` time(s)
 - `copy` referenced `3` time(s)
 - `ast` referenced `2` time(s)
@@ -94,21 +94,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `enum` referenced `2` time(s)
 - `concurrent` referenced `2` time(s)
 - `textwrap` referenced `2` time(s)
+- `secrets` referenced `2` time(s)
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
-- `socket` referenced `2` time(s)
-- `codecs` referenced `1` time(s)
+- `random` referenced `2` time(s)
 
 ## Third-Party Packages
 
-- `PIL` referenced `23` time(s)
-- `httpx` referenced `18` time(s)
-- `fastapi` referenced `9` time(s)
+- `PIL` referenced `24` time(s)
+- `httpx` referenced `19` time(s)
+- `fastapi` referenced `12` time(s)
+- `starlette` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
 - `dotenv` referenced `7` time(s)
 - `pydantic` referenced `7` time(s)
-- `starlette` referenced `6` time(s)
 - `observability` referenced `5` time(s)
 - `fpdf` referenced `3` time(s)
 - `tenacity` referenced `2` time(s)
@@ -129,10 +129,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `agent_prompts` -> `agent_prompts/__init__.py`
 - `alerts` -> `alerts.py`
 - `apps.morpheus-studio.scripts.generate_installer_icons` -> `apps/morpheus-studio/scripts/generate_installer_icons.py`
+- `body_limit` -> `body_limit.py`
 - `build_api_reference` -> `build_api_reference.py`
 - `build_architecture_reports` -> `build_architecture_reports.py`
 - `circuit_breaker` -> `circuit_breaker.py`
 - `create_project` -> `create_project.py`
+- `error_responses` -> `error_responses.py`
 - `gateway_metrics` -> `gateway_metrics.py`
 - `generate_project_cover` -> `generate_project_cover.py`
 - `graph` -> `graph/__init__.py`
@@ -211,8 +213,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.repbox_driver` -> `scripts/repbox_driver.py`
 - `scripts.sync_projects_to_supabase` -> `scripts/sync_projects_to_supabase.py`
 - `scripts.test_harness` -> `scripts/test_harness.py`
+- `security_headers` -> `security_headers.py`
 - `server` -> `server.py`
 - `skills` -> `skills/__init__.py`
+- `supabase_cache` -> `supabase_cache.py`
 - `supabase_persistence` -> `supabase_persistence.py`
 - `team_console_api` -> `team_console_api.py`
 - `telemetry` -> `telemetry.py`
@@ -265,6 +269,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `build_architecture_reports` -> `media_paths`
 - `create_project` -> `screenwire_contracts`
 - `create_project` -> `supabase_persistence`
+- `error_responses` -> `graph.api`
 - `generate_project_cover` -> `run_pipeline`
 - `graph.api` -> `graph.errors`
 - `graph.api` -> `graph.schema`
@@ -571,7 +576,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `train_agent` -> `llm.xai_client`
 - `usage_tracking` -> `supabase_persistence`
 - `web_gateway` -> `alerts`
+- `web_gateway` -> `body_limit`
 - `web_gateway` -> `circuit_breaker`
+- `web_gateway` -> `error_responses`
 - `web_gateway` -> `gateway_metrics`
 - `web_gateway` -> `graph.api`
 - `web_gateway` -> `idempotency`
@@ -579,6 +586,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `media_mirror`
 - `web_gateway` -> `media_paths`
 - `web_gateway` -> `runtime_logging`
+- `web_gateway` -> `security_headers`
+- `web_gateway` -> `supabase_cache`
 - `web_gateway` -> `supabase_persistence`
 - `web_gateway` -> `team_console_api`
 - `web_gateway` -> `usage_tracking`
