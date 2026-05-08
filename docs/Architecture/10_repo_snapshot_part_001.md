@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T05:35:27.966949+00:00`
+- Generated at: `2026-05-08T06:00:19.656200+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `528`
-- Text files embedded: `494`
+- Included files: `529`
+- Text files embedded: `495`
 - Binary files summarized: `34`
-- Total bytes scanned: `11414337`
+- Total bytes scanned: `11416108`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -81979,38 +81979,18 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
 
 
 def _build_prompt_cast_invariants(graph: NarrativeGraph, cast_ids: list[str]) -> list[str]:
+    """Return prompt-safe cast identity anchors for frame generation.
+
+    Frame image prompts should not restate cast appearance, wardrobe, or
+    prompt-node prose. Those visual details belong in the cast reference
+    images. Per-frame pose/action details come from FrameNode.cast_visible
+    and blocking state, not from the base CastNode description.
+    """
     invariants: list[str] = []
-    prompt_nodes = getattr(graph, "cast_prompt_nodes", {}) or {}
     for cast_id in cast_ids:
-        prompt_node = prompt_nodes.get(cast_id)
-        if prompt_node is not None:
-            bits = [
-                getattr(prompt_node, "identity_prompt", "") or getattr(prompt_node, "prompt_text", ""),
-                getattr(prompt_node, "base_state_prompt", ""),
-            ]
-            text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
-            if text:
-                invariants.append(text)
-                continue
         cast = graph.cast.get(cast_id)
-        if cast is None:
-            continue
-        identity = cast.identity
-        bits = [
-            cast.name,
-            identity.age_descriptor or "",
-            identity.gender or "",
-            identity.ethnicity or "",
-            identity.head,
-            identity.eyes,
-            identity.hair,
-            identity.face,
-            identity.skin or "",
-            identity.build or "",
-            identity.stature,
-            identity.upperbody,
-            identity.lowerbody,
-        ]
+        display_name = str(getattr(cast, "name", "") or cast_id).strip() if cast is not None else cast_id
+        bits = [display_name, f"cast_id {cast_id}"]
         text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
         if text:
             invariants.append(text)
@@ -82075,12 +82055,13 @@ def _build_frame_visible_blocking(graph: NarrativeGraph, frame: FrameNode) -> li
             continue
         bits = [
             cast_lookup.get(cast_id, cast_id),
-            getattr(item, "position", ""),
-            getattr(item, "depth", ""),
-            getattr(item, "head_facing", ""),
-            getattr(item, "body_facing", ""),
+            f"cast_id {cast_id}",
+            f"at {getattr(item, 'position', '')}" if getattr(item, "position", "") else "",
+            f"depth {getattr(item, 'depth', '')}" if getattr(item, "depth", "") else "",
+            f"head_facing {getattr(item, 'head_facing', '')}" if getattr(item, "head_facing", "") else "",
+            f"body_facing {getattr(item, 'body_facing', '')}" if getattr(item, "body_facing", "") else "",
             f"state {getattr(item, 'state', '')}" if getattr(item, "state", "") else "",
-            getattr(item, "interaction_document", ""),
+            f"interaction_document {getattr(item, 'interaction_document', '')}" if getattr(item, "interaction_document", "") else "",
         ]
         line = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
         if line:
@@ -82410,42 +82391,18 @@ def _build_continuity_deltas(
 
 
 def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[CastFrameState]) -> list[str]:
+    """Return identity-only cast anchors for frame/video prompt packets.
+
+    Appearance and wardrobe are locked by reference images. Frame-specific
+    direction is supplied by FrameNode.cast_visible and CastFrameState blocking
+    lines. Keeping cast_invariants identity-only prevents base character prose
+    from leaking into generated frame prompts.
+    """
     invariants: list[str] = []
-    prompt_nodes = getattr(graph, "cast_prompt_nodes", {}) or {}
     for state in cast_states:
         cast = graph.cast.get(state.cast_id)
-        if cast is None:
-            continue
-        prompt_node = prompt_nodes.get(state.cast_id)
-        if prompt_node is not None:
-            bits = [
-                getattr(prompt_node, "identity_prompt", "") or getattr(prompt_node, "prompt_text", ""),
-                (getattr(prompt_node, "state_prompts", {}) or {}).get(state.active_state_tag or "base", ""),
-            ]
-        else:
-            identity = cast.identity
-            bits = [
-                cast.name,
-                identity.age_descriptor or "",
-                identity.gender or "",
-                identity.ethnicity or "",
-                identity.head,
-                identity.eyes,
-                identity.hair,
-                identity.face,
-                identity.skin or "",
-                identity.build or "",
-                identity.stature,
-                identity.upperbody,
-                identity.lowerbody,
-            ]
-            if state.clothing_current:
-                bits.append("wearing " + ", ".join(state.clothing_current[:3]))
-        if state.active_state_tag and state.active_state_tag != "base":
-            bits.append(f"state {state.active_state_tag}")
-        if state.injury:
-            bits.append(state.injury)
-        invariants.append(" | ".join(bit for bit in bits if bit))
+        display_name = str(getattr(cast, "name", "") or state.cast_id).strip() if cast is not None else state.cast_id
+        invariants.append(" | ".join(bit for bit in [display_name, f"cast_id {state.cast_id}"] if bit))
     return invariants
 
 
@@ -104484,57 +104441,40 @@ def _cast_prompt_sheet_fields(
     invariant_parts = _line_parts(invariant_line)
     blocking_parts = _line_parts(blocking_line)
 
-    appearance = ""
-    wardrobe = ""
-    state = ""
-    injuries: list[str] = []
-    for part in invariant_parts[1:]:
-        lower = part.lower()
-        if lower.startswith("wearing "):
-            wardrobe = part[len("wearing "):].strip()
-        elif lower.startswith("state "):
-            state = part[len("state "):].strip()
-        elif not appearance:
-            appearance = part
-        else:
-            injuries.append(part)
+    def field(prefix: str, *, parts: list[str] | None = None) -> str:
+        return _field_after_prefix(parts or (invariant_parts + blocking_parts), prefix)
 
-    if appearance:
-        fields.append(f"  appearance: {appearance}")
-    if wardrobe:
-        fields.append(f"  wearing: {wardrobe}")
-    state_bits = [bit for bit in [state, ", ".join(injuries)] if bit]
-    if state_bits:
-        fields.append(f"  state: {'; '.join(state_bits)}")
+    # Only pass cast identity plus FrameNode.cast_visible facts into frame
+    # generation. Appearance and wardrobe are locked by reference images, not
+    # repeated as text on prompt_sheet_nodes.png.
+    cast_id = field("cast_id ")
+    if cast_id:
+        fields.append(f"  cast_id: {cast_id}")
+
     if performances:
         fields.append(f"  performance: {'; '.join(performances)}")
 
     position = _field_after_prefix(blocking_parts, "at ")
-    facing = _field_after_prefix(blocking_parts, "facing ")
-    looking_at = _field_after_prefix(blocking_parts, "looking at ")
-    eyes = _field_after_prefix(blocking_parts, "eyes ")
-    action = _line_action(blocking_line) if blocking_line else ""
-    prop_relations = [
-        part for part in blocking_parts[1:]
-        if part
-        and not part.lower().startswith(("at ", "facing ", "looking at ", "eyes "))
-        and part != action
-    ]
+    depth = field("depth ", parts=blocking_parts)
+    head_facing = field("head_facing ", parts=blocking_parts)
+    body_facing = field("body_facing ", parts=blocking_parts)
+    if not body_facing:
+        body_facing = field("facing ", parts=blocking_parts)
+    state = field("state ", parts=blocking_parts)
+    interaction_document = field("interaction_document ", parts=blocking_parts)
 
     if position:
         fields.append(f"  position: {position}")
-    if facing:
-        fields.append(f"  facing: {facing}")
-    if action:
-        fields.append(f"  action: {action}")
-    if looking_at:
-        fields.append(f"  looking_at: {looking_at}")
-    if eyes:
-        fields.append(f"  eyes: {eyes}")
-    if pose_line:
-        fields.append(f"  pose_lock: {pose_line}")
-    if prop_relations:
-        fields.append(f"  props: {'; '.join(prop_relations)}")
+    if depth:
+        fields.append(f"  depth: {depth}")
+    if head_facing:
+        fields.append(f"  head_facing: {head_facing}")
+    if body_facing:
+        fields.append(f"  body_facing: {body_facing}")
+    if state:
+        fields.append(f"  state: {state}")
+    if interaction_document:
+        fields.append(f"  interaction_document: {interaction_document}")
 
     return fields or ["  state: visible"]
 
@@ -104642,6 +104582,15 @@ def _build_prompt_sheet_nodes_text(
         graph.cast[cast_id].name
         for cast_id in packet.visible_cast_ids
         if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+    ]
+    visible_cast_labels = [
+        (
+            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
+            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+            else cast_id
+        )
+        for cast_id in packet.visible_cast_ids
+        if _compact_text(cast_id)
     ]
     performance_by_cast: dict[str, list[str]] = {}
     for turn in packet.audio.turns:
@@ -105754,6 +105703,15 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         for cast_id in packet.visible_cast_ids
         if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
     ]
+    visible_cast_labels = [
+        (
+            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
+            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+            else cast_id
+        )
+        for cast_id in packet.visible_cast_ids
+        if _compact_text(cast_id)
+    ]
     prompt_sheet_nodes_text = _build_prompt_sheet_nodes_text(
         graph,
         packet,
@@ -105782,8 +105740,8 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         ),
         core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("SUBJECT COUNT", _subject_count_lines(packet, prompt_mode, override=subject_count_override)),
-        _format_section("VISIBLE CAST", [", ".join(visible_cast_names)])
-        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_names
+        _format_section("VISIBLE CAST", [", ".join(visible_cast_labels)])
+        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_labels
         else "",
         _format_section(
             "NEGATIVE CONSTRAINTS",
@@ -183057,6 +183015,78 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     )
 
     assert state.sync_requested is False
+```
+
+## `tests/test_frame_prompt_cast_contract.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image
+
+from graph.api import build_shot_packet
+from graph.prompt_assembler import assemble_image_prompt
+from graph.schema import FrameCastVisible
+from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+
+
+def _write_image(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (96, 128), (90, 40, 110)).save(path)
+
+
+def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_left",
+            depth="foreground",
+            head_facing="head_facing_right",
+            body_facing="body_facing_toward_camera",
+            state="alert_state",
+            interaction_document="watching the relay tower without touching the pager",
+        )
+    ]
+
+    shot_packet = build_shot_packet(graph, "f_001")
+    assert shot_packet.cast_invariants == ["Nova | cast_id cast_nova"]
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+    generation_text = "\n".join(
+        [
+            prompt_data["prompt"],
+            prompt_data["prompt_sheet_nodes_text"],
+        ]
+    )
+
+    assert "cast_nova (Nova)" in prompt_data["prompt"]
+    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "position: frame_left" in prompt_data["prompt_sheet_nodes_text"]
+    assert "depth: foreground" in prompt_data["prompt_sheet_nodes_text"]
+    assert "head_facing: head_facing_right" in prompt_data["prompt_sheet_nodes_text"]
+    assert "body_facing: body_facing_toward_camera" in prompt_data["prompt_sheet_nodes_text"]
+    assert "state: alert_state" in prompt_data["prompt_sheet_nodes_text"]
+    assert "interaction_document: watching the relay tower" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
+
+    forbidden_cast_detail = [
+        "lean woman",
+        "shoulder-length auburn hair",
+        "hard watchful stare",
+        "weatherproof black coat",
+        "charcoal sweater",
+        "appearance:",
+        "wearing:",
+        "pose_lock:",
+    ]
+    for forbidden in forbidden_cast_detail:
+        assert forbidden not in generation_text
 ```
 
 ## `tests/test_graph_validate_video_direction.py`

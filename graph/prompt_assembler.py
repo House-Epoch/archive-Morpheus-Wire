@@ -981,57 +981,40 @@ def _cast_prompt_sheet_fields(
     invariant_parts = _line_parts(invariant_line)
     blocking_parts = _line_parts(blocking_line)
 
-    appearance = ""
-    wardrobe = ""
-    state = ""
-    injuries: list[str] = []
-    for part in invariant_parts[1:]:
-        lower = part.lower()
-        if lower.startswith("wearing "):
-            wardrobe = part[len("wearing "):].strip()
-        elif lower.startswith("state "):
-            state = part[len("state "):].strip()
-        elif not appearance:
-            appearance = part
-        else:
-            injuries.append(part)
+    def field(prefix: str, *, parts: list[str] | None = None) -> str:
+        return _field_after_prefix(parts or (invariant_parts + blocking_parts), prefix)
 
-    if appearance:
-        fields.append(f"  appearance: {appearance}")
-    if wardrobe:
-        fields.append(f"  wearing: {wardrobe}")
-    state_bits = [bit for bit in [state, ", ".join(injuries)] if bit]
-    if state_bits:
-        fields.append(f"  state: {'; '.join(state_bits)}")
+    # Only pass cast identity plus FrameNode.cast_visible facts into frame
+    # generation. Appearance and wardrobe are locked by reference images, not
+    # repeated as text on prompt_sheet_nodes.png.
+    cast_id = field("cast_id ")
+    if cast_id:
+        fields.append(f"  cast_id: {cast_id}")
+
     if performances:
         fields.append(f"  performance: {'; '.join(performances)}")
 
     position = _field_after_prefix(blocking_parts, "at ")
-    facing = _field_after_prefix(blocking_parts, "facing ")
-    looking_at = _field_after_prefix(blocking_parts, "looking at ")
-    eyes = _field_after_prefix(blocking_parts, "eyes ")
-    action = _line_action(blocking_line) if blocking_line else ""
-    prop_relations = [
-        part for part in blocking_parts[1:]
-        if part
-        and not part.lower().startswith(("at ", "facing ", "looking at ", "eyes "))
-        and part != action
-    ]
+    depth = field("depth ", parts=blocking_parts)
+    head_facing = field("head_facing ", parts=blocking_parts)
+    body_facing = field("body_facing ", parts=blocking_parts)
+    if not body_facing:
+        body_facing = field("facing ", parts=blocking_parts)
+    state = field("state ", parts=blocking_parts)
+    interaction_document = field("interaction_document ", parts=blocking_parts)
 
     if position:
         fields.append(f"  position: {position}")
-    if facing:
-        fields.append(f"  facing: {facing}")
-    if action:
-        fields.append(f"  action: {action}")
-    if looking_at:
-        fields.append(f"  looking_at: {looking_at}")
-    if eyes:
-        fields.append(f"  eyes: {eyes}")
-    if pose_line:
-        fields.append(f"  pose_lock: {pose_line}")
-    if prop_relations:
-        fields.append(f"  props: {'; '.join(prop_relations)}")
+    if depth:
+        fields.append(f"  depth: {depth}")
+    if head_facing:
+        fields.append(f"  head_facing: {head_facing}")
+    if body_facing:
+        fields.append(f"  body_facing: {body_facing}")
+    if state:
+        fields.append(f"  state: {state}")
+    if interaction_document:
+        fields.append(f"  interaction_document: {interaction_document}")
 
     return fields or ["  state: visible"]
 
@@ -1139,6 +1122,15 @@ def _build_prompt_sheet_nodes_text(
         graph.cast[cast_id].name
         for cast_id in packet.visible_cast_ids
         if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+    ]
+    visible_cast_labels = [
+        (
+            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
+            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+            else cast_id
+        )
+        for cast_id in packet.visible_cast_ids
+        if _compact_text(cast_id)
     ]
     performance_by_cast: dict[str, list[str]] = {}
     for turn in packet.audio.turns:
@@ -2251,6 +2243,15 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         for cast_id in packet.visible_cast_ids
         if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
     ]
+    visible_cast_labels = [
+        (
+            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
+            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
+            else cast_id
+        )
+        for cast_id in packet.visible_cast_ids
+        if _compact_text(cast_id)
+    ]
     prompt_sheet_nodes_text = _build_prompt_sheet_nodes_text(
         graph,
         packet,
@@ -2279,8 +2280,8 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         ),
         core["visual_anchors"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section("SUBJECT COUNT", _subject_count_lines(packet, prompt_mode, override=subject_count_override)),
-        _format_section("VISIBLE CAST", [", ".join(visible_cast_names)])
-        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_names
+        _format_section("VISIBLE CAST", [", ".join(visible_cast_labels)])
+        if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} and visible_cast_labels
         else "",
         _format_section(
             "NEGATIVE CONSTRAINTS",
