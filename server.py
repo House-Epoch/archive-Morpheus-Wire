@@ -8189,6 +8189,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
         "focusTarget": req.focusTarget,
+        "focusTargets": req.focusTargets,
     }
     history.append(user_message)
 
@@ -8201,7 +8202,7 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         project_id,
         req.mode,
         len(req.content or ""),
-        bool(req.focusTarget),
+        bool(req.focusTarget or req.focusTargets),
         conv_id,
     )
     response_text = _run_morpheus_chat(req.content, req.focusTarget, req.focusTargets, req.mode)

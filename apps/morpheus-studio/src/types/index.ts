@@ -433,6 +433,7 @@ export interface AgentMessage {
     projectId?: string;
   };
   focusTarget?: AgentFocusItem;
+  focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
 }
 

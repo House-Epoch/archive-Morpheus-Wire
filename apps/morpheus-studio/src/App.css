@@ -8762,7 +8762,22 @@ button.outline-section-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: 11px;
+}
+
+.agent-focus-copy span {
+  min-width: 0;
+}
+
+.agent-focus-list {
+  display: block;
+  max-width: 32ch;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-focus-clear {

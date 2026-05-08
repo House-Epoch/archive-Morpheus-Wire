@@ -23,6 +23,7 @@ export function MobileAgentChat() {
     focusedItem, 
     setFocusedItem,
     selectedItems,
+    clearSelection,
     setMobileView,
     setIsTimelineTrayOpen,
     highlightedItem,
@@ -111,10 +112,12 @@ export function MobileAgentChat() {
       content,
       mode: chatMode,
       focusTarget,
+      focusTargets,
     });
 
     setInputValue('');
     setFocusedItem(null);
+    clearSelection();
     setIsTyping(true);
 
     if (!currentProject) {
@@ -128,8 +131,8 @@ export function MobileAgentChat() {
         API.chat.getHistory(currentProject.id),
         API.workspace.get(currentProject.id),
       ]);
-      setMessages(history.messages);
       hydrateWorkspace(snapshot);
+      setMessages(history.messages);
     } catch (error) {
       console.error('Failed to send mobile Morpheus message:', error);
       addMessage({
@@ -141,10 +144,17 @@ export function MobileAgentChat() {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const nativeEvent = e.nativeEvent as KeyboardEvent & { isComposing?: boolean };
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSend();
+      e.stopPropagation();
+      if (activeCheckpoint) {
+        void handleCheckpointAction(activeCheckpoint, 'edit');
+      } else {
+        void handleSend();
+      }
     }
   };
 
@@ -306,7 +316,7 @@ export function MobileAgentChat() {
                 animation: 'fadeIn 0.3s ease',
               }}
             >
-              {message.focusTarget && message.role === 'user' && (
+              {message.role === 'user' && (message.focusTargets?.length || message.focusTarget) && (
                 <div style={{
                   padding: '4px 10px',
                   background: 'var(--accent-dim)',
@@ -314,7 +324,9 @@ export function MobileAgentChat() {
                   fontSize: '10px',
                   color: 'var(--accent)',
                 }}>
-                  Focusing on: {message.focusTarget.name}
+                  {message.focusTargets?.length
+                    ? `Focusing on ${message.focusTargets.length}: ${message.focusTargets.map((item) => item.name).join(', ')}`
+                    : `Focusing on: ${message.focusTarget?.name}`}
                 </div>
               )}
               <div style={{
@@ -417,7 +429,7 @@ export function MobileAgentChat() {
             ref={inputRef}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onKeyDownCapture={handleComposerKeyDown}
             placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}

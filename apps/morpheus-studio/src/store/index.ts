@@ -579,7 +579,7 @@ export const useMorpheusStore = create<MorpheusState>()(
           return { selectedItems: [...state.selectedItems, item] };
         });
       },
-      clearSelection: () => set({ selectedItems: [] }),
+      clearSelection: () => set({ selectedItems: [], focusedItem: null, highlightedItem: null }),
       isItemSelected: (id) => {
         return get().selectedItems.some((i) => i.id === id);
       },

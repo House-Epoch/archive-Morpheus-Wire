@@ -65,6 +65,7 @@ export function AgentChat() {
     focusedItem,
     setFocusedItem,
     selectedItems,
+    clearSelection,
     conversations,
     setConversations,
     upsertConversation,
@@ -327,10 +328,12 @@ export function AgentChat() {
       content,
       mode: wireMode,
       focusTarget,
+      focusTargets,
     });
 
     setInputValue('');
     setFocusedItem(null);
+    clearSelection();
 
     setIsSending(true);
     console.info('[AgentChat] POST /chat', {
@@ -358,8 +361,8 @@ export function AgentChat() {
         API.workspace.get(currentProject.id),
         API.chat.listConversations(currentProject.id),
       ]);
-      setMessages(history.messages);
       hydrateWorkspace(snapshot);
+      setMessages(history.messages);
       setConversations(convList);
     } catch (error) {
       console.error('[AgentChat] send failed:', error);
@@ -378,10 +381,17 @@ export function AgentChat() {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const nativeEvent = e.nativeEvent as KeyboardEvent & { isComposing?: boolean };
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (isEnter && !e.shiftKey && !nativeEvent.isComposing) {
       e.preventDefault();
-      void handleSend();
+      e.stopPropagation();
+      if (activeCheckpoint) {
+        void handleCheckpointAction(activeCheckpoint, 'edit');
+      } else {
+        void handleSend();
+      }
     }
   };
 
@@ -619,10 +629,12 @@ export function AgentChat() {
               key={message.id}
               className={`chat-thread ${message.role === 'user' ? 'chat-thread-user' : 'chat-thread-agent'}`}
             >
-              {message.focusTarget && message.role === 'user' && (
+              {message.role === 'user' && (message.focusTargets?.length || message.focusTarget) && (
                 <div className="chat-focus-chip">
                   <Focus size={10} />
-                  Focusing on: {message.focusTarget.name}
+                  {message.focusTargets?.length
+                    ? `Focusing on ${message.focusTargets.length}: ${message.focusTargets.map((item) => item.name).join(', ')}`
+                    : `Focusing on: ${message.focusTarget?.name}`}
                 </div>
               )}
               <div className={`chat-bubble ${message.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
@@ -638,15 +650,24 @@ export function AgentChat() {
         <div ref={messagesEndRef} />
       </div>
 
-      {focusedItem && (
+      {(selectedItems.length > 0 || focusedItem) && (
         <div className="agent-focus-bar">
           <div className="agent-focus-copy">
             <Focus size={10} style={{ color: 'var(--accent)' }} />
-            <span>Focused on: <strong>{focusedItem.name}</strong></span>
+            {selectedItems.length > 0 ? (
+              <span>
+                Focused on <strong>{selectedItems.length} selected</strong>
+                <span className="agent-focus-list">
+                  {selectedItems.map((item) => item.name).join(', ')}
+                </span>
+              </span>
+            ) : (
+              <span>Focused on: <strong>{focusedItem?.name}</strong></span>
+            )}
           </div>
           <button
             type="button"
-            onClick={() => setFocusedItem(null)}
+            onClick={clearSelection}
             className="agent-focus-clear"
           >
             Clear
@@ -678,7 +699,7 @@ export function AgentChat() {
             placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onKeyDownCapture={handleComposerKeyDown}
             rows={1}
             disabled={isSending || Boolean(checkpointAction)}
           />
