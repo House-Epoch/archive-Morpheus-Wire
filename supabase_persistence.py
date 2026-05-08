@@ -2314,6 +2314,7 @@ class SupabasePersistence:
             except Exception as exc:
                 LOGGER.debug("pipeline payload metadata lookup failed: %s", exc, exc_info=True)
                 existing_rows = []
+                existing_rows = []
             if existing_rows:
                 _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
 
@@ -2463,7 +2464,62 @@ class SupabasePersistence:
     # Structured pipeline event log. Append-only table that doubles as a
     # queryable ops surface for "why did this project fail?" and an
     # audit trail for per-asset work across runs.
+    #
+    # Events are buffered and flushed in batches (up to 20 rows per
+    # POST) to reduce Supabase round-trips during burst phases. The
+    # buffer auto-flushes every 2 seconds or when it reaches 20 rows,
+    # whichever comes first. Callers still fire-and-forget.
     # ------------------------------------------------------------------
+
+    _EVENT_BUFFER: list[dict[str, Any]] = []
+    _EVENT_BUFFER_MAX = 20
+    _EVENT_FLUSH_INTERVAL = 2.0  # seconds
+    _EVENT_FLUSH_TASK: asyncio.Task[None] | None = None
+
+    async def _flush_event_buffer(self) -> None:
+        """Drain buffered pipeline events in a single batch POST."""
+        if not self._EVENT_BUFFER:
+            return
+        batch = self._EVENT_BUFFER[:self._EVENT_BUFFER_MAX]
+        self._EVENT_BUFFER = self._EVENT_BUFFER[self._EVENT_BUFFER_MAX:]
+        try:
+            await self._request(
+                "POST",
+                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
+                headers=self._headers({"Prefer": "return=minimal"}),
+                json=batch,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
+                global _PIPELINE_EVENTS_DISABLED_UNTIL
+                _PIPELINE_EVENTS_DISABLED_UNTIL = time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
+                LOGGER.warning(
+                    "screenwire_pipeline_events table missing; pausing event "
+                    "log writes for %ds (self-heals after migration).",
+                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
+                )
+                self._EVENT_BUFFER.clear()
+                return
+            LOGGER.debug("flush_pipeline_events_failed: %s", text)
+        except Exception as exc:  # noqa: bare-except-ok
+            LOGGER.debug("flush_pipeline_events_exception: %s", exc)
+
+    async def _schedule_event_flush(self) -> None:
+        """Background task that flushes the buffer after the interval."""
+        await asyncio.sleep(self._EVENT_FLUSH_INTERVAL)
+        await self._flush_event_buffer()
+        self._EVENT_FLUSH_TASK = None
+
+    def _ensure_flush_scheduled(self) -> None:
+        """Ensure a flush task is pending. No-op if one is already running."""
+        if self._EVENT_FLUSH_TASK is not None and not self._EVENT_FLUSH_TASK.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            self._EVENT_FLUSH_TASK = loop.create_task(self._schedule_event_flush())
+        except RuntimeError:
+            pass
 
     async def append_pipeline_event(
         self,
@@ -2482,6 +2538,9 @@ class SupabasePersistence:
         details: dict[str, Any] | None = None,
         owner_user_id: str | None = None,
         owner_email: str | None = None,
+        repeat_count: int | None = None,
+        last_seen_at: str | None = None,
+        dedup_key: str | None = None,
     ) -> None:
         """Write one structured event. Fire-and-forget — callers should
         never block on persistence. We intentionally swallow errors here
@@ -2533,31 +2592,18 @@ class SupabasePersistence:
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
-        try:
-            await self._request(
-                "POST",
-                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
-                headers=self._headers({"Prefer": "return=minimal"}),
-                json=row,
-            )
-        except RuntimeError as exc:
-            text = str(exc)
-            # Migration hasn't been applied yet: cool down for 5 minutes so
-            # we don't 404-spam the logs, but self-heal once the table
-            # lands — no process restart required.
-            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
-                _PIPELINE_EVENTS_DISABLED_UNTIL = now_monotonic + _PIPELINE_EVENTS_COOLDOWN_SECONDS
-                LOGGER.warning(
-                    "screenwire_pipeline_events table missing; pausing event "
-                    "log writes for %ds (self-heals after migration).",
-                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
-                )
-                return
-            # Any other transport failure is logged once at debug and dropped
-            # — this is observability, not correctness.
-            LOGGER.debug("append_pipeline_event failed: %s", text)
-        except Exception as exc:  # pragma: no cover - network best-effort
-            LOGGER.debug("append_pipeline_event exception: %s", exc)
+        if repeat_count is not None and int(repeat_count) > 1:
+            row["repeat_count"] = int(repeat_count)
+        if last_seen_at:
+            row["last_seen_at"] = str(last_seen_at)
+        if dedup_key:
+            row["dedup_key"] = str(dedup_key)[:200]
+
+        self._EVENT_BUFFER.append(row)
+        if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
+            await self._flush_event_buffer()
+        else:
+            self._ensure_flush_scheduled()
 
     async def list_pipeline_events(
         self,
@@ -2661,6 +2707,9 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 message=str(payload.get("message") or "")[:2000] or None,
                 error_type=str(payload.get("error_type") or "") or None,
                 details=details,
+                repeat_count=payload.get("repeat_count"),
+                last_seen_at=payload.get("last_seen_at"),
+                dedup_key=payload.get("dedup_key"),
             )
         except Exception:  # noqa: bare-except-ok
             # Observability path — never let a persistence failure bubble.

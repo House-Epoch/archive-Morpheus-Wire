@@ -1,17 +1,17 @@
 # Repo Snapshot Index
 
-- Generated at: `2026-05-08T10:37:25.808670+00:00`
+- Generated at: `2026-05-08T12:12:56.268116+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
-- Included files: `500`
-- Text files embedded across parts: `462`
+- Included files: `506`
+- Text files embedded across parts: `468`
 - Binary files summarized across parts: `38`
-- Total bytes scanned: `13183811`
+- Total bytes scanned: `13257330`
 - Snapshot part count: `1`
 - Max snapshot part size: `26214400` bytes
 
 ## Snapshot Parts
 
-- `10_repo_snapshot_part_001.md`: part `1` of `1`, `8063889` bytes
+- `10_repo_snapshot_part_001.md`: part `1` of `1`, `8137687` bytes
 
 ## Notes
 

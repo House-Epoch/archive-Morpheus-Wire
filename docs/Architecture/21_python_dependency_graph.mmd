@@ -6,10 +6,12 @@ graph TD
     agent_prompts["agent_prompts"]
     alerts["alerts"]
     apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
+    body_limit["body_limit"]
     build_api_reference["build_api_reference"]
     build_architecture_reports["build_architecture_reports"]
     circuit_breaker["circuit_breaker"]
     create_project["create_project"]
+    error_responses["error_responses"]
     gateway_metrics["gateway_metrics"]
     generate_project_cover["generate_project_cover"]
     graph["graph"]
@@ -92,8 +94,10 @@ graph TD
     scripts_repbox_driver["scripts.repbox_driver"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     scripts_test_harness["scripts.test_harness"]
+    security_headers["security_headers"]
     server["server"]
     skills["skills"]
+    supabase_cache["supabase_cache"]
     supabase_persistence["supabase_persistence"]
     team_console_api["team_console_api"]
     telemetry["telemetry"]
@@ -148,6 +152,7 @@ graph TD
     build_architecture_reports --> media_paths
     create_project --> screenwire_contracts
     create_project --> supabase_persistence
+    error_responses --> graph_api
     generate_project_cover --> run_pipeline
     graph_api --> graph_errors
     graph_api --> graph_schema
@@ -459,7 +464,9 @@ graph TD
     train_agent --> llm_xai_client
     usage_tracking --> supabase_persistence
     web_gateway --> alerts
+    web_gateway --> body_limit
     web_gateway --> circuit_breaker
+    web_gateway --> error_responses
     web_gateway --> gateway_metrics
     web_gateway --> graph_api
     web_gateway --> idempotency
@@ -467,6 +474,8 @@ graph TD
     web_gateway --> media_mirror
     web_gateway --> media_paths
     web_gateway --> runtime_logging
+    web_gateway --> security_headers
+    web_gateway --> supabase_cache
     web_gateway --> supabase_persistence
     web_gateway --> team_console_api
     web_gateway --> usage_tracking

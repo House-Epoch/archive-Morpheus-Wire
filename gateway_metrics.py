@@ -202,6 +202,46 @@ class MetricsCollector:
             "generated_at": now,
         }
 
+    def prometheus_text(self) -> str:
+        """Render metrics in Prometheus exposition format (text/plain 0.0.4).
+
+        Allows scraping by Prometheus, Grafana Agent, or any compatible
+        collector without adding a dependency on the prometheus_client lib.
+        """
+        lines: list[str] = []
+        now = time.time()
+        uptime = now - self._boot_time
+
+        lines.append("# HELP gateway_uptime_seconds Seconds since gateway boot.")
+        lines.append("# TYPE gateway_uptime_seconds gauge")
+        lines.append(f"gateway_uptime_seconds {uptime:.1f}")
+        lines.append("")
+
+        for window_label, window_s in [("1m", 60), ("5m", 300), ("15m", 900)]:
+            stats = self._window_stats(window_s)
+            pfx = f"gateway_http_{window_label}"
+            lines.append(f"# HELP {pfx}_requests_total Request count in the {window_label} window.")
+            lines.append(f"# TYPE {pfx}_requests_total gauge")
+            lines.append(f'{pfx}_requests_total {stats.request_count}')
+            lines.append(f'{pfx}_errors_4xx {stats.error_4xx}')
+            lines.append(f'{pfx}_errors_5xx {stats.error_5xx}')
+            lines.append(f'{pfx}_latency_p50_ms {stats.percentile(50):.2f}')
+            lines.append(f'{pfx}_latency_p95_ms {stats.percentile(95):.2f}')
+            lines.append(f'{pfx}_latency_p99_ms {stats.percentile(99):.2f}')
+            lines.append("")
+
+        breakdown = self._category_breakdown(300)
+        for cat, cat_stats in breakdown.items():
+            lines.append(f'gateway_http_5m_by_category{{category="{cat}"}} {cat_stats["request_count"]}')
+
+        lines.append("")
+        status_bd = self._status_breakdown(300)
+        for bucket, count in status_bd.items():
+            lines.append(f'gateway_http_5m_by_status{{status="{bucket}"}} {count}')
+
+        lines.append("")
+        return "\n".join(lines) + "\n"
+
 
 # ---------------------------------------------------------------------------
 # Singleton

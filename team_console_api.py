@@ -1168,7 +1168,10 @@ async def team_operations_snapshot(
     if project_ids:
         event_params: dict[str, str] = {
             "project_id": id_filter,
-            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at",
+            "select": (
+                "id,project_id,job_key,event,level,phase,message,error_type,details,"
+                "created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at"
+            ),
             "order": "created_at.desc",
             "limit": str(limit_events),
         }
@@ -1250,6 +1253,11 @@ async def team_operations_snapshot(
                 "error_type": e.get("error_type"),
                 "details": e.get("details") or {},
                 "created_at": e.get("created_at"),
+                "resolved_at": e.get("resolved_at"),
+                "resolved_by": e.get("resolved_by"),
+                "resolution_note": e.get("resolution_note"),
+                "repeat_count": int(e.get("repeat_count") or 1),
+                "last_seen_at": e.get("last_seen_at") or e.get("created_at"),
             }
             for e in recent_events
         ],
@@ -2205,6 +2213,7 @@ async def team_error_report(
     request: Request,
     hours: int = Query(24, ge=1, le=168, description="Lookback window in hours"),
     limit: int = Query(100, ge=1, le=500),
+    unresolved_only: bool = Query(False, description="Restrict recent_errors to events with resolved_at IS NULL"),
 ) -> JSONResponse:
     """Error aggregation report: trends, top errors, error rate.
 
@@ -2248,17 +2257,23 @@ async def team_error_report(
             all_events = []
 
         # Fetch error/critical events with full details
+        error_params: dict[str, str] = {
+            "project_id": id_filter,
+            "created_at": f"gte.{since}",
+            "level": "in.(error,critical)",
+            "select": (
+                "id,project_id,event,level,phase,message,error_type,details,created_at,"
+                "resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at"
+            ),
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if unresolved_only:
+            error_params["resolved_at"] = "is.null"
         try:
             error_events = await _pgrest_service_get(
                 "screenwire_pipeline_events",
-                params={
-                    "project_id": id_filter,
-                    "created_at": f"gte.{since}",
-                    "level": "in.(error,critical)",
-                    "select": "id,project_id,event,level,phase,message,error_type,details,created_at",
-                    "order": "created_at.desc",
-                    "limit": str(limit),
-                },
+                params=error_params,
             )
         except HTTPException:
             error_events = []
@@ -2327,7 +2342,9 @@ async def team_error_report(
         reverse=True,
     )[:20]
 
-    # Recent errors (detail rows)
+    # Recent errors (detail rows). resolved_* lets the UI render the
+    # "marked resolved" pill and gate the resolve/reopen actions; repeat_count
+    # + last_seen_at surface dedup-aggregated noise as a single row.
     recent_errors = [
         {
             "id": e.get("id"),
@@ -2339,22 +2356,161 @@ async def team_error_report(
             "error_type": e.get("error_type"),
             "details": e.get("details") or {},
             "created_at": e.get("created_at"),
+            "resolved_at": e.get("resolved_at"),
+            "resolved_by": e.get("resolved_by"),
+            "resolution_note": e.get("resolution_note"),
+            "repeat_count": int(e.get("repeat_count") or 1),
+            "last_seen_at": e.get("last_seen_at") or e.get("created_at"),
         }
         for e in error_events[:50]
     ]
+    open_errors = sum(1 for e in error_events if not e.get("resolved_at"))
 
     return JSONResponse({
         "window_hours": hours,
         "total_events": total_events,
         "total_errors": total_errors,
+        "open_errors": open_errors,
         "error_rate": error_rate,
         "top_error_types": top_errors,
         "top_error_events": top_events,
         "errors_by_project": errors_by_project,
         "hourly_trend": hourly_trend,
         "recent_errors": recent_errors,
+        "unresolved_only": unresolved_only,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+async def _ensure_event_in_team(event_id: str, team_id: str) -> dict[str, Any]:
+    """Look up a pipeline event row and confirm it belongs to a project in this team.
+
+    Staff must not be able to resolve or reopen errors that aren't part of a
+    team they're admin on. The error-report endpoint already filters reads by
+    team-owned project_ids; this is the equivalent guard for writes.
+    """
+    rows = await _pgrest_service_get(
+        "screenwire_pipeline_events",
+        params={
+            "id": f"eq.{event_id}",
+            "select": "id,project_id,resolved_at,resolved_by,resolution_note",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="event_not_found")
+    event = rows[0]
+    project_id = event.get("project_id")
+    if not project_id:
+        raise HTTPException(status_code=404, detail="event_project_missing")
+    project_rows = await _pgrest_service_get(
+        "screenwire_projects",
+        params={
+            "id": f"eq.{project_id}",
+            "team_id": f"eq.{team_id}",
+            "select": "id",
+            "limit": "1",
+        },
+    )
+    if not project_rows:
+        raise HTTPException(status_code=403, detail="event_outside_team_scope")
+    return event
+
+
+@router.patch("/{team_id}/error-report/{event_id}/resolve")
+async def resolve_pipeline_event(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Mark a pipeline_event row as resolved.
+
+    Body: { "note": "<optional staff note>" }. The viewer's email is recorded
+    as resolved_by and resolved_at is set to now. Idempotent — re-resolving
+    just refreshes resolved_at and the note.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    body: dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    note = _plain_text(body.get("note"), max_length=2000)
+
+    patch_payload = {
+        "resolved_at": datetime.now(timezone.utc).isoformat(),
+        "resolved_by": viewer.get("email") or "staff",
+        "resolution_note": note or None,
+    }
+    rows = await _pgrest_write(
+        "PATCH",
+        "screenwire_pipeline_events",
+        body=patch_payload,
+        params={"id": f"eq.{event_id}"},
+    )
+    return JSONResponse({"ok": True, "event": rows[0] if rows else None})
+
+
+@router.patch("/{team_id}/error-report/{event_id}/reopen")
+async def reopen_pipeline_event(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Reopen a previously resolved pipeline event.
+
+    Clears resolved_at, resolved_by, and resolution_note so the row falls
+    back into "open errors" filters. Use this when the same root cause
+    recurs and the original resolution turned out to be incorrect.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "screenwire_pipeline_events",
+        body={"resolved_at": None, "resolved_by": None, "resolution_note": None},
+        params={"id": f"eq.{event_id}"},
+    )
+    return JSONResponse({"ok": True, "event": rows[0] if rows else None})
+
+
+@router.patch("/{team_id}/error-report/{event_id}/note")
+async def annotate_pipeline_event(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Update a staff note on a pipeline event without changing resolved state.
+
+    Lets staff log "still investigating", "see ticket #123", or attach a
+    workaround to an unresolved error so the next admin reading the row
+    sees the institutional context.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    body: dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    note = _plain_text(body.get("note"), max_length=2000)
+    if not note:
+        raise HTTPException(status_code=400, detail="note_required")
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "screenwire_pipeline_events",
+        body={"resolution_note": note},
+        params={"id": f"eq.{event_id}"},
+    )
+    return JSONResponse({"ok": True, "event": rows[0] if rows else None})
 
 
 # ---------------------------------------------------------------------------

@@ -3,14 +3,8 @@ import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-j
 import { useMorpheusStore } from './store';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
-import { OnboardingWizard } from './components/OnboardingWizard';
 import { GrainOverlay } from './components/GrainOverlay';
-import { AccessPortal } from './components/AccessPortal';
-import { AuthActionPage } from './components/AuthActionPage';
-import { InvitationPage } from './components/InvitationPage';
 import { LoadingScreen } from './components/LoadingScreen';
-import { TutorialOverlay } from './components/TutorialOverlay';
-import { NewsMorePage } from './components/NewsMorePage';
 
 // Surfaces a typical authed home view doesn't need at first paint
 // are split into async chunks so the home cold-start ships ~200-300 KB
@@ -25,6 +19,24 @@ const TeamConsoleWorkspace = lazy(() =>
 );
 const VideoExportWizard = lazy(() =>
   import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
+);
+const OnboardingWizard = lazy(() =>
+  import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
+);
+const AccessPortal = lazy(() =>
+  import('./components/AccessPortal').then((m) => ({ default: m.AccessPortal })),
+);
+const AuthActionPage = lazy(() =>
+  import('./components/AuthActionPage').then((m) => ({ default: m.AuthActionPage })),
+);
+const InvitationPage = lazy(() =>
+  import('./components/InvitationPage').then((m) => ({ default: m.InvitationPage })),
+);
+const TutorialOverlay = lazy(() =>
+  import('./components/TutorialOverlay').then((m) => ({ default: m.TutorialOverlay })),
+);
+const NewsMorePage = lazy(() =>
+  import('./components/NewsMorePage').then((m) => ({ default: m.NewsMorePage })),
 );
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
@@ -404,15 +416,21 @@ function StudioRuntime({
           onSignOut={onSignOut}
         />
       ) : null}
-      <TutorialOverlay
-        surface={currentView === 'project' ? 'project' : 'home'}
-        run={tourRunning}
-        onFinish={handleTourFinish}
-      />
+      <Suspense fallback={null}>
+        <TutorialOverlay
+          surface={currentView === 'project' ? 'project' : 'home'}
+          run={tourRunning}
+          onFinish={handleTourFinish}
+        />
+      </Suspense>
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen onOpenNewsMore={onOpenNewsMore} />}
-        {currentView === 'onboarding' && <OnboardingWizard />}
+        {currentView === 'onboarding' && (
+          <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
+            <OnboardingWizard />
+          </Suspense>
+        )}
         {currentView === 'project' && (
           <Suspense fallback={<LoadingScreen message="Loading workspace…" />}>
             <ProjectWorkspace />
@@ -1117,59 +1135,65 @@ function App() {
 
   if (authLocation.isActionPath) {
     return (
-      <AuthActionPage
-        action={mapEmailActionType(authLocation.type)}
-        continueUrl={authActionContinueUrl}
-        supportEmail={supportEmail}
-      />
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <AuthActionPage
+          action={mapEmailActionType(authLocation.type)}
+          continueUrl={authActionContinueUrl}
+          supportEmail={supportEmail}
+        />
+      </Suspense>
     );
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
     if (surface === 'landing') {
       return (
-        <AccessPortal
-          mode="lookup"
-          email={email}
-          busy={false}
-          authEnabled={Boolean(authConfig?.authEnabled)}
-          supportEmail={supportEmail}
-          statusMessage={null}
-          protectionMessage={null}
-          authenticatedEmail={bootstrap.viewer.email || session.user.email || email}
-          onEnterStudio={() => moveToSurface('studio')}
-          onEmailChange={setEmail}
-          onLookupSubmit={handleLookupSubmit}
-          onCredentialModeChange={(mode) => setAccessMode(mode)}
-          onReset={() => {
-            setLookup(null);
-            setStatusMessage(null);
-            setAccessMode('lookup');
-          }}
-          onSignIn={(password) => {
-            void handleSignIn(password);
-          }}
-          onSignUp={(password, confirmPassword) => {
-            void handleSignUp(password, confirmPassword);
-          }}
-          onForgotPassword={() => {
-            void handleForgotPassword();
-          }}
-          onResetPassword={(password, confirmPassword) => {
-            void handleResetPassword(password, confirmPassword);
-          }}
-        />
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <AccessPortal
+            mode="lookup"
+            email={email}
+            busy={false}
+            authEnabled={Boolean(authConfig?.authEnabled)}
+            supportEmail={supportEmail}
+            statusMessage={null}
+            protectionMessage={null}
+            authenticatedEmail={bootstrap.viewer.email || session.user.email || email}
+            onEnterStudio={() => moveToSurface('studio')}
+            onEmailChange={setEmail}
+            onLookupSubmit={handleLookupSubmit}
+            onCredentialModeChange={(mode) => setAccessMode(mode)}
+            onReset={() => {
+              setLookup(null);
+              setStatusMessage(null);
+              setAccessMode('lookup');
+            }}
+            onSignIn={(password) => {
+              void handleSignIn(password);
+            }}
+            onSignUp={(password, confirmPassword) => {
+              void handleSignUp(password, confirmPassword);
+            }}
+            onForgotPassword={() => {
+              void handleForgotPassword();
+            }}
+            onResetPassword={(password, confirmPassword) => {
+              void handleResetPassword(password, confirmPassword);
+            }}
+          />
+        </Suspense>
       );
     }
 
     if (surface === 'news_more') {
       return (
-        <NewsMorePage
-          viewer={bootstrap.viewer}
-          supportEmail={supportEmail}
-          onBack={() => moveToSurface('studio')}
-          onOpenLanding={() => moveToSurface('landing')}
-        />
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <NewsMorePage
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            onBack={() => moveToSurface('studio')}
+            onOpenLanding={() => moveToSurface('landing')}
+          />
+        </Suspense>
       );
     }
 
@@ -1205,49 +1229,53 @@ function App() {
 
   if (accessMode === 'invite' || (session?.access_token && bootstrap && !bootstrap.viewer.allowed)) {
     return (
-      <InvitationPage
-        email={email || bootstrap?.viewer.email || lookup?.email || ''}
-        supportEmail={supportEmail}
-        onBack={() => {
-          void resetAccessFlow();
-        }}
-      />
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <InvitationPage
+          email={email || bootstrap?.viewer.email || lookup?.email || ''}
+          supportEmail={supportEmail}
+          onBack={() => {
+            void resetAccessFlow();
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <AccessPortal
-      mode={accessMode}
-      email={email}
-      busy={busy}
-      authEnabled={Boolean(authConfig?.authEnabled)}
-      supportEmail={supportEmail}
-      statusMessage={statusMessage}
-      protectionMessage={protectionMessage}
-      recommendedCredentialTab={
-        lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
-      }
-      onEmailChange={setEmail}
-      onLookupSubmit={handleLookupSubmit}
-      onCredentialModeChange={(mode) => setAccessMode(mode)}
-      onReset={() => {
-        setLookup(null);
-        setStatusMessage(null);
-        setAccessMode('lookup');
-      }}
-      onSignIn={(password) => {
-        void handleSignIn(password);
-      }}
-      onSignUp={(password, confirmPassword) => {
-        void handleSignUp(password, confirmPassword);
-      }}
-      onForgotPassword={() => {
-        void handleForgotPassword();
-      }}
-      onResetPassword={(password, confirmPassword) => {
-        void handleResetPassword(password, confirmPassword);
-      }}
-    />
+    <Suspense fallback={<LoadingScreen message="Loading…" />}>
+      <AccessPortal
+        mode={accessMode}
+        email={email}
+        busy={busy}
+        authEnabled={Boolean(authConfig?.authEnabled)}
+        supportEmail={supportEmail}
+        statusMessage={statusMessage}
+        protectionMessage={protectionMessage}
+        recommendedCredentialTab={
+          lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
+        }
+        onEmailChange={setEmail}
+        onLookupSubmit={handleLookupSubmit}
+        onCredentialModeChange={(mode) => setAccessMode(mode)}
+        onReset={() => {
+          setLookup(null);
+          setStatusMessage(null);
+          setAccessMode('lookup');
+        }}
+        onSignIn={(password) => {
+          void handleSignIn(password);
+        }}
+        onSignUp={(password, confirmPassword) => {
+          void handleSignUp(password, confirmPassword);
+        }}
+        onForgotPassword={() => {
+          void handleForgotPassword();
+        }}
+        onResetPassword={(password, confirmPassword) => {
+          void handleResetPassword(password, confirmPassword);
+        }}
+      />
+    </Suspense>
   );
 }
 
