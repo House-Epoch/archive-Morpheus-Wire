@@ -60,6 +60,32 @@ def _categorise_route(path: str) -> str:
 # ---------------------------------------------------------------------------
 
 _LATENCY_RESERVOIR_SIZE = 200
+_CATEGORY_RESERVOIR_SIZE = 50
+
+
+@dataclass
+class _CategoryBucket:
+    """Per-category stats within a single minute bucket."""
+
+    request_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    latency_reservoir: list[float] = field(default_factory=list)
+    _reservoir_count: int = 0
+
+    def record(self, status_code: int, latency_ms: float) -> None:
+        self.request_count += 1
+        if 400 <= status_code < 500:
+            self.error_4xx += 1
+        elif status_code >= 500:
+            self.error_5xx += 1
+        self._reservoir_count += 1
+        if len(self.latency_reservoir) < _CATEGORY_RESERVOIR_SIZE:
+            self.latency_reservoir.append(latency_ms)
+        else:
+            j = random.randint(0, self._reservoir_count - 1)
+            if j < _CATEGORY_RESERVOIR_SIZE:
+                self.latency_reservoir[j] = latency_ms
 
 
 @dataclass
@@ -73,7 +99,7 @@ class _MinuteBucket:
     latency_sum: float = 0.0
     latency_reservoir: list[float] = field(default_factory=list)
     _reservoir_count: int = 0
-    by_category: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    by_category: dict[str, _CategoryBucket] = field(default_factory=dict)
     by_method: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     by_status: dict[str, int] = field(default_factory=lambda: defaultdict(int))
 
@@ -90,7 +116,11 @@ class _MinuteBucket:
         elif status_code >= 500:
             self.error_5xx += 1
         self.latency_sum += latency_ms
-        self.by_category[category] += 1
+        cat_bucket = self.by_category.get(category)
+        if cat_bucket is None:
+            cat_bucket = _CategoryBucket()
+            self.by_category[category] = cat_bucket
+        cat_bucket.record(status_code, latency_ms)
         self.by_method[method] += 1
         self.by_status[f"{status_code // 100}xx"] += 1
         # Reservoir sampling for latency percentiles: keep up to
@@ -216,10 +246,14 @@ class MetricsCollector:
     def _category_breakdown(self, seconds: int) -> dict[str, dict[str, Any]]:
         merged: dict[str, _WindowStats] = {}
         for b in self._buckets_in_window(seconds):
-            for cat, count in b.by_category.items():
+            for cat, cb in b.by_category.items():
                 if cat not in merged:
                     merged[cat] = _WindowStats(window_seconds=seconds)
-                merged[cat].request_count += count
+                m = merged[cat]
+                m.request_count += cb.request_count
+                m.error_4xx += cb.error_4xx
+                m.error_5xx += cb.error_5xx
+                m.latencies.extend(cb.latency_reservoir)
         return {cat: stats.to_dict() for cat, stats in sorted(merged.items())}
 
     def _method_breakdown(self, seconds: int) -> dict[str, int]:
