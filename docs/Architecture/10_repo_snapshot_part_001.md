@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T06:00:19.656200+00:00`
+- Generated at: `2026-05-08T06:16:14.072016+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `529`
 - Text files embedded: `495`
 - Binary files summarized: `34`
-- Total bytes scanned: `11416108`
+- Total bytes scanned: `11433445`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -81967,14 +81967,9 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
                 performance_direction=str(getattr(turn, "tone_delivery", "") or "").strip(),
             )
         )
-    ambient_layers = _dedupe_preserve_order([
-        str(getattr(frame, "sfx_description", "") or "").strip(),
-        str(getattr(frame, "atmospheric_sound_description", "") or "").strip(),
-    ])
     return ShotAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
-        ambient_layers=ambient_layers,
     )
 
 
@@ -82747,9 +82742,6 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
 def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
     dialogue_nodes = ctx.get("dialogue", [])
     turns: list[ShotAudioTurn] = []
-    ambient_layers: list[str] = []
-    background = ctx.get("frame", {}).get("background", {}) or {}
-    atmosphere = (ctx.get("frame", {}).get("environment", {}) or {}).get("atmosphere", {}) or {}
 
     for dnode in dialogue_nodes:
         turns.append(ShotAudioTurn(
@@ -82763,25 +82755,10 @@ def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
             env_medium=dnode.get("env_medium"),
             env_atmosphere=dnode.get("env_atmosphere", []) or [],
         ))
-        for tag in dnode.get("env_atmosphere", []) or []:
-            if tag not in ambient_layers:
-                ambient_layers.append(tag)
-
-    for value in (
-        ctx.get("frame", {}).get("sfx_description"),
-        ctx.get("frame", {}).get("atmospheric_sound_description"),
-        atmosphere.get("weather"),
-        atmosphere.get("ambient_motion"),
-        background.get("background_sound"),
-    ):
-        if value and value not in ambient_layers:
-            ambient_layers.append(value)
 
     return ShotAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
-        ambient_layers=ambient_layers,
-        background_music=background.get("background_music"),
     )
 
 
@@ -103491,6 +103468,7 @@ from .schema import (
     LocationNode, SceneNode, DialogueNode, PropFrameState,
     LocationFrameState, LightingDirection, LightingQuality,
     Posture, EmotionalArc, FrameComposition, FrameEnvironment,
+    FramePromptNode,
 )
 from .reference_collector import (
     ReferenceImageCollector,
@@ -103502,6 +103480,7 @@ from .api import (
     get_frame_context,
     get_frame_cast_state_models,
     get_frame_prop_state_models,
+    get_frame_cell_image,
     build_shot_packet,
 )
 from telemetry import current_run_id
@@ -105566,6 +105545,347 @@ def _resolve_video_duration(
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _direct_prompt_rel(project_dir: str | Path | None, value: str | Path | None) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    path = Path(raw)
+    if project_dir and path.is_absolute():
+        try:
+            return path.relative_to(Path(project_dir)).as_posix()
+        except ValueError:
+            return path.as_posix()
+    return path.as_posix()
+
+
+def _direct_prompt_path_exists(project_dir: str | Path | None, rel: str) -> bool:
+    if not rel:
+        return False
+    if not project_dir:
+        return True
+    path = Path(rel)
+    if not path.is_absolute():
+        path = Path(project_dir) / path
+    return path.exists()
+
+
+def _direct_prompt_join(*parts: object) -> str:
+    return " ".join(_compact_text(str(part)) for part in parts if _compact_text(str(part)))
+
+
+def _direct_prompt_add_ref(
+    refs: list[str],
+    seen: set[str],
+    project_dir: str | Path | None,
+    value: str | Path | None,
+) -> None:
+    rel = _direct_prompt_rel(project_dir, value)
+    if not rel or rel in seen:
+        return
+    if _direct_prompt_path_exists(project_dir, rel):
+        refs.append(rel)
+        seen.add(rel)
+
+
+def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) -> dict:
+    rel_path = _direct_prompt_rel(project_dir, rel)
+    if not rel_path:
+        return {"path": None, "sha256": None}
+    if not project_dir:
+        return {"path": rel_path, "sha256": None}
+    path = Path(rel_path)
+    if not path.is_absolute():
+        path = Path(project_dir) / path
+    if not path.exists():
+        return {"path": rel_path, "sha256": None}
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"path": rel_path, "sha256": digest.hexdigest()}
+
+
+def _direct_prompt_storyboard_cell(
+    graph: NarrativeGraph,
+    frame_id: str,
+    project_dir: str | Path | None,
+) -> str | None:
+    if not project_dir or not ENABLE_STORYBOARD_GUIDANCE:
+        return None
+    project_path = Path(project_dir)
+    cell_rel = get_frame_cell_image(graph, frame_id)
+    if cell_rel:
+        path = Path(cell_rel)
+        if not path.is_absolute():
+            path = project_path / path
+        if path.exists():
+            return path.relative_to(project_path).as_posix()
+        legacy_name = path.with_name(f"{frame_id}_cell.png")
+        if legacy_name.exists():
+            return legacy_name.relative_to(project_path).as_posix()
+
+    for grid in getattr(graph, "storyboard_grids", {}).values():
+        if frame_id not in getattr(grid, "frame_ids", []):
+            continue
+        candidates = [
+            project_path / "frames" / "storyboards" / grid.grid_id / "frames" / f"{frame_id}.png",
+            project_path / "frames" / "storyboards" / "cells" / grid.grid_id / f"{frame_id}_cell.png",
+        ]
+        for path in candidates:
+            if path.exists():
+                return path.relative_to(project_path).as_posix()
+        return None
+    return None
+
+
+def _direct_prompt_reference_manifest(
+    project_dir: str | Path | None,
+    frame_id: str,
+    storyboard_image: str | None,
+    cast_refs: list[str],
+    location_refs: list[str],
+    prop_refs: list[str],
+) -> dict:
+    return {
+        "frame_id": frame_id,
+        "storyboard_cell": _direct_prompt_ref_entry(project_dir, storyboard_image),
+        "previous_frame": {"path": None, "sha256": None},
+        "cast_composites": [_direct_prompt_ref_entry(project_dir, path) for path in cast_refs],
+        "location_primary": (
+            _direct_prompt_ref_entry(project_dir, location_refs[0])
+            if location_refs else {"path": None, "sha256": None}
+        ),
+        "props": [_direct_prompt_ref_entry(project_dir, path) for path in prop_refs],
+    }
+
+
+def _frame_node_dialogue_hint(frame: FrameNode) -> list[str]:
+    turns = list(getattr(frame, "dialogue", []) or [])
+    if not turns:
+        return []
+    lines = [
+        "Dialogue is present; use it only for expression, mouth shape, and performance energy.",
+        "Do not render subtitles, captions, speech bubbles, or visible dialogue words.",
+    ]
+    for turn in turns:
+        cast_id = _compact_text(str(getattr(turn, "cast_id", "") or ""))
+        speaker = _compact_text(str(getattr(turn, "speaker_tag", "") or cast_id))
+        tone = _compact_text(str(getattr(turn, "tone_delivery", "") or ""))
+        coord = _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
+        parts = [part for part in [cast_id, speaker, tone, coord] if part]
+        if parts:
+            lines.append("Dialogue performance: " + " | ".join(parts))
+    return lines
+
+
+def _frame_prompt_node_sheet_text(
+    graph: NarrativeGraph,
+    prompt_node: FramePromptNode,
+    frame: FrameNode,
+) -> str:
+    sections: list[str] = []
+    cast_lines: list[str] = []
+    for item in getattr(frame, "cast_visible", []) or []:
+        cast_id = _compact_text(str(getattr(item, "cast_id", "") or ""))
+        if not cast_id:
+            continue
+        cast_node = graph.cast.get(cast_id)
+        name = _compact_text(str(getattr(cast_node, "name", "") or cast_id))
+        cast_lines.append(f"{name}:")
+        cast_lines.append(f"  cast_id: {cast_id}")
+        for label, value in (
+            ("position", getattr(item, "position", "")),
+            ("depth", getattr(item, "depth", "")),
+            ("head_facing", getattr(item, "head_facing", "")),
+            ("body_facing", getattr(item, "body_facing", "")),
+            ("state", getattr(item, "state", "")),
+            ("interaction_document", getattr(item, "interaction_document", "")),
+        ):
+            text = _compact_text(str(value or ""))
+            if text:
+                cast_lines.append(f"  {label}: {text}")
+        media_path = _compact_text(str((prompt_node.cast_media_paths or {}).get(cast_id) or getattr(item, "media_path", "") or ""))
+        if media_path:
+            cast_lines.append(f"  reference_image: {media_path}")
+    if cast_lines:
+        sections.append("cast:\n" + "\n".join(cast_lines))
+
+    prop_lines: list[str] = []
+    for item in getattr(frame, "prop_visible", []) or []:
+        prop_id = _compact_text(str(getattr(item, "prop_id", "") or ""))
+        if not prop_id:
+            continue
+        prop_node = graph.props.get(prop_id)
+        name = _compact_text(str(getattr(prop_node, "name", "") or prop_id))
+        prop_lines.append(f"{name}:")
+        prop_lines.append(f"  prop_id: {prop_id}")
+        for label, value in (
+            ("holder_cast_id", getattr(item, "holder_cast_id", "")),
+            ("condition_or_action", getattr(item, "condition_or_action", "")),
+        ):
+            text = _compact_text(str(value or ""))
+            if text:
+                prop_lines.append(f"  {label}: {text}")
+        media_path = _compact_text(str((prompt_node.prop_media_paths or {}).get(prop_id) or getattr(item, "media_path", "") or ""))
+        if media_path:
+            prop_lines.append(f"  reference_image: {media_path}")
+    if prop_lines:
+        sections.append("props:\n" + "\n".join(prop_lines))
+
+    location_lines: list[str] = []
+    location_id = _compact_text(str(getattr(frame, "location_id", "") or prompt_node.location_id or ""))
+    if location_id:
+        location_lines.append(f"location_id: {location_id}")
+    location_prompt = _compact_text(prompt_node.location_prompt_text)
+    if location_prompt:
+        location_lines.append(f"context: {location_prompt}")
+    if location_lines:
+        sections.append("location_background:\n" + "\n".join(f"  {line}" for line in location_lines))
+    return "\n\n".join(sections).strip()
+
+
+def _assemble_image_prompt_from_frame_prompt_node(
+    graph: NarrativeGraph,
+    frame_id: str,
+    project_dir: str | Path | None,
+) -> dict | None:
+    prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
+    frame = getattr(prompt_node, "frame", None) if prompt_node is not None else None
+    frame = frame or graph.frames.get(frame_id)
+    if prompt_node is None or frame is None:
+        return None
+
+    storyboard_image = _direct_prompt_storyboard_cell(graph, frame_id, project_dir)
+
+    reference_images: list[str] = []
+    cast_refs: list[str] = []
+    location_refs: list[str] = []
+    prop_refs: list[str] = []
+    seen: set[str] = set()
+    for item in getattr(frame, "cast_visible", []) or []:
+        cast_id = str(getattr(item, "cast_id", "") or "").strip()
+        cast_node = graph.cast.get(cast_id)
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            (prompt_node.cast_media_paths or {}).get(cast_id)
+            or getattr(item, "media_path", "")
+            or getattr(cast_node, "composite_path", "")
+            or cast_composite_path(cast_id),
+        )
+        if len(reference_images) > before:
+            cast_refs.append(reference_images[-1])
+    for item in getattr(frame, "prop_visible", []) or []:
+        prop_id = str(getattr(item, "prop_id", "") or "").strip()
+        prop_node = graph.props.get(prop_id)
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            (prompt_node.prop_media_paths or {}).get(prop_id)
+            or getattr(item, "media_path", "")
+            or getattr(prop_node, "image_path", "")
+            or prop_image_path(prop_id),
+        )
+        if len(reference_images) > before:
+            prop_refs.append(reference_images[-1])
+    for value in (prompt_node.location_media_paths or {}).values():
+        before = len(reference_images)
+        _direct_prompt_add_ref(reference_images, seen, project_dir, value)
+        if len(reference_images) > before:
+            location_refs.append(reference_images[-1])
+    if getattr(frame, "location_id", None):
+        location = graph.locations.get(str(frame.location_id))
+        before = len(reference_images)
+        _direct_prompt_add_ref(
+            reference_images,
+            seen,
+            project_dir,
+            getattr(location, "primary_image_path", "") or location_primary_path(str(frame.location_id)),
+        )
+        if len(reference_images) > before:
+            location_refs.append(reference_images[-1])
+    reference_manifest = _direct_prompt_reference_manifest(
+        project_dir,
+        frame_id,
+        storyboard_image,
+        cast_refs,
+        location_refs,
+        prop_refs,
+    )
+
+    style_prefix = _resolve_style_prefix(graph)
+    direct_frame_text = _direct_prompt_join(
+        getattr(frame, "shot_description", ""),
+        getattr(frame, "background_visual_description", ""),
+        getattr(frame, "sfx_description", ""),
+        getattr(frame, "atmospheric_sound_description", ""),
+        getattr(frame, "lighting", ""),
+        getattr(frame, "emotion", ""),
+    )
+    lead = [
+        f"{style_prefix}Generate one final cinematic frame.",
+        "This is a single finished image, not a storyboard grid or contact sheet.",
+        _compact_text(direct_frame_text),
+    ]
+    frame_fields = [
+        _format_section("SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
+        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
+        _format_section("LIGHTING", [getattr(frame, "lighting", "")]),
+        _format_section("EMOTION", [getattr(frame, "emotion", "")]),
+        _format_section("DIALOGUE PERFORMANCE", _frame_node_dialogue_hint(frame)),
+        _format_section(
+            "NEGATIVE CONSTRAINTS",
+            [
+                "Use cast, prop, and location reference images as visual truth.",
+                "Do not invent cast appearance details beyond the reference images.",
+                "No subtitles, captions, speech bubbles, readable dialogue words, labels, watermarks, or UI overlays.",
+            ],
+        ),
+    ]
+    prompt = "\n\n".join(
+        section
+        for section in [
+            "\n".join(_compact_text(line) for line in lead if _compact_text(line)),
+            *frame_fields,
+        ]
+        if section
+    ).strip()
+    prompt_sheet_nodes_text = _frame_prompt_node_sheet_text(graph, prompt_node, frame)
+    ref_images = ([storyboard_image] if storyboard_image else []) + reference_images
+    return {
+        "frame_id": frame_id,
+        "scene_id": getattr(frame, "scene_id", ""),
+        "sequence_index": getattr(frame, "sequence_index", 0),
+        "prompt": prompt,
+        "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
+        "ref_images": ref_images,
+        "storyboard_image": storyboard_image,
+        "reference_images": reference_images,
+        "reference_manifest": reference_manifest,
+        "cast_bible_snapshot": None,
+        "position_block_tokens": [],
+        "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
+        "out_path": frame_image_path(frame_id),
+        "cinematic_tag": _ct_field(getattr(frame, "cinematic_tag", None), "tag"),
+        "style_prefix_used": style_prefix,
+        "shot_packet_path": "",
+        "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
+        "dialogue_coverage_roles": [
+            _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
+            for turn in getattr(frame, "dialogue", []) or []
+            if _compact_text(str(getattr(turn, "text_coordinate", "") or ""))
+        ],
+        "directing": getattr(frame, "directing", {}),
+        "assembled_from": "frame_prompt_node",
+    }
+
+
 def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
                           project_dir: str | Path | None = None,
                           refs: dict | None = None) -> dict:
@@ -105579,6 +105899,10 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
               mapping role label strings to image paths. When provided, a VISUAL
               ANCHORS section is injected so the generator knows each ref's purpose.
     """
+    direct_prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
+    if direct_prompt is not None:
+        return direct_prompt
+
     ctx = get_frame_context(graph, frame_id)
     frame = ctx["frame"]
     scene = ctx["scene"] or {}
@@ -114140,17 +114464,18 @@ class CastNode(BaseModel):
     # Narrative
     personality: str = ""
     role: str = "supporting"
-    arc_summary: str = ""
+    arc_summary: str = Field(default="", exclude=True)
     story_summary: str = ""
-    voice_notes: str = ""                   # From creative output — prose description of voice
-    relationships: list[dict] = Field(default_factory=list)
+    voice_notes: str = Field(default="", exclude=True)
+    relationships: list[dict] = Field(default_factory=list, exclude=True)
 
-    # Graph metrics (accumulated as graph builds)
-    importance_score: float = 0.0
-    dialogue_line_count: int = 0
-    scene_count: int = 0
-    first_appearance: Optional[str] = None  # scene_id
-    scenes_present: list[str] = Field(default_factory=list)
+    # Legacy/derived graph metrics. Kept readable on old graph instances but
+    # excluded from the forward operational schema.
+    importance_score: float = Field(default=0.0, exclude=True)
+    dialogue_line_count: int = Field(default=0, exclude=True)
+    scene_count: int = Field(default=0, exclude=True)
+    first_appearance: Optional[str] = Field(default=None, exclude=True)
+    scenes_present: list[str] = Field(default_factory=list, exclude=True)
 
     # Generation tracking
     composite_path: Optional[str] = None
@@ -114774,6 +115099,7 @@ class FrameNode(BaseModel):
     scene_id: str
     sequence_index: int                     # Global ordering across all scenes
     parent_beat_id: str = ""
+    remake: bool = False
     cinematic_tag: CinematicTag = Field(default_factory=CinematicTag)
 
     # Simplified Manifest Agent graph fields. These are the direct parse
@@ -183028,7 +183354,7 @@ from PIL import Image
 
 from graph.api import build_shot_packet
 from graph.prompt_assembler import assemble_image_prompt
-from graph.schema import FrameCastVisible
+from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -183087,6 +183413,120 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     ]
     for forbidden in forbidden_cast_detail:
         assert forbidden not in generation_text
+
+
+def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            head_facing="head_facing_forward",
+            body_facing="body_facing_toward_camera",
+            state="base",
+            interaction_document="listening before answering",
+            media_path="cast/composites/cast_nova_ref.png",
+        )
+    ]
+    frame.dialogue = [
+        FrameDialogueTurn(
+            cast_id="cast_nova",
+            speaker_tag="Nova",
+            tone_delivery="low and controlled",
+            text="This exact spoken line must not enter the image prompt.",
+            text_coordinate="dlg_direct_001",
+        )
+    ]
+    frame.shot_description = "medium close frame centered on the listening operator"
+    frame.background_visual_description = "relay lights pulse across the wall"
+    frame.sfx_description = "soft relay hum"
+    frame.atmospheric_sound_description = "quiet room tone"
+    frame.lighting = "cool screen spill"
+    frame.emotion = "focused restraint"
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        prompt_text=(
+            "medium close frame centered on the listening operator "
+            "This exact spoken line must not enter the image prompt."
+        ),
+        visible_cast_ids=["cast_nova"],
+        location_id="loc_rooftop",
+        cast_media_paths={"cast_nova": "cast/composites/cast_nova_ref.png"},
+        location_media_paths={"loc_rooftop": "locations/primary/loc_rooftop.png"},
+        cast_state_prompts={
+            "cast_nova": "frame_center foreground head_facing_forward body_facing_toward_camera base listening"
+        },
+        frame=frame,
+    )
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert prompt_data["assembled_from"] == "frame_prompt_node"
+    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop.png" in prompt_data["reference_images"]
+    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
+    assert "This exact spoken line" not in prompt_data["prompt"]
+    assert "dlg_direct_001" in prompt_data["prompt"]
+
+
+def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.arc_summary = "legacy arc"
+    cast.voice_notes = "legacy voice notes"
+    cast.relationships = [{"id": "legacy"}]
+    cast.importance_score = 0.99
+    cast.dialogue_line_count = 3
+    cast.scene_count = 2
+    cast.first_appearance = "scene_01"
+    cast.scenes_present = ["scene_01"]
+
+    dumped = cast.model_dump()
+
+    for key in (
+        "arc_summary",
+        "voice_notes",
+        "relationships",
+        "importance_score",
+        "dialogue_line_count",
+        "scene_count",
+        "first_appearance",
+        "scenes_present",
+    ):
+        assert key not in dumped
+
+
+def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_001"]
+    frame.sfx_description = "relay hum"
+    frame.atmospheric_sound_description = "wind in the antenna mast"
+    frame.dialogue = [
+        FrameDialogueTurn(
+            cast_id="cast_nova",
+            speaker_tag="Nova",
+            tone_delivery="hushed",
+            text="They're early.",
+            text_coordinate="dlg_audio_001",
+        )
+    ]
+    frame.dialogue_ids = []
+    graph.dialogue = {}
+    graph.dialogue_order = []
+
+    packet = build_shot_packet(graph, "f_001")
+
+    assert packet.audio.dialogue_present is True
+    assert packet.audio.turns[0].line == "They're early."
+    assert packet.audio.ambient_layers == []
+    assert packet.audio.background_music is None
 ```
 
 ## `tests/test_graph_validate_video_direction.py`

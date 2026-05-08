@@ -995,14 +995,9 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
                 performance_direction=str(getattr(turn, "tone_delivery", "") or "").strip(),
             )
         )
-    ambient_layers = _dedupe_preserve_order([
-        str(getattr(frame, "sfx_description", "") or "").strip(),
-        str(getattr(frame, "atmospheric_sound_description", "") or "").strip(),
-    ])
     return ShotAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
-        ambient_layers=ambient_layers,
     )
 
 
@@ -1775,9 +1770,6 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
 def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
     dialogue_nodes = ctx.get("dialogue", [])
     turns: list[ShotAudioTurn] = []
-    ambient_layers: list[str] = []
-    background = ctx.get("frame", {}).get("background", {}) or {}
-    atmosphere = (ctx.get("frame", {}).get("environment", {}) or {}).get("atmosphere", {}) or {}
 
     for dnode in dialogue_nodes:
         turns.append(ShotAudioTurn(
@@ -1791,25 +1783,10 @@ def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
             env_medium=dnode.get("env_medium"),
             env_atmosphere=dnode.get("env_atmosphere", []) or [],
         ))
-        for tag in dnode.get("env_atmosphere", []) or []:
-            if tag not in ambient_layers:
-                ambient_layers.append(tag)
-
-    for value in (
-        ctx.get("frame", {}).get("sfx_description"),
-        ctx.get("frame", {}).get("atmospheric_sound_description"),
-        atmosphere.get("weather"),
-        atmosphere.get("ambient_motion"),
-        background.get("background_sound"),
-    ):
-        if value and value not in ambient_layers:
-            ambient_layers.append(value)
 
     return ShotAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
-        ambient_layers=ambient_layers,
-        background_music=background.get("background_music"),
     )
 
 

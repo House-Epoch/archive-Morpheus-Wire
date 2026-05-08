@@ -6,7 +6,7 @@ from PIL import Image
 
 from graph.api import build_shot_packet
 from graph.prompt_assembler import assemble_image_prompt
-from graph.schema import FrameCastVisible
+from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -65,3 +65,117 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     ]
     for forbidden in forbidden_cast_detail:
         assert forbidden not in generation_text
+
+
+def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/composites/cast_nova_ref.png")
+    _write_image(tmp_path / "locations/primary/loc_rooftop.png")
+
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            head_facing="head_facing_forward",
+            body_facing="body_facing_toward_camera",
+            state="base",
+            interaction_document="listening before answering",
+            media_path="cast/composites/cast_nova_ref.png",
+        )
+    ]
+    frame.dialogue = [
+        FrameDialogueTurn(
+            cast_id="cast_nova",
+            speaker_tag="Nova",
+            tone_delivery="low and controlled",
+            text="This exact spoken line must not enter the image prompt.",
+            text_coordinate="dlg_direct_001",
+        )
+    ]
+    frame.shot_description = "medium close frame centered on the listening operator"
+    frame.background_visual_description = "relay lights pulse across the wall"
+    frame.sfx_description = "soft relay hum"
+    frame.atmospheric_sound_description = "quiet room tone"
+    frame.lighting = "cool screen spill"
+    frame.emotion = "focused restraint"
+    graph.frame_prompt_nodes["f_001"] = FramePromptNode(
+        frame_id="f_001",
+        parent_beat_id=frame.parent_beat_id,
+        prompt_text=(
+            "medium close frame centered on the listening operator "
+            "This exact spoken line must not enter the image prompt."
+        ),
+        visible_cast_ids=["cast_nova"],
+        location_id="loc_rooftop",
+        cast_media_paths={"cast_nova": "cast/composites/cast_nova_ref.png"},
+        location_media_paths={"loc_rooftop": "locations/primary/loc_rooftop.png"},
+        cast_state_prompts={
+            "cast_nova": "frame_center foreground head_facing_forward body_facing_toward_camera base listening"
+        },
+        frame=frame,
+    )
+
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert prompt_data["assembled_from"] == "frame_prompt_node"
+    assert "cast/composites/cast_nova_ref.png" in prompt_data["reference_images"]
+    assert "locations/primary/loc_rooftop.png" in prompt_data["reference_images"]
+    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
+    assert "This exact spoken line" not in prompt_data["prompt"]
+    assert "dlg_direct_001" in prompt_data["prompt"]
+
+
+def test_forward_cast_schema_excludes_legacy_derived_metrics(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.arc_summary = "legacy arc"
+    cast.voice_notes = "legacy voice notes"
+    cast.relationships = [{"id": "legacy"}]
+    cast.importance_score = 0.99
+    cast.dialogue_line_count = 3
+    cast.scene_count = 2
+    cast.first_appearance = "scene_01"
+    cast.scenes_present = ["scene_01"]
+
+    dumped = cast.model_dump()
+
+    for key in (
+        "arc_summary",
+        "voice_notes",
+        "relationships",
+        "importance_score",
+        "dialogue_line_count",
+        "scene_count",
+        "first_appearance",
+        "scenes_present",
+    ):
+        assert key not in dumped
+
+
+def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_001"]
+    frame.sfx_description = "relay hum"
+    frame.atmospheric_sound_description = "wind in the antenna mast"
+    frame.dialogue = [
+        FrameDialogueTurn(
+            cast_id="cast_nova",
+            speaker_tag="Nova",
+            tone_delivery="hushed",
+            text="They're early.",
+            text_coordinate="dlg_audio_001",
+        )
+    ]
+    frame.dialogue_ids = []
+    graph.dialogue = {}
+    graph.dialogue_order = []
+
+    packet = build_shot_packet(graph, "f_001")
+
+    assert packet.audio.dialogue_present is True
+    assert packet.audio.turns[0].line == "They're early."
+    assert packet.audio.ambient_layers == []
+    assert packet.audio.background_music is None

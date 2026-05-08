@@ -614,17 +614,18 @@ class CastNode(BaseModel):
     # Narrative
     personality: str = ""
     role: str = "supporting"
-    arc_summary: str = ""
+    arc_summary: str = Field(default="", exclude=True)
     story_summary: str = ""
-    voice_notes: str = ""                   # From creative output — prose description of voice
-    relationships: list[dict] = Field(default_factory=list)
+    voice_notes: str = Field(default="", exclude=True)
+    relationships: list[dict] = Field(default_factory=list, exclude=True)
 
-    # Graph metrics (accumulated as graph builds)
-    importance_score: float = 0.0
-    dialogue_line_count: int = 0
-    scene_count: int = 0
-    first_appearance: Optional[str] = None  # scene_id
-    scenes_present: list[str] = Field(default_factory=list)
+    # Legacy/derived graph metrics. Kept readable on old graph instances but
+    # excluded from the forward operational schema.
+    importance_score: float = Field(default=0.0, exclude=True)
+    dialogue_line_count: int = Field(default=0, exclude=True)
+    scene_count: int = Field(default=0, exclude=True)
+    first_appearance: Optional[str] = Field(default=None, exclude=True)
+    scenes_present: list[str] = Field(default_factory=list, exclude=True)
 
     # Generation tracking
     composite_path: Optional[str] = None
@@ -1248,6 +1249,7 @@ class FrameNode(BaseModel):
     scene_id: str
     sequence_index: int                     # Global ordering across all scenes
     parent_beat_id: str = ""
+    remake: bool = False
     cinematic_tag: CinematicTag = Field(default_factory=CinematicTag)
 
     # Simplified Manifest Agent graph fields. These are the direct parse
