@@ -71,6 +71,7 @@ from workspace_api import (
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
 # unset; dispatch_alert() no-ops silently in that case.
 from alerts import (
+    close_alert_client,
     dispatch_alert,
     register_circuit_breaker_alerts,
     stalled_sweep_interval_seconds,
@@ -224,6 +225,8 @@ HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections
 # proxy bounded but high enough for active production projects.
 RUNTIME_WS_MAX_SIZE_BYTES = int(os.getenv("RUNTIME_WS_MAX_SIZE_BYTES", str(16 * 1024 * 1024)))
 http_client: httpx.AsyncClient | None = None
+_inflight_requests: int = 0
+_shutdown_event: asyncio.Event | None = None
 _SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
 _WRITE_LEASE_TTL_SECONDS = max(
     15.0,
@@ -2467,6 +2470,17 @@ async def correlation_middleware(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def inflight_tracking_middleware(request: Request, call_next):
+    """Track in-flight requests for graceful shutdown draining."""
+    global _inflight_requests
+    _inflight_requests += 1
+    try:
+        return await call_next(request)
+    finally:
+        _inflight_requests -= 1
+
+
 @app.on_event("startup")
 async def startup_event() -> None:
     get_http_client()
@@ -2579,7 +2593,20 @@ async def startup_event() -> None:
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
-    gateway_log(logging.INFO, "gateway_shutdown")
+    gateway_log(logging.INFO, "gateway_shutdown_start", inflight=_inflight_requests)
+    # Drain in-flight requests (up to 10s) before tearing down resources.
+    _drain_deadline = 10.0
+    _drain_poll = 0.25
+    _drain_elapsed = 0.0
+    while _inflight_requests > 0 and _drain_elapsed < _drain_deadline:
+        await asyncio.sleep(_drain_poll)
+        _drain_elapsed += _drain_poll
+    if _inflight_requests > 0:
+        gateway_log(
+            logging.WARNING,
+            "gateway_shutdown_drain_timeout",
+            remaining=_inflight_requests,
+        )
     # Cancel the stalled-project sweep before tearing down the HTTP
     # client so any in-flight Supabase request is aborted cleanly.
     sweep_task = getattr(app.state, "stalled_sweep_task", None)
@@ -2600,6 +2627,8 @@ async def shutdown_event() -> None:
     if http_client is not None:
         await http_client.aclose()
         http_client = None
+    await close_alert_client()
+    gateway_log(logging.INFO, "gateway_shutdown_complete")
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -5257,6 +5286,9 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
         reset_correlation_id(correlation_tokens)
 
 
+_API_PREFIXES = ("api/", "auth/", "bridge/", "runtime/", "ops/", "team-console/", "healthz", "readyz", "ws/")
+
+
 @app.get("/{full_path:path}")
 async def frontend(full_path: str) -> Response:
     if not FRONTEND_DIST.exists():
@@ -5264,6 +5296,12 @@ async def frontend(full_path: str) -> Response:
             status_code=503,
             content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
         )
+
+    # Reject unknown API-like paths with 404 instead of silently serving
+    # index.html with 200 — prevents the frontend from JSON-parsing the
+    # SPA shell and hiding real routing errors.
+    if any(full_path.startswith(prefix) for prefix in _API_PREFIXES):
+        raise HTTPException(status_code=404, detail="Not found.")
 
     relative_path = full_path or "index.html"
     target = (FRONTEND_DIST / relative_path).resolve()

@@ -1,3 +1,5 @@
+import DOMPurify from 'dompurify';
+
 export interface NewsMorePost {
   id: string;
   title: string;
@@ -39,29 +41,17 @@ export async function fetchPublishedNewsMorePosts(signal?: AbortSignal): Promise
 export function sanitizeEmbeddedHtml(html: string): string {
   const source = String(html || '');
   if (!source.trim()) return '';
-
-  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
-    return source
-      .replace(/<\s*script\b[^>]*>.*?<\s*\/\s*script\s*>/gis, '')
-      .replace(/<\s*iframe\b[^>]*>.*?<\s*\/\s*iframe\s*>/gis, '')
-      .replace(/\s+on[a-z]+\s*=\s*(['"]).*?\1/gis, '')
-      .replace(/\s+on[a-z]+\s*=\s*[^\s>]+/gis, '')
-      .replace(/javascript\s*:/gi, '');
-  }
-
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(`<div>${source}</div>`, 'text/html');
-  doc.querySelectorAll('script, iframe').forEach((node) => node.remove());
-  doc.querySelectorAll('*').forEach((node) => {
-    [...node.attributes].forEach((attribute) => {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.toLowerCase();
-      if (name.startsWith('on') || value.includes('javascript:')) {
-        node.removeAttribute(attribute.name);
-      }
-    });
+  return DOMPurify.sanitize(source, {
+    ALLOWED_TAGS: [
+      'p', 'br', 'b', 'i', 'em', 'strong', 'a', 'ul', 'ol', 'li',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre',
+      'span', 'div', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
+      'hr', 'sup', 'sub', 'mark', 'small', 'del', 'ins', 'abbr', 'details',
+      'summary', 'figure', 'figcaption',
+    ],
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'class', 'id', 'target', 'rel', 'width', 'height'],
+    ALLOW_DATA_ATTR: false,
   });
-  return doc.body.firstElementChild?.innerHTML ?? '';
 }
 
 export function formatNewsPostDate(post: NewsMorePost): string {

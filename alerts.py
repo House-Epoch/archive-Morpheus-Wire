@@ -32,6 +32,26 @@ _WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
 _DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
 _MAX_DEDUP_ENTRIES = 500
 _recent_hashes: dict[str, float] = {}
+_alert_client: httpx.AsyncClient | None = None
+
+
+def _get_alert_client() -> httpx.AsyncClient:
+    """Return a module-level pooled HTTP client for alert dispatch."""
+    global _alert_client
+    if _alert_client is None:
+        _alert_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(5.0, connect=3.0),
+            limits=httpx.Limits(max_connections=5, max_keepalive_connections=2),
+        )
+    return _alert_client
+
+
+async def close_alert_client() -> None:
+    """Close the pooled alert client. Call during application shutdown."""
+    global _alert_client
+    if _alert_client is not None:
+        await _alert_client.aclose()
+        _alert_client = None
 
 
 def stalled_sweep_interval_seconds() -> int:
@@ -90,18 +110,18 @@ async def dispatch_alert(
         payload["details"] = {k: _safe_str(v) for k, v in kwargs.items()}
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as client:
-            response = await client.post(
-                _WEBHOOK_URL,
-                json=payload,
-                headers={"Content-Type": "application/json"},
+        client = _get_alert_client()
+        response = await client.post(
+            _WEBHOOK_URL,
+            json=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        if response.status_code >= 400:
+            logger.debug(
+                "alert_webhook_non_2xx status=%d body=%s",
+                response.status_code,
+                response.text[:200],
             )
-            if response.status_code >= 400:
-                logger.debug(
-                    "alert_webhook_non_2xx status=%d body=%s",
-                    response.status_code,
-                    response.text[:200],
-                )
     except Exception as exc:
         logger.debug("alert_webhook_failed error=%s", str(exc)[:200])
 
