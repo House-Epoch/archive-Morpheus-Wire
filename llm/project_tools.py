@@ -195,6 +195,7 @@ _MUTATING_PROJECT_TOOLS = {
     "delete_graph_node",
     "refresh_manifest_projection",
     "sync_context_review_from_graph",
+    "apply_rep_fix",
     "edit_skeleton_section",
     "edit_scene_draft",
     "reassemble_creative_output",
@@ -491,6 +492,51 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                     "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
                     "max_issues": {"type": "integer", "minimum": 1},
                 },
+            },
+        },
+        {
+            "type": "function",
+            "name": "apply_rep_fix",
+            "description": (
+                "Apply a single REP-audit fix as a localized media edit anchored to the target "
+                "frame's original contact-point image (and an optional anchor frame for visual "
+                "continuity). Records the fix as a discrete entry in graph/fix_log.jsonl and patches "
+                "ONLY the target frame's image pointer. Does NOT trigger graph rehydration or "
+                "materialize_all — use this instead of update_graph_nodes + refresh_manifest_projection "
+                "for every item emitted by audit_storyboard_continuity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_frame_id": {
+                        "type": "string",
+                        "description": "Frame whose image should be edited or regenerated.",
+                    },
+                    "edit_prompt": {
+                        "type": "string",
+                        "description": "Edit instruction. For mode=edit it is sent to Nano Banana with image1=target, image2=anchor.",
+                    },
+                    "anchor_frame_id": {
+                        "type": "string",
+                        "description": "Optional anchor frame whose composed image is used as image2 for continuity reference.",
+                    },
+                    "source": {
+                        "type": "string",
+                        "enum": ["user_requested", "rep_inferred", "deterministic_warning"],
+                    },
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {
+                        "type": "string",
+                        "description": "Tag from the REP audit (e.g. adjacent_cast_continuity_jump, frame_image_missing_or_unresolved).",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["edit", "regenerate"],
+                        "description": "edit = Nano Banana image edit anchored to current image; regenerate = full re-render of the frame.",
+                    },
+                    "seed": {"type": "integer"},
+                },
+                "required": ["target_frame_id", "edit_prompt"],
             },
         },
         {
@@ -1625,6 +1671,131 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    def _apply_rep_fix(
+        target_frame_id: str,
+        edit_prompt: str,
+        anchor_frame_id: str | None = None,
+        source: str = "rep_inferred",
+        severity: str = "warn",
+        issue_type: str = "rep_fix",
+        mode: str = "edit",
+        seed: int | None = None,
+    ) -> str:
+        # Single-item localized fix: edit the target frame's image (anchored to
+        # the user-supplied or REP-chosen anchor frame for visual continuity)
+        # and append a fix-node ledger record. Patches ONLY the target frame's
+        # composed_image_path — never calls _refresh_manifest_projection or
+        # materialize_all, so each fix stays surgical instead of triggering a
+        # full progress-investigation loop.
+        import secrets
+
+        target_id = str(target_frame_id or "").strip()
+        if not target_id:
+            raise ValueError("target_frame_id is required")
+        prompt_text = str(edit_prompt or "").strip()
+        if not prompt_text:
+            raise ValueError("edit_prompt is required")
+        mode_normalized = str(mode or "edit").strip().lower()
+        if mode_normalized not in {"edit", "regenerate"}:
+            raise ValueError("mode must be one of: edit, regenerate")
+
+        graph = _load_graph_store()
+        target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
+        if target_frame is None:
+            raise ValueError(f"unknown target_frame_id: {target_id}")
+        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
+
+        anchor_id = str(anchor_frame_id or "").strip() or None
+        anchor_image_rel = ""
+        if anchor_id:
+            anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
+            if anchor_frame is not None:
+                anchor_image_rel = str(
+                    getattr(anchor_frame, "composed_image_path", "") or ""
+                ).strip()
+
+        fix_id = (
+            "fix_"
+            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+            + "_"
+            + secrets.token_hex(3)
+        )
+        applied_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+        applied_image_rel = ""
+        edit_response: dict[str, Any] = {}
+
+        if mode_normalized == "edit":
+            if not target_image_rel:
+                raise ValueError(
+                    f"target frame {target_id} has no composed_image_path to edit; "
+                    "use mode='regenerate' or run regenerate_frame_image first"
+                )
+            target_abs = _resolve_read_path(target_image_rel)
+            suffix = target_abs.suffix or ".png"
+            fix_filename = f"{target_abs.stem}.{fix_id}{suffix}"
+            output_rel = (Path(target_image_rel).parent / fix_filename).as_posix()
+            formatted_prompt = _format_storyboard_edit_prompt(prompt_text)
+            edit_response = json.loads(
+                _edit_image_with_nanobanana(
+                    input_path=target_image_rel,
+                    prompt=formatted_prompt,
+                    output_path=output_rel,
+                    seed=seed,
+                )
+            )
+            applied_image_rel = output_rel
+            _persist_frame_asset(target_id, image_rel=applied_image_rel)
+        else:
+            regen_response = json.loads(_regenerate_frame_image(target_id, force=True))
+            applied_image_rel = str(
+                regen_response.get("graph_image_path") or target_image_rel
+            )
+            edit_response = regen_response
+
+        fix_record = {
+            "id": fix_id,
+            "applied_at": applied_at,
+            "applied_by": "morpheus_apply_rep_fix",
+            "mode": mode_normalized,
+            "source": source,
+            "severity": severity,
+            "issue_type": issue_type,
+            "target_frame_id": target_id,
+            "anchor_frame_id": anchor_id or "",
+            "edit_prompt": prompt_text,
+            "previous_image_path": target_image_rel,
+            "applied_image_path": applied_image_rel,
+            "contact_points": {
+                "target_image": target_image_rel,
+                "anchor_image": anchor_image_rel,
+            },
+        }
+
+        fix_log_path = project_root / "graph" / "fix_log.jsonl"
+        fix_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with fix_log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(fix_record, ensure_ascii=False) + "\n")
+        mark_project_file_change(
+            project_root,
+            fix_log_path.relative_to(project_root).as_posix(),
+            source="morpheus_apply_rep_fix",
+        )
+
+        return json.dumps(
+            {
+                "ok": True,
+                "fix_id": fix_id,
+                "target_frame_id": target_id,
+                "anchor_frame_id": anchor_id or "",
+                "applied_image_path": applied_image_rel,
+                "fix_log": fix_log_path.relative_to(project_root).as_posix(),
+                "edit_response": edit_response,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _list_directory(path: str = ".") -> str:
         target = _resolve_cwd(path)
         if not target.exists():
@@ -2616,13 +2787,17 @@ def make_project_tool_executor(
                 }
             results.append(result)
 
-        projection = json.loads(_refresh_manifest_projection())
+        # Do NOT auto-call _refresh_manifest_projection() here. Per-message
+        # rehydration triggers materialize_all() over every cast/location/
+        # prop/frame/dialogue node, which fans out into a full graph snapshot
+        # upsert and a "progress investigation" loop on every Morpheus turn.
+        # Refresh is now an explicit user-driven step (refresh_manifest_projection
+        # tool) reserved for genuinely structural changes, not per-node patches.
         return json.dumps(
             {
                 "ok": True,
                 "updated_count": len(results),
                 "results": results,
-                "projection": projection,
             },
             ensure_ascii=False,
             indent=2,
@@ -2680,6 +2855,16 @@ def make_project_tool_executor(
             frame_ids=kwargs.get("frame_ids") or [],
             user_request=kwargs.get("user_request") or "",
             max_frames=kwargs.get("max_frames"),
+        ),
+        "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
+            target_frame_id=kwargs["target_frame_id"],
+            edit_prompt=kwargs["edit_prompt"],
+            anchor_frame_id=kwargs.get("anchor_frame_id"),
+            source=kwargs.get("source", "rep_inferred"),
+            severity=kwargs.get("severity", "warn"),
+            issue_type=kwargs.get("issue_type", "rep_fix"),
+            mode=kwargs.get("mode", "edit"),
+            seed=kwargs.get("seed"),
         ),
         "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
         "read_project_file": lambda **kwargs: _read_text_file(
