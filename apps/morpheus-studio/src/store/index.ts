@@ -665,3 +665,66 @@ export const useMorpheusStore = create<MorpheusState>()(
     }
   )
 );
+
+// Domain-scoped selector hooks. Components should prefer these over
+// useMorpheusStore(s => s.x) to avoid re-renders from unrelated slices.
+// This is a stepping stone toward splitting into separate Zustand stores.
+export const useProjectSlice = () =>
+  useMorpheusStore((s) => ({
+    projects: s.projects,
+    setProjects: s.setProjects,
+    currentProject: s.currentProject,
+    createProject: s.createProject,
+    selectProject: s.selectProject,
+    updateProjectStatus: s.updateProjectStatus,
+    updateProjectProgress: s.updateProjectProgress,
+    userDismissedAutoSelect: s.userDismissedAutoSelect,
+    setUserDismissedAutoSelect: s.setUserDismissedAutoSelect,
+  }));
+
+export const useTimelineSlice = () =>
+  useMorpheusStore((s) => ({
+    timelineFrames: s.timelineFrames,
+    dialogueBlocks: s.dialogueBlocks,
+    selectedFrameId: s.selectedFrameId,
+    setSelectedFrameId: s.setSelectedFrameId,
+    regenerateFrame: s.regenerateFrame,
+    removeFrame: s.removeFrame,
+    expandFrame: s.expandFrame,
+    updateFrameDuration: s.updateFrameDuration,
+    approveTimeline: s.approveTimeline,
+    linkFrameToDialogue: s.linkFrameToDialogue,
+    unlinkFrameFromDialogue: s.unlinkFrameFromDialogue,
+    distributeFrameDurations: s.distributeFrameDurations,
+  }));
+
+export const useChatSlice = () =>
+  useMorpheusStore((s) => ({
+    messages: s.messages,
+    setMessages: s.setMessages,
+    addMessage: s.addMessage,
+    updateMessage: s.updateMessage,
+    resolveCheckpoint: s.resolveCheckpoint,
+    focusedItem: s.focusedItem,
+    setFocusedItem: s.setFocusedItem,
+    conversations: s.conversations,
+    setConversations: s.setConversations,
+    upsertConversation: s.upsertConversation,
+    removeConversation: s.removeConversation,
+    currentConversationId: s.currentConversationId,
+    setCurrentConversationId: s.setCurrentConversationId,
+  }));
+
+export const useWorkerSlice = () =>
+  useMorpheusStore((s) => ({
+    workers: s.workers,
+    setWorkers: s.setWorkers,
+    updateWorkerStatus: s.updateWorkerStatus,
+  }));
+
+export const useVideoSlice = () =>
+  useMorpheusStore((s) => ({
+    videoExports: s.videoExports,
+    addVideoExport: s.addVideoExport,
+    reports: s.reports,
+  }));

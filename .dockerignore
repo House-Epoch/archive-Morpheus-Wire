@@ -1,23 +1,46 @@
+# Version control
 .git
-.github
+.gitignore
+
+# Dependencies (rebuilt in container)
+node_modules
+apps/morpheus-studio/node_modules
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# IDE / editor
+.vscode
+.idea
+*.swp
+*.swo
+
+# Docs and tests (not needed at runtime)
+docs/
+tests/
+*.md
+!README.md
+
+# Environment and secrets
 .env
 .env.*
-__pycache__/
-*.pyc
-*.pyo
-.playwright-cli/
-.vite/
-node_modules/
+!.env.example
+
+# Build artifacts
+apps/morpheus-studio/dist
+*.egg-info
 dist/
-apps/morpheus-studio/node_modules/
-apps/morpheus-studio/dist/
-apps/morpheus-studio/release/
-apps/morpheus-studio/build/
-tests/
-PROJECT_STATUS/
-build_specs/
-projects/*
-!projects/_template/
-!projects/_template/**
-supabase/.temp/
-supabase/.branches/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Agent / Devin artifacts
+.agents/
+AGENT_READ_HERE_FIRST/
+production_audit_report.md
+
+# Supabase local dev
+supabase/.temp
