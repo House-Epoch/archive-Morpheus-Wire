@@ -7,6 +7,7 @@ export type AuthViewerRole =
   | 'member'
   | 'basic'
   | 'premium'
+  | 'promoter'
   | 'admin'
   | 'super_admin';
 

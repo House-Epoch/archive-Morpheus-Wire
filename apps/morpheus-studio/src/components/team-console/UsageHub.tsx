@@ -301,7 +301,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         <div>
           <p className="team-console-eyebrow">Platform operations</p>
           <h3>morpheuswire.io cost & budget</h3>
-          <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin, admin, and promoter roles.</p>
+          <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin and admin roles.</p>
         </div>
         <div className="team-console-usage-header-controls">
           <label className="team-console-usage-team-picker">
@@ -310,7 +310,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               value={selectedTeamId ?? ''}
               onChange={(event) => setSelectedTeamId(event.target.value || null)}
               disabled={loading || teams.length === 0}
-              title="The morpheuswire.io operating org. Future iteration aggregates platform-wide for super_admin / admin / promoter without a picker."
+              title="The morpheuswire.io operating org. Future iteration aggregates platform-wide for super_admin / admin without a picker."
             >
               {teams.length === 0 && <option value="">No operating org configured</option>}
               {teams.map((team) => (

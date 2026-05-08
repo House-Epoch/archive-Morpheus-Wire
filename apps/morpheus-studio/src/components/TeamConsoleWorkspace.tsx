@@ -63,6 +63,8 @@ interface TeamConsoleTabDefinition {
   label: string;
   description: string;
   capability?: ConsoleCapability;
+  adminOnly?: boolean;
+  superAdminOnly?: boolean;
   icon: typeof LayoutDashboard;
 }
 
@@ -80,12 +82,14 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     id: 'usage',
     label: 'Usage & cost',
     description: 'Per-model spend, Railway compute, and the morpheuswire.io operating bill.',
+    adminOnly: true,
     icon: Gauge,
   },
   {
     id: 'reports',
     label: 'Operations',
     description: 'Live platform pipeline: projects in flight, worker jobs, events, and errors.',
+    adminOnly: true,
     icon: FileText,
   },
   {
@@ -93,13 +97,15 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'System Health',
     description: 'Service health, circuit breakers, traffic, and worker observability across the site.',
     capability: 'canManageMembers',
+    adminOnly: true,
     icon: Heart,
   },
   {
     id: 'members',
     label: 'Members',
-    description: 'Whitelisted accounts and role grants — super_admin · admin · promoter · premium · basic · member · beta_user · trial.',
+    description: 'Whitelist member tiers and role grants. Admins handle member tiers; super admins handle staff roles.',
     capability: 'canManageMembers',
+    adminOnly: true,
     icon: Users,
   },
   {
@@ -107,6 +113,7 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Projects',
     description: 'Every project on the platform — directory curation, publishing controls, and metadata.',
     capability: 'canManageProjects',
+    adminOnly: true,
     icon: BriefcaseBusiness,
   },
   {
@@ -114,6 +121,7 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'News & More',
     description: 'Publish release notes, rich graphics, and live HTML/CSS update blocks.',
     capability: 'canManageProjects',
+    adminOnly: true,
     icon: Newspaper,
   },
   {
@@ -121,32 +129,35 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Requests',
     description: 'Inbound access requests across the platform — review, approve, follow up.',
     capability: 'canReviewRequests',
+    adminOnly: true,
     icon: Inbox,
   },
   {
     id: 'trials',
     label: 'Trials',
-    description: 'Time-boxed trial grants and promoter-issued previews.',
+    description: 'Special trial invite creation for time-boxed one-time preview links.',
     capability: 'canGrantTrialAccess',
     icon: Megaphone,
   },
   {
     id: 'permissions',
     label: 'Permissions',
-    description: 'Operator role checklist and console tool exposure across super_admin / admin / promoter.',
-    capability: 'canEditPermissions',
+    description: 'Internal role checklist and console exposure across super_admin / admin / promoter.',
+    adminOnly: true,
     icon: SlidersHorizontal,
   },
   {
     id: 'security',
     label: 'Security',
     description: 'Credential flow, recovery, and account protection posture for the operating org.',
+    adminOnly: true,
     icon: LockKeyhole,
   },
   {
     id: 'web',
     label: 'Web Exposure',
     description: 'Public host visibility, certificate posture, and exposed routes for app.morpheuswire.io.',
+    adminOnly: true,
     icon: Globe2,
   },
 ];
@@ -163,10 +174,19 @@ export function TeamConsoleWorkspace({
   onOpenLanding,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
+  const canViewSiteMetrics = viewer.isAdmin || viewer.isSuperAdmin;
   const availableTabs = useMemo(
     () =>
-      CONSOLE_TABS.filter((tab) => !tab.capability || viewer[tab.capability]),
-    [viewer],
+      CONSOLE_TABS.filter((tab) => {
+        if (tab.superAdminOnly && !viewer.isSuperAdmin) {
+          return false;
+        }
+        if (tab.adminOnly && !canViewSiteMetrics) {
+          return false;
+        }
+        return !tab.capability || viewer[tab.capability];
+      }),
+    [canViewSiteMetrics, viewer],
   );
   const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
 
@@ -183,6 +203,39 @@ export function TeamConsoleWorkspace({
     ...permission,
     enabled: viewer.permissions.includes(permission.id),
   }));
+  const isPromoterMode = viewer.role === 'promoter' && !canViewSiteMetrics;
+  const sessionLabel = viewer.isSuperAdmin
+    ? 'Super admin session'
+    : canViewSiteMetrics
+      ? 'Admin metrics session'
+      : 'Promoter invite session';
+  const roleAccessRows = [
+    {
+      role: 'Member tiers',
+      console: 'No console',
+      access: 'News & More updates, studio access when whitelisted.',
+    },
+    {
+      role: 'Promoter',
+      console: 'Trials only',
+      access: 'Create special trial invite links. No metrics, projects, requests, members, or analytics.',
+    },
+    {
+      role: 'Admin',
+      console: 'Ops + members',
+      access: 'Full site analytics, project activity, errors, requests, member roles, and whitelist permissions.',
+    },
+    {
+      role: 'Super admin',
+      console: 'Full control',
+      access: 'Everything admins see, plus promoter/admin/super-admin assignment and elevated permission edits.',
+    },
+  ];
+  const mockOpsRows = [
+    ['All user projects', 'Live API shape', 'Rendered from platform project and pipeline endpoints when connected.'],
+    ['Website activity', 'Live API shape', 'Traffic, cost, model, worker, and request metrics are admin and higher.'],
+    ['Error logging', 'Live API shape', 'Pipeline events, gateway telemetry, and UI failures surface in operations/error reports.'],
+  ];
 
   return (
     <section className="team-console-shell">
@@ -238,9 +291,17 @@ export function TeamConsoleWorkspace({
       </aside>
 
       <div className="team-console-main">
+        <div className="team-console-internal-banner">
+          <strong>Internal operations only</strong>
+          <span>
+            This console is for Morpheus Wire staff workflows. Member, beta, premium, basic, and trial
+            users receive News & More updates from the studio, not Team Console access.
+          </span>
+        </div>
+
         <header className="team-console-header">
           <div>
-            <p className="team-console-eyebrow">Admin workspace</p>
+            <p className="team-console-eyebrow">{isPromoterMode ? 'Promoter lane' : 'Admin workspace'}</p>
             <h2>{currentTab?.label ?? 'Overview'}</h2>
             <p>{currentTab?.description}</p>
           </div>
@@ -251,7 +312,7 @@ export function TeamConsoleWorkspace({
             </div>
             <div className="team-console-pill">
               <ShieldCheck size={14} />
-              {viewer.isSuperAdmin ? 'Super admin session' : 'Admin-controlled session'}
+              {sessionLabel}
             </div>
           </div>
         </header>
@@ -261,27 +322,28 @@ export function TeamConsoleWorkspace({
             <>
               <div className="team-console-card-grid">
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Access model</p>
-                  <h3>Email and password</h3>
+                  <p className="team-console-eyebrow">Access boundary</p>
+                  <h3>{isPromoterMode ? 'Trial invite console' : 'Internal operations console'}</h3>
                   <p>
-                    Approved operators now use a standard credential flow with forgot-password recovery instead
-                    of passwordless magic links.
+                    {isPromoterMode
+                      ? 'Promoter sessions expose only the trial invite lane. Analytics, project activity, requests, members, and site metrics stay hidden.'
+                      : 'Admins and super admins use this workspace for full website operations, all user project activity, and live platform metrics.'}
                   </p>
                 </article>
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Whitelist posture</p>
-                  <h3>{viewer.allowed ? 'Approved member' : 'Invite only'}</h3>
+                  <p className="team-console-eyebrow">Data mode</p>
+                  <h3>Mock-ready, live-shaped</h3>
                   <p>
-                    The whitelist still gates access before the console or studio loads. Unregistered visitors
-                    continue into the invitation walkthrough.
+                    Console sections are designed to compile with mocked operational rows and then hydrate from
+                    live API data for website traffic, usage, projects, workers, requests, and errors.
                   </p>
                 </article>
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Web surface</p>
+                  <p className="team-console-eyebrow">Current host</p>
                   <h3>{hostname}</h3>
                   <p>
-                    Public edge traffic lands on {origin}. Team console tools stay hidden unless the matching
-                    permission booleans are true.
+                    Public edge traffic lands on {origin}. Team Console tools stay hidden unless the matching
+                    role and permission booleans are true on both client and API routes.
                   </p>
                 </article>
               </div>
@@ -302,6 +364,49 @@ export function TeamConsoleWorkspace({
                   ))}
                 </div>
               </section>
+
+              <section className="team-console-card">
+                <div className="team-console-section-heading">
+                  <div>
+                    <p className="team-console-eyebrow">Role visibility</p>
+                    <h3>Internal permission ladder</h3>
+                  </div>
+                </div>
+                <div className="team-console-permission-table">
+                  {roleAccessRows.map((row) => (
+                    <div className="team-console-permission-row" key={row.role}>
+                      <div>
+                        <strong>{row.role}</strong>
+                        <span>{row.access}</span>
+                      </div>
+                      <div className="team-console-badge is-enabled">{row.console}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {!isPromoterMode ? (
+                <section className="team-console-card">
+                  <div className="team-console-section-heading">
+                    <div>
+                      <p className="team-console-eyebrow">Operational coverage</p>
+                      <h3>Live reporting surfaces</h3>
+                    </div>
+                    <span className="team-console-badge is-public">Local mock safe</span>
+                  </div>
+                  <div className="team-console-permission-table">
+                    {mockOpsRows.map(([label, status, detail]) => (
+                      <div className="team-console-permission-row" key={label}>
+                        <div>
+                          <strong>{label}</strong>
+                          <span>{detail}</span>
+                        </div>
+                        <div className="team-console-badge is-enabled">{status}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </>
           ) : null}
 
@@ -330,16 +435,19 @@ export function TeamConsoleWorkspace({
           ) : null}
 
           {activeTab === 'trials' ? (
-            <TrialsHub accessToken={accessToken} />
+            <TrialsHub accessToken={accessToken} canReviewTrials={canViewSiteMetrics} />
           ) : null}
 
           {activeTab === 'permissions' ? (
             <section className="team-console-card">
               <div className="team-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Super admin checklist</p>
-                  <h3>Permission booleans mapped into console exposure</h3>
+                  <p className="team-console-eyebrow">Permission checklist</p>
+                  <h3>Booleans mapped into internal console exposure</h3>
                 </div>
+                <span className={`team-console-badge ${viewer.canEditPermissions ? 'is-enabled' : 'is-disabled'}`.trim()}>
+                  {viewer.canEditPermissions ? 'Editable by role' : 'Read only'}
+                </span>
               </div>
               <div className="team-console-permission-table">
                 {permissionRows.map((permission) => (

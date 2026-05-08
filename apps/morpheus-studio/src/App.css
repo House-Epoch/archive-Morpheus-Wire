@@ -1454,6 +1454,30 @@
   gap: 22px;
 }
 
+.team-console-internal-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid rgba(185, 28, 28, 0.22);
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #7f1d1d;
+}
+
+.team-console-internal-banner strong {
+  flex: 0 0 auto;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.team-console-internal-banner span {
+  color: #7c2d12;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
 .team-console-header {
   display: flex;
   justify-content: space-between;
@@ -2223,6 +2247,47 @@
   font-size: 12px;
 }
 
+.team-console-invite-link {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.team-console-invite-link code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #0f172a;
+  font-size: 0.82rem;
+}
+
+.team-console-invite-link button {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  color: #0f172a;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.team-console-invite-meta {
+  margin-top: 2px;
+  color: #64748b;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.72rem;
+}
+
 .team-console-alerts {
   border-left: 3px solid #f59e0b;
 }
@@ -2350,6 +2415,7 @@
   .access-credential-actions,
   .team-console-header,
   .team-console-header-actions,
+  .team-console-internal-banner,
   .invitation-actions {
     flex-direction: column;
     align-items: stretch;

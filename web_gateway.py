@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -178,14 +179,10 @@ ROLE_PERMISSIONS = {
     "basic": ["view_directory", "view_beta_news"],
     "premium": ["view_directory", "view_beta_news"],
     # Promoter — internal community / outreach staff. Gets Team Console
-    # read access (Usage / Operations / Requests / Trials) plus the
-    # advertising_trials grant that lets them activate trial accounts
-    # for beta cohorts. Does NOT get manage_members or manage_projects
-    # by default — those are admin-only mutations.
+    # entry only for trial invite creation. It must not inherit request,
+    # usage, project, member, or site-metric visibility.
     "promoter": [
-        "view_directory",
         "view_beta_news",
-        "review_requests",
         "advertising_trials",
     ],
     "admin": [
@@ -492,14 +489,17 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
     resolved_permissions = permissions if role != "locked" else []
     can_access_directory = "view_directory" in resolved_permissions
     can_access_beta_news = "view_beta_news" in resolved_permissions
-    can_manage_members = role == "super_admin" or any(
-        permission in resolved_permissions
-        for permission in ("manage_members", "advertising_trials", "front_house")
-    )
+    can_manage_members = role == "super_admin" or "manage_members" in resolved_permissions
     can_manage_projects = role == "super_admin" or "manage_projects" in resolved_permissions
     can_review_requests = role == "super_admin" or "review_requests" in resolved_permissions
     can_grant_trial_access = role == "super_admin" or "advertising_trials" in resolved_permissions
     can_whitelist_member_tiers = role == "super_admin" or "front_house" in resolved_permissions
+    can_see_admin_panel = role in {"super_admin", "admin", "promoter"} and (
+        can_manage_members
+        or can_manage_projects
+        or can_review_requests
+        or can_grant_trial_access
+    )
     return {
         "permissions": resolved_permissions,
         "canAccessDirectory": can_access_directory,
@@ -509,19 +509,23 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
         "canReviewRequests": can_review_requests,
         "canGrantTrialAccess": can_grant_trial_access,
         "canWhitelistMemberTiers": can_whitelist_member_tiers,
-        "canSeeAdminPanel": can_manage_members or can_manage_projects or can_review_requests,
+        "canSeeAdminPanel": can_see_admin_panel,
         "canEditPermissions": role == "super_admin",
     }
 
 
-def build_locked_viewer(email: str = "", locked_reason: str = "awaiting_whitelist") -> dict[str, Any]:
+def build_locked_viewer(
+    email: str = "",
+    locked_reason: str = "awaiting_whitelist",
+    trial_expired_at: str | None = None,
+) -> dict[str, Any]:
     return {
         "email": email,
         "role": "locked",
         "effectiveRole": "locked",
         "grantExpiresAt": None,
-        "trialExpired": False,
-        "trialExpiredAt": None,
+        "trialExpired": locked_reason == "trial_expired",
+        "trialExpiredAt": trial_expired_at,
         "lockedReason": locked_reason,
         "allowed": False,
         "isAdmin": False,
@@ -644,6 +648,31 @@ async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
         },
     )
     return [grant for grant in grants if is_grant_active(grant)]
+
+
+async def fetch_latest_expired_trial_grant(email: str) -> dict[str, Any] | None:
+    normalized = normalize_email(email)
+    if not normalized:
+        return None
+
+    grants = await supabase_rest_select(
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "email": f"eq.{normalized}",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "order": "created_at.desc",
+            "limit": "1",
+        },
+    )
+    if not grants:
+        return None
+    grant = grants[0]
+    expires_at = parse_datetime(grant.get("expires_at"))
+    if expires_at and expires_at <= now_utc():
+        return grant
+    return None
 
 
 class SupabaseAuthTransientError(RuntimeError):
@@ -823,6 +852,13 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
         effective_role = bootstrap_role
 
     if effective_role == "locked":
+        expired_trial = await fetch_latest_expired_trial_grant(normalized)
+        if expired_trial:
+            return build_locked_viewer(
+                normalized,
+                locked_reason="trial_expired",
+                trial_expired_at=expired_trial.get("expires_at"),
+            )
         return build_locked_viewer(normalized)
 
     permissions = strongest_grant.get("permissions") if strongest_grant else ROLE_PERMISSIONS.get(effective_role, [])
@@ -2574,6 +2610,11 @@ class BetaAccessRequest(BaseModel):
     source_role: str | None = None  # 'director' | 'producer' | etc.
 
 
+class TrialInviteRedeemRequest(BaseModel):
+    email: str
+    token: str
+
+
 class ContactRequest(BaseModel):
     """Public-form payload — anyone asks a question / wants direct contact.
 
@@ -2630,8 +2671,7 @@ def _normalize_email(raw: str) -> str:
 @app.post("/api/feedback/alpha")
 async def submit_alpha_feedback(payload: AlphaFeedbackEvent, request: Request) -> dict[str, Any]:
     """Any authenticated user can drop an alpha-tester note. Internal
-    staff (super_admin / admin / promoter) can read + triage all of
-    them via the Team Console feedback queue. RLS on alpha_feedback
+    admins can read + triage all of them via the Team Console feedback queue. RLS on alpha_feedback
     enforces both rules at the row level.
     """
     user = await require_authenticated_user(request)
@@ -2680,7 +2720,7 @@ async def list_alpha_feedback(
     if email not in SUPER_ADMIN_EMAILS:
         grants = await fetch_access_grants(email)
         role = (grants[0].get("role") if grants else "locked") or "locked"
-        if role not in {"super_admin", "admin", "promoter"}:
+        if role not in {"super_admin", "admin"}:
             raise HTTPException(status_code=403, detail="staff_only")
     params: dict[str, str] = {
         "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at,updated_at",
@@ -2899,6 +2939,84 @@ async def app_version() -> dict[str, str]:
     }
 
 
+@app.post("/auth/trial-invite/redeem")
+async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
+    normalized = normalize_email(payload.email)
+    token = str(payload.token or "").strip()
+    if not normalized or not token:
+        raise HTTPException(status_code=400, detail="Email and invite token are required.")
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    invites = await supabase_rest_select(
+        "trial_invite_tokens",
+        {
+            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
+            "token_hash": f"eq.{token_hash}",
+            "limit": "1",
+        },
+    )
+    if not invites:
+        gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
+        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
+
+    invite = invites[0]
+    if normalize_email(str(invite.get("email") or "")) != normalized:
+        gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
+        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
+
+    if invite.get("redeemed_at"):
+        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
+
+    invite_expires_at = parse_datetime(invite.get("expires_at"))
+    if invite_expires_at and invite_expires_at <= now_utc():
+        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
+
+    grant_id = str(invite.get("access_grant_id") or "")
+    grants = await supabase_rest_select(
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "id": f"eq.{grant_id}",
+            "email": f"eq.{normalized}",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    if not grants or not is_grant_active(grants[0]):
+        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
+
+    grant = grants[0]
+    redeemed_at = datetime.now(timezone.utc).isoformat()
+    redeemed_rows = await supabase_rest_write(
+        "PATCH",
+        "trial_invite_tokens",
+        body={
+            "redeemed_at": redeemed_at,
+            "redeemed_by_email": normalized,
+        },
+        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
+    )
+    if not redeemed_rows:
+        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
+
+    has_account = await supabase_admin_has_user(normalized)
+    gateway_log(
+        logging.INFO,
+        "trial_invite_redeemed",
+        email=normalized,
+        grant_id=grant.get("id"),
+        invite_id=invite.get("id"),
+    )
+    return {
+        "ok": True,
+        "email": normalized,
+        "role": "trial",
+        "grantExpiresAt": grant.get("expires_at"),
+        "hasAccount": has_account,
+    }
+
+
 @app.get("/auth/lookup")
 async def auth_lookup(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)
@@ -2908,6 +3026,7 @@ async def auth_lookup(email: str) -> dict[str, Any]:
     grants = await fetch_access_grants(normalized)
     strongest_grant = grants[0] if grants else None
     has_grant = bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS)
+    expired_trial = None if has_grant else await fetch_latest_expired_trial_grant(normalized)
     # Run the account check only when the email is actually whitelisted —
     # no reason to spend an admin-API call for unknown emails that will
     # be routed to the invitation page regardless.
@@ -2916,8 +3035,8 @@ async def auth_lookup(email: str) -> dict[str, Any]:
         "email": normalized,
         "hasGrant": has_grant,
         "hasAccount": has_account,
-        "role": strongest_grant.get("role") if strongest_grant else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None),
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
+        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None)),
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
         "recommendedFlow": "credentials" if has_grant else "invite_only",
     }
 

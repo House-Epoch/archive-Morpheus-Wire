@@ -42,6 +42,7 @@ import {
   isPasswordRecoveryEvent,
   lookupWhitelistAccess,
   requestBetaAccess,
+  redeemTrialInvite,
   reportAuthTelemetry,
 } from './lib/auth';
 import {
@@ -180,6 +181,29 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   } else {
     window.history.pushState({}, document.title, next);
   }
+}
+
+function readTrialInviteFromLocation(): { email: string; token: string } | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('trial_invite')?.trim();
+  const email = url.searchParams.get('email')?.trim().toLowerCase();
+  if (!token || !email) {
+    return null;
+  }
+  return { email, token };
+}
+
+function clearTrialInviteFromLocation() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.delete('trial_invite');
+  url.searchParams.delete('email');
+  window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 }
 
 function AccessLoadingScreen({ message }: { message: string }) {
@@ -534,8 +558,36 @@ function App() {
         const client = createBrowserSupabaseClient(config);
         setSupabaseClient(client);
 
+        let trialInviteStatusMessage: string | null = null;
+        const trialInvite = readTrialInviteFromLocation();
+        if (trialInvite) {
+          try {
+            const redeemed = await redeemTrialInvite(trialInvite);
+            if (cancelled) {
+              return;
+            }
+            setLookup({
+              email: redeemed.email,
+              hasGrant: true,
+              hasAccount: redeemed.hasAccount,
+              role: 'trial',
+              grantExpiresAt: redeemed.grantExpiresAt,
+              recommendedFlow: 'credentials',
+            });
+            setEmail(redeemed.email);
+            setAccessMode('credentials');
+            trialInviteStatusMessage = redeemed.hasAccount
+              ? 'Trial invite activated. Sign in with the invited email to continue.'
+              : 'Trial invite activated. Create a password with the invited email to continue.';
+          } catch (error) {
+            trialInviteStatusMessage = error instanceof Error ? error.message : 'Unable to redeem this trial invite.';
+          } finally {
+            clearTrialInviteFromLocation();
+          }
+        }
+
         const location = readAuthLocationState();
-        let resolvedStatusMessage = formatAuthRedirectError();
+        let resolvedStatusMessage = formatAuthRedirectError() || trialInviteStatusMessage;
         const { data } = await client.auth.getSession();
         let resolvedSession = data.session;
 
@@ -770,6 +822,7 @@ function App() {
       setLookup(payload);
       setEmail(payload.email);
       if (payload.recommendedFlow === 'invite_only') {
+        const trialEnded = payload.role === 'trial' && Boolean(payload.grantExpiresAt);
         // Non-whitelisted email: capture the request into beta_signups
         // so an operator can review + invite. The previous behavior
         // routed to InvitationPage with a "see the demo" walkthrough
@@ -779,7 +832,9 @@ function App() {
         try {
           await requestBetaAccess({ email: normalized });
           setStatusMessage(
-            "Thanks — we’ve logged your request. Invitations usually go out within a week.",
+            trialEnded
+              ? "Your trial window has ended. We’ve logged your BETA access request for review."
+              : "Thanks — we’ve logged your request. Invitations usually go out within a week.",
           );
         } catch {
           // Don't block the user-facing flow on a persistence error;

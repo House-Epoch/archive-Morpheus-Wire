@@ -97,7 +97,7 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
           <h1 className="invitation-title">Bring a script. Leave with a production.</h1>
           <p className="invitation-body">
             {email
-              ? `${email} is not on the active whitelist yet. Preview the Morpheus Wire journey while we review access.`
+              ? `${email} is not on the active whitelist yet. If a trial invite brought you here, apply for BETA access while we review continued access.`
               : 'Morpheus Wire is invite-only while the natural-language video engine is in private beta.'}
           </p>
 

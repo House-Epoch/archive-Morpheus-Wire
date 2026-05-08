@@ -479,8 +479,7 @@ export async function fetchAdminProjects(
 // Every pipeline project on the platform (operator view) — comes from
 // user_projects, not the curated `projects` directory the marketing
 // page reads. Carries owner_email + progress + status so the Team
-// Console can render a who-made-what table for super_admin / admin /
-// promoter roles.
+// Console can render a who-made-what table for super_admin / admin roles.
 export interface PlatformProject {
   id: string;
   name: string;
@@ -680,6 +679,14 @@ export interface TrialGrant {
   updated_at: string;
 }
 
+export interface TrialInviteToken {
+  id: string;
+  token: string;
+  url: string;
+  expires_at: string | null;
+  redeemed_at: string | null;
+}
+
 export async function fetchTrials(
   teamId: string,
   opts: TeamConsoleApiOptions & { includeExpired?: boolean; limit?: number; offset?: number },
@@ -696,7 +703,7 @@ export async function grantTrial(
   teamId: string,
   payload: { email: string; hours?: number; note?: string },
   opts: TeamConsoleApiOptions,
-): Promise<{ trial: TrialGrant }> {
+): Promise<{ trial: TrialGrant; invite: TrialInviteToken }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/trials`, opts, {
     method: 'POST',
     body: JSON.stringify(payload),

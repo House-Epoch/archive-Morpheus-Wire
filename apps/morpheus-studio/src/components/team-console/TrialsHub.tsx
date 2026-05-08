@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
+  Copy,
   Info,
+  Link2,
   Megaphone,
   Plus,
   RefreshCw,
@@ -15,10 +17,20 @@ import {
   listTeams,
   revokeTrial,
   type TrialGrant,
+  type TrialInviteToken,
 } from '../../lib/teamConsoleApi';
 
 interface TrialsHubProps {
   accessToken: string | null;
+  canReviewTrials: boolean;
+}
+
+interface IssuedInvitePreview {
+  email: string;
+  expiresAt: string | null;
+  token: string;
+  link: string;
+  redeemedAt: string | null;
 }
 
 function trialStatus(trial: TrialGrant): { label: string; bg: string; fg: string } {
@@ -41,12 +53,23 @@ function timeRemaining(expiresAt: string | null): string {
   return `${mins}m remaining`;
 }
 
-export function TrialsHub({ accessToken }: TrialsHubProps) {
+function buildIssuedInvitePreview(trial: TrialGrant, invite: TrialInviteToken): IssuedInvitePreview {
+  return {
+    email: trial.email,
+    expiresAt: invite.expires_at || trial.expires_at,
+    token: invite.token,
+    link: invite.url,
+    redeemedAt: invite.redeemed_at,
+  };
+}
+
+export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [trials, setTrials] = useState<TrialGrant[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [includeExpired, setIncludeExpired] = useState(false);
+  const [issuedInvite, setIssuedInvite] = useState<IssuedInvitePreview | null>(null);
 
   const [showGrantForm, setShowGrantForm] = useState(false);
   const [grantEmail, setGrantEmail] = useState('');
@@ -70,7 +93,7 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
   }, [accessToken]);
 
   const loadTrials = useCallback(async () => {
-    if (!accessToken || !teamId) return;
+    if (!accessToken || !teamId || !canReviewTrials) return;
     setLoading(true);
     setError(null);
     try {
@@ -85,32 +108,35 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, teamId, includeExpired]);
+  }, [accessToken, teamId, includeExpired, canReviewTrials]);
 
   useEffect(() => {
-    if (teamId) void loadTrials();
-  }, [teamId, loadTrials]);
+    if (teamId && canReviewTrials) void loadTrials();
+  }, [teamId, canReviewTrials, loadTrials]);
 
   const handleGrant = useCallback(async () => {
     if (!accessToken || !teamId || !grantEmail.trim()) return;
     setGranting(true);
     try {
-      await grantTrial(teamId, {
+      const result = await grantTrial(teamId, {
         email: grantEmail.trim(),
         hours: grantHours,
         note: grantNote.trim() || undefined,
       }, { accessToken });
+      setIssuedInvite(buildIssuedInvitePreview(result.trial, result.invite));
       setGrantEmail('');
       setGrantNote('');
       setGrantHours(24);
       setShowGrantForm(false);
-      await loadTrials();
+      if (canReviewTrials) {
+        await loadTrials();
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setGranting(false);
     }
-  }, [accessToken, teamId, grantEmail, grantHours, grantNote, loadTrials]);
+  }, [accessToken, teamId, grantEmail, grantHours, grantNote, loadTrials, canReviewTrials]);
 
   const handleRevoke = useCallback(async (grantId: string) => {
     if (!accessToken || !teamId) return;
@@ -139,26 +165,34 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
       <div className="team-console-usage-header">
         <div>
           <p className="team-console-eyebrow">Promoter tools</p>
-          <h3>Trial Management</h3>
-          <p>Time-boxed trial grants for demos and promoter-issued previews. Promoters and admins issue; super_admin reviews.</p>
+          <h3>{canReviewTrials ? 'Trial Management' : 'Trial Invite Creation'}</h3>
+          <p>
+            {canReviewTrials
+              ? 'Time-boxed trial grants for demos and previews. Admins and super admins review the active trial roster.'
+              : 'Promoters create one special trial invite at a time. No member lists, project activity, metrics, or request queues are visible in this lane.'}
+          </p>
         </div>
         <div className="team-console-usage-header-controls">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
-            <input
-              type="checkbox"
-              checked={includeExpired}
-              onChange={(e) => setIncludeExpired(e.target.checked)}
-            />
-            Show expired
-          </label>
-          <button
-            className="team-console-usage-refresh"
-            onClick={loadTrials}
-            disabled={loading}
-          >
-            <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
-            Refresh
-          </button>
+          {canReviewTrials ? (
+            <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={includeExpired}
+                  onChange={(e) => setIncludeExpired(e.target.checked)}
+                />
+                Show expired
+              </label>
+              <button
+                className="team-console-usage-refresh"
+                onClick={loadTrials}
+                disabled={loading}
+              >
+                <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+                Refresh
+              </button>
+            </>
+          ) : null}
           <button
             onClick={() => setShowGrantForm(!showGrantForm)}
             style={{
@@ -183,6 +217,42 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
           </button>
         </div>
       )}
+
+      {issuedInvite ? (
+        <section className="team-console-card">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Special invite link</p>
+              <h3>One-time trial link</h3>
+              <p>
+                Send this invite to {issuedInvite.email}. It is recorded server-side and can be redeemed once.
+                After the trial window, the user should
+                be routed to request BETA access for continued use.
+              </p>
+            </div>
+            <span className="team-console-badge is-public">Promoter safe</span>
+          </div>
+          <div className="team-console-invite-link">
+            <Link2 size={16} />
+            <code>{issuedInvite.link}</code>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                  void navigator.clipboard.writeText(issuedInvite.link);
+                }
+              }}
+            >
+              <Copy size={14} />
+              Copy
+            </button>
+          </div>
+          <p className="team-console-invite-meta">
+            Token {issuedInvite.token} · Expires {issuedInvite.expiresAt ? new Date(issuedInvite.expiresAt).toLocaleString() : 'with the trial grant'}
+            {issuedInvite.redeemedAt ? ` · Redeemed ${new Date(issuedInvite.redeemedAt).toLocaleString()}` : ''}
+          </p>
+        </section>
+      ) : null}
 
       {showGrantForm && (
         <section className="team-console-card" style={{ marginBottom: 16 }}>
@@ -254,60 +324,62 @@ export function TrialsHub({ accessToken }: TrialsHubProps) {
         </section>
       )}
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
-          <div>
-            <p className="team-console-eyebrow">Active trials</p>
-            <h3>{activeTrials.length} active trial{activeTrials.length !== 1 ? 's' : ''}</h3>
+      {canReviewTrials ? (
+        <section className="team-console-card">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Active trials</p>
+              <h3>{activeTrials.length} active trial{activeTrials.length !== 1 ? 's' : ''}</h3>
+            </div>
           </div>
-        </div>
-        {activeTrials.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
-            <Megaphone size={20} />
-            <p>No active trials. Use &ldquo;Grant trial&rdquo; to create time-boxed access.</p>
-          </div>
-        ) : (
-          <div className="team-console-permission-table">
-            {activeTrials.map((trial) => {
-              const ts = trialStatus(trial);
-              return (
-                <div className="team-console-permission-row" key={trial.id}>
-                  <div>
-                    <strong>{trial.email}</strong>
-                    <span className="block text-sm text-gray-500">
-                      Granted by {trial.granted_by_email} · {new Date(trial.created_at).toLocaleDateString()}
-                    </span>
-                    <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>
-                      <Clock size={10} style={{ display: 'inline', verticalAlign: 'middle' }} />{' '}
-                      {timeRemaining(trial.expires_at)}
-                    </span>
-                    {trial.note && (
-                      <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>{trial.note}</span>
-                    )}
+          {activeTrials.length === 0 && !loading ? (
+            <div className="team-console-usage-empty">
+              <Megaphone size={20} />
+              <p>No active trials. Use &ldquo;Grant trial&rdquo; to create time-boxed access.</p>
+            </div>
+          ) : (
+            <div className="team-console-permission-table">
+              {activeTrials.map((trial) => {
+                const ts = trialStatus(trial);
+                return (
+                  <div className="team-console-permission-row" key={trial.id}>
+                    <div>
+                      <strong>{trial.email}</strong>
+                      <span className="block text-sm text-gray-500">
+                        Granted by {trial.granted_by_email} · {new Date(trial.created_at).toLocaleDateString()}
+                      </span>
+                      <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>
+                        <Clock size={10} style={{ display: 'inline', verticalAlign: 'middle' }} />{' '}
+                        {timeRemaining(trial.expires_at)}
+                      </span>
+                      {trial.note && (
+                        <span className="block text-xs text-gray-400" style={{ marginTop: 2 }}>{trial.note}</span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <span className="team-console-badge" style={{ background: ts.bg, color: ts.fg }}>
+                        {ts.label}
+                      </span>
+                      <button
+                        onClick={() => handleRevoke(trial.id)}
+                        title="Revoke trial"
+                        style={{
+                          padding: '4px', borderRadius: 4, border: 'none',
+                          background: 'rgba(239,68,68,0.1)', color: '#dc2626', cursor: 'pointer',
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span className="team-console-badge" style={{ background: ts.bg, color: ts.fg }}>
-                      {ts.label}
-                    </span>
-                    <button
-                      onClick={() => handleRevoke(trial.id)}
-                      title="Revoke trial"
-                      style={{
-                        padding: '4px', borderRadius: 4, border: 'none',
-                        background: 'rgba(239,68,68,0.1)', color: '#dc2626', cursor: 'pointer',
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
 
-      {inactiveTrials.length > 0 && (
+      {canReviewTrials && inactiveTrials.length > 0 && (
         <section className="team-console-card" style={{ marginTop: 16, opacity: 0.7 }}>
           <div className="team-console-section-heading">
             <div>
