@@ -196,6 +196,22 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
+_PII_REDACTION_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_PII_REDACTION", "1"),
+).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _apply_pii_redaction(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply PII redaction to log payloads when enabled."""
+    if not _PII_REDACTION_ENABLED:
+        return payload
+    try:
+        from observability.pii_redactor import redact_payload
+        return redact_payload(payload)
+    except ImportError:
+        return payload
+
+
 class StructuredFormatter(logging.Formatter):
     def __init__(self, *, service_name: str, as_json: bool) -> None:
         super().__init__()
@@ -236,6 +252,8 @@ class StructuredFormatter(logging.Formatter):
             payload["span_id"] = span_id
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
+
+        payload = _apply_pii_redaction(payload)
 
         if self.as_json:
             return json.dumps(payload, ensure_ascii=True)

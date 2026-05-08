@@ -2,10 +2,12 @@ graph TD
     agent_prompts["agent_prompts"]
     alerts["alerts"]
     apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
+    body_limit["body_limit"]
     build_api_reference["build_api_reference"]
     build_architecture_reports["build_architecture_reports"]
     circuit_breaker["circuit_breaker"]
     create_project["create_project"]
+    error_responses["error_responses"]
     gateway_metrics["gateway_metrics"]
     generate_project_cover["generate_project_cover"]
     graph["graph"]
@@ -67,6 +69,12 @@ graph TD
     media_ffmpeg_runner["media.ffmpeg_runner"]
     media_mirror["media_mirror"]
     media_paths["media_paths"]
+    observability["observability"]
+    observability_anomaly_detector["observability.anomaly_detector"]
+    observability_audit_log["observability.audit_log"]
+    observability_health_score["observability.health_score"]
+    observability_otel_setup["observability.otel_setup"]
+    observability_pii_redactor["observability.pii_redactor"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
     run_pipeline["run_pipeline"]
@@ -84,8 +92,10 @@ graph TD
     scripts_repbox_driver["scripts.repbox_driver"]
     scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     scripts_test_harness["scripts.test_harness"]
+    security_headers["security_headers"]
     server["server"]
     skills["skills"]
+    supabase_cache["supabase_cache"]
     supabase_persistence["supabase_persistence"]
     team_console_api["team_console_api"]
     telemetry["telemetry"]
@@ -135,10 +145,12 @@ graph TD
     build_architecture_reports --> media_paths
     create_project --> screenwire_contracts
     create_project --> supabase_persistence
+    error_responses --> graph_api
     generate_project_cover --> run_pipeline
     graph_api --> graph_errors
     graph_api --> graph_schema
     graph_api --> graph_store
+    graph_api --> observability_otel_setup
     graph_bible_builder --> graph_cc_parser
     graph_cc_parser --> graph_api
     graph_cc_parser --> graph_field_provenance
@@ -283,6 +295,7 @@ graph TD
     llm_xai_client --> circuit_breaker
     llm_xai_client --> usage_tracking
     media_mirror --> media_paths
+    observability_audit_log --> team_console_api
     project_report --> video_prompt_projection
     run_pipeline --> graph
     run_pipeline --> graph_api
@@ -325,6 +338,8 @@ graph TD
     run_pipeline --> usage_tracking
     run_pipeline --> video_prompt_projection
     run_pipeline --> workspace_api
+    runtime_logging --> observability
+    runtime_logging --> observability_pii_redactor
     scripts_backfill_graph_storage --> media_paths
     scripts_backfill_replicate_history --> usage_tracking
     scripts_generate_phase_comparison_report --> graph_cc_parser
@@ -354,6 +369,9 @@ graph TD
     supabase_persistence --> media_paths
     supabase_persistence --> runtime_logging
     team_console_api --> gateway_metrics
+    team_console_api --> observability_anomaly_detector
+    team_console_api --> observability_audit_log
+    team_console_api --> observability_health_score
     team_console_api --> supabase_persistence
     team_console_api --> web_gateway
     tests_test_dialogue_extension_tracking --> run_pipeline
@@ -441,20 +459,27 @@ graph TD
     train_agent --> llm_xai_client
     usage_tracking --> supabase_persistence
     web_gateway --> alerts
+    web_gateway --> body_limit
     web_gateway --> circuit_breaker
+    web_gateway --> error_responses
     web_gateway --> gateway_metrics
     web_gateway --> graph_api
     web_gateway --> idempotency
     web_gateway --> infra_cost_tracker
     web_gateway --> media_mirror
     web_gateway --> media_paths
+    web_gateway --> observability_otel_setup
+    web_gateway --> observability_pii_redactor
     web_gateway --> runtime_logging
+    web_gateway --> security_headers
+    web_gateway --> supabase_cache
     web_gateway --> supabase_persistence
     web_gateway --> team_console_api
     web_gateway --> usage_tracking
     web_gateway --> workspace_api
     workers_supabase_pipeline_worker --> circuit_breaker
     workers_supabase_pipeline_worker --> graph_api
+    workers_supabase_pipeline_worker --> observability_otel_setup
     workers_supabase_pipeline_worker --> rep_health_coordinator
     workers_supabase_pipeline_worker --> runtime_logging
     workers_supabase_pipeline_worker --> screenwire_contracts

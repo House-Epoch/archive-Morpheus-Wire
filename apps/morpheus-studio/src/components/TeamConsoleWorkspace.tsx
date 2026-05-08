@@ -31,6 +31,7 @@ import { ProjectsHub } from './team-console/ProjectsHub';
 import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
 import { SystemHealthHub } from './team-console/SystemHealthHub';
+import { ObservabilityHub } from './team-console/ObservabilityHub';
 import { NewsMoreHub } from './team-console/NewsMoreHub';
 import {
   fetchOperationsSnapshot,
@@ -58,7 +59,8 @@ type TeamConsoleTabId =
   | 'trials'
   | 'permissions'
   | 'security'
-  | 'web';
+  | 'web'
+  | 'observability';
 
 interface TeamConsoleWorkspaceProps {
   viewer: AuthViewerState;
@@ -170,6 +172,13 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     description: 'Public host visibility, certificate posture, and exposed routes for app.morpheuswire.io.',
     adminOnly: true,
     icon: Globe2,
+  },
+  {
+    id: 'observability',
+    label: 'Observability',
+    description: 'Deep platform observability: health scoring, log explorer, anomaly detection, cost insights, and client error capture.',
+    adminOnly: true,
+    icon: Activity,
   },
 ];
 
@@ -533,6 +542,10 @@ export function TeamConsoleWorkspace({
 
           {activeTab === 'requests' ? (
             <RequestsHub accessToken={accessToken} />
+          ) : null}
+
+          {activeTab === 'observability' ? (
+            <ObservabilityHub accessToken={accessToken} />
           ) : null}
 
           {activeTab === 'trials' ? (
