@@ -28,7 +28,10 @@ def _approved() -> dict:
     }
 
 
-def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkeypatch) -> None:
+def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -41,7 +44,10 @@ def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkey
     )
 
 
-def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(monkeypatch) -> None:
+def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -54,7 +60,10 @@ def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(m
     )
 
 
-def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypatch) -> None:
+def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
