@@ -46,8 +46,8 @@ export const permissionCatalog: PermissionDefinition[] = [
   },
   {
     id: 'advertising_trials',
-    label: 'Advertising trials',
-    description: 'Grant short-lived trial access for demos and promotional previews.',
+    label: 'Trial invite creation',
+    description: 'Create short-lived trial invites; does not grant metrics, projects, members, or requests visibility.',
   },
 ];
 
@@ -60,6 +60,9 @@ export function formatRoleLabel(role: string) {
   }
   if (role === 'super_admin') {
     return 'super admin';
+  }
+  if (role === 'promoter') {
+    return 'promoter';
   }
   return role.replace(/_/g, ' ');
 }

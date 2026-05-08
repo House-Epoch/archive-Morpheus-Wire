@@ -22,6 +22,27 @@ export async function lookupWhitelistAccess(email: string): Promise<AuthEmailLoo
   return fetchJson<AuthEmailLookup>(`/auth/lookup?${params.toString()}`);
 }
 
+export interface TrialInviteRedeemPayload {
+  email: string;
+  token: string;
+}
+
+export interface TrialInviteRedeemResult {
+  ok: boolean;
+  email: string;
+  role: 'trial';
+  grantExpiresAt: string | null;
+  hasAccount: boolean;
+}
+
+export async function redeemTrialInvite(payload: TrialInviteRedeemPayload): Promise<TrialInviteRedeemResult> {
+  return fetchJson<TrialInviteRedeemResult>('/auth/trial-invite/redeem', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
 export interface BetaAccessRequestPayload {
   email: string;
   name?: string | null;

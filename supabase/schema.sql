@@ -10,7 +10,7 @@ begin
     where n.nspname = 'public'
       and t.typname = 'app_role'
   ) then
-    create type public.app_role as enum ('super_admin', 'admin', 'premium', 'basic', 'member', 'beta_user', 'trial');
+    create type public.app_role as enum ('super_admin', 'admin', 'promoter', 'premium', 'basic', 'member', 'beta_user', 'trial');
   end if;
 end $$;
 
@@ -39,6 +39,26 @@ create table if not exists public.access_grants (
 
 create unique index if not exists access_grants_email_role_idx
   on public.access_grants (email, role);
+
+create table if not exists public.trial_invite_tokens (
+  id uuid primary key default gen_random_uuid(),
+  access_grant_id uuid not null references public.access_grants(id) on delete cascade,
+  email citext not null,
+  token_hash text not null unique,
+  created_by_email citext not null,
+  expires_at timestamptz not null,
+  redeemed_at timestamptz,
+  redeemed_by_email citext,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists trial_invite_tokens_email_idx
+  on public.trial_invite_tokens (email, created_at desc);
+
+create index if not exists trial_invite_tokens_active_idx
+  on public.trial_invite_tokens (expires_at, redeemed_at)
+  where redeemed_at is null;
 
 create table if not exists public.projects (
   id uuid primary key default gen_random_uuid(),
@@ -137,6 +157,11 @@ create trigger access_grants_touch_updated_at
 before update on public.access_grants
 for each row execute procedure public.touch_updated_at();
 
+drop trigger if exists trial_invite_tokens_touch_updated_at on public.trial_invite_tokens;
+create trigger trial_invite_tokens_touch_updated_at
+before update on public.trial_invite_tokens
+for each row execute procedure public.touch_updated_at();
+
 drop trigger if exists projects_touch_updated_at on public.projects;
 create trigger projects_touch_updated_at
 before update on public.projects
@@ -163,6 +188,7 @@ as $$
         case ag.role
           when 'super_admin' then 4
           when 'admin' then 3
+          when 'promoter' then 2
           when 'premium' then 2
           when 'basic' then 2
           when 'member' then 2
@@ -294,6 +320,7 @@ end;
 $$;
 
 alter table public.access_grants enable row level security;
+alter table public.trial_invite_tokens enable row level security;
 alter table public.projects enable row level security;
 alter table public.project_assets enable row level security;
 alter table public.contact_requests enable row level security;
@@ -314,6 +341,13 @@ on public.access_grants
 for select
 to authenticated
 using (email = auth.email());
+
+drop policy if exists "admins can read trial invite tokens" on public.trial_invite_tokens;
+create policy "admins can read trial invite tokens"
+on public.trial_invite_tokens
+for select
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'));
 
 drop policy if exists "approved users can read projects" on public.projects;
 create policy "approved users can read projects"
