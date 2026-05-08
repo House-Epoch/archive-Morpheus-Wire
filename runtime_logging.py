@@ -31,6 +31,133 @@ def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> 
     _PERSIST_SINK = sink
 
 
+# Dedup window: identical (event, level, project_id, job_key, phase, error_type)
+# emissions within this many seconds are collapsed into a single payload with
+# `repeat_count` and `last_seen_at` populated. The window resets on flush, so a
+# truly long-running noisy condition still produces one row per window instead
+# of one row per emission. Pulled from env so noisy environments can shorten or
+# disable it (set to 0 to bypass dedup entirely).
+_LOG_DEDUP_WINDOW_SECONDS = max(0, int(os.getenv("SCREENWIRE_LOG_DEDUP_WINDOW", "30") or 0))
+_LOG_DEDUP_MAX_BURST = max(1, int(os.getenv("SCREENWIRE_LOG_DEDUP_MAX_BURST", "200") or 1))
+
+_DEDUP_LOCK = threading.Lock()
+_DEDUP_BUCKETS: dict[str, dict[str, Any]] = {}
+
+
+def _dedup_key(payload: dict[str, Any]) -> str:
+    fields = payload.get("fields") or {}
+    return "|".join(
+        str(part or "")
+        for part in (
+            payload.get("event"),
+            payload.get("level"),
+            payload.get("project_id"),
+            fields.get("job_key") or fields.get("run_id"),
+            fields.get("phase"),
+            payload.get("error_type") or fields.get("error_type"),
+        )
+    )
+
+
+def _flush_dedup_bucket(bucket: dict[str, Any]) -> None:
+    sink = _PERSIST_SINK
+    if sink is None:
+        return
+    final = dict(bucket["payload"])
+    final["repeat_count"] = int(bucket["count"])
+    final["last_seen_at"] = bucket["last_seen_at"]
+    final["dedup_key"] = bucket["key"]
+    try:
+        sink(final)
+    except Exception as exc:  # pragma: no cover - observability path
+        logging.getLogger(__name__).debug(
+            "persist_event_sink_failed",
+            extra={
+                "event": "persist_event_sink_failed",
+                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            },
+        )
+
+
+def _route_through_dedup(payload: dict[str, Any]) -> None:
+    """Collapse identical bursts into one row + counter inside the window.
+
+    First emission of a (key) flushes immediately so the operator sees the
+    error in real time. Subsequent emissions within the window only bump the
+    counter and the last_seen_at; on window expiry (or burst cap) the bucket
+    is flushed as a fresh aggregate row.
+    """
+    if _LOG_DEDUP_WINDOW_SECONDS <= 0:
+        _persist_event_safely(payload)
+        return
+
+    key = _dedup_key(payload)
+    now = datetime.now(timezone.utc)
+    flush_targets: list[dict[str, Any]] = []
+    immediate: dict[str, Any] | None = None
+
+    with _DEDUP_LOCK:
+        # Opportunistic GC: flush any expired buckets so we don't leak memory
+        # on a process that emits a wide variety of one-off warnings.
+        expired_keys = [
+            k
+            for k, b in _DEDUP_BUCKETS.items()
+            if (now - b["window_start"]).total_seconds() >= _LOG_DEDUP_WINDOW_SECONDS
+        ]
+        for k in expired_keys:
+            flush_targets.append(_DEDUP_BUCKETS.pop(k))
+
+        bucket = _DEDUP_BUCKETS.get(key)
+        if bucket is None:
+            bucket = {
+                "key": key,
+                "payload": payload,
+                "count": 1,
+                "window_start": now,
+                "last_seen_at": now.isoformat(),
+                "first_seen_emitted": True,
+            }
+            _DEDUP_BUCKETS[key] = bucket
+            immediate = dict(payload)
+            immediate["repeat_count"] = 1
+            immediate["last_seen_at"] = bucket["last_seen_at"]
+            immediate["dedup_key"] = key
+        else:
+            bucket["count"] += 1
+            bucket["last_seen_at"] = now.isoformat()
+            bucket["payload"] = payload
+            if bucket["count"] >= _LOG_DEDUP_MAX_BURST:
+                flush_targets.append(_DEDUP_BUCKETS.pop(key))
+
+    for expired in flush_targets:
+        if expired.get("count", 0) > 1:
+            _flush_dedup_bucket(expired)
+    if immediate is not None:
+        try:
+            sink = _PERSIST_SINK
+            if sink is not None:
+                sink(immediate)
+        except Exception as exc:  # pragma: no cover - observability path
+            logging.getLogger(__name__).debug(
+                "persist_event_sink_failed",
+                extra={
+                    "event": "persist_event_sink_failed",
+                    "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+                },
+            )
+
+
+def flush_log_dedup_buckets() -> None:
+    """Force-flush every open dedup bucket. Call on graceful shutdown so
+    in-flight aggregates aren't lost when the worker stops."""
+    with _DEDUP_LOCK:
+        pending = list(_DEDUP_BUCKETS.values())
+        _DEDUP_BUCKETS.clear()
+    for bucket in pending:
+        if bucket.get("count", 0) > 1:
+            _flush_dedup_bucket(bucket)
+
+
 def _persist_event_safely(payload: dict[str, Any]) -> None:
     """Invoke the sink, swallowing any exception so logging failures never
     propagate to the caller. The sink itself is expected to be non-blocking."""
@@ -218,7 +345,7 @@ def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) 
     # every structured problem across the stack lands in one queryable table.
     # DEBUG/INFO events stay local to stdout so the sink doesn't drown in noise.
     if level >= logging.WARNING and _PERSIST_SINK is not None:
-        _persist_event_safely(
+        _route_through_dedup(
             {
                 "event": event,
                 "level": _level_to_label(level),
@@ -248,7 +375,7 @@ def log_exception(
         extra["project_id"] = project_id
     logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)
     if level >= logging.WARNING and _PERSIST_SINK is not None:
-        _persist_event_safely(
+        _route_through_dedup(
             {
                 "event": event,
                 "level": _level_to_label(level),

@@ -1,7 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   ArrowLeft,
   BriefcaseBusiness,
+  CheckCircle,
+  Clock,
   FileText,
   Gauge,
   Globe2,
@@ -16,6 +20,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
@@ -27,6 +32,12 @@ import { RequestsHub } from './team-console/RequestsHub';
 import { TrialsHub } from './team-console/TrialsHub';
 import { SystemHealthHub } from './team-console/SystemHealthHub';
 import { NewsMoreHub } from './team-console/NewsMoreHub';
+import {
+  fetchOperationsSnapshot,
+  fetchErrorReport,
+  listTeams,
+  type OperationsSnapshot,
+} from '../lib/teamConsoleApi';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -189,11 +200,44 @@ export function TeamConsoleWorkspace({
     [canViewSiteMetrics, viewer],
   );
   const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
+  const [overviewSnapshot, setOverviewSnapshot] = useState<OperationsSnapshot | null>(null);
+  const [overviewOpenErrors, setOverviewOpenErrors] = useState<number | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
 
   // Render-time correction: reset tab when viewer permissions change.
   if (!availableTabs.some((tab) => tab.id === activeTab)) {
     setActiveTab(availableTabs[0]?.id ?? 'overview');
   }
+
+  // Pull a single live snapshot for the overview card. We don't poll here —
+  // the dedicated Operations and Health hubs do that. This card just shows a
+  // current count so the operator sees the platform pulse on entry.
+  useEffect(() => {
+    if (activeTab !== 'overview' || !accessToken || !canViewSiteMetrics) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const teams = await listTeams({ accessToken });
+        const teamId = teams[0]?.id;
+        if (!teamId || cancelled) return;
+        const [snap, errReport] = await Promise.all([
+          fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 50, limitEvents: 100 }),
+          fetchErrorReport(teamId, { accessToken, hours: 24, limit: 100, unresolvedOnly: true }),
+        ]);
+        if (cancelled) return;
+        setOverviewSnapshot(snap.snapshot);
+        setOverviewOpenErrors(errReport.open_errors ?? errReport.recent_errors.length);
+        setOverviewError(null);
+      } catch (err) {
+        if (!cancelled) {
+          setOverviewError(err instanceof Error ? err.message : 'Failed to load overview snapshot');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, accessToken, canViewSiteMetrics]);
 
   const hostname = typeof window !== 'undefined' ? window.location.host : 'app.morpheuswire.io';
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.morpheuswire.io';
@@ -231,11 +275,12 @@ export function TeamConsoleWorkspace({
       access: 'Everything admins see, plus promoter/admin/super-admin assignment and elevated permission edits.',
     },
   ];
-  const mockOpsRows = [
-    ['All user projects', 'Live API shape', 'Rendered from platform project and pipeline endpoints when connected.'],
-    ['Website activity', 'Live API shape', 'Traffic, cost, model, worker, and request metrics are admin and higher.'],
-    ['Error logging', 'Live API shape', 'Pipeline events, gateway telemetry, and UI failures surface in operations/error reports.'],
-  ];
+  const overviewSummary = overviewSnapshot?.summary;
+  const overviewProjectCount = overviewSnapshot?.projects.length ?? 0;
+  const overviewActiveJobs = overviewSummary?.active_jobs ?? 0;
+  const overviewQueuedJobs = overviewSummary?.queued_jobs ?? 0;
+  const overviewErrorJobs = overviewSummary?.error_jobs ?? 0;
+  const overviewOpenErrorCount = overviewOpenErrors ?? 0;
 
   return (
     <section className="team-console-shell">
@@ -331,12 +376,33 @@ export function TeamConsoleWorkspace({
                   </p>
                 </article>
                 <article className="team-console-card">
-                  <p className="team-console-eyebrow">Data mode</p>
-                  <h3>Mock-ready, live-shaped</h3>
-                  <p>
-                    Console sections are designed to compile with mocked operational rows and then hydrate from
-                    live API data for website traffic, usage, projects, workers, requests, and errors.
-                  </p>
+                  <p className="team-console-eyebrow">Live platform pulse</p>
+                  <h3>
+                    {canViewSiteMetrics
+                      ? overviewSnapshot
+                        ? `${overviewProjectCount} projects · ${overviewActiveJobs} active`
+                        : 'Loading…'
+                      : 'Hidden for promoter sessions'}
+                  </h3>
+                  {canViewSiteMetrics && overviewSnapshot && (
+                    <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                      <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                        <Activity size={12} /> Active {overviewActiveJobs}
+                      </span>
+                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#334155' }}>
+                        <Clock size={12} /> Queued {overviewQueuedJobs}
+                      </span>
+                      <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                        <XCircle size={12} /> Error jobs {overviewErrorJobs}
+                      </span>
+                      <span className="team-console-pill" style={{ background: 'rgba(245,158,11,0.14)', color: '#92400e' }}>
+                        <AlertTriangle size={12} /> Open errors {overviewOpenErrorCount}
+                      </span>
+                    </p>
+                  )}
+                  {overviewError && canViewSiteMetrics && (
+                    <p style={{ color: '#b91c1c', fontSize: 12 }}>{overviewError}</p>
+                  )}
                 </article>
                 <article className="team-console-card">
                   <p className="team-console-eyebrow">Current host</p>
@@ -392,18 +458,53 @@ export function TeamConsoleWorkspace({
                       <p className="team-console-eyebrow">Operational coverage</p>
                       <h3>Live reporting surfaces</h3>
                     </div>
-                    <span className="team-console-badge is-public">Local mock safe</span>
+                    <span className="team-console-badge is-enabled">
+                      {overviewSnapshot ? 'Live' : 'Loading'}
+                    </span>
                   </div>
                   <div className="team-console-permission-table">
-                    {mockOpsRows.map(([label, status, detail]) => (
-                      <div className="team-console-permission-row" key={label}>
-                        <div>
-                          <strong>{label}</strong>
-                          <span>{detail}</span>
-                        </div>
-                        <div className="team-console-badge is-enabled">{status}</div>
+                    <div className="team-console-permission-row">
+                      <div>
+                        <strong>All user projects</strong>
+                        <span>
+                          {overviewSnapshot
+                            ? `${overviewProjectCount} projects across the platform · open the Operations tab for the full list.`
+                            : 'Loading project roster…'}
+                        </span>
                       </div>
-                    ))}
+                      <div className="team-console-badge is-enabled">{overviewProjectCount}</div>
+                    </div>
+                    <div className="team-console-permission-row">
+                      <div>
+                        <strong>Pipeline jobs</strong>
+                        <span>
+                          {overviewSnapshot
+                            ? `${overviewActiveJobs} running · ${overviewQueuedJobs} queued · ${overviewErrorJobs} in error.`
+                            : 'Loading job stats…'}
+                        </span>
+                      </div>
+                      <div className="team-console-badge is-enabled">
+                        {overviewActiveJobs + overviewQueuedJobs}
+                      </div>
+                    </div>
+                    <div className="team-console-permission-row">
+                      <div>
+                        <strong>Open errors (24h)</strong>
+                        <span>
+                          {overviewOpenErrors == null
+                            ? 'Loading error report…'
+                            : overviewOpenErrorCount === 0
+                              ? 'No unresolved errors. Compress + dedup is on for warning+ events.'
+                              : `${overviewOpenErrorCount} unresolved · use Operations → Errors to mark resolved or reopen.`}
+                        </span>
+                      </div>
+                      <div
+                        className="team-console-badge is-enabled"
+                        style={overviewOpenErrorCount > 0 ? { background: 'rgba(239,68,68,0.12)', color: '#b91c1c' } : undefined}
+                      >
+                        {overviewOpenErrorCount === 0 ? <CheckCircle size={12} /> : overviewOpenErrorCount}
+                      </div>
+                    </div>
                   </div>
                 </section>
               ) : null}
