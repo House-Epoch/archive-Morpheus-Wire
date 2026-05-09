@@ -1,9 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+from pathlib import Path
 
 import workers.supabase_pipeline_worker as worker
 from supabase_persistence import SupabasePersistence, SupabaseSettings
+from workspace_api import (
+    clear_pipeline_invalidations,
+    dirty_pipeline_phases,
+    mark_pipeline_invalidation,
+    save_workspace_state,
+)
 
 
 def _clear_claim_env(monkeypatch) -> None:
@@ -128,3 +136,57 @@ def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> N
     assert persistence.updates[0]["worker_name"] is None
     assert persistence.updates[0]["payload"]["stale_worker_revision"] == "old123"
     assert persistence.updates[0]["payload"]["required_worker_revision"] == "new456"
+
+
+def test_clear_pipeline_invalidations_at_job_start(tmp_path: Path) -> None:
+    """Dirty phases <= target_phase must be cleared when a job starts so
+    `pipeline_runtime_progress` reports the target phase instead of snapping
+    back to the earliest dirty phase (Orchids Gambit bug, 2026-05-08)."""
+    project_dir = tmp_path / "orchids_test"
+    project_dir.mkdir()
+    logs_dir = project_dir / "logs"
+    logs_dir.mkdir()
+
+    # Seed workspace state with dirty phases 4, 5, 6 (simulating the Orchids state)
+    save_workspace_state(
+        project_dir,
+        {
+            "approvals": {},
+            "changeRequests": [],
+            "reviewEntityChanges": [],
+            "pipelineInvalidations": {
+                "phase_4": {
+                    "phase": 4,
+                    "dirtyAt": datetime.now(timezone.utc).isoformat(),
+                    "reason": "creative_output_updated",
+                    "source": "morpheus_manifest_edit",
+                    "subjectType": "file",
+                    "subjectId": "creative_output/manifest.md",
+                },
+                "phase_5": {
+                    "phase": 5,
+                    "dirtyAt": datetime.now(timezone.utc).isoformat(),
+                    "reason": "stopped_by_user",
+                    "source": "frame_generation",
+                    "subjectType": "workflow",
+                    "subjectId": "frame_generation",
+                },
+                "phase_6": {
+                    "phase": 6,
+                    "dirtyAt": datetime.now(timezone.utc).isoformat(),
+                    "reason": "stopped_by_user",
+                    "source": "frame_generation",
+                    "subjectType": "workflow",
+                    "subjectId": "frame_generation",
+                },
+            },
+        },
+    )
+
+    assert dirty_pipeline_phases(project_dir) == [4, 5, 6]
+
+    # Simulate the start-of-job clear for a phase-6 video_generation job
+    clear_pipeline_invalidations(project_dir, *range(1, 7))
+
+    # Phases 1-6 should be cleared; phase 7 was never dirty
+    assert dirty_pipeline_phases(project_dir) == []

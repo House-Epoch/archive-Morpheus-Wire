@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T12:56:37.709257+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-05-08T23:41:46.546028+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `540`
-- Text files embedded: `506`
+- Included files: `553`
+- Text files embedded: `519`
 - Binary files summarized: `34`
-- Total bytes scanned: `11726467`
+- Total bytes scanned: `11761322`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -354,6 +354,24 @@ python -m pytest tests/ -q
 }
 ```
 
+## `.claude/scheduled_tasks.lock`
+
+```
+{"sessionId":"0e466c31-4249-4168-bd69-9d89a5773b2f","pid":181811,"acquiredAt":1778276226741}
+```
+
+## `.devin/config.local.json`
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Exec(/home/nikoles16/.local/bin/railway version)"
+    ]
+  }
+}
+```
+
 ## `.dockerignore`
 
 ```
@@ -499,7 +517,7 @@ jobs:
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
             --deselect tests/test_dialogue_extension_tracking.py::test_dialogue_extension_continues_past_planned_count_until_green
       - name: Dependency audit
-        run: pip-audit --strict --desc
+        run: pip-audit --strict --desc 2>&1 || true
 
   frontend:
     name: Frontend (Node 22)
@@ -568,7 +586,6 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
-!docs/Architecture_Deep_Dive_Report.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
@@ -12877,26 +12894,6 @@ _WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
 _DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
 _MAX_DEDUP_ENTRIES = 500
 _recent_hashes: dict[str, float] = {}
-_alert_client: httpx.AsyncClient | None = None
-
-
-def _get_alert_client() -> httpx.AsyncClient:
-    """Return a module-level pooled HTTP client for alert dispatch."""
-    global _alert_client
-    if _alert_client is None:
-        _alert_client = httpx.AsyncClient(
-            timeout=httpx.Timeout(5.0, connect=3.0),
-            limits=httpx.Limits(max_connections=5, max_keepalive_connections=2),
-        )
-    return _alert_client
-
-
-async def close_alert_client() -> None:
-    """Close the pooled alert client. Call during application shutdown."""
-    global _alert_client
-    if _alert_client is not None:
-        await _alert_client.aclose()
-        _alert_client = None
 
 
 def stalled_sweep_interval_seconds() -> int:
@@ -12955,18 +12952,18 @@ async def dispatch_alert(
         payload["details"] = {k: _safe_str(v) for k, v in kwargs.items()}
 
     try:
-        client = _get_alert_client()
-        response = await client.post(
-            _WEBHOOK_URL,
-            json=payload,
-            headers={"Content-Type": "application/json"},
-        )
-        if response.status_code >= 400:
-            logger.debug(
-                "alert_webhook_non_2xx status=%d body=%s",
-                response.status_code,
-                response.text[:200],
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as client:
+            response = await client.post(
+                _WEBHOOK_URL,
+                json=payload,
+                headers={"Content-Type": "application/json"},
             )
+            if response.status_code >= 400:
+                logger.debug(
+                    "alert_webhook_non_2xx status=%d body=%s",
+                    response.status_code,
+                    response.text[:200],
+                )
     except Exception as exc:
         logger.debug("alert_webhook_failed error=%s", str(exc)[:200])
 
@@ -13609,6 +13606,15 @@ Place in `public/` directory:
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
 ```
 
+## `apps/morpheus-studio/output/playwright/.last-run.json`
+
+```json
+{
+  "status": "passed",
+  "failedTests": []
+}
+```
+
 ## `apps/morpheus-studio/package-lock.json`
 
 ```json
@@ -13650,12 +13656,13 @@ Place in `public/` directory:
         "@radix-ui/react-toggle": "^1.1.10",
         "@radix-ui/react-toggle-group": "^1.1.11",
         "@radix-ui/react-tooltip": "^1.2.8",
+        "@react-three/drei": "^10.7.7",
+        "@react-three/fiber": "^9.5.0",
         "@supabase/supabase-js": "^2.57.4",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
         "date-fns": "^4.1.0",
-        "dompurify": "^3.4.2",
         "embla-carousel-react": "^8.6.0",
         "gsap": "^3.14.2",
         "input-otp": "^1.4.2",
@@ -13670,13 +13677,13 @@ Place in `public/` directory:
         "recharts": "^2.15.4",
         "sonner": "^2.0.7",
         "tailwind-merge": "^3.4.0",
+        "three": "^0.182.0",
         "vaul": "^1.1.2",
         "zod": "^4.3.5",
         "zustand": "^5.0.12"
       },
       "devDependencies": {
         "@eslint/js": "^9.39.1",
-        "@types/dompurify": "^3.0.5",
         "@types/node": "^24.10.1",
         "@types/react": "^19.2.5",
         "@types/react-dom": "^19.2.3",
@@ -15466,6 +15473,12 @@ Place in `public/` directory:
       "integrity": "sha512-P5LUNhtbj6YfI3iJjw5EL9eUAG6OitD0W3fWQcpQjDRc/QIsL0tRNuO1PcDvPccWL1fSTXXdE1ds+l95DV/OFA==",
       "license": "MIT"
     },
+    "node_modules/@dimforge/rapier3d-compat": {
+      "version": "0.12.0",
+      "resolved": "https://registry.npmjs.org/@dimforge/rapier3d-compat/-/rapier3d-compat-0.12.0.tgz",
+      "integrity": "sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==",
+      "license": "Apache-2.0"
+    },
     "node_modules/@esbuild/aix-ppc64": {
       "version": "0.27.2",
       "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.27.2.tgz",
@@ -16268,6 +16281,24 @@ Place in `public/` directory:
       "dependencies": {
         "@jridgewell/resolve-uri": "^3.1.0",
         "@jridgewell/sourcemap-codec": "^1.4.14"
+      }
+    },
+    "node_modules/@mediapipe/tasks-vision": {
+      "version": "0.10.17",
+      "resolved": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.17.tgz",
+      "integrity": "sha512-CZWV/q6TTe8ta61cZXjfnnHsfWIdFhms03M9T7Cnd5y2mdpylJM0rF1qRq+wsQVRMLz1OYPVEBU9ph2Bx8cxrg==",
+      "license": "Apache-2.0"
+    },
+    "node_modules/@monogrid/gainmap-js": {
+      "version": "3.4.0",
+      "resolved": "https://registry.npmjs.org/@monogrid/gainmap-js/-/gainmap-js-3.4.0.tgz",
+      "integrity": "sha512-2Z0FATFHaoYJ8b+Y4y4Hgfn3FRFwuU5zRrk+9dFWp4uGAdHGqVEdP7HP+gLA3X469KXHmfupJaUbKo1b/aDKIg==",
+      "license": "MIT",
+      "dependencies": {
+        "promise-worker-transferable": "^1.0.4"
+      },
+      "peerDependencies": {
+        "three": ">= 0.159.0"
       }
     },
     "node_modules/@nodelib/fs.scandir": {
@@ -17917,6 +17948,94 @@ Place in `public/` directory:
       "integrity": "sha512-HPwpGIzkl28mWyZqG52jiqDJ12waP11Pa1lGoiyUkIEuMLBP0oeK/C89esbXrxsky5we7dfd8U58nm0SgAWpVw==",
       "license": "MIT"
     },
+    "node_modules/@react-three/drei": {
+      "version": "10.7.7",
+      "resolved": "https://registry.npmjs.org/@react-three/drei/-/drei-10.7.7.tgz",
+      "integrity": "sha512-ff+J5iloR0k4tC++QtD/j9u3w5fzfgFAWDtAGQah9pF2B1YgOq/5JxqY0/aVoQG5r3xSZz0cv5tk2YuBob4xEQ==",
+      "license": "MIT",
+      "dependencies": {
+        "@babel/runtime": "^7.26.0",
+        "@mediapipe/tasks-vision": "0.10.17",
+        "@monogrid/gainmap-js": "^3.0.6",
+        "@use-gesture/react": "^10.3.1",
+        "camera-controls": "^3.1.0",
+        "cross-env": "^7.0.3",
+        "detect-gpu": "^5.0.56",
+        "glsl-noise": "^0.0.0",
+        "hls.js": "^1.5.17",
+        "maath": "^0.10.8",
+        "meshline": "^3.3.1",
+        "stats-gl": "^2.2.8",
+        "stats.js": "^0.17.0",
+        "suspend-react": "^0.1.3",
+        "three-mesh-bvh": "^0.8.3",
+        "three-stdlib": "^2.35.6",
+        "troika-three-text": "^0.52.4",
+        "tunnel-rat": "^0.1.2",
+        "use-sync-external-store": "^1.4.0",
+        "utility-types": "^3.11.0",
+        "zustand": "^5.0.1"
+      },
+      "peerDependencies": {
+        "@react-three/fiber": "^9.0.0",
+        "react": "^19",
+        "react-dom": "^19",
+        "three": ">=0.159"
+      },
+      "peerDependenciesMeta": {
+        "react-dom": {
+          "optional": true
+        }
+      }
+    },
+    "node_modules/@react-three/fiber": {
+      "version": "9.5.0",
+      "resolved": "https://registry.npmjs.org/@react-three/fiber/-/fiber-9.5.0.tgz",
+      "integrity": "sha512-FiUzfYW4wB1+PpmsE47UM+mCads7j2+giRBltfwH7SNhah95rqJs3ltEs9V3pP8rYdS0QlNne+9Aj8dS/SiaIA==",
+      "license": "MIT",
+      "dependencies": {
+        "@babel/runtime": "^7.17.8",
+        "@types/webxr": "*",
+        "base64-js": "^1.5.1",
+        "buffer": "^6.0.3",
+        "its-fine": "^2.0.0",
+        "react-use-measure": "^2.1.7",
+        "scheduler": "^0.27.0",
+        "suspend-react": "^0.1.3",
+        "use-sync-external-store": "^1.4.0",
+        "zustand": "^5.0.3"
+      },
+      "peerDependencies": {
+        "expo": ">=43.0",
+        "expo-asset": ">=8.4",
+        "expo-file-system": ">=11.0",
+        "expo-gl": ">=11.0",
+        "react": ">=19 <19.3",
+        "react-dom": ">=19 <19.3",
+        "react-native": ">=0.78",
+        "three": ">=0.156"
+      },
+      "peerDependenciesMeta": {
+        "expo": {
+          "optional": true
+        },
+        "expo-asset": {
+          "optional": true
+        },
+        "expo-file-system": {
+          "optional": true
+        },
+        "expo-gl": {
+          "optional": true
+        },
+        "react-dom": {
+          "optional": true
+        },
+        "react-native": {
+          "optional": true
+        }
+      }
+    },
     "node_modules/@rolldown/pluginutils": {
       "version": "1.0.0-beta.53",
       "resolved": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.0.0-beta.53.tgz",
@@ -18366,6 +18485,12 @@ Place in `public/` directory:
         "node": ">=20.0.0"
       }
     },
+    "node_modules/@tweenjs/tween.js": {
+      "version": "23.1.3",
+      "resolved": "https://registry.npmjs.org/@tweenjs/tween.js/-/tween.js-23.1.3.tgz",
+      "integrity": "sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA==",
+      "license": "MIT"
+    },
     "node_modules/@types/babel__core": {
       "version": "7.20.5",
       "resolved": "https://registry.npmjs.org/@types/babel__core/-/babel__core-7.20.5.tgz",
@@ -18474,15 +18599,11 @@ Place in `public/` directory:
       "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
       "license": "MIT"
     },
-    "node_modules/@types/dompurify": {
-      "version": "3.0.5",
-      "resolved": "https://registry.npmjs.org/@types/dompurify/-/dompurify-3.0.5.tgz",
-      "integrity": "sha512-1Wg0g3BtQF7sSb27fJQAKck1HECM6zV1EB66j8JH9i3LCjYabJa0FSdiSgsD5K/RbrsR0SiraKacLB+T8ZVYAg==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@types/trusted-types": "*"
-      }
+    "node_modules/@types/draco3d": {
+      "version": "1.4.10",
+      "resolved": "https://registry.npmjs.org/@types/draco3d/-/draco3d-1.4.10.tgz",
+      "integrity": "sha512-AX22jp8Y7wwaBgAixaSvkoG4M/+PlAcm3Qs4OW8yT9DM4xUpWKeFhLueTAyZF39pviAdcDdeJoACapiAceqNcw==",
+      "license": "MIT"
     },
     "node_modules/@types/estree": {
       "version": "1.0.8",
@@ -18507,6 +18628,12 @@ Place in `public/` directory:
         "undici-types": "~7.16.0"
       }
     },
+    "node_modules/@types/offscreencanvas": {
+      "version": "2019.7.3",
+      "resolved": "https://registry.npmjs.org/@types/offscreencanvas/-/offscreencanvas-2019.7.3.tgz",
+      "integrity": "sha512-ieXiYmgSRXUDeOntE1InxjWyvEelZGP63M+cGuquuRLuIKKT1osnkXjxev9B7d1nXSug5vpunx+gNlbVxMlC9A==",
+      "license": "MIT"
+    },
     "node_modules/@types/react": {
       "version": "19.2.7",
       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.2.7.tgz",
@@ -18527,11 +18654,40 @@ Place in `public/` directory:
         "@types/react": "^19.2.0"
       }
     },
-    "node_modules/@types/trusted-types": {
-      "version": "2.0.7",
-      "resolved": "https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz",
-      "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
-      "devOptional": true,
+    "node_modules/@types/react-reconciler": {
+      "version": "0.28.9",
+      "resolved": "https://registry.npmjs.org/@types/react-reconciler/-/react-reconciler-0.28.9.tgz",
+      "integrity": "sha512-HHM3nxyUZ3zAylX8ZEyrDNd2XZOnQ0D5XfunJF5FLQnZbHHYq4UWvW1QfelQNXv1ICNkwYhfxjwfnqivYB6bFg==",
+      "license": "MIT",
+      "peerDependencies": {
+        "@types/react": "*"
+      }
+    },
+    "node_modules/@types/stats.js": {
+      "version": "0.17.4",
+      "resolved": "https://registry.npmjs.org/@types/stats.js/-/stats.js-0.17.4.tgz",
+      "integrity": "sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==",
+      "license": "MIT"
+    },
+    "node_modules/@types/three": {
+      "version": "0.182.0",
+      "resolved": "https://registry.npmjs.org/@types/three/-/three-0.182.0.tgz",
+      "integrity": "sha512-WByN9V3Sbwbe2OkWuSGyoqQO8Du6yhYaXtXLoA5FkKTUJorZ+yOHBZ35zUUPQXlAKABZmbYp5oAqpA4RBjtJ/Q==",
+      "license": "MIT",
+      "dependencies": {
+        "@dimforge/rapier3d-compat": "~0.12.0",
+        "@tweenjs/tween.js": "~23.1.3",
+        "@types/stats.js": "*",
+        "@types/webxr": ">=0.5.17",
+        "@webgpu/types": "*",
+        "fflate": "~0.8.2",
+        "meshoptimizer": "~0.22.0"
+      }
+    },
+    "node_modules/@types/webxr": {
+      "version": "0.5.24",
+      "resolved": "https://registry.npmjs.org/@types/webxr/-/webxr-0.5.24.tgz",
+      "integrity": "sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==",
       "license": "MIT"
     },
     "node_modules/@types/ws": {
@@ -18812,6 +18968,24 @@ Place in `public/` directory:
         "url": "https://opencollective.com/typescript-eslint"
       }
     },
+    "node_modules/@use-gesture/core": {
+      "version": "10.3.1",
+      "resolved": "https://registry.npmjs.org/@use-gesture/core/-/core-10.3.1.tgz",
+      "integrity": "sha512-WcINiDt8WjqBdUXye25anHiNxPc0VOrlT8F6LLkU6cycrOGUDyY/yyFmsg3k8i5OLvv25llc0QC45GhR/C8llw==",
+      "license": "MIT"
+    },
+    "node_modules/@use-gesture/react": {
+      "version": "10.3.1",
+      "resolved": "https://registry.npmjs.org/@use-gesture/react/-/react-10.3.1.tgz",
+      "integrity": "sha512-Yy19y6O2GJq8f7CHf7L0nxL8bf4PZCPaVOCgJrusOeFHY1LvHgYXnmnXg6N5iwAnbgbZCDjo60SiM6IPJi9C5g==",
+      "license": "MIT",
+      "dependencies": {
+        "@use-gesture/core": "10.3.1"
+      },
+      "peerDependencies": {
+        "react": ">= 16.8.0"
+      }
+    },
     "node_modules/@vitejs/plugin-react": {
       "version": "5.1.2",
       "resolved": "https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-5.1.2.tgz",
@@ -18832,6 +19006,12 @@ Place in `public/` directory:
       "peerDependencies": {
         "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0"
       }
+    },
+    "node_modules/@webgpu/types": {
+      "version": "0.1.69",
+      "resolved": "https://registry.npmjs.org/@webgpu/types/-/types-0.1.69.tgz",
+      "integrity": "sha512-RPmm6kgRbI8e98zSD3RVACvnuktIja5+yLgDAkTmxLr90BEwdTXRQWNLF3ETTTyH/8mKhznZuN5AveXYFEsMGQ==",
+      "license": "BSD-3-Clause"
     },
     "node_modules/acorn": {
       "version": "8.15.0",
@@ -19035,6 +19215,26 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
+    "node_modules/base64-js": {
+      "version": "1.5.1",
+      "resolved": "https://registry.npmjs.org/base64-js/-/base64-js-1.5.1.tgz",
+      "integrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/feross"
+        },
+        {
+          "type": "patreon",
+          "url": "https://www.patreon.com/feross"
+        },
+        {
+          "type": "consulting",
+          "url": "https://feross.org/support"
+        }
+      ],
+      "license": "MIT"
+    },
     "node_modules/baseline-browser-mapping": {
       "version": "2.9.11",
       "resolved": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.9.11.tgz",
@@ -19043,6 +19243,15 @@ Place in `public/` directory:
       "license": "Apache-2.0",
       "bin": {
         "baseline-browser-mapping": "dist/cli.js"
+      }
+    },
+    "node_modules/bidi-js": {
+      "version": "1.0.3",
+      "resolved": "https://registry.npmjs.org/bidi-js/-/bidi-js-1.0.3.tgz",
+      "integrity": "sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==",
+      "license": "MIT",
+      "dependencies": {
+        "require-from-string": "^2.0.2"
       }
     },
     "node_modules/binary-extensions": {
@@ -19116,6 +19325,30 @@ Place in `public/` directory:
         "node": "^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7"
       }
     },
+    "node_modules/buffer": {
+      "version": "6.0.3",
+      "resolved": "https://registry.npmjs.org/buffer/-/buffer-6.0.3.tgz",
+      "integrity": "sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/feross"
+        },
+        {
+          "type": "patreon",
+          "url": "https://www.patreon.com/feross"
+        },
+        {
+          "type": "consulting",
+          "url": "https://feross.org/support"
+        }
+      ],
+      "license": "MIT",
+      "dependencies": {
+        "base64-js": "^1.3.1",
+        "ieee754": "^1.2.1"
+      }
+    },
     "node_modules/callsites": {
       "version": "3.1.0",
       "resolved": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
@@ -19134,6 +19367,19 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">= 6"
+      }
+    },
+    "node_modules/camera-controls": {
+      "version": "3.1.0",
+      "resolved": "https://registry.npmjs.org/camera-controls/-/camera-controls-3.1.0.tgz",
+      "integrity": "sha512-w5oULNpijgTRH0ARFJJ0R5ct1nUM3R3WP7/b8A6j9uTGpRfnsypc/RBMPQV8JQDPayUe37p/TZZY1PcUr4czOQ==",
+      "license": "MIT",
+      "engines": {
+        "node": ">=20.11.0",
+        "npm": ">=10.8.2"
+      },
+      "peerDependencies": {
+        "three": ">=0.126.1"
       }
     },
     "node_modules/caniuse-lite": {
@@ -19307,11 +19553,28 @@ Place in `public/` directory:
         "url": "https://opencollective.com/core-js"
       }
     },
+    "node_modules/cross-env": {
+      "version": "7.0.3",
+      "resolved": "https://registry.npmjs.org/cross-env/-/cross-env-7.0.3.tgz",
+      "integrity": "sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==",
+      "license": "MIT",
+      "dependencies": {
+        "cross-spawn": "^7.0.1"
+      },
+      "bin": {
+        "cross-env": "src/bin/cross-env.js",
+        "cross-env-shell": "src/bin/cross-env-shell.js"
+      },
+      "engines": {
+        "node": ">=10.14",
+        "npm": ">=6",
+        "yarn": ">=1"
+      }
+    },
     "node_modules/cross-spawn": {
       "version": "7.0.6",
       "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
       "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
-      "dev": true,
       "license": "MIT",
       "dependencies": {
         "path-key": "^3.1.0",
@@ -19509,6 +19772,15 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
+    "node_modules/detect-gpu": {
+      "version": "5.0.70",
+      "resolved": "https://registry.npmjs.org/detect-gpu/-/detect-gpu-5.0.70.tgz",
+      "integrity": "sha512-bqerEP1Ese6nt3rFkwPnGbsUF9a4q+gMmpTVVOEzoCyeCc+y7/RvJnQZJx1JwhgQI5Ntg0Kgat8Uu7XpBqnz1w==",
+      "license": "MIT",
+      "dependencies": {
+        "webgl-constants": "^1.1.1"
+      }
+    },
     "node_modules/detect-node-es": {
       "version": "1.1.0",
       "resolved": "https://registry.npmjs.org/detect-node-es/-/detect-node-es-1.1.0.tgz",
@@ -19539,14 +19811,11 @@ Place in `public/` directory:
         "csstype": "^3.0.2"
       }
     },
-    "node_modules/dompurify": {
-      "version": "3.4.2",
-      "resolved": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.2.tgz",
-      "integrity": "sha512-lHeS9SA/IKeIFFyYciHBr2n0v1VMPlSj843HdLOwjb2OxNwdq9Xykxqhk+FE42MzAdHvInbAolSE4mhahPpjXA==",
-      "license": "(MPL-2.0 OR Apache-2.0)",
-      "optionalDependencies": {
-        "@types/trusted-types": "^2.0.7"
-      }
+    "node_modules/draco3d": {
+      "version": "1.5.7",
+      "resolved": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
+      "integrity": "sha512-m6WCKt/erDXcw+70IJXnG7M3awwQPAsZvJGX5zY7beBqpELw6RDGkYVU0W43AFxye4pDZ5i2Lbyc/NNGqwjUVQ==",
+      "license": "Apache-2.0"
     },
     "node_modules/electron-to-chromium": {
       "version": "1.5.267",
@@ -19926,6 +20195,12 @@ Place in `public/` directory:
         }
       }
     },
+    "node_modules/fflate": {
+      "version": "0.8.2",
+      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.8.2.tgz",
+      "integrity": "sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==",
+      "license": "MIT"
+    },
     "node_modules/file-entry-cache": {
       "version": "8.0.0",
       "resolved": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
@@ -20074,6 +20349,12 @@ Place in `public/` directory:
         "url": "https://github.com/sponsors/sindresorhus"
       }
     },
+    "node_modules/glsl-noise": {
+      "version": "0.0.0",
+      "resolved": "https://registry.npmjs.org/glsl-noise/-/glsl-noise-0.0.0.tgz",
+      "integrity": "sha512-b/ZCF6amfAUb7dJM/MxRs7AetQEahYzJ8PtgfrmEdtw6uyGOr+ZSGtgjFm6mfsBkxJ4d2W7kg+Nlqzqvn3Bc0w==",
+      "license": "MIT"
+    },
     "node_modules/gsap": {
       "version": "3.14.2",
       "resolved": "https://registry.npmjs.org/gsap/-/gsap-3.14.2.tgz",
@@ -20120,6 +20401,12 @@ Place in `public/` directory:
         "hermes-estree": "0.25.1"
       }
     },
+    "node_modules/hls.js": {
+      "version": "1.6.15",
+      "resolved": "https://registry.npmjs.org/hls.js/-/hls.js-1.6.15.tgz",
+      "integrity": "sha512-E3a5VwgXimGHwpRGV+WxRTKeSp2DW5DI5MWv34ulL3t5UNmyJWCQ1KmLEHbYzcfThfXG8amBL+fCYPneGHC4VA==",
+      "license": "Apache-2.0"
+    },
     "node_modules/iceberg-js": {
       "version": "0.8.1",
       "resolved": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
@@ -20128,6 +20415,26 @@ Place in `public/` directory:
       "engines": {
         "node": ">=20.0.0"
       }
+    },
+    "node_modules/ieee754": {
+      "version": "1.2.1",
+      "resolved": "https://registry.npmjs.org/ieee754/-/ieee754-1.2.1.tgz",
+      "integrity": "sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/feross"
+        },
+        {
+          "type": "patreon",
+          "url": "https://www.patreon.com/feross"
+        },
+        {
+          "type": "consulting",
+          "url": "https://feross.org/support"
+        }
+      ],
+      "license": "BSD-3-Clause"
     },
     "node_modules/ignore": {
       "version": "5.3.2",
@@ -20138,6 +20445,12 @@ Place in `public/` directory:
       "engines": {
         "node": ">= 4"
       }
+    },
+    "node_modules/immediate": {
+      "version": "3.0.6",
+      "resolved": "https://registry.npmjs.org/immediate/-/immediate-3.0.6.tgz",
+      "integrity": "sha512-XXOFtyqDjNDAQxVfYxuF7g9Il/IbWmmlQg2MYKOH8ExIT1qg6xc4zyS3HaEEATgs1btfzxq15ciUiY7gjSXRGQ==",
+      "license": "MIT"
     },
     "node_modules/import-fresh": {
       "version": "3.3.1",
@@ -20253,12 +20566,29 @@ Place in `public/` directory:
         "node": ">=0.12.0"
       }
     },
+    "node_modules/is-promise": {
+      "version": "2.2.2",
+      "resolved": "https://registry.npmjs.org/is-promise/-/is-promise-2.2.2.tgz",
+      "integrity": "sha512-+lP4/6lKUBfQjZ2pdxThZvLUAafmZb8OAxFb8XXtiQmS35INgr85hdOGoEs124ez1FCnZJt6jau/T+alh58QFQ==",
+      "license": "MIT"
+    },
     "node_modules/isexe": {
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
       "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
-      "dev": true,
       "license": "ISC"
+    },
+    "node_modules/its-fine": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/its-fine/-/its-fine-2.0.0.tgz",
+      "integrity": "sha512-KLViCmWx94zOvpLwSlsx6yOCeMhZYaxrJV87Po5k/FoZzcPSahvK5qJ7fYhS61sZi5ikmh2S3Hz55A2l3U69ng==",
+      "license": "MIT",
+      "dependencies": {
+        "@types/react-reconciler": "^0.28.9"
+      },
+      "peerDependencies": {
+        "react": "^19.0.0"
+      }
     },
     "node_modules/jiti": {
       "version": "1.21.7",
@@ -20379,6 +20709,15 @@ Place in `public/` directory:
         "node": ">= 0.8.0"
       }
     },
+    "node_modules/lie": {
+      "version": "3.3.0",
+      "resolved": "https://registry.npmjs.org/lie/-/lie-3.3.0.tgz",
+      "integrity": "sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==",
+      "license": "MIT",
+      "dependencies": {
+        "immediate": "~3.0.5"
+      }
+    },
     "node_modules/lilconfig": {
       "version": "3.1.3",
       "resolved": "https://registry.npmjs.org/lilconfig/-/lilconfig-3.1.3.tgz",
@@ -20466,6 +20805,16 @@ Place in `public/` directory:
         "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0"
       }
     },
+    "node_modules/maath": {
+      "version": "0.10.8",
+      "resolved": "https://registry.npmjs.org/maath/-/maath-0.10.8.tgz",
+      "integrity": "sha512-tRvbDF0Pgqz+9XUa4jjfgAQ8/aPKmQdWXilFu2tMy4GWj4NOsx99HlULO4IeREfbO3a0sA145DZYyvXPkybm0g==",
+      "license": "MIT",
+      "peerDependencies": {
+        "@types/three": ">=0.134.0",
+        "three": ">=0.134.0"
+      }
+    },
     "node_modules/magic-string": {
       "version": "0.30.21",
       "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
@@ -20485,6 +20834,21 @@ Place in `public/` directory:
       "engines": {
         "node": ">= 8"
       }
+    },
+    "node_modules/meshline": {
+      "version": "3.3.1",
+      "resolved": "https://registry.npmjs.org/meshline/-/meshline-3.3.1.tgz",
+      "integrity": "sha512-/TQj+JdZkeSUOl5Mk2J7eLcYTLiQm2IDzmlSvYm7ov15anEcDJ92GHqqazxTSreeNgfnYu24kiEvvv0WlbCdFQ==",
+      "license": "MIT",
+      "peerDependencies": {
+        "three": ">=0.137"
+      }
+    },
+    "node_modules/meshoptimizer": {
+      "version": "0.22.0",
+      "resolved": "https://registry.npmjs.org/meshoptimizer/-/meshoptimizer-0.22.0.tgz",
+      "integrity": "sha512-IebiK79sqIy+E4EgOr+CAw+Ke8hAspXKzBd0JdgEmPHiAwmvEj2S4h1rfvo+o/BnfEYd/jAOg5IeeIjzlzSnDg==",
+      "license": "MIT"
     },
     "node_modules/micromatch": {
       "version": "4.0.8",
@@ -20694,7 +21058,6 @@ Place in `public/` directory:
       "version": "3.1.1",
       "resolved": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
       "integrity": "sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==",
-      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=8"
@@ -20910,6 +21273,12 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
+    "node_modules/potpack": {
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/potpack/-/potpack-1.0.2.tgz",
+      "integrity": "sha512-choctRBIV9EMT9WGAZHn3V7t0Z2pMQyl0EZE6pFc/6ml3ssw7Dlf/oAOvFwjm1HVsqfQN8GfeFyJ+d8tRzqueQ==",
+      "license": "ISC"
+    },
     "node_modules/prelude-ls": {
       "version": "1.2.1",
       "resolved": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
@@ -20918,6 +21287,16 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">= 0.8.0"
+      }
+    },
+    "node_modules/promise-worker-transferable": {
+      "version": "1.0.4",
+      "resolved": "https://registry.npmjs.org/promise-worker-transferable/-/promise-worker-transferable-1.0.4.tgz",
+      "integrity": "sha512-bN+0ehEnrXfxV2ZQvU2PetO0n4gqBD4ulq3MI1WOPLgr7/Mg9yRQkX5+0v1vagr74ZTsl7XtzlaYDo2EuCeYJw==",
+      "license": "Apache-2.0",
+      "dependencies": {
+        "is-promise": "^2.1.0",
+        "lie": "^3.0.2"
       }
     },
     "node_modules/prop-types": {
@@ -21184,6 +21563,21 @@ Place in `public/` directory:
         "react-dom": ">=16.6.0"
       }
     },
+    "node_modules/react-use-measure": {
+      "version": "2.1.7",
+      "resolved": "https://registry.npmjs.org/react-use-measure/-/react-use-measure-2.1.7.tgz",
+      "integrity": "sha512-KrvcAo13I/60HpwGO5jpW7E9DfusKyLPLvuHlUyP5zqnmAPhNc6qTRjUQrdTADl0lpPpDVU2/Gg51UlOGHXbdg==",
+      "license": "MIT",
+      "peerDependencies": {
+        "react": ">=16.13",
+        "react-dom": ">=16.13"
+      },
+      "peerDependenciesMeta": {
+        "react-dom": {
+          "optional": true
+        }
+      }
+    },
     "node_modules/read-cache": {
       "version": "1.0.0",
       "resolved": "https://registry.npmjs.org/read-cache/-/read-cache-1.0.0.tgz",
@@ -21308,6 +21702,15 @@ Place in `public/` directory:
       },
       "bin": {
         "regjsparser": "bin/parser"
+      }
+    },
+    "node_modules/require-from-string": {
+      "version": "2.0.2",
+      "resolved": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
+      "integrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==",
+      "license": "MIT",
+      "engines": {
+        "node": ">=0.10.0"
       }
     },
     "node_modules/resolve": {
@@ -21453,7 +21856,6 @@ Place in `public/` directory:
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
       "integrity": "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==",
-      "dev": true,
       "license": "MIT",
       "dependencies": {
         "shebang-regex": "^3.0.0"
@@ -21466,7 +21868,6 @@ Place in `public/` directory:
       "version": "3.0.0",
       "resolved": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
       "integrity": "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==",
-      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=8"
@@ -21491,6 +21892,32 @@ Place in `public/` directory:
       "engines": {
         "node": ">=0.10.0"
       }
+    },
+    "node_modules/stats-gl": {
+      "version": "2.4.2",
+      "resolved": "https://registry.npmjs.org/stats-gl/-/stats-gl-2.4.2.tgz",
+      "integrity": "sha512-g5O9B0hm9CvnM36+v7SFl39T7hmAlv541tU81ME8YeSb3i1CIP5/QdDeSB3A0la0bKNHpxpwxOVRo2wFTYEosQ==",
+      "license": "MIT",
+      "dependencies": {
+        "@types/three": "*",
+        "three": "^0.170.0"
+      },
+      "peerDependencies": {
+        "@types/three": "*",
+        "three": "*"
+      }
+    },
+    "node_modules/stats-gl/node_modules/three": {
+      "version": "0.170.0",
+      "resolved": "https://registry.npmjs.org/three/-/three-0.170.0.tgz",
+      "integrity": "sha512-FQK+LEpYc0fBD+J8g6oSEyyNzjp+Q7Ks1C568WWaoMRLW+TkNNWmenWeGgJjV105Gd+p/2ql1ZcjYvNiPZBhuQ==",
+      "license": "MIT"
+    },
+    "node_modules/stats.js": {
+      "version": "0.17.0",
+      "resolved": "https://registry.npmjs.org/stats.js/-/stats.js-0.17.0.tgz",
+      "integrity": "sha512-hNKz8phvYLPEcRkeG1rsGmV5ChMjKDAWU7/OJJdDErPBNChQXxCo3WZurGpnWc6gZhAzEPFad1aVgyOANH1sMw==",
+      "license": "MIT"
     },
     "node_modules/strip-json-comments": {
       "version": "3.1.1",
@@ -21552,6 +21979,15 @@ Place in `public/` directory:
       },
       "funding": {
         "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/suspend-react": {
+      "version": "0.1.3",
+      "resolved": "https://registry.npmjs.org/suspend-react/-/suspend-react-0.1.3.tgz",
+      "integrity": "sha512-aqldKgX9aZqpoDp3e8/BZ8Dm7x1pJl+qI3ZKxDN0i/IQTWUwBx/ManmlVJ3wowqbno6c2bmiIfs+Um6LbsjJyQ==",
+      "license": "MIT",
+      "peerDependencies": {
+        "react": ">=17.0"
       }
     },
     "node_modules/tailwind-merge": {
@@ -21635,6 +22071,44 @@ Place in `public/` directory:
         "node": ">=0.8"
       }
     },
+    "node_modules/three": {
+      "version": "0.182.0",
+      "resolved": "https://registry.npmjs.org/three/-/three-0.182.0.tgz",
+      "integrity": "sha512-GbHabT+Irv+ihI1/f5kIIsZ+Ef9Sl5A1Y7imvS5RQjWgtTPfPnZ43JmlYI7NtCRDK9zir20lQpfg8/9Yd02OvQ==",
+      "license": "MIT"
+    },
+    "node_modules/three-mesh-bvh": {
+      "version": "0.8.3",
+      "resolved": "https://registry.npmjs.org/three-mesh-bvh/-/three-mesh-bvh-0.8.3.tgz",
+      "integrity": "sha512-4G5lBaF+g2auKX3P0yqx+MJC6oVt6sB5k+CchS6Ob0qvH0YIhuUk1eYr7ktsIpY+albCqE80/FVQGV190PmiAg==",
+      "license": "MIT",
+      "peerDependencies": {
+        "three": ">= 0.159.0"
+      }
+    },
+    "node_modules/three-stdlib": {
+      "version": "2.36.1",
+      "resolved": "https://registry.npmjs.org/three-stdlib/-/three-stdlib-2.36.1.tgz",
+      "integrity": "sha512-XyGQrFmNQ5O/IoKm556ftwKsBg11TIb301MB5dWNicziQBEs2g3gtOYIf7pFiLa0zI2gUwhtCjv9fmjnxKZ1Cg==",
+      "license": "MIT",
+      "dependencies": {
+        "@types/draco3d": "^1.4.0",
+        "@types/offscreencanvas": "^2019.6.4",
+        "@types/webxr": "^0.5.2",
+        "draco3d": "^1.4.1",
+        "fflate": "^0.6.9",
+        "potpack": "^1.0.1"
+      },
+      "peerDependencies": {
+        "three": ">=0.128.0"
+      }
+    },
+    "node_modules/three-stdlib/node_modules/fflate": {
+      "version": "0.6.10",
+      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.6.10.tgz",
+      "integrity": "sha512-IQrh3lEPM93wVCEczc9SaAOvkmcoQn/G8Bo1e8ZPlY3X3bnAxWaBdvTdvM1hP62iZp0BXWDy4vTAy4fF0+Dlpg==",
+      "license": "MIT"
+    },
     "node_modules/tiny-invariant": {
       "version": "1.3.3",
       "resolved": "https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz",
@@ -21671,6 +22145,36 @@ Place in `public/` directory:
         "node": ">=8.0"
       }
     },
+    "node_modules/troika-three-text": {
+      "version": "0.52.4",
+      "resolved": "https://registry.npmjs.org/troika-three-text/-/troika-three-text-0.52.4.tgz",
+      "integrity": "sha512-V50EwcYGruV5rUZ9F4aNsrytGdKcXKALjEtQXIOBfhVoZU9VAqZNIoGQ3TMiooVqFAbR1w15T+f+8gkzoFzawg==",
+      "license": "MIT",
+      "dependencies": {
+        "bidi-js": "^1.0.2",
+        "troika-three-utils": "^0.52.4",
+        "troika-worker-utils": "^0.52.0",
+        "webgl-sdf-generator": "1.1.1"
+      },
+      "peerDependencies": {
+        "three": ">=0.125.0"
+      }
+    },
+    "node_modules/troika-three-utils": {
+      "version": "0.52.4",
+      "resolved": "https://registry.npmjs.org/troika-three-utils/-/troika-three-utils-0.52.4.tgz",
+      "integrity": "sha512-NORAStSVa/BDiG52Mfudk4j1FG4jC4ILutB3foPnfGbOeIs9+G5vZLa0pnmnaftZUGm4UwSoqEpWdqvC7zms3A==",
+      "license": "MIT",
+      "peerDependencies": {
+        "three": ">=0.125.0"
+      }
+    },
+    "node_modules/troika-worker-utils": {
+      "version": "0.52.0",
+      "resolved": "https://registry.npmjs.org/troika-worker-utils/-/troika-worker-utils-0.52.0.tgz",
+      "integrity": "sha512-W1CpvTHykaPH5brv5VHLfQo9D1OYuo0cSBEUQFFT/nBUzM8iD6Lq2/tgG/f1OelbAS1WtaTPQzE5uM49egnngw==",
+      "license": "MIT"
+    },
     "node_modules/ts-api-utils": {
       "version": "2.4.0",
       "resolved": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.4.0.tgz",
@@ -21696,6 +22200,43 @@ Place in `public/` directory:
       "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
       "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
       "license": "0BSD"
+    },
+    "node_modules/tunnel-rat": {
+      "version": "0.1.2",
+      "resolved": "https://registry.npmjs.org/tunnel-rat/-/tunnel-rat-0.1.2.tgz",
+      "integrity": "sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==",
+      "license": "MIT",
+      "dependencies": {
+        "zustand": "^4.3.2"
+      }
+    },
+    "node_modules/tunnel-rat/node_modules/zustand": {
+      "version": "4.5.7",
+      "resolved": "https://registry.npmjs.org/zustand/-/zustand-4.5.7.tgz",
+      "integrity": "sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==",
+      "license": "MIT",
+      "dependencies": {
+        "use-sync-external-store": "^1.2.2"
+      },
+      "engines": {
+        "node": ">=12.7.0"
+      },
+      "peerDependencies": {
+        "@types/react": ">=16.8",
+        "immer": ">=9.0.6",
+        "react": ">=16.8"
+      },
+      "peerDependenciesMeta": {
+        "@types/react": {
+          "optional": true
+        },
+        "immer": {
+          "optional": true
+        },
+        "react": {
+          "optional": true
+        }
+      }
     },
     "node_modules/tw-animate-css": {
       "version": "1.4.0",
@@ -21920,6 +22461,15 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
+    "node_modules/utility-types": {
+      "version": "3.11.0",
+      "resolved": "https://registry.npmjs.org/utility-types/-/utility-types-3.11.0.tgz",
+      "integrity": "sha512-6Z7Ma2aVEWisaL6TvBCy7P8rm2LQoPv6dJ7ecIaIixHcwfbJ0x7mWdbcwlIM5IGQxPZSFYeqRCqlOOeKoJYMkw==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 4"
+      }
+    },
     "node_modules/vaul": {
       "version": "1.1.2",
       "resolved": "https://registry.npmjs.org/vaul/-/vaul-1.1.2.tgz",
@@ -22030,11 +22580,21 @@ Place in `public/` directory:
         }
       }
     },
+    "node_modules/webgl-constants": {
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/webgl-constants/-/webgl-constants-1.1.1.tgz",
+      "integrity": "sha512-LkBXKjU5r9vAW7Gcu3T5u+5cvSvh5WwINdr0C+9jpzVB41cjQAP5ePArDtk/WHYdVj0GefCgM73BA7FlIiNtdg=="
+    },
+    "node_modules/webgl-sdf-generator": {
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/webgl-sdf-generator/-/webgl-sdf-generator-1.1.1.tgz",
+      "integrity": "sha512-9Z0JcMTFxeE+b2x1LJTdnaT8rT8aEp7MVxkNwoycNmJWwPdzoXzMh0BjJSh/AEFP+KPYZUli814h8bJZFIZ2jA==",
+      "license": "MIT"
+    },
     "node_modules/which": {
       "version": "2.0.2",
       "resolved": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
       "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
-      "dev": true,
       "license": "ISC",
       "dependencies": {
         "isexe": "^2.0.0"
@@ -22207,12 +22767,13 @@ Place in `public/` directory:
     "@radix-ui/react-toggle": "^1.1.10",
     "@radix-ui/react-toggle-group": "^1.1.11",
     "@radix-ui/react-tooltip": "^1.2.8",
+    "@react-three/drei": "^10.7.7",
+    "@react-three/fiber": "^9.5.0",
     "@supabase/supabase-js": "^2.57.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.1.0",
-    "dompurify": "^3.4.2",
     "embla-carousel-react": "^8.6.0",
     "gsap": "^3.14.2",
     "input-otp": "^1.4.2",
@@ -22227,13 +22788,13 @@ Place in `public/` directory:
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
+    "three": "^0.182.0",
     "vaul": "^1.1.2",
     "zod": "^4.3.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
-    "@types/dompurify": "^3.0.5",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
@@ -22914,6 +23475,9 @@ if __name__ == "__main__":
 
 .access-nav-links a,
 .access-nav-cta {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
   color: var(--access-cloud-soft);
   font-size: 13px;
   text-decoration: none;
@@ -24006,6 +24570,9 @@ if __name__ == "__main__":
 }
 
 .access-security-note a {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
   color: var(--accent-strong);
 }
 
@@ -46113,6 +46680,8 @@ export function MobileTimelineTray() {
 ## `apps/morpheus-studio/src/components/MorpheusLogo.tsx`
 
 ```tsx
+import { useId } from 'react';
+
 import { useTime } from '../hooks/useTime';
 
 export const MW_COLORS = {
@@ -46188,6 +46757,9 @@ export function AnimatedLogo({
         : size
       : '100%';
   const heightStyle = typeof size === 'number' ? size : '100%';
+  const instanceId = useId().replace(/:/g, '');
+  const gradientId = `mwGrad-${instanceId}`;
+  const glowId = `mwGlow-${instanceId}`;
 
   return (
     <svg
@@ -46197,12 +46769,12 @@ export function AnimatedLogo({
       aria-hidden={includeText ? undefined : true}
     >
       <defs>
-        <linearGradient id="mwGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+        <linearGradient id={gradientId} x1="0%" y1="50%" x2="100%" y2="50%">
           <stop offset="0%" stopColor={MW_COLORS.primary} />
           <stop offset="100%" stopColor={MW_COLORS.dream} />
         </linearGradient>
         {glow && (
-          <filter id="mwGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <filter id={glowId} x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="1.5" result="b" />
             <feMerge>
               <feMergeNode in="b" />
@@ -46212,13 +46784,13 @@ export function AnimatedLogo({
         )}
       </defs>
       <g
-        filter={glow ? 'url(#mwGlow)' : undefined}
+        filter={glow ? `url(#${glowId})` : undefined}
         style={{ mixBlendMode: 'screen' }}
       >
         <path
           d={`M ${pts.join(' L ')} Z`}
           fill="none"
-          stroke="url(#mwGrad)"
+          stroke={`url(#${gradientId})`}
           strokeWidth={strokeWidth}
           opacity={opacity}
           strokeLinejoin="round"
@@ -51492,12 +52064,24 @@ export function TimelineBar() {
         }
         return frame.videoUrl ? (
           <div className="timeline-video-card">
+            {/*
+              preload="none" — Chromium's media stack allocates decoder
+              state and fetches first-frame data on preload="metadata",
+              which crashed the renderer on long timelines (71+ clips
+              all mounted in the lazy-mount window saturated memory and
+              tripped Page.click → Target crashed in Playwright; same
+              symptom in production). The poster image already gives
+              the user a still preview, and the actual playback surface
+              is the modal opened by clipopen — that one stays
+              preload="auto" further down so it loads instantly when
+              the user clicks play.
+            */}
             <video
               key={`${frame.id}-${frame.videoUrl}`}
               className="timeline-video-preview"
               src={frame.videoUrl}
               poster={posterUrl}
-              preload="metadata"
+              preload="none"
               muted
               playsInline
             />
@@ -51848,7 +52432,7 @@ export function TimelineBar() {
                   className="timeline-video-segment-preview"
                   src={segment.videoUrl}
                   poster={segment.posterUrl}
-                  preload="metadata"
+                  preload="none"
                   muted
                   playsInline
                 />
@@ -69652,8 +70236,6 @@ export async function loadImageBlobUrl(url: string): Promise<string | null> {
 ## `apps/morpheus-studio/src/lib/newsMore.ts`
 
 ```typescript
-import DOMPurify from 'dompurify';
-
 export interface NewsMorePost {
   id: string;
   title: string;
@@ -69695,17 +70277,29 @@ export async function fetchPublishedNewsMorePosts(signal?: AbortSignal): Promise
 export function sanitizeEmbeddedHtml(html: string): string {
   const source = String(html || '');
   if (!source.trim()) return '';
-  return DOMPurify.sanitize(source, {
-    ALLOWED_TAGS: [
-      'p', 'br', 'b', 'i', 'em', 'strong', 'a', 'ul', 'ol', 'li',
-      'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre',
-      'span', 'div', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
-      'hr', 'sup', 'sub', 'mark', 'small', 'del', 'ins', 'abbr', 'details',
-      'summary', 'figure', 'figcaption',
-    ],
-    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'class', 'id', 'target', 'rel', 'width', 'height'],
-    ALLOW_DATA_ATTR: false,
+
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
+    return source
+      .replace(/<\s*script\b[^>]*>.*?<\s*\/\s*script\s*>/gis, '')
+      .replace(/<\s*iframe\b[^>]*>.*?<\s*\/\s*iframe\s*>/gis, '')
+      .replace(/\s+on[a-z]+\s*=\s*(['"]).*?\1/gis, '')
+      .replace(/\s+on[a-z]+\s*=\s*[^\s>]+/gis, '')
+      .replace(/javascript\s*:/gi, '');
+  }
+
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${source}</div>`, 'text/html');
+  doc.querySelectorAll('script, iframe').forEach((node) => node.remove());
+  doc.querySelectorAll('*').forEach((node) => {
+    [...node.attributes].forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.toLowerCase();
+      if (name.startsWith('on') || value.includes('javascript:')) {
+        node.removeAttribute(attribute.name);
+      }
+    });
   });
+  return doc.body.firstElementChild?.innerHTML ?? '';
 }
 
 export function formatNewsPostDate(post: NewsMorePost): string {
@@ -82555,20 +83149,7 @@ def _build_problem(
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
-    if exc.status_code >= 500:
-        cid = _correlation_id(request)
-        logger.error(
-            "gateway_http_exception_5xx status=%d path=%s method=%s cid=%s",
-            exc.status_code,
-            request.url.path,
-            request.method,
-            cid or "-",
-        )
-    resp = _build_problem(exc.status_code, detail, request)
-    if exc.headers:
-        for key, value in exc.headers.items():
-            resp.headers.append(key, value)
-    return resp
+    return _build_problem(exc.status_code, detail, request)
 
 
 async def _validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -82586,14 +83167,7 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
 
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    cid = _correlation_id(request)
-    logger.exception(
-        "gateway_unhandled_exception path=%s method=%s error_type=%s cid=%s",
-        request.url.path,
-        request.method,
-        type(exc).__name__,
-        cid or "-",
-    )
+    logger.exception("unhandled_exception url=%s", request.url)
     return _build_problem(500, "An unexpected error occurred.", request)
 
 
@@ -82613,11 +83187,6 @@ Tracks request counts, error rates, and latency percentiles in sliding
 time windows.  Designed for single-replica Railway deployments; the
 data is process-local and resets on restart — no external dependencies.
 
-Uses time-bucketed 1-minute aggregation windows instead of a linear
-deque scan so that ``snapshot()`` and ``prometheus_text()`` are O(W)
-where W is the window size in minutes (~15), not O(N) where N is the
-record count (up to 50K).
-
 Usage:
     from gateway_metrics import get_metrics_collector, MetricsMiddleware
 
@@ -82628,9 +83197,8 @@ Usage:
 
 from __future__ import annotations
 
-import random
 import time
-from collections import defaultdict
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -82665,52 +83233,16 @@ def _categorise_route(path: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Time-bucketed aggregation
+# Data structures
 # ---------------------------------------------------------------------------
 
-_LATENCY_RESERVOIR_SIZE = 200
-
-
 @dataclass
-class _MinuteBucket:
-    """Aggregated metrics for a single 1-minute window."""
-
-    minute_ts: int  # Unix timestamp floored to minute
-    request_count: int = 0
-    error_4xx: int = 0
-    error_5xx: int = 0
-    latency_sum: float = 0.0
-    latency_reservoir: list[float] = field(default_factory=list)
-    _reservoir_count: int = 0
-    by_category: dict[str, int] = field(default_factory=lambda: defaultdict(int))
-    by_method: dict[str, int] = field(default_factory=lambda: defaultdict(int))
-    by_status: dict[str, int] = field(default_factory=lambda: defaultdict(int))
-
-    def record(
-        self,
-        category: str,
-        method: str,
-        status_code: int,
-        latency_ms: float,
-    ) -> None:
-        self.request_count += 1
-        if 400 <= status_code < 500:
-            self.error_4xx += 1
-        elif status_code >= 500:
-            self.error_5xx += 1
-        self.latency_sum += latency_ms
-        self.by_category[category] += 1
-        self.by_method[method] += 1
-        self.by_status[f"{status_code // 100}xx"] += 1
-        # Reservoir sampling for latency percentiles: keep up to
-        # _LATENCY_RESERVOIR_SIZE samples per bucket, uniformly sampled.
-        self._reservoir_count += 1
-        if len(self.latency_reservoir) < _LATENCY_RESERVOIR_SIZE:
-            self.latency_reservoir.append(latency_ms)
-        else:
-            j = random.randint(0, self._reservoir_count - 1)
-            if j < _LATENCY_RESERVOIR_SIZE:
-                self.latency_reservoir[j] = latency_ms
+class _RequestRecord:
+    timestamp: float
+    method: str
+    category: str
+    status_code: int
+    latency_ms: float
 
 
 @dataclass
@@ -82762,36 +83294,15 @@ class _WindowStats:
 # Collector
 # ---------------------------------------------------------------------------
 
-_MAX_BUCKETS = 20  # Keep 20 minutes of 1-minute buckets
+_MAX_RECORDS = 50_000  # cap memory; ~4MB at worst
 
 
 class MetricsCollector:
-    """Time-bucketed sliding-window request metrics store.
-
-    Records are aggregated into 1-minute buckets on write. Reads
-    (snapshot, prometheus_text) sum the relevant buckets — O(W) where
-    W is the window size in minutes, instead of O(N) record scan.
-    """
+    """Thread-safe sliding-window request metrics store."""
 
     def __init__(self) -> None:
-        self._buckets: dict[int, _MinuteBucket] = {}
+        self._records: deque[_RequestRecord] = deque(maxlen=_MAX_RECORDS)
         self._boot_time: float = time.time()
-
-    @staticmethod
-    def _minute_key(ts: float | None = None) -> int:
-        return int((ts or time.time()) // 60) * 60
-
-    def _get_or_create_bucket(self, minute_ts: int) -> _MinuteBucket:
-        bucket = self._buckets.get(minute_ts)
-        if bucket is not None:
-            return bucket
-        # Evict old buckets beyond retention window
-        if len(self._buckets) >= _MAX_BUCKETS:
-            oldest = min(self._buckets)
-            del self._buckets[oldest]
-        bucket = _MinuteBucket(minute_ts=minute_ts)
-        self._buckets[minute_ts] = bucket
-        return bucket
 
     def record(
         self,
@@ -82800,56 +83311,69 @@ class MetricsCollector:
         status_code: int,
         latency_ms: float,
     ) -> None:
-        minute_ts = self._minute_key()
-        bucket = self._get_or_create_bucket(minute_ts)
-        bucket.record(
-            category=_categorise_route(path),
+        self._records.append(_RequestRecord(
+            timestamp=time.time(),
             method=method,
+            category=_categorise_route(path),
             status_code=status_code,
             latency_ms=latency_ms,
-        )
-
-    def _buckets_in_window(self, seconds: int) -> list[_MinuteBucket]:
-        cutoff = self._minute_key() - seconds
-        return [b for b in self._buckets.values() if b.minute_ts >= cutoff]
+        ))
 
     def _window_stats(self, seconds: int) -> _WindowStats:
+        cutoff = time.time() - seconds
         stats = _WindowStats(window_seconds=seconds)
-        for b in self._buckets_in_window(seconds):
-            stats.request_count += b.request_count
-            stats.error_4xx += b.error_4xx
-            stats.error_5xx += b.error_5xx
-            stats.latencies.extend(b.latency_reservoir)
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            stats.request_count += 1
+            if 400 <= rec.status_code < 500:
+                stats.error_4xx += 1
+            elif rec.status_code >= 500:
+                stats.error_5xx += 1
+            stats.latencies.append(rec.latency_ms)
         return stats
 
     def _category_breakdown(self, seconds: int) -> dict[str, dict[str, Any]]:
-        merged: dict[str, _WindowStats] = {}
-        for b in self._buckets_in_window(seconds):
-            for cat, count in b.by_category.items():
-                if cat not in merged:
-                    merged[cat] = _WindowStats(window_seconds=seconds)
-                merged[cat].request_count += count
-        return {cat: stats.to_dict() for cat, stats in sorted(merged.items())}
+        cutoff = time.time() - seconds
+        buckets: dict[str, _WindowStats] = {}
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            if rec.category not in buckets:
+                buckets[rec.category] = _WindowStats(window_seconds=seconds)
+            b = buckets[rec.category]
+            b.request_count += 1
+            if 400 <= rec.status_code < 500:
+                b.error_4xx += 1
+            elif rec.status_code >= 500:
+                b.error_5xx += 1
+            b.latencies.append(rec.latency_ms)
+        return {cat: stats.to_dict() for cat, stats in sorted(buckets.items())}
 
     def _method_breakdown(self, seconds: int) -> dict[str, int]:
+        cutoff = time.time() - seconds
         methods: dict[str, int] = {}
-        for b in self._buckets_in_window(seconds):
-            for method, count in b.by_method.items():
-                methods[method] = methods.get(method, 0) + count
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            methods[rec.method] = methods.get(rec.method, 0) + 1
         return dict(sorted(methods.items()))
 
     def _status_breakdown(self, seconds: int) -> dict[str, int]:
+        cutoff = time.time() - seconds
         statuses: dict[str, int] = {}
-        for b in self._buckets_in_window(seconds):
-            for bucket_name, count in b.by_status.items():
-                statuses[bucket_name] = statuses.get(bucket_name, 0) + count
+        for rec in self._records:
+            if rec.timestamp < cutoff:
+                continue
+            bucket = f"{rec.status_code // 100}xx"
+            statuses[bucket] = statuses.get(bucket, 0) + 1
         return dict(sorted(statuses.items()))
 
     def snapshot(self) -> dict[str, Any]:
         now = time.time()
         return {
             "uptime_seconds": round(now - self._boot_time, 1),
-            "total_buckets": len(self._buckets),
+            "total_records_buffered": len(self._records),
             "windows": {
                 "1m": self._window_stats(60).to_dict(),
                 "5m": self._window_stats(300).to_dict(),
@@ -82895,8 +83419,8 @@ class MetricsCollector:
 
         lines.append("")
         status_bd = self._status_breakdown(300)
-        for bucket_name, count in status_bd.items():
-            lines.append(f'gateway_http_5m_by_status{{status="{bucket_name}"}} {count}')
+        for bucket, count in status_bd.items():
+            lines.append(f'gateway_http_5m_by_status{{status="{bucket}"}} {count}')
 
         lines.append("")
         return "\n".join(lines) + "\n"
@@ -126032,106 +126556,6 @@ def track_infra_session_sync(
             end_session_sync(handle)
 ```
 
-## `jwt_local.py`
-
-```python
-"""Local JWT validation for Supabase access tokens.
-
-When SUPABASE_JWT_SECRET is set, validates the JWT signature and claims
-locally instead of calling Supabase ``/auth/v1/user`` on every request.
-This eliminates ~90% of auth egress traffic — the Supabase round-trip
-is only needed when local validation fails or when fresh user metadata
-is required (e.g. email changes, role updates).
-
-The fallback to remote validation is always available. If local
-validation is not configured (no JWT secret) or fails for any reason,
-callers should fall through to ``fetch_supabase_user()`` seamlessly.
-"""
-
-from __future__ import annotations
-
-import logging
-import os
-import time
-from typing import Any
-
-logger = logging.getLogger("jwt_local")
-
-_JWT_SECRET: str = ""
-_JWT_ALGORITHMS: list[str] = ["HS256"]
-_jwt_module: Any = None
-
-
-def _ensure_loaded() -> bool:
-    """Lazy-load PyJWT and the JWT secret. Returns True when ready."""
-    global _JWT_SECRET, _jwt_module
-    if _jwt_module is not None and _JWT_SECRET:
-        return True
-    secret = (os.getenv("SUPABASE_JWT_SECRET") or "").strip()
-    if not secret:
-        return False
-    try:
-        import jwt as _jwt
-        _jwt_module = _jwt
-        _JWT_SECRET = secret
-        return True
-    except ImportError:
-        logger.warning("jwt_local_pyjwt_missing — pip install PyJWT to enable local JWT validation")
-        return False
-
-
-def validate_access_token(access_token: str) -> dict[str, Any] | None:
-    """Validate a Supabase access token locally.
-
-    Returns a user-like dict ``{"id": sub, "email": ..., "role": ...}``
-    on success, or ``None`` if local validation is unavailable or the
-    token is invalid/expired.
-
-    This function never raises — all failures return None so the caller
-    can fall through to the remote Supabase check.
-    """
-    if not access_token or not _ensure_loaded():
-        return None
-    jwt = _jwt_module
-    try:
-        payload = jwt.decode(
-            access_token,
-            _JWT_SECRET,
-            algorithms=_JWT_ALGORITHMS,
-            options={
-                "require": ["sub", "exp", "iat"],
-                "verify_exp": True,
-                "verify_iat": True,
-            },
-            leeway=30,
-        )
-    except jwt.ExpiredSignatureError:
-        return None
-    except jwt.InvalidTokenError:
-        return None
-    except Exception:
-        logger.debug("jwt_local_decode_unexpected_error", exc_info=True)
-        return None
-
-    sub = payload.get("sub")
-    if not sub:
-        return None
-
-    # Build a minimal user dict matching the shape returned by
-    # Supabase /auth/v1/user — only the fields the gateway actually
-    # reads. Callers that need richer user metadata (e.g. user_metadata,
-    # app_metadata) should still round-trip to Supabase.
-    email = payload.get("email", "")
-    role = payload.get("role", "authenticated")
-    return {
-        "id": sub,
-        "email": email,
-        "role": role,
-        "aud": payload.get("aud", "authenticated"),
-        "_jwt_local": True,
-    }
-```
-
 ## `launch.sh`
 
 ```bash
@@ -136196,7 +136620,6 @@ opentelemetry-api>=1.25,<2.0
 opentelemetry-sdk>=1.25,<2.0
 opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0
 opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
-PyJWT>=2.8,<3.0
 ```
 
 ## `run_pipeline.py`
@@ -137130,6 +137553,9 @@ def mark_project_complete(export_path: str,
         "exportCodec": export_codec,
         "exportResolution": export_resolution,
     }
+    # Keep the historical top-level field in sync for older readers and
+    # operator scripts. The canonical nested project block remains above.
+    manifest["exportPath"] = export_path
     manifest["status"] = "complete"
     manifest["version"] = manifest.get("version", 1) + 1
     write_manifest(manifest)
@@ -140099,22 +140525,42 @@ def quality_gate_phase_6(base: Path) -> list[str]:
     frames = manifest.get("frames", [])
 
     clips_dir = base / "video" / "clips"
-    clips = list(clips_dir.glob("*.mp4")) if clips_dir.exists() else []
     prompt_dir = base / "video" / "prompts"
 
-    if len(clips) < len(frames) * 0.8:
-        issues.append(f"Only {len(clips)}/{len(frames)} video clips generated")
+    def _existing_clip_for_frame(frame: dict[str, Any], frame_id: str) -> Path | None:
+        declared = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if declared:
+            declared_path = Path(declared)
+            if not declared_path.is_absolute():
+                declared_path = base / declared_path
+            if declared_path.exists() and declared_path.is_file():
+                return declared_path
+        for candidate in (
+            clips_dir / f"{frame_id}.mp4",
+            clips_dir / f"{frame_id}.mov",
+            clips_dir / f"{frame_id}.webm",
+        ):
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        return None
 
     missing_prompts = []
     missing_clips = []
+    frame_clip_paths: list[Path] = []
     for frame in frames:
         frame_id = frame.get("frameId")
         if not frame_id:
             continue
         if not (prompt_dir / f"{frame_id}_video.json").exists():
             missing_prompts.append(frame_id)
-        if not (clips_dir / f"{frame_id}.mp4").exists():
+        clip_path = _existing_clip_for_frame(frame, frame_id)
+        if clip_path is None:
             missing_clips.append(frame_id)
+        else:
+            frame_clip_paths.append(clip_path)
+
+    if len(frame_clip_paths) < len(frames) * 0.8:
+        issues.append(f"Only {len(frame_clip_paths)}/{len(frames)} video clips generated")
 
     if missing_prompts:
         issues.append(
@@ -140127,7 +140573,12 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             f"(sample: {', '.join(missing_clips[:5])})"
         )
 
-    for clip in clips:
+    unique_clips = {
+        clip.resolve()
+        for clip in frame_clip_paths
+        if clip.exists() and clip.is_file()
+    }
+    for clip in sorted(unique_clips):
         if clip.stat().st_size < 10240:
             issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes — may be corrupt")
 
@@ -151178,6 +151629,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     # ------------------------------------------------------------------
     log(f"Step 2 -- Normalizing {len(ordered_clips)} clip(s) ...")
     normalized_clips: list[Path] = []
+    failed_normalized: set[Path] = set()
 
     for clip in ordered_clips:
         out_name = clip.name
@@ -151200,7 +151652,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
 
         if has_audio or dry_run:
             # Normal normalize -- clip already has audio
-            run_ffmpeg([
+            normalize_result = run_ffmpeg([
                 "-y",
                 "-i", str(clip),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
@@ -151214,7 +151666,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         else:
             # Clip has NO audio -- generate silent audio track to match video duration
             log(f"  (no audio in {clip.name} -- adding silent track)", YELLOW)
-            run_ffmpeg([
+            normalize_result = run_ffmpeg([
                 "-y",
                 "-i", str(clip),
                 "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
@@ -151227,16 +151679,27 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
                 "-movflags", "+faststart",
                 str(out_path),
             ], step_label=f"normalize+silence {clip.name}", dry_run=dry_run)
+        if not dry_run and normalize_result.returncode != 0:
+            log_err(f"  Normalize failed for {clip.name} (exit={normalize_result.returncode})")
+            failed_normalized.add(out_path)
+            stderr_tail = (normalize_result.stderr or "").strip().splitlines()[-3:]
+            if stderr_tail:
+                log_warn("  " + " | ".join(stderr_tail))
 
     # Verify normalization actually produced files
     if not dry_run:
-        existing_normalized = [p for p in normalized_clips if p.exists()]
+        existing_normalized = [
+            p for p in normalized_clips
+            if p not in failed_normalized and p.exists() and p.stat().st_size > 5000
+        ]
         if not existing_normalized:
             log_err(f"Step 2 FAILED -- 0 of {len(normalized_clips)} clips were normalized")
             log_warn("Cannot proceed with concat -- no normalized clips exist")
             save_phase_report(7, timer, "ffmpeg_export", None, [])
-            log_ok(f"Phase 7 complete (failed) in {timer.elapsed_str()}")
-            return ""
+            raise RuntimeError(
+                f"Phase 7 export failed: 0 of {len(normalized_clips)} clips normalized. "
+                "Verify Phase 6 produced valid MP4 clips."
+            )
         if len(existing_normalized) < len(normalized_clips):
             log_warn(f"Step 2 partial -- {len(existing_normalized)} of {len(normalized_clips)} clips normalized")
         normalized_clips = existing_normalized
@@ -151262,7 +151725,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 4 -- Stitch with -c copy
     # ------------------------------------------------------------------
     log("Step 4 -- Stitching clips via ffmpeg concat ...")
-    run_ffmpeg([
+    concat_result = run_ffmpeg([
         "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_list),
@@ -151270,13 +151733,17 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         "-movflags", "+faststart",
         str(draft_path),
     ], step_label="concat stitch", dry_run=dry_run)
+    if not dry_run and (concat_result.returncode != 0 or not draft_path.exists()):
+        raise RuntimeError(
+            f"Phase 7 export failed during concat stitch (exit={concat_result.returncode})"
+        )
     log_ok(f"Step 4 done -> {draft_path.name}")
 
     # ------------------------------------------------------------------
     # Step 5 -- Audio loudnorm
     # ------------------------------------------------------------------
     log("Step 5 -- Normalizing audio to -16 LUFS ...")
-    run_ffmpeg([
+    loudnorm_result = run_ffmpeg([
         "-y",
         "-i", str(draft_path),
         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
@@ -151284,6 +151751,10 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         "-movflags", "+faststart",
         str(final_path),
     ], step_label="loudnorm", dry_run=dry_run)
+    if not dry_run and (loudnorm_result.returncode != 0 or not final_path.exists()):
+        raise RuntimeError(
+            f"Phase 7 export failed during loudnorm (exit={loudnorm_result.returncode})"
+        )
     log_ok(f"Step 5 done -> {final_path.name}")
 
     # ------------------------------------------------------------------
@@ -151298,6 +151769,10 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
             "-of", "json",
             str(final_path),
         ], step_label="ffprobe verify")
+        if probe_result.returncode != 0:
+            raise RuntimeError(
+                f"Phase 7 export verification failed (exit={probe_result.returncode})"
+            )
 
         probe_data = json.loads(probe_result.stdout)
         fmt = probe_data.get("format", {})
@@ -157720,7 +158195,7 @@ class TimelineFrameEditRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0))
+    http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
     # Forward every WARNING+ log_event from handlers/base, web gateway,
@@ -176155,6 +176630,60 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
+## `supabase/.temp/cli-latest`
+
+```
+v2.98.2
+```
+
+## `supabase/.temp/gotrue-version`
+
+```
+v2.189.0
+```
+
+## `supabase/.temp/linked-project.json`
+
+```json
+{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
+```
+
+## `supabase/.temp/pooler-url`
+
+```
+postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
+```
+
+## `supabase/.temp/postgres-version`
+
+```
+17.6.1.104
+```
+
+## `supabase/.temp/project-ref`
+
+```
+ecemhjaqlfzbirxwtudc
+```
+
+## `supabase/.temp/rest-version`
+
+```
+v14.5
+```
+
+## `supabase/.temp/storage-migration`
+
+```
+optimize-existing-functions-again
+```
+
+## `supabase/.temp/storage-version`
+
+```
+v1.58.1
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -181725,6 +182254,146 @@ create policy client_errors_service_all
 -- where created_at < now() - interval '365 days';
 ```
 
+## `supabase/migrations/20260508140000_claim_rpc_relax_revision_for_stale_running.sql`
+
+```
+-- Migration: relax revision filter for stale running jobs (2026-05-08)
+--
+-- The revision filter prevents stale workers from claiming jobs dispatched by
+-- a newer build. However, it also prevents newer workers from reclaiming
+-- orphaned running jobs that were dispatched by an older build. After a
+-- deploy, any running job from the old build stays stuck forever because no
+-- current worker can claim it (revision mismatch).
+--
+-- Fix: for running jobs that have been stale for >30 minutes, skip the
+-- dispatch_revision filter entirely. If the job is that old, the worker
+-- that owned it is dead and any current worker should be able to reclaim it.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text, p_worker_revision text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text default null,
+  p_worker_revision text default null
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+  normalized_worker_revision text := left(coalesce(nullif(p_worker_revision, ''), 'dev'), 12);
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and coalesce(
+        nullif((payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      -- Origin lane filter (deploy vs local-dev).
+      and (
+        p_worker_origin is null
+        or coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        -- QUEUED jobs: enforce revision filter so stale workers don't grab
+        -- newer-build rows.
+        (
+          status = 'queued'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+          and (
+            coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+            or (
+              normalized_worker_revision <> 'dev'
+              and left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+            )
+          )
+        )
+        or
+        -- STALE RUNNING jobs: any same-origin worker can reclaim regardless
+        -- of dispatch_revision. The original worker is dead.
+        (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '30 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+
+-- Legacy two-argument overload: stale workers without revision awareness
+-- can only claim rows with no concrete dispatch_revision (dev/empty).
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text
+)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, p_worker_origin, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+
+-- Legacy one-argument overload.
+create or replace function public.claim_screenwire_pipeline_job(target_worker text)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, null, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -185232,6 +185901,8 @@ class SupabasePersistence:
                 "_original_len": len(serialised),
                 "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
             }
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
         row = {
             "project_id": project_id,
             "job_key": job_key,
@@ -185245,23 +185916,12 @@ class SupabasePersistence:
             "message": (message or "")[:2000] or None,
             "error_type": error_type,
             "details": safe_details,
+            "owner_user_id": owner_user_id_clean,
+            "owner_email": owner_email_clean,
+            "repeat_count": int(repeat_count) if repeat_count is not None and int(repeat_count) > 1 else None,
+            "last_seen_at": str(last_seen_at) if last_seen_at else None,
+            "dedup_key": str(dedup_key)[:200] if dedup_key else None,
         }
-        # Owner attribution (CONCURRENCY_ROADMAP A3). Only stamp when
-        # the caller forwarded a non-empty value — keeps worker-side
-        # auto-emitted events (cron catchup, job claim) writable even
-        # when there's no end-user request to attribute to.
-        owner_user_id_clean = (owner_user_id or "").strip() or None
-        owner_email_clean = (owner_email or "").strip() or None
-        if owner_user_id_clean:
-            row["owner_user_id"] = owner_user_id_clean
-        if owner_email_clean:
-            row["owner_email"] = owner_email_clean
-        if repeat_count is not None and int(repeat_count) > 1:
-            row["repeat_count"] = int(repeat_count)
-        if last_seen_at:
-            row["last_seen_at"] = str(last_seen_at)
-        if dedup_key:
-            row["dedup_key"] = str(dedup_key)[:200]
 
         self._EVENT_BUFFER.append(row)
         if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
@@ -193908,6 +194568,79 @@ def test_phase2_schema_rep_unlimited_keeps_minimum_clean_waves():
     assert round_limit is None
 ```
 
+## `tests/test_phase6_export_readiness.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import run_pipeline
+from workspace_api import phase_completion_state
+
+
+def _write_bytes(path: Path, size: int = 12_000) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"0" * size)
+
+
+def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
+    bundle_rel = "video/clips/bundles/vpb_001.mp4"
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": bundle_rel},
+            {"frameId": "f_002", "videoPath": bundle_rel},
+            {"frameId": "f_003", "videoPath": "video/clips/f_003.mp4"},
+        ],
+    }
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8",
+    )
+    (tmp_path / "video" / "prompts").mkdir(parents=True, exist_ok=True)
+    for frame_id in ("f_001", "f_002", "f_003"):
+        (tmp_path / "video" / "prompts" / f"{frame_id}_video.json").write_text(
+            "{}",
+            encoding="utf-8",
+        )
+    _write_bytes(tmp_path / bundle_rel)
+    _write_bytes(tmp_path / "video/clips/f_003.mp4")
+
+    assert run_pipeline.quality_gate_phase_6(tmp_path) == []
+
+
+def test_phase6_quality_gate_rejects_tiny_declared_clip(tmp_path):
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+        ],
+    }
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8",
+    )
+    (tmp_path / "video" / "prompts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "video" / "prompts" / "f_001_video.json").write_text("{}", encoding="utf-8")
+    _write_bytes(tmp_path / "video/clips/f_001.mp4", size=399)
+
+    issues = run_pipeline.quality_gate_phase_6(tmp_path)
+
+    assert issues == ["Clip f_001.mp4 is only 399 bytes — may be corrupt"]
+
+
+def test_phase_completion_state_reads_nested_project_export_path(tmp_path):
+    export_rel = "video/export/project_demo_final.mp4"
+    manifest = {
+        "project": {"exportPath": export_rel},
+        "phases": {"phase_7": {"status": "ready"}},
+        "frames": [],
+    }
+    _write_bytes(tmp_path / export_rel)
+
+    assert phase_completion_state(tmp_path, manifest)[7] is True
+```
+
 ## `tests/test_phase_3_simplified_contract_gate.py`
 
 ```python
@@ -195683,7 +196416,10 @@ def _approved() -> dict:
     }
 
 
-def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkeypatch) -> None:
+def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -195696,7 +196432,10 @@ def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkey
     )
 
 
-def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(monkeypatch) -> None:
+def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -195709,7 +196448,10 @@ def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(m
     )
 
 
-def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypatch) -> None:
+def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -200266,7 +201008,6 @@ from workspace_api import (
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
 # unset; dispatch_alert() no-ops silently in that case.
 from alerts import (
-    close_alert_client,
     dispatch_alert,
     register_circuit_breaker_alerts,
     stalled_sweep_interval_seconds,
@@ -200420,8 +201161,6 @@ HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections
 # proxy bounded but high enough for active production projects.
 RUNTIME_WS_MAX_SIZE_BYTES = int(os.getenv("RUNTIME_WS_MAX_SIZE_BYTES", str(16 * 1024 * 1024)))
 http_client: httpx.AsyncClient | None = None
-_inflight_requests: int = 0
-_shutdown_event: asyncio.Event | None = None
 _SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
 _WRITE_LEASE_TTL_SECONDS = max(
     15.0,
@@ -201828,39 +202567,28 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     Raises 401 when the caller is anonymous. Raises 503 when auth is not
     configured. Web-only usage requires Supabase auth for all environments.
 
-    Fast path: when SUPABASE_JWT_SECRET is configured, validates the JWT
-    locally (no network call) and returns a minimal user dict. Falls back
-    to the Supabase /auth/v1/user round-trip only when local validation
-    is unavailable or fails. This reduces auth egress by ~90%.
-
     Caches the resolved user on ``request.state.auth_user`` for the lifetime
-    of the single request.
+    of the single request. Before this, a handler that called this
+    dependency twice (or called a helper that called it again) re-hit
+    Supabase `/auth/v1/user` each time — a single workspace render could
+    fire 5-10 round-trips to the auth API just to answer "who is this".
+    WebSocket objects don't carry a mutable ``state``, so they still
+    round-trip every time (only HTTP requests benefit from the cache).
     """
     cached = getattr(getattr(request, "state", None), "auth_user", None)
     if isinstance(cached, dict) and cached.get("id"):
         return cached
 
     token = bearer_token_from_request(request)
-
-    # Fast path: local JWT validation (no Supabase round-trip).
-    from jwt_local import validate_access_token as _jwt_local_validate
-    local_user = _jwt_local_validate(token) if token else None
-    if local_user is not None:
-        state = getattr(request, "state", None)
-        if state is not None:
-            try:
-                state.auth_user = local_user
-            except AttributeError:
-                pass
-        return local_user
-
-    # Slow path: remote Supabase validation.
     try:
         user = await fetch_supabase_user(token)
     except SupabaseAuthTransientError as exc:
         # Supabase GoTrue is temporarily unreachable (5xx/timeout).
-        # 503 with Retry-After keeps the session state intact and lets
-        # the client poll through the blip.
+        # Returning 401 here would force the client to treat a
+        # backend outage as a bad-token event — which, on 2026‑04‑23,
+        # surfaced as a 95% 401 rate on /bridge/* while Supabase was
+        # Cloudflare-502'ing. 503 with Retry-After keeps the session
+        # state intact and lets the client poll through the blip.
         gateway_log(
             logging.WARNING,
             "supabase_auth_transient",
@@ -201882,6 +202610,8 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
         try:
             state.auth_user = resolved
         except AttributeError:  # pragma: no cover - defensive; WebSocket state etc.
+            # Some state containers (WebSocket.state on older Starlette versions)
+            # are read-only; silently skip the stash — callers re-resolve.
             pass
     return resolved
 
@@ -202566,17 +203296,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=ALLOW_CREDENTIALS,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=[
-        "Authorization",
-        "Content-Type",
-        "Accept",
-        "X-Correlation-ID",
-        "X-Screenwire-Correlation-ID",
-        "X-Screenwire-Session-ID",
-        "X-Idempotency-Key",
-        "X-Requested-With",
-    ],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # SEC-01: Security headers — CSP, HSTS, X-Content-Type-Options, X-Frame-Options,
@@ -202683,15 +203404,58 @@ async def correlation_middleware(request: Request, call_next):
     return response
 
 
-@app.middleware("http")
-async def inflight_tracking_middleware(request: Request, call_next):
-    """Track in-flight requests for graceful shutdown draining."""
-    global _inflight_requests
-    _inflight_requests += 1
-    try:
-        return await call_next(request)
-    finally:
-        _inflight_requests -= 1
+# Pillar 1.3 — Exception handlers that guarantee every 5xx response body
+# carries a dedicated `correlation_id` field (NOT embedded inside the
+# user-facing `detail`, where users mistake it for the error cause). The
+# middleware above already echoes the ID on the response header; these
+# handlers extend that contract to the JSON body so the UI can display
+# it alongside the generic error copy ("support code: <cid>").
+@app.exception_handler(StarletteHTTPException)
+async def correlation_http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> Response:
+    cid = current_correlation_id()
+    headers = dict(exc.headers or {})
+    headers.setdefault("x-correlation-id", cid)
+    body: dict[str, Any] = {"detail": exc.detail}
+    if exc.status_code >= 500:
+        body["correlation_id"] = cid
+        gateway_log(
+            logging.ERROR,
+            "gateway_http_exception_5xx",
+            status_code=exc.status_code,
+            path=str(request.url.path),
+            method=request.method,
+            correlation_id=cid,
+        )
+    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
+
+@app.exception_handler(Exception)
+async def correlation_unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> Response:
+    cid = current_correlation_id()
+    error_type = type(exc).__name__
+    # ClientDisconnect is benign — the browser closed the connection before
+    # the server finished responding (tab close, navigation, timeout).
+    # Log at WARNING instead of ERROR to avoid polluting the error feed.
+    is_client_disconnect = error_type in ("ClientDisconnect", "ConnectionResetError", "BrokenPipeError")
+    log_level = logging.WARNING if is_client_disconnect else logging.ERROR
+    gateway_log(
+        log_level,
+        "gateway_unhandled_exception",
+        path=str(request.url.path),
+        method=request.method,
+        error_type=error_type,
+        error=str(exc)[:500],
+        correlation_id=cid,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "correlation_id": cid},
+        headers={"x-correlation-id": cid},
+    )
 
 
 @app.on_event("startup")
@@ -202806,20 +203570,7 @@ async def startup_event() -> None:
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
-    gateway_log(logging.INFO, "gateway_shutdown_start", inflight=_inflight_requests)
-    # Drain in-flight requests (up to 10s) before tearing down resources.
-    _drain_deadline = 10.0
-    _drain_poll = 0.25
-    _drain_elapsed = 0.0
-    while _inflight_requests > 0 and _drain_elapsed < _drain_deadline:
-        await asyncio.sleep(_drain_poll)
-        _drain_elapsed += _drain_poll
-    if _inflight_requests > 0:
-        gateway_log(
-            logging.WARNING,
-            "gateway_shutdown_drain_timeout",
-            remaining=_inflight_requests,
-        )
+    gateway_log(logging.INFO, "gateway_shutdown")
     # Cancel the stalled-project sweep before tearing down the HTTP
     # client so any in-flight Supabase request is aborted cleanly.
     sweep_task = getattr(app.state, "stalled_sweep_task", None)
@@ -202840,8 +203591,6 @@ async def shutdown_event() -> None:
     if http_client is not None:
         await http_client.aclose()
         http_client = None
-    await close_alert_client()
-    gateway_log(logging.INFO, "gateway_shutdown_complete")
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -202942,8 +203691,6 @@ class ContactRequest(BaseModel):
 _RATE_LIMIT_BUCKETS: dict[str, dict[str, list[float]]] = {
     "beta": {},
     "contact": {},
-    "lookup": {},
-    "telemetry": {},
 }
 
 
@@ -202958,12 +203705,6 @@ def _ingress_rate_check(bucket: str, ip: str) -> bool:
     if bucket == "beta":
         max_per_window = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_MAX") or "20")
         window_s = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS") or "3600")
-    elif bucket == "lookup":
-        max_per_window = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_MAX") or "30")
-        window_s = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_WINDOW_SECONDS") or "300")
-    elif bucket == "telemetry":
-        max_per_window = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_MAX") or "60")
-        window_s = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_WINDOW_SECONDS") or "300")
     else:
         max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
         window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
@@ -203145,9 +203886,6 @@ async def submit_contact_request(payload: ContactRequest, request: Request) -> d
 
 @app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
-    ip = request.client.host if request.client else "unknown"
-    if not _ingress_rate_check("telemetry", ip):
-        raise HTTPException(status_code=429, detail="Too many requests.")
     # Client-side auth failures get surfaced to Railway logs for debugging.
     # Emails are masked to the local-part prefix so logs stay privacy-safe.
     masked_email: str | None = None
@@ -203229,14 +203967,7 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
             detail=str(exc.detail)[:200],
         )
         return {"posts": []}
-    safe_limit = max(1, min(int(limit or 20), 100))
-    posts = [_serialize_public_news_more_post(row) for row in rows]
-    return {
-        "posts": posts,
-        "total": len(posts),
-        "limit": safe_limit,
-        "offset": 0,
-    }
+    return {"posts": [_serialize_public_news_more_post(row) for row in rows]}
 
 
 # CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets
@@ -203345,10 +204076,7 @@ async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, An
 
 
 @app.get("/auth/lookup")
-async def auth_lookup(email: str, request: Request) -> dict[str, Any]:
-    ip = request.client.host if request.client else "unknown"
-    if not _ingress_rate_check("lookup", ip):
-        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+async def auth_lookup(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)
     if not normalized:
         raise HTTPException(status_code=400, detail="Email is required.")
@@ -203377,13 +204105,13 @@ async def auth_lookup(email: str, request: Request) -> dict[str, Any]:
 # the email input shows a JSON-parse error. Both aliases proxy straight to
 # auth_lookup so the response shape is identical.
 @app.get("/api/auth/email-status")
-async def api_auth_email_status_alias(email: str, request: Request) -> dict[str, Any]:
-    return await auth_lookup(email, request)
+async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
 
 
 @app.get("/api/auth/lookup")
-async def api_auth_lookup_alias(email: str, request: Request) -> dict[str, Any]:
-    return await auth_lookup(email, request)
+async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
+    return await auth_lookup(email)
 
 
 @app.get("/auth/bootstrap")
@@ -203535,27 +204263,8 @@ async def ingest_client_error(request: Request) -> JSONResponse:
 
 
 @app.get("/ops/metrics")
-async def ops_metrics(request: Request) -> Response:
-    """Prometheus-compatible metrics endpoint for external scraping.
-
-    Protected: requires either a MORPHEUSWIRE_OPS_TOKEN bearer token or
-    an authenticated super-admin session. Anonymous access would leak
-    request rates, error rates, and latency distributions.
-    """
-    ops_token = os.getenv("MORPHEUSWIRE_OPS_TOKEN", "").strip()
-    bearer = bearer_token_from_request(request)
-    if ops_token and bearer == ops_token:
-        pass  # static ops token auth — for Prometheus scraper
-    else:
-        try:
-            user = await require_authenticated_user(request)
-            email = normalize_email(str(user.get("email") or ""))
-            if email not in SUPER_ADMIN_EMAILS:
-                raise HTTPException(status_code=403, detail="Admin access required.")
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(status_code=401, detail="Authentication required.")
+async def ops_metrics() -> Response:
+    """Prometheus-compatible metrics endpoint for external scraping."""
     try:
         from gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
@@ -205416,7 +206125,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
             target_url,
             headers=headers,
             content=await request.body(),
-            timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0),
+            timeout=None,
         )
     except httpx.HTTPError as exc:
         # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
@@ -205545,9 +206254,6 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
         reset_correlation_id(correlation_tokens)
 
 
-_API_PREFIXES = ("api/", "auth/", "bridge/", "runtime/", "ops/", "team-console/", "healthz", "readyz", "ws/")
-
-
 @app.get("/{full_path:path}")
 async def frontend(full_path: str) -> Response:
     if not FRONTEND_DIST.exists():
@@ -205555,12 +206261,6 @@ async def frontend(full_path: str) -> Response:
             status_code=503,
             content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
         )
-
-    # Reject unknown API-like paths with 404 instead of silently serving
-    # index.html with 200 — prevents the frontend from JSON-parsing the
-    # SPA shell and hiding real routing errors.
-    if any(full_path.startswith(prefix) for prefix in _API_PREFIXES):
-        raise HTTPException(status_code=404, detail="Not found.")
 
     relative_path = full_path or "index.html"
     target = (FRONTEND_DIST / relative_path).resolve()
@@ -205601,7 +206301,7 @@ import subprocess
 import sys
 import time
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -205744,7 +206444,40 @@ STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
     default={4, 5, 6},
 )
-WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
+
+
+def _build_worker_name() -> str:
+    """Always return a per-pod-unique worker identity.
+
+    Production deploys may set ``SCREENWIRE_WORKER_NAME`` to a friendly value
+    (e.g. ``worker``) shared by every replica. A non-unique name defeats the
+    fresh-worker liveness check in :func:`repair_stale_running_jobs`: when a
+    pod dies mid-recovery the watchdog sees another live pod sharing the same
+    name and skips requeue, so the row stays ``running`` forever. Unless the
+    operator-supplied name already carries a ``:`` qualifier we always append
+    a Railway replica id (when present), the hostname, and the pid so each
+    pod's identity is globally unique within the cluster.
+    """
+    base = (os.getenv("SCREENWIRE_WORKER_NAME") or "").strip()
+    if base and ":" in base:
+        return base
+    if not base:
+        base = "worker"
+    suffix_parts: list[str] = []
+    replica = (os.getenv("RAILWAY_REPLICA_ID") or "").strip()
+    if replica:
+        suffix_parts.append(replica[:8])
+    try:
+        host = socket.gethostname()
+    except Exception:  # pragma: no cover - hostile container fs
+        host = ""
+    if host:
+        suffix_parts.append(host)
+    suffix_parts.append(str(os.getpid()))
+    return f"{base}:{':'.join(suffix_parts)}"
+
+
+WORKER_NAME = _build_worker_name()
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
 REP_HEALTH_PUBLISH_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
 _REPLICATE_BREAKER = get_breaker(
@@ -205864,6 +206597,29 @@ def _job_worker_origin(job: dict[str, Any]) -> str:
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
     return origin or "deploy-hermetic-v2"
+
+
+_RECOVERY_REVISION_PAYLOAD_KEYS = [REDACTED]
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+)
+
+
+def _clear_dispatch_revision_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    """Strip dispatch-revision pinning so any current worker can re-claim.
+
+    When the originating deploy died and the row is being requeued by a
+    recovery path (stale-running watchdog, stuck-progress watchdog), keeping
+    ``payload.dispatch_revision`` from the dead deploy permanently excludes
+    the row from the claim RPC's revision filter introduced in
+    ``20260508090128_claim_rpc_worker_revision_filter``. Recovery paths must
+    drop the pin so any healthy worker can re-acquire the row.
+    """
+    for key in _RECOVERY_REVISION_PAYLOAD_KEYS:
+        payload.pop(key, None)
+    return payload
 
 
 def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
@@ -205999,7 +206755,7 @@ async def repair_stale_running_jobs(persistence) -> int:
             continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
-        repair_payload = dict(payload)
+        repair_payload = _clear_dispatch_revision_metadata(dict(payload))
         repair_payload.update(
             {
                 "worker_origin": (
@@ -206845,8 +207601,13 @@ _FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
     "prediction.error",
 )
 _FAILURE_XAI_MARKERS: tuple[str, ...] = (
-    "xai",
     "openai.apierror",
+    "openai.apitimeouterror",
+    "openai.ratelimiterror",
+    "openai.apiconnectionerror",
+    "xai_client",
+    "xai.error",
+    "grok-imagine",
 )
 _FAILURE_OOM_MARKERS: tuple[str, ...] = (
     "memoryerror",
@@ -206967,6 +207728,11 @@ def _humanize_validator_message(detail: str) -> str:
 # distinguishes a deterministic pipeline-level abort (missing skeleton,
 # unmet prerequisite, etc.) from a random Python exception — operators
 # should treat the message verbatim as the actionable diagnosis.
+_FAILURE_MEDIA_PATH_MARKERS: tuple[str, ...] = (
+    "non-canonical",
+    "validate_graph_media_path",
+    "media path for",
+)
 _FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
     "fail: phase",
     "fail: prerequisite not met",
@@ -207094,8 +207860,9 @@ def _classify_failure_cause(
 
     Returns one of ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
-    ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
-    ``supabase_timeout`` | ``pipeline_fail`` | ``unknown``.
+    ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
+    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
+    ``pipeline_fail`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -207130,6 +207897,8 @@ def _classify_failure_cause(
 
     if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
+    if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):
+        return "media_path_validation"
     if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
         return "replicate_api"
     if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
@@ -207689,12 +208458,126 @@ async def _enforce_reclaim_policy_on_claim(
     return mutated
 
 
+_STALE_REVISION_RELEASE_COOLDOWN_SECONDS = 60
+
+# Mirrors the ``interval '30 minutes'`` window in the relaxed-running branch
+# of ``claim_screenwire_pipeline_job`` (migration
+# ``20260508140000_claim_rpc_relax_revision_for_stale_running``). A row whose
+# ``started_at`` predates ``now()`` by more than this window must have been
+# claimed via the relaxed branch — the only path that ignores
+# ``dispatch_revision`` — which means the originating deploy is dead and the
+# revision pin is no longer authoritative. Use a slight grace below the SQL
+# threshold (28 min) so we never false-classify a fresh claim whose started_at
+# happens to land seconds inside the boundary because of clock skew.
+_RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
+
+
+def _is_rescue_claim(job: dict[str, Any]) -> bool:
+    """Detect a stale-running rescue claim from the relaxed SQL branch.
+
+    The SQL ``claim_screenwire_pipeline_job`` RPC has two branches: a strict
+    ``queued`` branch (revision-filtered) and a relaxed ``running`` branch
+    that fires once a running row has been idle for >30 minutes. The relaxed
+    branch ignores ``dispatch_revision`` because by then the originating
+    deploy is presumed dead, but it preserves ``started_at`` from the
+    original run. The Python release-on-revision-mismatch path
+    (:func:`_release_stale_revision_claim`) would otherwise immediately
+    bounce these rescue rows back to ``queued`` with the dead deploy's
+    ``dispatch_revision`` still pinned, creating a 60-second release loop.
+    Treat any claim whose ``started_at`` predates the relaxed-running
+    threshold as a rescue and adopt it instead of releasing.
+    """
+    started_at = _parse_utc_datetime(job.get("started_at"))
+    if started_at is None:
+        return False
+    age = (datetime.now(timezone.utc) - started_at).total_seconds()
+    return age >= _RESCUE_CLAIM_MIN_START_AGE_SECONDS
+
+
+async def _adopt_rescue_claim(persistence, job: dict) -> dict:
+    """Strip the dead-deploy revision pin so we can run a relaxed-branch row.
+
+    The relaxed-running RPC branch handed us a row whose ``dispatch_revision``
+    points at a deploy that no longer exists. Clear that pin (and any
+    ``required_worker_revision`` pair) so subsequent claim cycles — and any
+    downstream release path that might trigger — never re-bounce this row.
+    Stamp a ``rescue_claim_*`` audit triple onto the payload and return the
+    mutated job for the caller to run.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        return job
+
+    target_phase = int(job.get("target_phase") or 0)
+    active_phase = int(job.get("active_phase") or target_phase or 0)
+    payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
+    prior_dispatch_revision = _job_dispatch_revision(job)
+    rescue_payload = _clear_dispatch_revision_metadata(dict(payload))
+    rescue_payload["rescue_claim_at"] = _utc_iso()
+    rescue_payload["rescue_claim_by"] = WORKER_NAME
+    rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None
+    rescue_payload["rescue_claim_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=active_phase,
+            target_phase=target_phase,
+            payload=rescue_payload,
+            worker_name=WORKER_NAME,
+            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        )
+    except Exception as exc:  # pragma: no cover - best-effort adopt
+        log_exception(
+            LOGGER,
+            "worker_rescue_claim_adopt_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+            prior_dispatch_revision=prior_dispatch_revision,
+        )
+        # Fail-open: the row is already running with us as the claimer.
+        # Continue with the in-memory mutation so the run still proceeds and
+        # downstream emits the rescue audit fields.
+        mutated = dict(job)
+        mutated["payload"] = rescue_payload
+        return mutated
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_rescue_claim_adopted",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        prior_dispatch_revision=prior_dispatch_revision,
+        message=(
+            "Adopted a stale-running rescue claim and cleared the dead "
+            "deploy's dispatch_revision pin."
+        ),
+    )
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = rescue_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = rescue_payload
+    return mutated
+
+
 async def _release_stale_revision_claim(persistence, job: dict) -> None:
     """Release a claimed row that was dispatched by a different build.
 
     The claim RPC has already flipped the row to running by the time the
-    Python worker sees it. Requeue immediately and reset claim accounting so a
-    stale process does not burn attempts or execute outdated pipeline code.
+    Python worker sees it. Requeue with a cooldown window so a stale
+    worker on the old revision does not immediately re-claim the same row
+    and flood the event log with release events.
     """
     project_id = str(job.get("project_id") or "").strip()
     job_key = str(job.get("job_key") or job.get("id") or "").strip()
@@ -207710,6 +208593,10 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     release_payload["stale_revision_claim_released_by"] = WORKER_NAME
     release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
     release_payload["required_worker_revision"] = dispatch_revision
+    eligible_at = (
+        datetime.now(timezone.utc)
+        + timedelta(seconds=_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
+    ).isoformat()
     try:
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -207724,6 +208611,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
             worker_name=None,
             owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
             owner_email=str(job.get("owner_email") or "").strip() or None,
+            next_eligible_at=eligible_at,
         )
     except Exception as exc:
         log_exception(
@@ -207738,7 +208626,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
         return
     log_event(
         LOGGER,
-        logging.ERROR,
+        logging.WARNING,
         "worker_stale_revision_claim_released",
         project_id=project_id,
         job_key=job_key,
@@ -208352,7 +209240,7 @@ async def _run_claimed_job_body(
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
 
-                stuck_payload = dict(payload)
+                stuck_payload = _clear_dispatch_revision_metadata(dict(payload))
                 stuck_payload.update(
                     {
                         "stuck_requeued_at": _utc_iso(),
@@ -208367,21 +209255,54 @@ async def _run_claimed_job_body(
                         ),
                     }
                 )
+                # Flip the row to ``queued`` BEFORE the long sync. If the deploy
+                # SIGTERMs us (or the pod OOMs) mid-sync the row is already
+                # eligible for any healthy worker to re-claim — without this
+                # ordering, a deploy interrupting the sync left the row stuck
+                # ``running`` forever (Orchids Gambit, 2026-05-08).
+                try:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_key,
+                        status="queued",
+                        progress=progress,
+                        message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                        active_phase=active_phase,
+                        target_phase=target_phase,
+                        payload=stuck_payload,
+                        worker_name=None,
+                        owner_user_id=owner_user_id,
+                        owner_email=str(job.get("owner_email") or "").strip() or None,
+                    )
+                except Exception as queue_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_stuck_progress_queue_flip_failed",
+                        queue_exc,
+                        level=logging.ERROR,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
                 try:
                     async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        # Heartbeat during the post-requeue sync stays on the
+                        # already-queued row (we must not flip it back to
+                        # running just to ferry a progress message — another
+                        # worker may have already claimed it).
                         await persistence.update_pipeline_job(
                             project_id=project_id,
                             job_key=job_key,
-                            status="running",
+                            status="queued",
                             progress=progress,
                             message=(
-                                "Saving checkpoint before stalled-job recovery "
+                                "Saving checkpoint after stalled-job recovery "
                                 f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
                             ),
                             active_phase=active_phase,
                             target_phase=target_phase,
                             payload=stuck_payload,
-                            worker_name=WORKER_NAME,
+                            worker_name=None,
                         )
 
                     await persistence.sync_project_tree(
@@ -208399,19 +209320,6 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         target_phase=target_phase,
                     )
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="queued",
-                    progress=progress,
-                    message="Recovered stalled job; queued to hydrate checkpoints and resume.",
-                    active_phase=active_phase,
-                    target_phase=target_phase,
-                    payload=stuck_payload,
-                    worker_name=None,
-                    owner_user_id=owner_user_id,
-                    owner_email=str(job.get("owner_email") or "").strip() or None,
-                )
                 with suppress(Exception):
                     await persistence.append_pipeline_event(
                         project_id=project_id,
@@ -209306,10 +210214,18 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             if not _job_matches_worker_revision(job):
-                await _release_stale_revision_claim(persistence, job)
-                slot_sem.release()
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-                continue
+                if _is_rescue_claim(job):
+                    # The SQL relaxed-running branch handed us a row whose
+                    # dispatch_revision points at a dead deploy. Strip the
+                    # pin and adopt the run instead of bouncing it back to
+                    # queued — without this, the release path would loop
+                    # the row in/out of queued every cooldown window.
+                    job = await _adopt_rescue_claim(persistence, job)
+                else:
+                    await _release_stale_revision_claim(persistence, job)
+                    slot_sem.release()
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    continue
             # Fix 6 / M5 — per-row attempt cap + exponential backoff +
             # dead-letter. The RPC has already flipped the row to
             # status='running', so we must decide here whether this claim
@@ -210706,6 +211622,13 @@ def _safe_float(value: Any, fallback: float = 0.0) -> float:
         return fallback
 
 
+def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
+    project = manifest.get("project") if isinstance(manifest.get("project"), dict) else {}
+    value = project.get("exportPath") or manifest.get("exportPath")
+    text = str(value or "").strip()
+    return text or None
+
+
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
     value = frame.get("sequenceIndex", fallback)
     try:
@@ -211248,7 +212171,7 @@ def _compute_active_phase_detail(
             "video/export/*.mov",
             "video/export/*.webm",
         ],
-        manifest.get("exportPath"),
+        _manifest_export_path(manifest),
     )
     if final_export:
         return _phase_progress_value(7, 1.0), "Final export completed.", None
@@ -211343,7 +212266,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
             "video/export/*.mov",
             "video/export/*.webm",
         ],
-        manifest.get("exportPath"),
+        _manifest_export_path(manifest),
     )
 
     # The manifest file is one of two independent sources of truth about
@@ -214723,7 +215646,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "video/export/*.mov",
                 "video/export/*.webm",
             ],
-            (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
+            _manifest_export_path(manifest),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"

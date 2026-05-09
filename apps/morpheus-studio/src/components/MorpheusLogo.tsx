@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 import { useTime } from '../hooks/useTime';
 
 export const MW_COLORS = {
@@ -73,6 +75,9 @@ export function AnimatedLogo({
         : size
       : '100%';
   const heightStyle = typeof size === 'number' ? size : '100%';
+  const instanceId = useId().replace(/:/g, '');
+  const gradientId = `mwGrad-${instanceId}`;
+  const glowId = `mwGlow-${instanceId}`;
 
   return (
     <svg
@@ -82,12 +87,12 @@ export function AnimatedLogo({
       aria-hidden={includeText ? undefined : true}
     >
       <defs>
-        <linearGradient id="mwGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+        <linearGradient id={gradientId} x1="0%" y1="50%" x2="100%" y2="50%">
           <stop offset="0%" stopColor={MW_COLORS.primary} />
           <stop offset="100%" stopColor={MW_COLORS.dream} />
         </linearGradient>
         {glow && (
-          <filter id="mwGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <filter id={glowId} x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="1.5" result="b" />
             <feMerge>
               <feMergeNode in="b" />
@@ -97,13 +102,13 @@ export function AnimatedLogo({
         )}
       </defs>
       <g
-        filter={glow ? 'url(#mwGlow)' : undefined}
+        filter={glow ? `url(#${glowId})` : undefined}
         style={{ mixBlendMode: 'screen' }}
       >
         <path
           d={`M ${pts.join(' L ')} Z`}
           fill="none"
-          stroke="url(#mwGrad)"
+          stroke={`url(#${gradientId})`}
           strokeWidth={strokeWidth}
           opacity={opacity}
           strokeLinejoin="round"

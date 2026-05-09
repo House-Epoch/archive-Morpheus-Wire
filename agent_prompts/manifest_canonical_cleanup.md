@@ -111,6 +111,35 @@ Props in frames:
 
 `/:props::prop_letter::held_by_cast_mei=The folded letter trembles in Mei's hand.`
 
+## Prop Holder Normalization
+
+The canonical "no holder" sentinel is the literal string `none`:
+
+`/:props::prop_briefcase::none::on_the_floor`
+
+If the input uses any other sentinel for an unheld prop (`unheld`, `na`, `_`, blank, `nobody`, `no_one`, `null`), rewrite it to `none`.
+
+## Voice-Over Cast Stub Repair
+
+If a frame contains `/:dialogue::voice_over::...` or `/:dialogue::none::...` and there is no matching `///Cast` with that id, rewrite the speaker to a proper declared cast id if one is clearly implied by context. If no cast id can be determined, add a minimal `///Cast` stub before the beats:
+
+```text
+///Cast
+/:id=cast_narrator
+/:name=Narrator
+/:age=unspecified
+/:gender=unspecified
+/:description=Off-screen voice.
+/:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
+/:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
+//:State
+/:id=base
+/:description=Voice only; no visible body.
+/:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
+```
+
+Then update the dialogue line to use `cast_narrator`.
+
 ## Removed Fields
 
 Remove these fields if they appear as standalone fields:

@@ -154,7 +154,40 @@ STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
     default={4, 5, 6},
 )
-WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
+
+
+def _build_worker_name() -> str:
+    """Always return a per-pod-unique worker identity.
+
+    Production deploys may set ``SCREENWIRE_WORKER_NAME`` to a friendly value
+    (e.g. ``worker``) shared by every replica. A non-unique name defeats the
+    fresh-worker liveness check in :func:`repair_stale_running_jobs`: when a
+    pod dies mid-recovery the watchdog sees another live pod sharing the same
+    name and skips requeue, so the row stays ``running`` forever. Unless the
+    operator-supplied name already carries a ``:`` qualifier we always append
+    a Railway replica id (when present), the hostname, and the pid so each
+    pod's identity is globally unique within the cluster.
+    """
+    base = (os.getenv("SCREENWIRE_WORKER_NAME") or "").strip()
+    if base and ":" in base:
+        return base
+    if not base:
+        base = "worker"
+    suffix_parts: list[str] = []
+    replica = (os.getenv("RAILWAY_REPLICA_ID") or "").strip()
+    if replica:
+        suffix_parts.append(replica[:8])
+    try:
+        host = socket.gethostname()
+    except Exception:  # pragma: no cover - hostile container fs
+        host = ""
+    if host:
+        suffix_parts.append(host)
+    suffix_parts.append(str(os.getpid()))
+    return f"{base}:{':'.join(suffix_parts)}"
+
+
+WORKER_NAME = _build_worker_name()
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
 REP_HEALTH_PUBLISH_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
 _REPLICATE_BREAKER = get_breaker(
@@ -274,6 +307,29 @@ def _job_worker_origin(job: dict[str, Any]) -> str:
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
     return origin or "deploy-hermetic-v2"
+
+
+_RECOVERY_REVISION_PAYLOAD_KEYS = (
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+)
+
+
+def _clear_dispatch_revision_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    """Strip dispatch-revision pinning so any current worker can re-claim.
+
+    When the originating deploy died and the row is being requeued by a
+    recovery path (stale-running watchdog, stuck-progress watchdog), keeping
+    ``payload.dispatch_revision`` from the dead deploy permanently excludes
+    the row from the claim RPC's revision filter introduced in
+    ``20260508090128_claim_rpc_worker_revision_filter``. Recovery paths must
+    drop the pin so any healthy worker can re-acquire the row.
+    """
+    for key in _RECOVERY_REVISION_PAYLOAD_KEYS:
+        payload.pop(key, None)
+    return payload
 
 
 def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
@@ -409,7 +465,7 @@ async def repair_stale_running_jobs(persistence) -> int:
             continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
-        repair_payload = dict(payload)
+        repair_payload = _clear_dispatch_revision_metadata(dict(payload))
         repair_payload.update(
             {
                 "worker_origin": (
@@ -2114,6 +2170,116 @@ async def _enforce_reclaim_policy_on_claim(
 
 _STALE_REVISION_RELEASE_COOLDOWN_SECONDS = 60
 
+# Mirrors the ``interval '30 minutes'`` window in the relaxed-running branch
+# of ``claim_screenwire_pipeline_job`` (migration
+# ``20260508140000_claim_rpc_relax_revision_for_stale_running``). A row whose
+# ``started_at`` predates ``now()`` by more than this window must have been
+# claimed via the relaxed branch — the only path that ignores
+# ``dispatch_revision`` — which means the originating deploy is dead and the
+# revision pin is no longer authoritative. Use a slight grace below the SQL
+# threshold (28 min) so we never false-classify a fresh claim whose started_at
+# happens to land seconds inside the boundary because of clock skew.
+_RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
+
+
+def _is_rescue_claim(job: dict[str, Any]) -> bool:
+    """Detect a stale-running rescue claim from the relaxed SQL branch.
+
+    The SQL ``claim_screenwire_pipeline_job`` RPC has two branches: a strict
+    ``queued`` branch (revision-filtered) and a relaxed ``running`` branch
+    that fires once a running row has been idle for >30 minutes. The relaxed
+    branch ignores ``dispatch_revision`` because by then the originating
+    deploy is presumed dead, but it preserves ``started_at`` from the
+    original run. The Python release-on-revision-mismatch path
+    (:func:`_release_stale_revision_claim`) would otherwise immediately
+    bounce these rescue rows back to ``queued`` with the dead deploy's
+    ``dispatch_revision`` still pinned, creating a 60-second release loop.
+    Treat any claim whose ``started_at`` predates the relaxed-running
+    threshold as a rescue and adopt it instead of releasing.
+    """
+    started_at = _parse_utc_datetime(job.get("started_at"))
+    if started_at is None:
+        return False
+    age = (datetime.now(timezone.utc) - started_at).total_seconds()
+    return age >= _RESCUE_CLAIM_MIN_START_AGE_SECONDS
+
+
+async def _adopt_rescue_claim(persistence, job: dict) -> dict:
+    """Strip the dead-deploy revision pin so we can run a relaxed-branch row.
+
+    The relaxed-running RPC branch handed us a row whose ``dispatch_revision``
+    points at a deploy that no longer exists. Clear that pin (and any
+    ``required_worker_revision`` pair) so subsequent claim cycles — and any
+    downstream release path that might trigger — never re-bounce this row.
+    Stamp a ``rescue_claim_*`` audit triple onto the payload and return the
+    mutated job for the caller to run.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        return job
+
+    target_phase = int(job.get("target_phase") or 0)
+    active_phase = int(job.get("active_phase") or target_phase or 0)
+    payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
+    prior_dispatch_revision = _job_dispatch_revision(job)
+    rescue_payload = _clear_dispatch_revision_metadata(dict(payload))
+    rescue_payload["rescue_claim_at"] = _utc_iso()
+    rescue_payload["rescue_claim_by"] = WORKER_NAME
+    rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None
+    rescue_payload["rescue_claim_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=active_phase,
+            target_phase=target_phase,
+            payload=rescue_payload,
+            worker_name=WORKER_NAME,
+            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        )
+    except Exception as exc:  # pragma: no cover - best-effort adopt
+        log_exception(
+            LOGGER,
+            "worker_rescue_claim_adopt_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+            prior_dispatch_revision=prior_dispatch_revision,
+        )
+        # Fail-open: the row is already running with us as the claimer.
+        # Continue with the in-memory mutation so the run still proceeds and
+        # downstream emits the rescue audit fields.
+        mutated = dict(job)
+        mutated["payload"] = rescue_payload
+        return mutated
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_rescue_claim_adopted",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        prior_dispatch_revision=prior_dispatch_revision,
+        message=(
+            "Adopted a stale-running rescue claim and cleared the dead "
+            "deploy's dispatch_revision pin."
+        ),
+    )
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = rescue_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = rescue_payload
+    return mutated
+
 
 async def _release_stale_revision_claim(persistence, job: dict) -> None:
     """Release a claimed row that was dispatched by a different build.
@@ -2362,6 +2528,18 @@ async def _run_claimed_job_body(
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    # Clear stale pipeline invalidations for phases this job will rebuild.
+    # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
+    # the earliest dirty phase (e.g. phase 4) even while the subprocess is
+    # running a higher target phase (e.g. phase 6). That stale signature
+    # freezes the stuck-progress watchdog and confuses the UI.
+    with suppress(Exception):
+        if target_phase <= 3:
+            clear_pipeline_invalidations(project_dir, 1, 2, 3)
+        elif target_phase == 4:
+            clear_pipeline_invalidations(project_dir, 1, 2, 3, 4)
+        else:
+            clear_pipeline_invalidations(project_dir, *range(1, int(target_phase) + 1))
     # Mission B / Fix 7 — ensure the local graph file reflects the freshest
     # `screenwire_project_graph_snapshots` row before the subprocess starts.
     # Fails open: if Supabase is unreachable or no snapshot exists yet, the
@@ -2784,7 +2962,7 @@ async def _run_claimed_job_body(
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
 
-                stuck_payload = dict(payload)
+                stuck_payload = _clear_dispatch_revision_metadata(dict(payload))
                 stuck_payload.update(
                     {
                         "stuck_requeued_at": _utc_iso(),
@@ -2799,21 +2977,54 @@ async def _run_claimed_job_body(
                         ),
                     }
                 )
+                # Flip the row to ``queued`` BEFORE the long sync. If the deploy
+                # SIGTERMs us (or the pod OOMs) mid-sync the row is already
+                # eligible for any healthy worker to re-claim — without this
+                # ordering, a deploy interrupting the sync left the row stuck
+                # ``running`` forever (Orchids Gambit, 2026-05-08).
+                try:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_key,
+                        status="queued",
+                        progress=progress,
+                        message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                        active_phase=active_phase,
+                        target_phase=target_phase,
+                        payload=stuck_payload,
+                        worker_name=None,
+                        owner_user_id=owner_user_id,
+                        owner_email=str(job.get("owner_email") or "").strip() or None,
+                    )
+                except Exception as queue_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_stuck_progress_queue_flip_failed",
+                        queue_exc,
+                        level=logging.ERROR,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
                 try:
                     async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        # Heartbeat during the post-requeue sync stays on the
+                        # already-queued row (we must not flip it back to
+                        # running just to ferry a progress message — another
+                        # worker may have already claimed it).
                         await persistence.update_pipeline_job(
                             project_id=project_id,
                             job_key=job_key,
-                            status="running",
+                            status="queued",
                             progress=progress,
                             message=(
-                                "Saving checkpoint before stalled-job recovery "
+                                "Saving checkpoint after stalled-job recovery "
                                 f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
                             ),
                             active_phase=active_phase,
                             target_phase=target_phase,
                             payload=stuck_payload,
-                            worker_name=WORKER_NAME,
+                            worker_name=None,
                         )
 
                     await persistence.sync_project_tree(
@@ -2831,19 +3042,6 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         target_phase=target_phase,
                     )
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="queued",
-                    progress=progress,
-                    message="Recovered stalled job; queued to hydrate checkpoints and resume.",
-                    active_phase=active_phase,
-                    target_phase=target_phase,
-                    payload=stuck_payload,
-                    worker_name=None,
-                    owner_user_id=owner_user_id,
-                    owner_email=str(job.get("owner_email") or "").strip() or None,
-                )
                 with suppress(Exception):
                     await persistence.append_pipeline_event(
                         project_id=project_id,
@@ -3738,10 +3936,18 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             if not _job_matches_worker_revision(job):
-                await _release_stale_revision_claim(persistence, job)
-                slot_sem.release()
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-                continue
+                if _is_rescue_claim(job):
+                    # The SQL relaxed-running branch handed us a row whose
+                    # dispatch_revision points at a dead deploy. Strip the
+                    # pin and adopt the run instead of bouncing it back to
+                    # queued — without this, the release path would loop
+                    # the row in/out of queued every cooldown window.
+                    job = await _adopt_rescue_claim(persistence, job)
+                else:
+                    await _release_stale_revision_claim(persistence, job)
+                    slot_sem.release()
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    continue
             # Fix 6 / M5 — per-row attempt cap + exponential backoff +
             # dead-letter. The RPC has already flipped the row to
             # status='running', so we must decide here whether this claim
