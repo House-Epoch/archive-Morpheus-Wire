@@ -1330,6 +1330,13 @@ def _safe_float(value: Any, fallback: float = 0.0) -> float:
         return fallback
 
 
+def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
+    project = manifest.get("project") if isinstance(manifest.get("project"), dict) else {}
+    value = project.get("exportPath") or manifest.get("exportPath")
+    text = str(value or "").strip()
+    return text or None
+
+
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
     value = frame.get("sequenceIndex", fallback)
     try:
@@ -1872,7 +1879,7 @@ def _compute_active_phase_detail(
             "video/export/*.mov",
             "video/export/*.webm",
         ],
-        manifest.get("exportPath"),
+        _manifest_export_path(manifest),
     )
     if final_export:
         return _phase_progress_value(7, 1.0), "Final export completed.", None
@@ -1967,7 +1974,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
             "video/export/*.mov",
             "video/export/*.webm",
         ],
-        manifest.get("exportPath"),
+        _manifest_export_path(manifest),
     )
 
     # The manifest file is one of two independent sources of truth about
@@ -5347,7 +5354,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "video/export/*.mov",
                 "video/export/*.webm",
             ],
-            (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
+            _manifest_export_path(manifest),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"

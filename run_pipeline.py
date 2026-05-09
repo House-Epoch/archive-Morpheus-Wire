@@ -926,6 +926,9 @@ def mark_project_complete(export_path: str,
         "exportCodec": export_codec,
         "exportResolution": export_resolution,
     }
+    # Keep the historical top-level field in sync for older readers and
+    # operator scripts. The canonical nested project block remains above.
+    manifest["exportPath"] = export_path
     manifest["status"] = "complete"
     manifest["version"] = manifest.get("version", 1) + 1
     write_manifest(manifest)
@@ -3895,22 +3898,42 @@ def quality_gate_phase_6(base: Path) -> list[str]:
     frames = manifest.get("frames", [])
 
     clips_dir = base / "video" / "clips"
-    clips = list(clips_dir.glob("*.mp4")) if clips_dir.exists() else []
     prompt_dir = base / "video" / "prompts"
 
-    if len(clips) < len(frames) * 0.8:
-        issues.append(f"Only {len(clips)}/{len(frames)} video clips generated")
+    def _existing_clip_for_frame(frame: dict[str, Any], frame_id: str) -> Path | None:
+        declared = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if declared:
+            declared_path = Path(declared)
+            if not declared_path.is_absolute():
+                declared_path = base / declared_path
+            if declared_path.exists() and declared_path.is_file():
+                return declared_path
+        for candidate in (
+            clips_dir / f"{frame_id}.mp4",
+            clips_dir / f"{frame_id}.mov",
+            clips_dir / f"{frame_id}.webm",
+        ):
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        return None
 
     missing_prompts = []
     missing_clips = []
+    frame_clip_paths: list[Path] = []
     for frame in frames:
         frame_id = frame.get("frameId")
         if not frame_id:
             continue
         if not (prompt_dir / f"{frame_id}_video.json").exists():
             missing_prompts.append(frame_id)
-        if not (clips_dir / f"{frame_id}.mp4").exists():
+        clip_path = _existing_clip_for_frame(frame, frame_id)
+        if clip_path is None:
             missing_clips.append(frame_id)
+        else:
+            frame_clip_paths.append(clip_path)
+
+    if len(frame_clip_paths) < len(frames) * 0.8:
+        issues.append(f"Only {len(frame_clip_paths)}/{len(frames)} video clips generated")
 
     if missing_prompts:
         issues.append(
@@ -3923,7 +3946,12 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             f"(sample: {', '.join(missing_clips[:5])})"
         )
 
-    for clip in clips:
+    unique_clips = {
+        clip.resolve()
+        for clip in frame_clip_paths
+        if clip.exists() and clip.is_file()
+    }
+    for clip in sorted(unique_clips):
         if clip.stat().st_size < 10240:
             issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes — may be corrupt")
 
@@ -6662,7 +6690,14 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
 
 
 def _manifest_tolerant_marker_line(stripped: str) -> str:
+    # Model drift: LLM sometimes emits /:beats instead of ///Beats after the first beat
+    if re.match(r"^/:beats?\b", stripped, flags=re.IGNORECASE):
+        return "///Beats"
     if stripped.startswith("///:"):
+        # If the model wrote ///:beats, convert directly to ///Beats instead of /:beats
+        body = stripped[4:].strip()
+        if re.match(r"beats?\b", body, flags=re.IGNORECASE):
+            return "///Beats"
         return "/:" + stripped[4:]
     if stripped.startswith("|:") or stripped.startswith("#:"):
         return "/:" + stripped[2:]
@@ -7558,6 +7593,7 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
         index
         for index, line in enumerate(lines)
         if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
+        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
     ]
     beats: list[dict[str, Any]] = []
     for order, start in enumerate(starts, start=1):
@@ -14974,6 +15010,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     # ------------------------------------------------------------------
     log(f"Step 2 -- Normalizing {len(ordered_clips)} clip(s) ...")
     normalized_clips: list[Path] = []
+    failed_normalized: set[Path] = set()
 
     for clip in ordered_clips:
         out_name = clip.name
@@ -14996,7 +15033,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
 
         if has_audio or dry_run:
             # Normal normalize -- clip already has audio
-            run_ffmpeg([
+            normalize_result = run_ffmpeg([
                 "-y",
                 "-i", str(clip),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
@@ -15010,7 +15047,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         else:
             # Clip has NO audio -- generate silent audio track to match video duration
             log(f"  (no audio in {clip.name} -- adding silent track)", YELLOW)
-            run_ffmpeg([
+            normalize_result = run_ffmpeg([
                 "-y",
                 "-i", str(clip),
                 "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
@@ -15023,16 +15060,27 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
                 "-movflags", "+faststart",
                 str(out_path),
             ], step_label=f"normalize+silence {clip.name}", dry_run=dry_run)
+        if not dry_run and normalize_result.returncode != 0:
+            log_err(f"  Normalize failed for {clip.name} (exit={normalize_result.returncode})")
+            failed_normalized.add(out_path)
+            stderr_tail = (normalize_result.stderr or "").strip().splitlines()[-3:]
+            if stderr_tail:
+                log_warn("  " + " | ".join(stderr_tail))
 
     # Verify normalization actually produced files
     if not dry_run:
-        existing_normalized = [p for p in normalized_clips if p.exists()]
+        existing_normalized = [
+            p for p in normalized_clips
+            if p not in failed_normalized and p.exists() and p.stat().st_size > 5000
+        ]
         if not existing_normalized:
             log_err(f"Step 2 FAILED -- 0 of {len(normalized_clips)} clips were normalized")
             log_warn("Cannot proceed with concat -- no normalized clips exist")
             save_phase_report(7, timer, "ffmpeg_export", None, [])
-            log_ok(f"Phase 7 complete (failed) in {timer.elapsed_str()}")
-            return ""
+            raise RuntimeError(
+                f"Phase 7 export failed: 0 of {len(normalized_clips)} clips normalized. "
+                "Verify Phase 6 produced valid MP4 clips."
+            )
         if len(existing_normalized) < len(normalized_clips):
             log_warn(f"Step 2 partial -- {len(existing_normalized)} of {len(normalized_clips)} clips normalized")
         normalized_clips = existing_normalized
@@ -15058,7 +15106,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 4 -- Stitch with -c copy
     # ------------------------------------------------------------------
     log("Step 4 -- Stitching clips via ffmpeg concat ...")
-    run_ffmpeg([
+    concat_result = run_ffmpeg([
         "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_list),
@@ -15066,13 +15114,17 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         "-movflags", "+faststart",
         str(draft_path),
     ], step_label="concat stitch", dry_run=dry_run)
+    if not dry_run and (concat_result.returncode != 0 or not draft_path.exists()):
+        raise RuntimeError(
+            f"Phase 7 export failed during concat stitch (exit={concat_result.returncode})"
+        )
     log_ok(f"Step 4 done -> {draft_path.name}")
 
     # ------------------------------------------------------------------
     # Step 5 -- Audio loudnorm
     # ------------------------------------------------------------------
     log("Step 5 -- Normalizing audio to -16 LUFS ...")
-    run_ffmpeg([
+    loudnorm_result = run_ffmpeg([
         "-y",
         "-i", str(draft_path),
         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
@@ -15080,6 +15132,10 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         "-movflags", "+faststart",
         str(final_path),
     ], step_label="loudnorm", dry_run=dry_run)
+    if not dry_run and (loudnorm_result.returncode != 0 or not final_path.exists()):
+        raise RuntimeError(
+            f"Phase 7 export failed during loudnorm (exit={loudnorm_result.returncode})"
+        )
     log_ok(f"Step 5 done -> {final_path.name}")
 
     # ------------------------------------------------------------------
@@ -15094,6 +15150,10 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
             "-of", "json",
             str(final_path),
         ], step_label="ffprobe verify")
+        if probe_result.returncode != 0:
+            raise RuntimeError(
+                f"Phase 7 export verification failed (exit={probe_result.returncode})"
+            )
 
         probe_data = json.loads(probe_result.stdout)
         fmt = probe_data.get("format", {})

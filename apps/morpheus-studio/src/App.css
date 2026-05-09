@@ -206,6 +206,9 @@
 
 .access-nav-links a,
 .access-nav-cta {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
   color: var(--access-cloud-soft);
   font-size: 13px;
   text-decoration: none;
@@ -1298,6 +1301,9 @@
 }
 
 .access-security-note a {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
   color: var(--accent-strong);
 }
 

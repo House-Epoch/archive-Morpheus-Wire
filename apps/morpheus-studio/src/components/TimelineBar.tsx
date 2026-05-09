@@ -1088,12 +1088,24 @@ export function TimelineBar() {
         }
         return frame.videoUrl ? (
           <div className="timeline-video-card">
+            {/*
+              preload="none" — Chromium's media stack allocates decoder
+              state and fetches first-frame data on preload="metadata",
+              which crashed the renderer on long timelines (71+ clips
+              all mounted in the lazy-mount window saturated memory and
+              tripped Page.click → Target crashed in Playwright; same
+              symptom in production). The poster image already gives
+              the user a still preview, and the actual playback surface
+              is the modal opened by clipopen — that one stays
+              preload="auto" further down so it loads instantly when
+              the user clicks play.
+            */}
             <video
               key={`${frame.id}-${frame.videoUrl}`}
               className="timeline-video-preview"
               src={frame.videoUrl}
               poster={posterUrl}
-              preload="metadata"
+              preload="none"
               muted
               playsInline
             />
@@ -1444,7 +1456,7 @@ export function TimelineBar() {
                   className="timeline-video-segment-preview"
                   src={segment.videoUrl}
                   poster={segment.posterUrl}
-                  preload="metadata"
+                  preload="none"
                   muted
                   playsInline
                 />

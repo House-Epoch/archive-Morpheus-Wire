@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T12:31:41.195537+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-05-08T23:41:46.546028+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `539`
-- Text files embedded: `505`
+- Included files: `553`
+- Text files embedded: `519`
 - Binary files summarized: `34`
-- Total bytes scanned: `11738998`
+- Total bytes scanned: `11761322`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -351,6 +351,24 @@ python -m pytest tests/ -q
       "port": 8000
     }
   ]
+}
+```
+
+## `.claude/scheduled_tasks.lock`
+
+```
+{"sessionId":"0e466c31-4249-4168-bd69-9d89a5773b2f","pid":181811,"acquiredAt":1778276226741}
+```
+
+## `.devin/config.local.json`
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Exec(/home/nikoles16/.local/bin/railway version)"
+    ]
+  }
 }
 ```
 
@@ -13588,6 +13606,15 @@ Place in `public/` directory:
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
 ```
 
+## `apps/morpheus-studio/output/playwright/.last-run.json`
+
+```json
+{
+  "status": "passed",
+  "failedTests": []
+}
+```
+
 ## `apps/morpheus-studio/package-lock.json`
 
 ```json
@@ -23448,6 +23475,9 @@ if __name__ == "__main__":
 
 .access-nav-links a,
 .access-nav-cta {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
   color: var(--access-cloud-soft);
   font-size: 13px;
   text-decoration: none;
@@ -24540,6 +24570,9 @@ if __name__ == "__main__":
 }
 
 .access-security-note a {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
   color: var(--accent-strong);
 }
 
@@ -46647,6 +46680,8 @@ export function MobileTimelineTray() {
 ## `apps/morpheus-studio/src/components/MorpheusLogo.tsx`
 
 ```tsx
+import { useId } from 'react';
+
 import { useTime } from '../hooks/useTime';
 
 export const MW_COLORS = {
@@ -46722,6 +46757,9 @@ export function AnimatedLogo({
         : size
       : '100%';
   const heightStyle = typeof size === 'number' ? size : '100%';
+  const instanceId = useId().replace(/:/g, '');
+  const gradientId = `mwGrad-${instanceId}`;
+  const glowId = `mwGlow-${instanceId}`;
 
   return (
     <svg
@@ -46731,12 +46769,12 @@ export function AnimatedLogo({
       aria-hidden={includeText ? undefined : true}
     >
       <defs>
-        <linearGradient id="mwGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+        <linearGradient id={gradientId} x1="0%" y1="50%" x2="100%" y2="50%">
           <stop offset="0%" stopColor={MW_COLORS.primary} />
           <stop offset="100%" stopColor={MW_COLORS.dream} />
         </linearGradient>
         {glow && (
-          <filter id="mwGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <filter id={glowId} x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="1.5" result="b" />
             <feMerge>
               <feMergeNode in="b" />
@@ -46746,13 +46784,13 @@ export function AnimatedLogo({
         )}
       </defs>
       <g
-        filter={glow ? 'url(#mwGlow)' : undefined}
+        filter={glow ? `url(#${glowId})` : undefined}
         style={{ mixBlendMode: 'screen' }}
       >
         <path
           d={`M ${pts.join(' L ')} Z`}
           fill="none"
-          stroke="url(#mwGrad)"
+          stroke={`url(#${gradientId})`}
           strokeWidth={strokeWidth}
           opacity={opacity}
           strokeLinejoin="round"
@@ -52026,12 +52064,24 @@ export function TimelineBar() {
         }
         return frame.videoUrl ? (
           <div className="timeline-video-card">
+            {/*
+              preload="none" — Chromium's media stack allocates decoder
+              state and fetches first-frame data on preload="metadata",
+              which crashed the renderer on long timelines (71+ clips
+              all mounted in the lazy-mount window saturated memory and
+              tripped Page.click → Target crashed in Playwright; same
+              symptom in production). The poster image already gives
+              the user a still preview, and the actual playback surface
+              is the modal opened by clipopen — that one stays
+              preload="auto" further down so it loads instantly when
+              the user clicks play.
+            */}
             <video
               key={`${frame.id}-${frame.videoUrl}`}
               className="timeline-video-preview"
               src={frame.videoUrl}
               poster={posterUrl}
-              preload="metadata"
+              preload="none"
               muted
               playsInline
             />
@@ -52382,7 +52432,7 @@ export function TimelineBar() {
                   className="timeline-video-segment-preview"
                   src={segment.videoUrl}
                   poster={segment.posterUrl}
-                  preload="metadata"
+                  preload="none"
                   muted
                   playsInline
                 />
@@ -137503,6 +137553,9 @@ def mark_project_complete(export_path: str,
         "exportCodec": export_codec,
         "exportResolution": export_resolution,
     }
+    # Keep the historical top-level field in sync for older readers and
+    # operator scripts. The canonical nested project block remains above.
+    manifest["exportPath"] = export_path
     manifest["status"] = "complete"
     manifest["version"] = manifest.get("version", 1) + 1
     write_manifest(manifest)
@@ -140472,22 +140525,42 @@ def quality_gate_phase_6(base: Path) -> list[str]:
     frames = manifest.get("frames", [])
 
     clips_dir = base / "video" / "clips"
-    clips = list(clips_dir.glob("*.mp4")) if clips_dir.exists() else []
     prompt_dir = base / "video" / "prompts"
 
-    if len(clips) < len(frames) * 0.8:
-        issues.append(f"Only {len(clips)}/{len(frames)} video clips generated")
+    def _existing_clip_for_frame(frame: dict[str, Any], frame_id: str) -> Path | None:
+        declared = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if declared:
+            declared_path = Path(declared)
+            if not declared_path.is_absolute():
+                declared_path = base / declared_path
+            if declared_path.exists() and declared_path.is_file():
+                return declared_path
+        for candidate in (
+            clips_dir / f"{frame_id}.mp4",
+            clips_dir / f"{frame_id}.mov",
+            clips_dir / f"{frame_id}.webm",
+        ):
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        return None
 
     missing_prompts = []
     missing_clips = []
+    frame_clip_paths: list[Path] = []
     for frame in frames:
         frame_id = frame.get("frameId")
         if not frame_id:
             continue
         if not (prompt_dir / f"{frame_id}_video.json").exists():
             missing_prompts.append(frame_id)
-        if not (clips_dir / f"{frame_id}.mp4").exists():
+        clip_path = _existing_clip_for_frame(frame, frame_id)
+        if clip_path is None:
             missing_clips.append(frame_id)
+        else:
+            frame_clip_paths.append(clip_path)
+
+    if len(frame_clip_paths) < len(frames) * 0.8:
+        issues.append(f"Only {len(frame_clip_paths)}/{len(frames)} video clips generated")
 
     if missing_prompts:
         issues.append(
@@ -140500,7 +140573,12 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             f"(sample: {', '.join(missing_clips[:5])})"
         )
 
-    for clip in clips:
+    unique_clips = {
+        clip.resolve()
+        for clip in frame_clip_paths
+        if clip.exists() and clip.is_file()
+    }
+    for clip in sorted(unique_clips):
         if clip.stat().st_size < 10240:
             issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes — may be corrupt")
 
@@ -151551,6 +151629,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     # ------------------------------------------------------------------
     log(f"Step 2 -- Normalizing {len(ordered_clips)} clip(s) ...")
     normalized_clips: list[Path] = []
+    failed_normalized: set[Path] = set()
 
     for clip in ordered_clips:
         out_name = clip.name
@@ -151573,7 +151652,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
 
         if has_audio or dry_run:
             # Normal normalize -- clip already has audio
-            run_ffmpeg([
+            normalize_result = run_ffmpeg([
                 "-y",
                 "-i", str(clip),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
@@ -151587,7 +151666,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         else:
             # Clip has NO audio -- generate silent audio track to match video duration
             log(f"  (no audio in {clip.name} -- adding silent track)", YELLOW)
-            run_ffmpeg([
+            normalize_result = run_ffmpeg([
                 "-y",
                 "-i", str(clip),
                 "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
@@ -151600,16 +151679,27 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
                 "-movflags", "+faststart",
                 str(out_path),
             ], step_label=f"normalize+silence {clip.name}", dry_run=dry_run)
+        if not dry_run and normalize_result.returncode != 0:
+            log_err(f"  Normalize failed for {clip.name} (exit={normalize_result.returncode})")
+            failed_normalized.add(out_path)
+            stderr_tail = (normalize_result.stderr or "").strip().splitlines()[-3:]
+            if stderr_tail:
+                log_warn("  " + " | ".join(stderr_tail))
 
     # Verify normalization actually produced files
     if not dry_run:
-        existing_normalized = [p for p in normalized_clips if p.exists()]
+        existing_normalized = [
+            p for p in normalized_clips
+            if p not in failed_normalized and p.exists() and p.stat().st_size > 5000
+        ]
         if not existing_normalized:
             log_err(f"Step 2 FAILED -- 0 of {len(normalized_clips)} clips were normalized")
             log_warn("Cannot proceed with concat -- no normalized clips exist")
             save_phase_report(7, timer, "ffmpeg_export", None, [])
-            log_ok(f"Phase 7 complete (failed) in {timer.elapsed_str()}")
-            return ""
+            raise RuntimeError(
+                f"Phase 7 export failed: 0 of {len(normalized_clips)} clips normalized. "
+                "Verify Phase 6 produced valid MP4 clips."
+            )
         if len(existing_normalized) < len(normalized_clips):
             log_warn(f"Step 2 partial -- {len(existing_normalized)} of {len(normalized_clips)} clips normalized")
         normalized_clips = existing_normalized
@@ -151635,7 +151725,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 4 -- Stitch with -c copy
     # ------------------------------------------------------------------
     log("Step 4 -- Stitching clips via ffmpeg concat ...")
-    run_ffmpeg([
+    concat_result = run_ffmpeg([
         "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_list),
@@ -151643,13 +151733,17 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         "-movflags", "+faststart",
         str(draft_path),
     ], step_label="concat stitch", dry_run=dry_run)
+    if not dry_run and (concat_result.returncode != 0 or not draft_path.exists()):
+        raise RuntimeError(
+            f"Phase 7 export failed during concat stitch (exit={concat_result.returncode})"
+        )
     log_ok(f"Step 4 done -> {draft_path.name}")
 
     # ------------------------------------------------------------------
     # Step 5 -- Audio loudnorm
     # ------------------------------------------------------------------
     log("Step 5 -- Normalizing audio to -16 LUFS ...")
-    run_ffmpeg([
+    loudnorm_result = run_ffmpeg([
         "-y",
         "-i", str(draft_path),
         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
@@ -151657,6 +151751,10 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         "-movflags", "+faststart",
         str(final_path),
     ], step_label="loudnorm", dry_run=dry_run)
+    if not dry_run and (loudnorm_result.returncode != 0 or not final_path.exists()):
+        raise RuntimeError(
+            f"Phase 7 export failed during loudnorm (exit={loudnorm_result.returncode})"
+        )
     log_ok(f"Step 5 done -> {final_path.name}")
 
     # ------------------------------------------------------------------
@@ -151671,6 +151769,10 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
             "-of", "json",
             str(final_path),
         ], step_label="ffprobe verify")
+        if probe_result.returncode != 0:
+            raise RuntimeError(
+                f"Phase 7 export verification failed (exit={probe_result.returncode})"
+            )
 
         probe_data = json.loads(probe_result.stdout)
         fmt = probe_data.get("format", {})
@@ -176528,6 +176630,60 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
+## `supabase/.temp/cli-latest`
+
+```
+v2.98.2
+```
+
+## `supabase/.temp/gotrue-version`
+
+```
+v2.189.0
+```
+
+## `supabase/.temp/linked-project.json`
+
+```json
+{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
+```
+
+## `supabase/.temp/pooler-url`
+
+```
+postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
+```
+
+## `supabase/.temp/postgres-version`
+
+```
+17.6.1.104
+```
+
+## `supabase/.temp/project-ref`
+
+```
+ecemhjaqlfzbirxwtudc
+```
+
+## `supabase/.temp/rest-version`
+
+```
+v14.5
+```
+
+## `supabase/.temp/storage-migration`
+
+```
+optimize-existing-functions-again
+```
+
+## `supabase/.temp/storage-version`
+
+```
+v1.58.1
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -182098,6 +182254,146 @@ create policy client_errors_service_all
 -- where created_at < now() - interval '365 days';
 ```
 
+## `supabase/migrations/20260508140000_claim_rpc_relax_revision_for_stale_running.sql`
+
+```
+-- Migration: relax revision filter for stale running jobs (2026-05-08)
+--
+-- The revision filter prevents stale workers from claiming jobs dispatched by
+-- a newer build. However, it also prevents newer workers from reclaiming
+-- orphaned running jobs that were dispatched by an older build. After a
+-- deploy, any running job from the old build stays stuck forever because no
+-- current worker can claim it (revision mismatch).
+--
+-- Fix: for running jobs that have been stale for >30 minutes, skip the
+-- dispatch_revision filter entirely. If the job is that old, the worker
+-- that owned it is dead and any current worker should be able to reclaim it.
+
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text);
+drop function if exists public.claim_screenwire_pipeline_job(target_worker text, p_worker_origin text, p_worker_revision text);
+
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text default null,
+  p_worker_revision text default null
+)
+returns setof public.screenwire_pipeline_jobs
+language plpgsql
+security definer
+as $$
+declare
+  claimed_id uuid;
+  normalized_worker_revision text := left(coalesce(nullif(p_worker_revision, ''), 'dev'), 12);
+begin
+  with next_job as (
+    select id
+    from public.screenwire_pipeline_jobs
+    where cancel_requested = false
+      and coalesce(
+        nullif((payload->>'dead_lettered')::text, '')::boolean,
+        false
+      ) = false
+      -- Origin lane filter (deploy vs local-dev).
+      and (
+        p_worker_origin is null
+        or coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') = p_worker_origin
+        or (
+          p_worker_origin in ('deploy', 'deploy-hermetic-v2')
+          and coalesce(payload->>'worker_origin', payload->>'workerOrigin', 'deploy-hermetic-v2') in ('deploy', 'deploy-hermetic-v2')
+        )
+      )
+      and (
+        -- QUEUED jobs: enforce revision filter so stale workers don't grab
+        -- newer-build rows.
+        (
+          status = 'queued'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+          and (
+            coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev'
+            or (
+              normalized_worker_revision <> 'dev'
+              and left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12) = normalized_worker_revision
+            )
+          )
+        )
+        or
+        -- STALE RUNNING jobs: any same-origin worker can reclaim regardless
+        -- of dispatch_revision. The original worker is dead.
+        (
+          status = 'running'
+          and updated_at < timezone('utc', now()) - interval '30 minutes'
+          and (
+            attempt_count is null
+            or attempt_count < 5
+          )
+          and (
+            next_eligible_at is null
+            or next_eligible_at <= timezone('utc', now())
+          )
+        )
+      )
+    order by created_at asc
+    for update skip locked
+    limit 1
+  )
+  update public.screenwire_pipeline_jobs job
+  set status = 'running',
+      claimed_by = target_worker,
+      worker_name = target_worker,
+      started_at = coalesce(job.started_at, timezone('utc', now())),
+      updated_at = timezone('utc', now()),
+      attempt_count = coalesce(job.attempt_count, 0) + 1,
+      next_eligible_at = timezone('utc', now()) + interval '1 second' * least(300, 30 * power(2, coalesce(job.attempt_count, 0)))
+  from next_job
+  where job.id = next_job.id
+  returning job.id into claimed_id;
+
+  if claimed_id is null then
+    return;
+  end if;
+
+  return query
+  select *
+  from public.screenwire_pipeline_jobs
+  where id = claimed_id;
+end;
+$$;
+
+-- Legacy two-argument overload: stale workers without revision awareness
+-- can only claim rows with no concrete dispatch_revision (dev/empty).
+create or replace function public.claim_screenwire_pipeline_job(
+  target_worker text,
+  p_worker_origin text
+)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, p_worker_origin, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+
+-- Legacy one-argument overload.
+create or replace function public.claim_screenwire_pipeline_job(target_worker text)
+returns setof public.screenwire_pipeline_jobs
+language sql
+security definer
+as $$
+  select *
+  from public.claim_screenwire_pipeline_job(target_worker, null, 'dev')
+  where coalesce(nullif(left(coalesce(payload->>'dispatch_revision', payload->>'dispatchRevision', ''), 12), ''), 'dev') = 'dev';
+$$;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -185605,6 +185901,8 @@ class SupabasePersistence:
                 "_original_len": len(serialised),
                 "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
             }
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
         row = {
             "project_id": project_id,
             "job_key": job_key,
@@ -185618,23 +185916,12 @@ class SupabasePersistence:
             "message": (message or "")[:2000] or None,
             "error_type": error_type,
             "details": safe_details,
+            "owner_user_id": owner_user_id_clean,
+            "owner_email": owner_email_clean,
+            "repeat_count": int(repeat_count) if repeat_count is not None and int(repeat_count) > 1 else None,
+            "last_seen_at": str(last_seen_at) if last_seen_at else None,
+            "dedup_key": str(dedup_key)[:200] if dedup_key else None,
         }
-        # Owner attribution (CONCURRENCY_ROADMAP A3). Only stamp when
-        # the caller forwarded a non-empty value — keeps worker-side
-        # auto-emitted events (cron catchup, job claim) writable even
-        # when there's no end-user request to attribute to.
-        owner_user_id_clean = (owner_user_id or "").strip() or None
-        owner_email_clean = (owner_email or "").strip() or None
-        if owner_user_id_clean:
-            row["owner_user_id"] = owner_user_id_clean
-        if owner_email_clean:
-            row["owner_email"] = owner_email_clean
-        if repeat_count is not None and int(repeat_count) > 1:
-            row["repeat_count"] = int(repeat_count)
-        if last_seen_at:
-            row["last_seen_at"] = str(last_seen_at)
-        if dedup_key:
-            row["dedup_key"] = str(dedup_key)[:200]
 
         self._EVENT_BUFFER.append(row)
         if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
@@ -186557,7 +186844,7 @@ async def _pgrest_write(
         raise HTTPException(status_code=response.status_code, detail="supabase_write_failed")
     try:
         return response.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return []
 
 
@@ -186787,7 +187074,7 @@ async def create_team(request: Request) -> JSONResponse:
     viewer = await _require_admin_viewer(request)
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     name = str((body or {}).get("name") or "").strip()
     if not name:
@@ -187599,7 +187886,7 @@ async def add_member(team_id: str, request: Request) -> JSONResponse:
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     email = str((body or {}).get("email") or "").strip().lower()
@@ -187654,7 +187941,7 @@ async def update_member(team_id: str, grant_id: str, request: Request) -> JSONRe
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     existing_rows = await _pgrest_service_get(
@@ -187808,7 +188095,7 @@ async def update_admin_project(
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     allowed_fields = {"title", "tagline", "summary", "featured_rank", "status", "project_kind"}
@@ -187873,7 +188160,7 @@ async def create_news_more_post(team_id: str, request: Request) -> JSONResponse:
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="body_must_be_object")
@@ -187996,7 +188283,7 @@ async def resolve_request(
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     new_status = str((body or {}).get("status") or "reviewed").strip().lower()
@@ -188088,7 +188375,7 @@ async def grant_trial(team_id: str, request: Request) -> JSONResponse:
 
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
 
     email = str((body or {}).get("email") or "").strip().lower()
@@ -188674,7 +188961,7 @@ async def resolve_pipeline_event(
     body: dict[str, Any] = {}
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     note = _plain_text(body.get("note"), max_length=2000)
 
@@ -188736,7 +189023,7 @@ async def annotate_pipeline_event(
     body: dict[str, Any] = {}
     try:
         body = await request.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         body = {}
     note = _plain_text(body.get("note"), max_length=2000)
     if not note:
@@ -189060,7 +189347,7 @@ async def health_score_endpoint(
         w5m = windows.get("5m", {})
         signals.gateway_p95_ms = float(w5m.get("latency_p95_ms", 0))
         signals.error_rate_5m = float(w5m.get("error_rate", 0))
-    except (ImportError, Exception):
+    except (ImportError, Exception):  # noqa: bare-except-ok
         pass
 
     # 2. Supabase reachability
@@ -189068,7 +189355,7 @@ async def health_score_endpoint(
         from web_gateway import _probe_supabase_readiness
         sb_status = await _probe_supabase_readiness()
         signals.supabase_ok = sb_status == "ok"
-    except (ImportError, Exception):
+    except (ImportError, Exception):  # noqa: bare-except-ok
         pass
 
     # 3. Worker health from Supabase
@@ -189092,7 +189379,7 @@ async def health_score_endpoint(
                 signals.worker_degraded += 1
             else:
                 signals.worker_healthy += 1
-    except (HTTPException, Exception):
+    except (HTTPException, Exception):  # noqa: bare-except-ok
         pass
 
     # 4. Active alerts
@@ -189111,7 +189398,7 @@ async def health_score_endpoint(
                 signals.critical_alerts += 1
             elif sev == "warning":
                 signals.warning_alerts += 1
-    except (HTTPException, Exception):
+    except (HTTPException, Exception):  # noqa: bare-except-ok
         pass
 
     result = compute_health_score(signals)
@@ -189166,7 +189453,7 @@ async def anomaly_detection_endpoint(
                 historical_p95s.append(lp)
             if rpm > 0:
                 historical_rpms.append(rpm)
-    except (ImportError, Exception):
+    except (ImportError, Exception):  # noqa: bare-except-ok
         pass
 
     # Cost data from trends
@@ -189199,7 +189486,7 @@ async def anomaly_detection_endpoint(
                 sorted_days = sorted(daily_costs.keys())
                 historical_daily_costs = [daily_costs[d] for d in sorted_days[:-1]] if len(sorted_days) > 1 else []
                 current_daily_cost = daily_costs.get(sorted_days[-1], 0) if sorted_days else 0
-    except (HTTPException, Exception):
+    except (HTTPException, Exception):  # noqa: bare-except-ok
         pass
 
     # Error type counts for burst detection
@@ -189218,7 +189505,7 @@ async def anomaly_detection_endpoint(
         for row in error_rows:
             et = str(row.get("error_type") or "unknown")
             error_type_counts[et] = error_type_counts.get(et, 0) + 1
-    except (HTTPException, Exception):
+    except (HTTPException, Exception):  # noqa: bare-except-ok
         pass
 
     anomalies = run_anomaly_scan(
@@ -189379,7 +189666,7 @@ async def cost_recommendations_endpoint(
                         "action": f"Review failure patterns for handler '{handler}'",
                     })
 
-    except (HTTPException, Exception) as exc:
+    except (HTTPException, Exception) as exc:  # noqa: bare-except-ok
         logger.debug("cost_recommendations_usage_analysis_error: %s", exc)
 
     # Infra cost analysis
@@ -189411,7 +189698,7 @@ async def cost_recommendations_endpoint(
                 "estimated_savings_usd": round(short_cost * 0.4, 2),
                 "action": "Enable job batching in pipeline worker configuration",
             })
-    except (HTTPException, Exception):
+    except (HTTPException, Exception):  # noqa: bare-except-ok
         pass
 
     recommendations.sort(
@@ -189460,7 +189747,7 @@ async def diagnostics_endpoint(
 
         result = compute_health_score(signals)
         diagnostic["health_score"] = result.to_dict()
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         diagnostic["health_score"] = {"error": str(exc)[:200]}
 
     # Recent errors (last 1h)
@@ -189478,7 +189765,7 @@ async def diagnostics_endpoint(
         )
         diagnostic["recent_errors"] = errors
         diagnostic["error_count_1h"] = len(errors)
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         diagnostic["recent_errors"] = []
         diagnostic["error_count_1h"] = 0
 
@@ -189487,7 +189774,7 @@ async def diagnostics_endpoint(
         from gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
         diagnostic["traffic"] = collector.snapshot()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         diagnostic["traffic"] = {}
 
     # Worker status
@@ -189501,7 +189788,7 @@ async def diagnostics_endpoint(
             },
         )
         diagnostic["workers"] = workers
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         diagnostic["workers"] = []
 
     # Active alerts
@@ -189517,7 +189804,7 @@ async def diagnostics_endpoint(
             },
         )
         diagnostic["active_alerts"] = alerts
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         diagnostic["active_alerts"] = []
 
     return JSONResponse(diagnostic)
@@ -194281,6 +194568,79 @@ def test_phase2_schema_rep_unlimited_keeps_minimum_clean_waves():
     assert round_limit is None
 ```
 
+## `tests/test_phase6_export_readiness.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import run_pipeline
+from workspace_api import phase_completion_state
+
+
+def _write_bytes(path: Path, size: int = 12_000) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"0" * size)
+
+
+def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
+    bundle_rel = "video/clips/bundles/vpb_001.mp4"
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": bundle_rel},
+            {"frameId": "f_002", "videoPath": bundle_rel},
+            {"frameId": "f_003", "videoPath": "video/clips/f_003.mp4"},
+        ],
+    }
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8",
+    )
+    (tmp_path / "video" / "prompts").mkdir(parents=True, exist_ok=True)
+    for frame_id in ("f_001", "f_002", "f_003"):
+        (tmp_path / "video" / "prompts" / f"{frame_id}_video.json").write_text(
+            "{}",
+            encoding="utf-8",
+        )
+    _write_bytes(tmp_path / bundle_rel)
+    _write_bytes(tmp_path / "video/clips/f_003.mp4")
+
+    assert run_pipeline.quality_gate_phase_6(tmp_path) == []
+
+
+def test_phase6_quality_gate_rejects_tiny_declared_clip(tmp_path):
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+        ],
+    }
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8",
+    )
+    (tmp_path / "video" / "prompts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "video" / "prompts" / "f_001_video.json").write_text("{}", encoding="utf-8")
+    _write_bytes(tmp_path / "video/clips/f_001.mp4", size=399)
+
+    issues = run_pipeline.quality_gate_phase_6(tmp_path)
+
+    assert issues == ["Clip f_001.mp4 is only 399 bytes — may be corrupt"]
+
+
+def test_phase_completion_state_reads_nested_project_export_path(tmp_path):
+    export_rel = "video/export/project_demo_final.mp4"
+    manifest = {
+        "project": {"exportPath": export_rel},
+        "phases": {"phase_7": {"status": "ready"}},
+        "frames": [],
+    }
+    _write_bytes(tmp_path / export_rel)
+
+    assert phase_completion_state(tmp_path, manifest)[7] is True
+```
+
 ## `tests/test_phase_3_simplified_contract_gate.py`
 
 ```python
@@ -196056,7 +196416,10 @@ def _approved() -> dict:
     }
 
 
-def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkeypatch) -> None:
+def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -196069,7 +196432,10 @@ def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(monkey
     )
 
 
-def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(monkeypatch) -> None:
+def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -196082,7 +196448,10 @@ def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(m
     )
 
 
-def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(monkeypatch) -> None:
+def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(tmp_path, monkeypatch) -> None:
+    (tmp_path / "creative_output").mkdir()
+    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
     monkeypatch.setattr(
         server,
         "_phase_complete",
@@ -203067,12 +203436,18 @@ async def correlation_unhandled_exception_handler(
     request: Request, exc: Exception
 ) -> Response:
     cid = current_correlation_id()
+    error_type = type(exc).__name__
+    # ClientDisconnect is benign — the browser closed the connection before
+    # the server finished responding (tab close, navigation, timeout).
+    # Log at WARNING instead of ERROR to avoid polluting the error feed.
+    is_client_disconnect = error_type in ("ClientDisconnect", "ConnectionResetError", "BrokenPipeError")
+    log_level = logging.WARNING if is_client_disconnect else logging.ERROR
     gateway_log(
-        logging.ERROR,
+        log_level,
         "gateway_unhandled_exception",
         path=str(request.url.path),
         method=request.method,
-        error_type=type(exc).__name__,
+        error_type=error_type,
         error=str(exc)[:500],
         correlation_id=cid,
     )
@@ -205926,7 +206301,7 @@ import subprocess
 import sys
 import time
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -206069,7 +206444,40 @@ STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
     default={4, 5, 6},
 )
-WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
+
+
+def _build_worker_name() -> str:
+    """Always return a per-pod-unique worker identity.
+
+    Production deploys may set ``SCREENWIRE_WORKER_NAME`` to a friendly value
+    (e.g. ``worker``) shared by every replica. A non-unique name defeats the
+    fresh-worker liveness check in :func:`repair_stale_running_jobs`: when a
+    pod dies mid-recovery the watchdog sees another live pod sharing the same
+    name and skips requeue, so the row stays ``running`` forever. Unless the
+    operator-supplied name already carries a ``:`` qualifier we always append
+    a Railway replica id (when present), the hostname, and the pid so each
+    pod's identity is globally unique within the cluster.
+    """
+    base = (os.getenv("SCREENWIRE_WORKER_NAME") or "").strip()
+    if base and ":" in base:
+        return base
+    if not base:
+        base = "worker"
+    suffix_parts: list[str] = []
+    replica = (os.getenv("RAILWAY_REPLICA_ID") or "").strip()
+    if replica:
+        suffix_parts.append(replica[:8])
+    try:
+        host = socket.gethostname()
+    except Exception:  # pragma: no cover - hostile container fs
+        host = ""
+    if host:
+        suffix_parts.append(host)
+    suffix_parts.append(str(os.getpid()))
+    return f"{base}:{':'.join(suffix_parts)}"
+
+
+WORKER_NAME = _build_worker_name()
 REP_HEALTH_ENABLED = os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
 REP_HEALTH_PUBLISH_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
 _REPLICATE_BREAKER = get_breaker(
@@ -206189,6 +206597,29 @@ def _job_worker_origin(job: dict[str, Any]) -> str:
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
     return origin or "deploy-hermetic-v2"
+
+
+_RECOVERY_REVISION_PAYLOAD_KEYS = [REDACTED]
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+)
+
+
+def _clear_dispatch_revision_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    """Strip dispatch-revision pinning so any current worker can re-claim.
+
+    When the originating deploy died and the row is being requeued by a
+    recovery path (stale-running watchdog, stuck-progress watchdog), keeping
+    ``payload.dispatch_revision`` from the dead deploy permanently excludes
+    the row from the claim RPC's revision filter introduced in
+    ``20260508090128_claim_rpc_worker_revision_filter``. Recovery paths must
+    drop the pin so any healthy worker can re-acquire the row.
+    """
+    for key in _RECOVERY_REVISION_PAYLOAD_KEYS:
+        payload.pop(key, None)
+    return payload
 
 
 def _job_matches_worker_origin(job: dict[str, Any]) -> bool:
@@ -206324,7 +206755,7 @@ async def repair_stale_running_jobs(persistence) -> int:
             continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
-        repair_payload = dict(payload)
+        repair_payload = _clear_dispatch_revision_metadata(dict(payload))
         repair_payload.update(
             {
                 "worker_origin": (
@@ -207170,8 +207601,13 @@ _FAILURE_REPLICATE_MARKERS: tuple[str, ...] = (
     "prediction.error",
 )
 _FAILURE_XAI_MARKERS: tuple[str, ...] = (
-    "xai",
     "openai.apierror",
+    "openai.apitimeouterror",
+    "openai.ratelimiterror",
+    "openai.apiconnectionerror",
+    "xai_client",
+    "xai.error",
+    "grok-imagine",
 )
 _FAILURE_OOM_MARKERS: tuple[str, ...] = (
     "memoryerror",
@@ -207292,6 +207728,11 @@ def _humanize_validator_message(detail: str) -> str:
 # distinguishes a deterministic pipeline-level abort (missing skeleton,
 # unmet prerequisite, etc.) from a random Python exception — operators
 # should treat the message verbatim as the actionable diagnosis.
+_FAILURE_MEDIA_PATH_MARKERS: tuple[str, ...] = (
+    "non-canonical",
+    "validate_graph_media_path",
+    "media path for",
+)
 _FAILURE_PIPELINE_FAIL_MARKERS: tuple[str, ...] = (
     "fail: phase",
     "fail: prerequisite not met",
@@ -207419,8 +207860,9 @@ def _classify_failure_cause(
 
     Returns one of ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
-    ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
-    ``supabase_timeout`` | ``pipeline_fail`` | ``unknown``.
+    ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
+    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
+    ``pipeline_fail`` | ``unknown``.
 
     ``stderr_tail`` and ``stdout_tail`` are the last N lines from each
     stream captured by ``_stream_subprocess_output``; only the final 40
@@ -207455,6 +207897,8 @@ def _classify_failure_cause(
 
     if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
+    if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):
+        return "media_path_validation"
     if any(marker in joined_all for marker in _FAILURE_REPLICATE_MARKERS):
         return "replicate_api"
     if any(marker in joined_all for marker in _FAILURE_XAI_MARKERS):
@@ -208014,12 +208458,126 @@ async def _enforce_reclaim_policy_on_claim(
     return mutated
 
 
+_STALE_REVISION_RELEASE_COOLDOWN_SECONDS = 60
+
+# Mirrors the ``interval '30 minutes'`` window in the relaxed-running branch
+# of ``claim_screenwire_pipeline_job`` (migration
+# ``20260508140000_claim_rpc_relax_revision_for_stale_running``). A row whose
+# ``started_at`` predates ``now()`` by more than this window must have been
+# claimed via the relaxed branch — the only path that ignores
+# ``dispatch_revision`` — which means the originating deploy is dead and the
+# revision pin is no longer authoritative. Use a slight grace below the SQL
+# threshold (28 min) so we never false-classify a fresh claim whose started_at
+# happens to land seconds inside the boundary because of clock skew.
+_RESCUE_CLAIM_MIN_START_AGE_SECONDS = 28 * 60
+
+
+def _is_rescue_claim(job: dict[str, Any]) -> bool:
+    """Detect a stale-running rescue claim from the relaxed SQL branch.
+
+    The SQL ``claim_screenwire_pipeline_job`` RPC has two branches: a strict
+    ``queued`` branch (revision-filtered) and a relaxed ``running`` branch
+    that fires once a running row has been idle for >30 minutes. The relaxed
+    branch ignores ``dispatch_revision`` because by then the originating
+    deploy is presumed dead, but it preserves ``started_at`` from the
+    original run. The Python release-on-revision-mismatch path
+    (:func:`_release_stale_revision_claim`) would otherwise immediately
+    bounce these rescue rows back to ``queued`` with the dead deploy's
+    ``dispatch_revision`` still pinned, creating a 60-second release loop.
+    Treat any claim whose ``started_at`` predates the relaxed-running
+    threshold as a rescue and adopt it instead of releasing.
+    """
+    started_at = _parse_utc_datetime(job.get("started_at"))
+    if started_at is None:
+        return False
+    age = (datetime.now(timezone.utc) - started_at).total_seconds()
+    return age >= _RESCUE_CLAIM_MIN_START_AGE_SECONDS
+
+
+async def _adopt_rescue_claim(persistence, job: dict) -> dict:
+    """Strip the dead-deploy revision pin so we can run a relaxed-branch row.
+
+    The relaxed-running RPC branch handed us a row whose ``dispatch_revision``
+    points at a deploy that no longer exists. Clear that pin (and any
+    ``required_worker_revision`` pair) so subsequent claim cycles — and any
+    downstream release path that might trigger — never re-bounce this row.
+    Stamp a ``rescue_claim_*`` audit triple onto the payload and return the
+    mutated job for the caller to run.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    if not project_id or not job_key:
+        return job
+
+    target_phase = int(job.get("target_phase") or 0)
+    active_phase = int(job.get("active_phase") or target_phase or 0)
+    payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
+    prior_dispatch_revision = _job_dispatch_revision(job)
+    rescue_payload = _clear_dispatch_revision_metadata(dict(payload))
+    rescue_payload["rescue_claim_at"] = _utc_iso()
+    rescue_payload["rescue_claim_by"] = WORKER_NAME
+    rescue_payload["rescue_claim_prior_dispatch_revision"] = prior_dispatch_revision or None
+    rescue_payload["rescue_claim_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    try:
+        updated = await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="running",
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=active_phase,
+            target_phase=target_phase,
+            payload=rescue_payload,
+            worker_name=WORKER_NAME,
+            owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        )
+    except Exception as exc:  # pragma: no cover - best-effort adopt
+        log_exception(
+            LOGGER,
+            "worker_rescue_claim_adopt_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+            prior_dispatch_revision=prior_dispatch_revision,
+        )
+        # Fail-open: the row is already running with us as the claimer.
+        # Continue with the in-memory mutation so the run still proceeds and
+        # downstream emits the rescue audit fields.
+        mutated = dict(job)
+        mutated["payload"] = rescue_payload
+        return mutated
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_rescue_claim_adopted",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        prior_dispatch_revision=prior_dispatch_revision,
+        message=(
+            "Adopted a stale-running rescue claim and cleared the dead "
+            "deploy's dispatch_revision pin."
+        ),
+    )
+    if isinstance(updated, dict) and updated:
+        merged = dict(job)
+        merged.update(updated)
+        merged["payload"] = rescue_payload
+        return merged
+    mutated = dict(job)
+    mutated["payload"] = rescue_payload
+    return mutated
+
+
 async def _release_stale_revision_claim(persistence, job: dict) -> None:
     """Release a claimed row that was dispatched by a different build.
 
     The claim RPC has already flipped the row to running by the time the
-    Python worker sees it. Requeue immediately and reset claim accounting so a
-    stale process does not burn attempts or execute outdated pipeline code.
+    Python worker sees it. Requeue with a cooldown window so a stale
+    worker on the old revision does not immediately re-claim the same row
+    and flood the event log with release events.
     """
     project_id = str(job.get("project_id") or "").strip()
     job_key = str(job.get("job_key") or job.get("id") or "").strip()
@@ -208035,6 +208593,10 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     release_payload["stale_revision_claim_released_by"] = WORKER_NAME
     release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
     release_payload["required_worker_revision"] = dispatch_revision
+    eligible_at = (
+        datetime.now(timezone.utc)
+        + timedelta(seconds=_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
+    ).isoformat()
     try:
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -208049,6 +208611,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
             worker_name=None,
             owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
             owner_email=str(job.get("owner_email") or "").strip() or None,
+            next_eligible_at=eligible_at,
         )
     except Exception as exc:
         log_exception(
@@ -208063,7 +208626,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
         return
     log_event(
         LOGGER,
-        logging.ERROR,
+        logging.WARNING,
         "worker_stale_revision_claim_released",
         project_id=project_id,
         job_key=job_key,
@@ -208677,7 +209240,7 @@ async def _run_claimed_job_body(
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
 
-                stuck_payload = dict(payload)
+                stuck_payload = _clear_dispatch_revision_metadata(dict(payload))
                 stuck_payload.update(
                     {
                         "stuck_requeued_at": _utc_iso(),
@@ -208692,21 +209255,54 @@ async def _run_claimed_job_body(
                         ),
                     }
                 )
+                # Flip the row to ``queued`` BEFORE the long sync. If the deploy
+                # SIGTERMs us (or the pod OOMs) mid-sync the row is already
+                # eligible for any healthy worker to re-claim — without this
+                # ordering, a deploy interrupting the sync left the row stuck
+                # ``running`` forever (Orchids Gambit, 2026-05-08).
+                try:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_key,
+                        status="queued",
+                        progress=progress,
+                        message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                        active_phase=active_phase,
+                        target_phase=target_phase,
+                        payload=stuck_payload,
+                        worker_name=None,
+                        owner_user_id=owner_user_id,
+                        owner_email=str(job.get("owner_email") or "").strip() or None,
+                    )
+                except Exception as queue_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_stuck_progress_queue_flip_failed",
+                        queue_exc,
+                        level=logging.ERROR,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
                 try:
                     async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                        # Heartbeat during the post-requeue sync stays on the
+                        # already-queued row (we must not flip it back to
+                        # running just to ferry a progress message — another
+                        # worker may have already claimed it).
                         await persistence.update_pipeline_job(
                             project_id=project_id,
                             job_key=job_key,
-                            status="running",
+                            status="queued",
                             progress=progress,
                             message=(
-                                "Saving checkpoint before stalled-job recovery "
+                                "Saving checkpoint after stalled-job recovery "
                                 f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
                             ),
                             active_phase=active_phase,
                             target_phase=target_phase,
                             payload=stuck_payload,
-                            worker_name=WORKER_NAME,
+                            worker_name=None,
                         )
 
                     await persistence.sync_project_tree(
@@ -208724,19 +209320,6 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         target_phase=target_phase,
                     )
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="queued",
-                    progress=progress,
-                    message="Recovered stalled job; queued to hydrate checkpoints and resume.",
-                    active_phase=active_phase,
-                    target_phase=target_phase,
-                    payload=stuck_payload,
-                    worker_name=None,
-                    owner_user_id=owner_user_id,
-                    owner_email=str(job.get("owner_email") or "").strip() or None,
-                )
                 with suppress(Exception):
                     await persistence.append_pipeline_event(
                         project_id=project_id,
@@ -209631,10 +210214,18 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             if not _job_matches_worker_revision(job):
-                await _release_stale_revision_claim(persistence, job)
-                slot_sem.release()
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-                continue
+                if _is_rescue_claim(job):
+                    # The SQL relaxed-running branch handed us a row whose
+                    # dispatch_revision points at a dead deploy. Strip the
+                    # pin and adopt the run instead of bouncing it back to
+                    # queued — without this, the release path would loop
+                    # the row in/out of queued every cooldown window.
+                    job = await _adopt_rescue_claim(persistence, job)
+                else:
+                    await _release_stale_revision_claim(persistence, job)
+                    slot_sem.release()
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    continue
             # Fix 6 / M5 — per-row attempt cap + exponential backoff +
             # dead-letter. The RPC has already flipped the row to
             # status='running', so we must decide here whether this claim
@@ -211031,6 +211622,13 @@ def _safe_float(value: Any, fallback: float = 0.0) -> float:
         return fallback
 
 
+def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
+    project = manifest.get("project") if isinstance(manifest.get("project"), dict) else {}
+    value = project.get("exportPath") or manifest.get("exportPath")
+    text = str(value or "").strip()
+    return text or None
+
+
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
     value = frame.get("sequenceIndex", fallback)
     try:
@@ -211573,7 +212171,7 @@ def _compute_active_phase_detail(
             "video/export/*.mov",
             "video/export/*.webm",
         ],
-        manifest.get("exportPath"),
+        _manifest_export_path(manifest),
     )
     if final_export:
         return _phase_progress_value(7, 1.0), "Final export completed.", None
@@ -211668,7 +212266,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
             "video/export/*.mov",
             "video/export/*.webm",
         ],
-        manifest.get("exportPath"),
+        _manifest_export_path(manifest),
     )
 
     # The manifest file is one of two independent sources of truth about
@@ -215048,7 +215646,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "video/export/*.mov",
                 "video/export/*.webm",
             ],
-            (manifest.get("project") or {}).get("exportPath") or manifest.get("exportPath"),
+            _manifest_export_path(manifest),
         )
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"

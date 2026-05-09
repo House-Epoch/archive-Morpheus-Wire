@@ -178,6 +178,24 @@ Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The v
 
 The orchestrator strips `/:source_anchor` out of the final stitched manifest. It exists only to give each frame agent the correct source slice.
 
+## Pre-Declare-States Checklist
+
+BEFORE you emit the first `///Beats`, do the following mental walk-through and EMIT every result:
+
+STEP 1. For every character that will appear in any beat, list every distinct visual STATE they will be in:
+  • costume changes (street clothes → uniform → pajamas)
+  • condition changes (clean → bloodied → battered)
+  • alter-ego / role pivots (civilian → vigilante)
+  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain.
+
+STEP 2. For every location that has named rooms / interior / exterior / floors, declare a `//:Sub_Locations` under that `///Locations` with its own `/:appearance`.
+
+STEP 3. For every prop that has more than one form (intact / broken / on / off), declare a `//:State` under that `///Props`.
+
+EVERY `::state:<Tag>` reference inside a `/:cast_visible` line MUST resolve to a `//:State` declared under the SAME `///Cast` that the cast_visible line references. Same for `::Sub_<Name>` (resolves to a `//:Sub_Locations` on the referenced location).
+
+If a state is only used once and you're unsure how to name it, prefer naming it after the costume rather than the moment (`//:State_Footlocker_Uniform` is better than `//:State_Walking_Through_Mall`).
+
 ## Entity Closure
 
 Before the first `///Beats`, declare every cast, location, sublocation, prop, cast state, and prop state that any beat or frame will reference.
@@ -193,6 +211,32 @@ separate `///Cast`; a Ranger suit is a state of that Ranger, not a separate
 cast. Frame agents will reference the same cast id plus the state id.
 
 Every location id used by a beat must already be declared as a `///Locations` root or a `//:Sub_Locations` child. Every prop id in `/:props_present` must already be declared as a `///Props` root.
+
+## Voice-Over & Off-Screen Speakers
+
+Any voice that delivers dialogue MUST have a `///Cast` block declared in the inventory, even if it is a voice-over, narrator, off-screen voice, public-address announcement, or unseen authority figure (e.g., a tribunal chairman, a P.A. voice, a radio anchor, a bullhorn at a rally).
+
+Pattern for an unseen-voice cast block (use the role label, not "voice over" generically):
+
+```text
+///Cast
+/:id=cast_chairman
+/:name=Chairman
+/:age=middle-aged
+/:gender=unspecified
+/:description=Off-camera tribunal chairman; voice only.
+/:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
+/:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
+//:State
+/:id=base
+/:description=Off-camera voice; no visible body.
+/:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
+```
+
+Frame-level dialogue then references that cast id normally:
+`/:dialogue::cast_chairman::formal_inquisitive=does he have anything to say?`
+
+NEVER write `/:dialogue::none::...` or `/:dialogue::voice_over::...` against an undeclared id. The downstream graph builder will synthesise stub cast for any unresolved speaker; pre-declaring them keeps the cast roster intentional.
 
 ## Uploaded Assets And Context Review
 
@@ -213,6 +257,19 @@ World fields are written once under `///World`. Cast, location, prop, beat, and 
 If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total frame count. Prefer fewer beats than frames so each beat can receive at least one frame. If `frameBudget=auto`, choose the beat count the story needs.
 
 You do not decide per-beat frame counts. The orchestrator allocates numeric frame budgets to frame agents after your skeleton lands.
+
+## Beat-Split Rule
+
+A BEAT is the natural EVENT or action point of the story. New beat only on:
+  • location shift, or
+  • time-of-day shift, or
+  • major cast roster shift (one of the present cast leaves; another joins).
+
+TARGET 2-6 frames per beat.
+  • Below 2 frames per beat → under-segmented. Decompose more.
+  • Above 6 frames per beat → almost certainly the beat contains a missed shift. SPLIT THE BEAT into two beats at the natural break (mid-conversation pivot, brief location flit, action crescendo).
+
+For feature-length scripts (multiple INT./EXT. slugs, scene-numbered acts), expect MANY beats — one per slug change is a reasonable lower bound.
 
 ## Dialogue Policy
 
