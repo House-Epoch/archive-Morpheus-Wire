@@ -2545,6 +2545,16 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         )
         raise HTTPException(status_code=404, detail="Project file not found")
 
+    # Reject 0-byte media files — they are corrupted/incomplete downloads
+    # and will trigger "no video with supported format" browser errors.
+    if is_media and target.stat().st_size == 0:
+        logging.getLogger(__name__).warning(
+            "project_file_empty project_id=%s rel_path=%s",
+            project_dir.name,
+            normalized,
+        )
+        raise HTTPException(status_code=404, detail="Media asset is empty")
+
     if persistence is not None and is_media:
         # Media file exists on disk but Supabase path was not attempted
         # (should_persist_rel_path returned False). Block local serving so
@@ -2559,9 +2569,17 @@ async def _project_file_response(project_dir: Path, requested_path: str):
             detail="Media asset must be served from cloud storage",
         )
 
+    # Defensive: hardcode video/mp4 for .mp4 so browsers always get the
+    # correct Content-Type even when the container's /etc/mime.types is
+    # incomplete (prevents "no video with supported format found" errors).
+    suffix = Path(target).suffix.lower()
+    if suffix == ".mp4":
+        media_type = "video/mp4"
+    else:
+        media_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
     return FileResponse(
         target,
-        media_type=mimetypes.guess_type(str(target))[0] or "application/octet-stream",
+        media_type=media_type,
         headers={
             "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
             "Pragma": "no-cache",
