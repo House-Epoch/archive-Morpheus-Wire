@@ -78,9 +78,27 @@ such as `/:location::loc_command_center::main_chamber`.
 If the frame has no focal prop, either omit `/:props` or write the bare
 empty-list field `/:props`. Never invent a prop just to fill the field.
 
+## Prop Holder Slot
+
+The `/:props` line slot order is:
+`/:props::prop_id::cast_id_or_none::condition_or_action`
+
+When the prop is visible but not held by any cast, the holder slot is the literal string `none`:
+
+```text
+/:props::prop_briefcase::none::on_the_floor_under_table
+/:props::prop_scarecrow_mask::none::draped_on_workbench
+```
+
+NEVER substitute another sentinel (`unheld`, `na`, `_`, blank, `nobody`). The graph parser treats `none` specifically as "no holder".
+
 ## Frame Density
 
 One frame can carry up to 5 active items. Active items include visible cast, focal props, major actions, and dialogue turns. When a moment is denser than 5 active items, split it into adjacent frames.
+
+Example — a scene with three visible Rangers, two props, and dialogue:
+  • Frame 1: two Rangers visible, one prop, dialogue
+  • Frame 2: the third Ranger visible, second prop, reaction
 
 For numeric frame budgets, write exactly the target frame count supplied in the user message for this beat. If the target says `TARGET FRAME COUNT FOR THIS BEAT: 4`, emit exactly four `//:Frames` blocks. If target is 0, emit no frames.
 
@@ -93,6 +111,80 @@ For strict or balanced projects, use exact supplied dialogue only. Do not invent
 For creative or unbounded projects, you may create dialogue only within the onboarding permission tier. Even then, every created line must be written fully in one `/:dialogue` field.
 
 One spoken cue per frame. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
+
+## Dialogue Stitching Rule (Worked Example)
+
+This rule is non-negotiable and overrides any other dialogue guidance.
+
+A "spoken block" is the text following ONE character cue in the source — that is, the speech body that follows ONE CHARACTER name before any non-dialogue text intervenes.
+
+Two cues from the SAME speaker that are separated by ANY of the following are TWO spoken blocks → TWO `/:dialogue` lines → TWO `//:Frames` blocks:
+  - a stage direction line ("He looks at the coin.")
+  - an action line ("He sets the coin on the arm of the chair.")
+  - a parenthetical that occupies its own line ("(Beat.)")
+  - a slug line, scene heading, or transition (FADE TO:, CUT TO:, INT. ALLEY — NIGHT)
+  - a blank line followed by another CHARACTER cue
+  - any other non-dialogue text whatsoever
+
+NEVER concatenate two spoken blocks into one quote. The stage direction between them is information — it tells the camera to cut. Put each spoken block in its own `//:Frames` with its own `/:dialogue::cast_id::delivery=full text` line.
+
+QUOTE VERBATIM character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
+
+If the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote.
+
+Worked example. Source:
+
+```
+EARL (WOODS)
+He was dead by the time I was seven. The house burned down around him.
+And you know what they pulled out of the ashes?
+
+He looks at the coin.
+
+EARL (WOODS)
+Wheelbarrow full of melted coins. All fused together.
+
+Beat. The Woods smile.
+
+EARL (WOODS)
+Lesson number one.
+```
+
+That is THREE spoken blocks → three `/:dialogue` lines in three `//:Frames`, all inside the same `///Beats`:
+
+```text
+//:Frames
+/:id=frame_003
+/:cast_visible::cast_earl::frame_center::midground::head_facing_forward::body_facing_toward_camera::confessional=holding the coin
+/:location::loc_riot_house_bar
+/:dialogue::cast_earl::reflective=He was dead by the time I was seven. The house burned down around him. And you know what they pulled out of the ashes?
+/:shot_description=tight on his hand turning the coin
+/:lighting::low_warm_lamp::reckoning=Low warm lamp from camera right.
+
+//:Frames
+/:id=frame_004
+/:cast_visible::cast_earl::frame_center::midground::head_facing_down::body_facing_toward_camera::confessional=looking at the coin
+/:location::loc_riot_house_bar
+/:dialogue::cast_earl::dry_knowing=Wheelbarrow full of melted coins. All fused together.
+/:shot_description=push to a profile
+/:lighting::low_warm_lamp::reckoning=Same lamp, slightly tighter.
+
+//:Frames
+/:id=frame_005
+/:cast_visible::cast_earl::frame_center::midground::head_facing_up::body_facing_toward_camera::confessional=the Woods smile, slow
+/:location::loc_riot_house_bar
+/:dialogue::cast_earl::knowing=Lesson number one.
+/:shot_description=eye-line shift, slight smile
+/:lighting::low_warm_lamp::knowing=Same lamp, fill drops a stop.
+```
+
+NEVER produce this collapsed form:
+
+```text
+/:dialogue::cast_earl::reflective=He was dead by the time I was seven. ... Wheelbarrow full of melted coins. ... Lesson number one.
+```
+
+The collapsed form loses three camera cuts and breaks downstream prompt assembly. One cue, one /:dialogue, one //:Frames.
 
 The delivery tag is open descriptive text, not an enum. Write useful performance direction such as `quietly terrified`, `bright but guarded`, `commanding under pressure`, or `hurried and annoyed`.
 
@@ -107,7 +199,9 @@ Every frame must include concrete production meaning in:
 - `/:lighting`
 - `/:emotion`
 
-Target at least 80 visible characters for each descriptive field whenever the source gives enough context. Do not let prose collapse because the project is long or the frame target is high.
+Target at least 80 visible characters for each descriptive field whenever the source gives enough context. **Do NOT let prose collapse because the project is long or the frame target is high.** A feature-length screenplay is not an excuse for sparse frame fields.
+
+If the foreground action is sparse for a given frame (a quiet beat), USE that — load the prose into background_visual_description, sfx, atmospheric_sound, lighting, and shot_description so the frame still has cinematic weight.
 
 If a field is short, enrich it with concrete sensory, staging, era, location, lighting, or performance detail from the source slice and fixed skeleton ledger. Stay consistent with the world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
 
