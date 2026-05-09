@@ -1256,3 +1256,404 @@ export async function reportClientError(error: {
     // Fire-and-forget: never block the UI on error reporting.
   }
 }
+
+
+// ---------------------------------------------------------------------------
+// Team Console v2 — Operations Log, Agent API, Costs, Staff, Members,
+// Worker Fleet, Deployments, News Posts v2
+// ---------------------------------------------------------------------------
+
+export interface OperationsLogEntry {
+  id: string;
+  timestamp: string;
+  project_id: string | null;
+  type: 'job' | 'event' | 'worker' | 'system' | 'deployment' | 'user';
+  level: 'info' | 'warning' | 'error' | 'critical';
+  worker: string | null;
+  message: string;
+  details: Record<string, unknown>;
+}
+
+export interface OperationsLogResponse {
+  entries: OperationsLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  filters: Record<string, string | null>;
+  generated_at: string;
+}
+
+export async function fetchOperationsLog(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    projectId?: string;
+    level?: string;
+    type?: string;
+    worker?: string;
+    search?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<OperationsLogResponse> {
+  const params = new URLSearchParams();
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.level) params.set('level', opts.level);
+  if (opts.type) params.set('type', opts.type);
+  if (opts.worker) params.set('worker', opts.worker);
+  if (opts.search) params.set('search', opts.search);
+  if (opts.since) params.set('since', opts.since);
+  if (opts.until) params.set('until', opts.until);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/operations/log${query}`, opts);
+}
+
+export interface AgentQueryResult {
+  table: string;
+  id: string;
+  project_id: string | null;
+  project_name: string | null;
+  timestamp: string;
+  title: string;
+  status: string;
+  level?: string;
+  summary: string;
+  data: Record<string, unknown>;
+}
+
+export interface AgentQueryResponse {
+  results: AgentQueryResult[] | null;
+  grouped: Record<string, AgentQueryResult[]> | null;
+  count: number;
+  query: string;
+  tables: string[];
+  filters: Record<string, unknown>;
+  generated_at: string;
+}
+
+export async function agentQuery(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    query?: string;
+    tables?: string[];
+    filters?: Record<string, unknown>;
+    limit?: number;
+    groupBy?: string;
+  },
+): Promise<AgentQueryResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/agent/query`, opts, {
+    method: 'POST',
+    body: JSON.stringify({
+      query: opts.query || '',
+      tables: opts.tables || ['jobs', 'events', 'workers', 'projects'],
+      filters: opts.filters || {},
+      limit: opts.limit || 50,
+      group_by: opts.groupBy || null,
+    }),
+  });
+}
+
+export interface CostSourceBreakdown {
+  source: string;
+  calls: number;
+  cost: number;
+}
+
+export interface CostModelBreakdown {
+  provider: string;
+  model: string;
+  source: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  avg_cost: number;
+  total: number;
+}
+
+export interface CostProjectEntry {
+  project_id: string;
+  jobs: number;
+  replicate: number;
+  xai: number;
+  elevenlabs: number;
+  infra: number;
+  total: number;
+}
+
+export interface CostsOverviewResponse {
+  period: string;
+  month_start: string;
+  month_end: string;
+  source_breakdown: CostSourceBreakdown[];
+  model_breakdown: CostModelBreakdown[];
+  project_costs: CostProjectEntry[];
+  infra_by_service: Record<string, number>;
+  totals: {
+    external_api: number;
+    infra: number;
+    grand_total: number;
+  };
+  generated_at: string;
+}
+
+export async function fetchCostsOverview(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { period?: string },
+): Promise<CostsOverviewResponse> {
+  const params = new URLSearchParams();
+  if (opts.period) params.set('period', opts.period);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/costs/overview${query}`, opts);
+}
+
+export interface StaffMember {
+  id: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  expires_at: string | null;
+  granted_by_email: string;
+  note: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffAuditEntry {
+  id: string;
+  actor_email: string;
+  actor_role: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  team_id: string | null;
+  before_state: Record<string, unknown> | null;
+  after_state: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface StaffResponse {
+  staff: StaffMember[];
+  audit_log: StaffAuditEntry[];
+  limit: number;
+  offset: number;
+}
+
+export async function fetchStaff(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<StaffResponse> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/staff${query}`, opts);
+}
+
+export interface ExternalMember {
+  id: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  expires_at: string | null;
+  granted_by_email: string;
+  note: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccessRequest {
+  id: string;
+  requester_email: string;
+  name: string | null;
+  company: string | null;
+  interest: string | null;
+  source_role: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ExternalMembersResponse {
+  members: ExternalMember[];
+  access_requests: AccessRequest[];
+  limit: number;
+  offset: number;
+}
+
+export async function fetchExternalMembers(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; role?: string },
+): Promise<ExternalMembersResponse> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.role) params.set('role', opts.role);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/members/external${query}`, opts);
+}
+
+export interface WorkerFleetWorker {
+  worker_name: string;
+  service_name: string;
+  host_id: string | null;
+  version: string | null;
+  status: 'healthy' | 'warning' | 'error' | 'stale';
+  breaker_state: string;
+  error_rate_60s: number;
+  avg_latency_ms: number;
+  p99_latency_ms: number;
+  concurrency_level: number;
+  sensitivity_text: string | null;
+  updated_at: string;
+  is_stale: boolean;
+}
+
+export interface QueueJob {
+  project_id: string | null;
+  job_key: string;
+  phase: number | null;
+  progress: number | null;
+  worker: string | null;
+  updated_at: string;
+}
+
+export interface WorkerFleetResponse {
+  workers: WorkerFleetWorker[];
+  queue: {
+    running: number;
+    queued: number;
+    stuck: number;
+    running_jobs: QueueJob[];
+  };
+  generated_at: string;
+}
+
+export async function fetchWorkerFleet(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<WorkerFleetResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/worker-fleet`, opts);
+}
+
+export interface Deployment {
+  id: string;
+  service_name: string;
+  version: string | null;
+  commit_sha: string | null;
+  deployed_by: string | null;
+  status: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DeploymentsResponse {
+  deployments: Deployment[];
+  limit: number;
+  offset: number;
+  generated_at: string;
+}
+
+export async function fetchDeployments(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<DeploymentsResponse> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/deployments${query}`, opts);
+}
+
+// ---------------------------------------------------------------------------
+// News Posts v2 — structured block editor
+// ---------------------------------------------------------------------------
+
+export interface NewsPostBlock {
+  type: 'paragraph' | 'heading' | 'bullet' | 'embed';
+  content: string;
+  attrs?: Record<string, unknown>;
+}
+
+export interface NewsPostV2 {
+  id: string;
+  title: string;
+  slug: string;
+  eyebrow: string;
+  summary: string;
+  blocks: NewsPostBlock[];
+  status: 'draft' | 'published' | 'scheduled' | 'archived';
+  featured: boolean;
+  sort_order: number;
+  published_at: string | null;
+  created_by_email: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NewsPostsV2Response {
+  posts: NewsPostV2[];
+  limit: number;
+  offset: number;
+}
+
+export async function fetchNewsPostsV2(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
+): Promise<NewsPostsV2Response> {
+  const params = new URLSearchParams();
+  if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts${query}`, opts);
+}
+
+export async function createNewsPostV2(
+  teamId: string,
+  payload: {
+    title: string;
+    slug?: string;
+    eyebrow?: string;
+    summary?: string;
+    blocks?: NewsPostBlock[];
+    status?: string;
+    featured?: boolean;
+    sort_order?: number;
+    published_at?: string | null;
+  },
+  opts: TeamConsoleApiOptions,
+): Promise<{ post: NewsPostV2 }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateNewsPostV2(
+  teamId: string,
+  postId: string,
+  payload: Partial<NewsPostV2>,
+  opts: TeamConsoleApiOptions,
+): Promise<{ post: NewsPostV2 }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteNewsPostV2(
+  teamId: string,
+  postId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ ok: boolean; deleted: boolean }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
+    method: 'DELETE',
+  });
+}
