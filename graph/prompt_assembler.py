@@ -2258,6 +2258,9 @@ def _frame_prompt_node_sheet_text(
         name = _compact_text(str(getattr(cast_node, "name", "") or cast_id))
         cast_lines.append(f"{name}:")
         cast_lines.append(f"  cast_id: {cast_id}")
+        resolved_state = _compact_text(str((prompt_node.cast_state_prompts or {}).get(cast_id) or ""))
+        if resolved_state:
+            cast_lines.append(f"  state_description: {resolved_state}")
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
@@ -2806,10 +2809,14 @@ def _frame_cast_visible_records(
         )
         if media_path:
             media_paths[cast_id] = media_path
+        state_description = ""
+        if frame_prompt_node and getattr(frame_prompt_node, "cast_state_prompts", None):
+            state_description = str(frame_prompt_node.cast_state_prompts.get(cast_id, "") or "").strip()
         records.append({
             "cast_id": cast_id,
             "name": str(getattr(cast_node, "name", "") or cast_id) if cast_node else cast_id,
             "state": state_tag,
+            "state_description": state_description,
             "position": item_value("position"),
             "depth": item_value("depth"),
             "head_facing": item_value("head_facing"),

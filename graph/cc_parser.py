@@ -3948,11 +3948,15 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             } if frame.location_id and _location_media_path((graph.locations or {}).get(frame.location_id)) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
+                    (
+                        graph.cast_prompt_nodes.get(item.cast_id).state_prompts.get(item.state)
+                        if graph.cast_prompt_nodes.get(item.cast_id) and item.state
+                        else ""
+                    ),
                     item.position,
                     item.depth,
                     item.head_facing,
                     item.body_facing,
-                    item.state,
                     item.interaction_document,
                 )
                 for item in frame.cast_visible

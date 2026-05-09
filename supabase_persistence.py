@@ -51,6 +51,17 @@ SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 
 
+def _strip_null_bytes(obj: Any) -> Any:
+    """Recursively remove null bytes from strings in a JSON-serializable structure."""
+    if isinstance(obj, str):
+        return obj.replace("\x00", "")
+    if isinstance(obj, dict):
+        return {k: _strip_null_bytes(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_strip_null_bytes(v) for v in obj]
+    return obj
+
+
 def _lift_world_lock_pre_persist(project_dir: Path) -> None:
     """Compatibility no-op for the simplified PromptNode schema."""
     return
@@ -856,7 +867,7 @@ class SupabasePersistence:
         _lift_world_lock_pre_persist(project_dir)
         raw = graph_path.read_text(encoding="utf-8")
         try:
-            graph_payload = json.loads(raw)
+            graph_payload = _strip_null_bytes(json.loads(raw))
         except Exception:  # noqa: bare-except-ok
             graph_payload = {}
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
