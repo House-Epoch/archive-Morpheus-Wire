@@ -1195,6 +1195,13 @@ def _build_prompt_sheet_video_text(
     pose_lock_lines: list[str],
     dialogue_coverage_lines: list[str],
     prompt_mode: str,
+    ambient_sound: str = "",
+    background_visual_description: str = "",
+    sfx_description: str = "",
+    atmospheric_sound_description: str = "",
+    shot_description: str = "",
+    lighting: str = "",
+    emotion: str = "",
 ) -> str:
     nodes = _build_prompt_sheet_nodes_text(
         graph,
@@ -1211,7 +1218,27 @@ def _build_prompt_sheet_video_text(
     if dialogue_coverage_lines and prompt_mode != "title_card":
         extras.append("dialogue_coverage:")
         extras.extend(f"  - {line}" for line in dialogue_coverage_lines if _compact_text(line))
-    return "\n\n".join(section for section in [nodes, "\n".join(extras)] if section).strip()
+    atmosphere_lines: list[str] = []
+    if ambient_sound:
+        atmosphere_lines.append(f"ambient_sound: {ambient_sound}")
+    if background_visual_description:
+        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
+    if sfx_description:
+        atmosphere_lines.append(f"sfx_description: {sfx_description}")
+    if atmospheric_sound_description:
+        atmosphere_lines.append(f"atmospheric_sound_description: {atmospheric_sound_description}")
+    if shot_description:
+        atmosphere_lines.append(f"shot_description: {shot_description}")
+    if lighting:
+        atmosphere_lines.append(f"lighting: {lighting}")
+    if emotion:
+        atmosphere_lines.append(f"emotion: {emotion}")
+    atmosphere_section = ""
+    if atmosphere_lines:
+        atmosphere_section = "atmosphere_direction:\n" + "\n".join(f"  - {line}" for line in atmosphere_lines)
+    return "\n\n".join(
+        section for section in [nodes, "\n".join(extras), atmosphere_section] if section
+    ).strip()
 
 
 def _blocking_names(lines: list[str]) -> list[str]:
@@ -2996,6 +3023,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     video_background_lines = list(packet.background)
     dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
     dialogue_guard_lines = _dialogue_prompt_guard_lines(dialogue_coverage)
+    ambient_sound_text = "; ".join(
+        _normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer)
+    ) or frame_scalar("ambient_sound")
+    background_music_text = packet.audio.background_music or ""
     prompt_sheet_video_text = _build_prompt_sheet_video_text(
         graph,
         packet,
@@ -3004,6 +3035,13 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         pose_lock_lines=_pose_lock_lines(cast_bible_snapshot, include_history=True),
         dialogue_coverage_lines=dialogue_coverage_lines,
         prompt_mode=prompt_mode,
+        ambient_sound=ambient_sound_text or background_music_text,
+        background_visual_description=frame_scalar("background_visual_description"),
+        sfx_description=sfx_text,
+        atmospheric_sound_description=frame_scalar("atmospheric_sound_description"),
+        shot_description=frame_scalar("shot_description"),
+        lighting=frame_scalar("lighting"),
+        emotion=frame_scalar("emotion"),
     )
 
     acting_lines = [

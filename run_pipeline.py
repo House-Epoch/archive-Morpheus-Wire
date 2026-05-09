@@ -14473,7 +14473,10 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                     continue
                 queued_video_pushes.add(push_key)
         existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
-        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime:
+        # Invalidate checkpoints that exceed the new 1000-character hard cap so
+        # legacy long prompts are re-refined instead of reused.
+        rep_prompt_too_long = len(existing_rep_prompt) > 1000
+        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime and not rep_prompt_too_long:
             prompt_data["rep_video_prompt"] = existing_rep_prompt
             prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
