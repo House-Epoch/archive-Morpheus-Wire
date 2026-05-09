@@ -2528,6 +2528,18 @@ async def _run_claimed_job_body(
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    # Clear stale pipeline invalidations for phases this job will rebuild.
+    # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
+    # the earliest dirty phase (e.g. phase 4) even while the subprocess is
+    # running a higher target phase (e.g. phase 6). That stale signature
+    # freezes the stuck-progress watchdog and confuses the UI.
+    with suppress(Exception):
+        if target_phase <= 3:
+            clear_pipeline_invalidations(project_dir, 1, 2, 3)
+        elif target_phase == 4:
+            clear_pipeline_invalidations(project_dir, 1, 2, 3, 4)
+        else:
+            clear_pipeline_invalidations(project_dir, *range(1, int(target_phase) + 1))
     # Mission B / Fix 7 — ensure the local graph file reflects the freshest
     # `screenwire_project_graph_snapshots` row before the subprocess starts.
     # Fails open: if Supabase is unreachable or no snapshot exists yet, the
