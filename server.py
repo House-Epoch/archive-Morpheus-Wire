@@ -2504,7 +2504,15 @@ async def _project_file_response(project_dir: Path, requested_path: str):
     if persistence is not None and should_persist_rel_path(normalized):
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
-            return RedirectResponse(signed_url, status_code=307)
+            return RedirectResponse(
+                signed_url,
+                status_code=307,
+                headers={
+                    "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
         except FileNotFoundError:
             # Asset not in Supabase yet. If the local file exists, sync it
             # to Supabase first so subsequent requests hit the cloud path.
