@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+
+os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
+
+import media_mirror
+from media_paths import media_content_type
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def test_media_content_type_forces_browser_playable_video_types() -> None:
+    assert media_content_type("clip.mp4") == "video/mp4"
+    assert media_content_type("clip.M4V") == "video/mp4"
+    assert media_content_type("clip.webm") == "video/webm"
+    assert media_content_type("clip.mov") == "video/quicktime"
+
+
+def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    clip = project_dir / "video" / "clips" / "frame_001.mp4"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"mp4 bytes")
+
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    uploaded: dict[str, str] = {}
+
+    async def fake_ensure_project(project_dir_arg, *, include_graph_snapshot=False):
+        return {}
+
+    async def fake_get_asset_by_rel_path(project_id, rel_path):
+        return None
+
+    async def fake_upload_storage_object(bucket, object_path, content, *, content_type, cache_control="3600"):
+        uploaded["bucket"] = bucket
+        uploaded["object_path"] = object_path
+        uploaded["content_type"] = content_type
+
+    async def fake_verify_upload_cache_control(bucket, object_path, expected):
+        return None
+
+    async def fake_upsert_rows(table, payload, *, on_conflict):
+        return [payload]
+
+    client.ensure_project = fake_ensure_project
+    client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client._upload_storage_object = fake_upload_storage_object
+    client._verify_upload_cache_control = fake_verify_upload_cache_control
+    client.upsert_rows = fake_upsert_rows
+
+    row = asyncio.run(client.ensure_asset_synced(project_dir, "video/clips/frame_001.mp4"))
+
+    assert uploaded["bucket"] == "project-assets"
+    assert uploaded["object_path"] == "project_1/video/clips/frame_001.mp4"
+    assert uploaded["content_type"] == "video/mp4"
+    assert row["content_type"] == "video/mp4"
+
+
+def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> None:
+    clip = tmp_path / "frame_001.mp4"
+    clip.write_bytes(b"mp4 bytes")
+    uploaded: dict[str, str] = {}
+
+    monkeypatch.setattr(media_mirror, "is_available", lambda: True)
+
+    async def fake_post(url, headers, content):
+        uploaded["content_type"] = headers["Content-Type"]
+
+        class Response:
+            status_code = 200
+            text = ""
+            request = None
+
+        return Response()
+
+    class FakeClient:
+        async def post(self, url, headers, content):
+            return await fake_post(url, headers, content)
+
+    monkeypatch.setattr(media_mirror, "_storage_client", lambda: FakeClient())
+
+    result = asyncio.run(
+        media_mirror.upload_media_file(
+            "owner_1",
+            "project_1",
+            "clips",
+            clip,
+        )
+    )
+
+    assert uploaded["content_type"] == "video/mp4"
+    assert result["contentType"] == "video/mp4"

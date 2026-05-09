@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import mimetypes
 import os
 import re
 import tempfile
@@ -25,6 +24,7 @@ from media_paths import (
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
     location_primary_dir,
+    media_content_type,
     prop_generated_dir,
     video_clips_dir,
 )
@@ -1188,13 +1188,18 @@ class SupabasePersistence:
         content = resolved_local.read_bytes()
         checksum = hashlib.sha256(content).hexdigest()
         byte_size = len(content)
-        if row and str(row.get("checksum_sha256") or "") == checksum and int(row.get("byte_size") or 0) == byte_size:
-            return row
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
         object_path = f"{project_dir.name}/{normalized_rel}"
-        content_type = mimetypes.guess_type(str(resolved_local))[0] or "application/octet-stream"
+        content_type = media_content_type(resolved_local)
+        if (
+            row
+            and str(row.get("checksum_sha256") or "") == checksum
+            and int(row.get("byte_size") or 0) == byte_size
+            and str(row.get("content_type") or "") == content_type
+        ):
+            return row
 
         expected_cache_control = self._cache_control_for_kind(asset_kind)
         await self._upload_storage_object(
