@@ -6690,7 +6690,14 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
 
 
 def _manifest_tolerant_marker_line(stripped: str) -> str:
+    # Model drift: LLM sometimes emits /:beats instead of ///Beats after the first beat
+    if re.match(r"^/:beats?\b", stripped, flags=re.IGNORECASE):
+        return "///Beats"
     if stripped.startswith("///:"):
+        # If the model wrote ///:beats, convert directly to ///Beats instead of /:beats
+        body = stripped[4:].strip()
+        if re.match(r"beats?\b", body, flags=re.IGNORECASE):
+            return "///Beats"
         return "/:" + stripped[4:]
     if stripped.startswith("|:") or stripped.startswith("#:"):
         return "/:" + stripped[2:]
@@ -7586,6 +7593,7 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
         index
         for index, line in enumerate(lines)
         if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
+        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
     ]
     beats: list[dict[str, Any]] = []
     for order, start in enumerate(starts, start=1):
