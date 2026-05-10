@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-10T00:47:08.105853+00:00`
+- Generated at: `2026-05-10T02:01:18.479991+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `559`
 - Text files embedded: `525`
 - Binary files summarized: `34`
-- Total bytes scanned: `12001237`
+- Total bytes scanned: `11989331`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -486,7 +486,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Install test / audit tools
-        run: pip install pytest pip-audit
+        run: pip install --upgrade pip && pip install pytest pip-audit
       - name: Run tests
         env:
           SCREENWIRE_PROJECTS_ROOT: /tmp/projects
@@ -499,7 +499,7 @@ jobs:
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
             --deselect tests/test_dialogue_extension_tracking.py::test_dialogue_extension_continues_past_planned_count_until_green
       - name: Dependency audit
-        run: pip-audit --strict --desc 2>&1 || true
+        run: pip-audit --strict --desc -r requirements.txt
 
   frontend:
     name: Frontend (Node 22)
@@ -568,6 +568,7 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
+!docs/Architecture_Deep_Dive_Report.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
@@ -628,12 +629,6 @@ repos:
             \.venv/.*|
             venv/.*
           )$
-```
-
-## `.test-artifacts/runtime/logs/screenwire-runtime.log`
-
-```
-
 ```
 
 ## `AGENTS.md`
@@ -13062,6 +13057,26 @@ _WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
 _DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
 _MAX_DEDUP_ENTRIES = 500
 _recent_hashes: dict[str, float] = {}
+_alert_client: httpx.AsyncClient | None = None
+
+
+def _get_alert_client() -> httpx.AsyncClient:
+    """Return a module-level pooled HTTP client for alert dispatch."""
+    global _alert_client
+    if _alert_client is None:
+        _alert_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(5.0, connect=3.0),
+            limits=httpx.Limits(max_connections=5, max_keepalive_connections=2),
+        )
+    return _alert_client
+
+
+async def close_alert_client() -> None:
+    """Close the pooled alert client. Call during application shutdown."""
+    global _alert_client
+    if _alert_client is not None:
+        await _alert_client.aclose()
+        _alert_client = None
 
 
 def stalled_sweep_interval_seconds() -> int:
@@ -13120,18 +13135,18 @@ async def dispatch_alert(
         payload["details"] = {k: _safe_str(v) for k, v in kwargs.items()}
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as client:
-            response = await client.post(
-                _WEBHOOK_URL,
-                json=payload,
-                headers={"Content-Type": "application/json"},
+        client = _get_alert_client()
+        response = await client.post(
+            _WEBHOOK_URL,
+            json=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        if response.status_code >= 400:
+            logger.debug(
+                "alert_webhook_non_2xx status=%d body=%s",
+                response.status_code,
+                response.text[:200],
             )
-            if response.status_code >= 400:
-                logger.debug(
-                    "alert_webhook_non_2xx status=%d body=%s",
-                    response.status_code,
-                    response.text[:200],
-                )
     except Exception as exc:
         logger.debug("alert_webhook_failed error=%s", str(exc)[:200])
 
@@ -13815,13 +13830,12 @@ Place in `public/` directory:
         "@radix-ui/react-toggle": "^1.1.10",
         "@radix-ui/react-toggle-group": "^1.1.11",
         "@radix-ui/react-tooltip": "^1.2.8",
-        "@react-three/drei": "^10.7.7",
-        "@react-three/fiber": "^9.5.0",
         "@supabase/supabase-js": "^2.57.4",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
         "date-fns": "^4.1.0",
+        "dompurify": "^3.4.2",
         "embla-carousel-react": "^8.6.0",
         "gsap": "^3.14.2",
         "input-otp": "^1.4.2",
@@ -13836,13 +13850,13 @@ Place in `public/` directory:
         "recharts": "^2.15.4",
         "sonner": "^2.0.7",
         "tailwind-merge": "^3.4.0",
-        "three": "^0.182.0",
         "vaul": "^1.1.2",
         "zod": "^4.3.5",
         "zustand": "^5.0.12"
       },
       "devDependencies": {
         "@eslint/js": "^9.39.1",
+        "@types/dompurify": "^3.0.5",
         "@types/node": "^24.10.1",
         "@types/react": "^19.2.5",
         "@types/react-dom": "^19.2.3",
@@ -15632,12 +15646,6 @@ Place in `public/` directory:
       "integrity": "sha512-P5LUNhtbj6YfI3iJjw5EL9eUAG6OitD0W3fWQcpQjDRc/QIsL0tRNuO1PcDvPccWL1fSTXXdE1ds+l95DV/OFA==",
       "license": "MIT"
     },
-    "node_modules/@dimforge/rapier3d-compat": {
-      "version": "0.12.0",
-      "resolved": "https://registry.npmjs.org/@dimforge/rapier3d-compat/-/rapier3d-compat-0.12.0.tgz",
-      "integrity": "sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==",
-      "license": "Apache-2.0"
-    },
     "node_modules/@esbuild/aix-ppc64": {
       "version": "0.27.2",
       "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.27.2.tgz",
@@ -16440,24 +16448,6 @@ Place in `public/` directory:
       "dependencies": {
         "@jridgewell/resolve-uri": "^3.1.0",
         "@jridgewell/sourcemap-codec": "^1.4.14"
-      }
-    },
-    "node_modules/@mediapipe/tasks-vision": {
-      "version": "0.10.17",
-      "resolved": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.17.tgz",
-      "integrity": "sha512-CZWV/q6TTe8ta61cZXjfnnHsfWIdFhms03M9T7Cnd5y2mdpylJM0rF1qRq+wsQVRMLz1OYPVEBU9ph2Bx8cxrg==",
-      "license": "Apache-2.0"
-    },
-    "node_modules/@monogrid/gainmap-js": {
-      "version": "3.4.0",
-      "resolved": "https://registry.npmjs.org/@monogrid/gainmap-js/-/gainmap-js-3.4.0.tgz",
-      "integrity": "sha512-2Z0FATFHaoYJ8b+Y4y4Hgfn3FRFwuU5zRrk+9dFWp4uGAdHGqVEdP7HP+gLA3X469KXHmfupJaUbKo1b/aDKIg==",
-      "license": "MIT",
-      "dependencies": {
-        "promise-worker-transferable": "^1.0.4"
-      },
-      "peerDependencies": {
-        "three": ">= 0.159.0"
       }
     },
     "node_modules/@nodelib/fs.scandir": {
@@ -18107,94 +18097,6 @@ Place in `public/` directory:
       "integrity": "sha512-HPwpGIzkl28mWyZqG52jiqDJ12waP11Pa1lGoiyUkIEuMLBP0oeK/C89esbXrxsky5we7dfd8U58nm0SgAWpVw==",
       "license": "MIT"
     },
-    "node_modules/@react-three/drei": {
-      "version": "10.7.7",
-      "resolved": "https://registry.npmjs.org/@react-three/drei/-/drei-10.7.7.tgz",
-      "integrity": "sha512-ff+J5iloR0k4tC++QtD/j9u3w5fzfgFAWDtAGQah9pF2B1YgOq/5JxqY0/aVoQG5r3xSZz0cv5tk2YuBob4xEQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@babel/runtime": "^7.26.0",
-        "@mediapipe/tasks-vision": "0.10.17",
-        "@monogrid/gainmap-js": "^3.0.6",
-        "@use-gesture/react": "^10.3.1",
-        "camera-controls": "^3.1.0",
-        "cross-env": "^7.0.3",
-        "detect-gpu": "^5.0.56",
-        "glsl-noise": "^0.0.0",
-        "hls.js": "^1.5.17",
-        "maath": "^0.10.8",
-        "meshline": "^3.3.1",
-        "stats-gl": "^2.2.8",
-        "stats.js": "^0.17.0",
-        "suspend-react": "^0.1.3",
-        "three-mesh-bvh": "^0.8.3",
-        "three-stdlib": "^2.35.6",
-        "troika-three-text": "^0.52.4",
-        "tunnel-rat": "^0.1.2",
-        "use-sync-external-store": "^1.4.0",
-        "utility-types": "^3.11.0",
-        "zustand": "^5.0.1"
-      },
-      "peerDependencies": {
-        "@react-three/fiber": "^9.0.0",
-        "react": "^19",
-        "react-dom": "^19",
-        "three": ">=0.159"
-      },
-      "peerDependenciesMeta": {
-        "react-dom": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@react-three/fiber": {
-      "version": "9.5.0",
-      "resolved": "https://registry.npmjs.org/@react-three/fiber/-/fiber-9.5.0.tgz",
-      "integrity": "sha512-FiUzfYW4wB1+PpmsE47UM+mCads7j2+giRBltfwH7SNhah95rqJs3ltEs9V3pP8rYdS0QlNne+9Aj8dS/SiaIA==",
-      "license": "MIT",
-      "dependencies": {
-        "@babel/runtime": "^7.17.8",
-        "@types/webxr": "*",
-        "base64-js": "^1.5.1",
-        "buffer": "^6.0.3",
-        "its-fine": "^2.0.0",
-        "react-use-measure": "^2.1.7",
-        "scheduler": "^0.27.0",
-        "suspend-react": "^0.1.3",
-        "use-sync-external-store": "^1.4.0",
-        "zustand": "^5.0.3"
-      },
-      "peerDependencies": {
-        "expo": ">=43.0",
-        "expo-asset": ">=8.4",
-        "expo-file-system": ">=11.0",
-        "expo-gl": ">=11.0",
-        "react": ">=19 <19.3",
-        "react-dom": ">=19 <19.3",
-        "react-native": ">=0.78",
-        "three": ">=0.156"
-      },
-      "peerDependenciesMeta": {
-        "expo": {
-          "optional": true
-        },
-        "expo-asset": {
-          "optional": true
-        },
-        "expo-file-system": {
-          "optional": true
-        },
-        "expo-gl": {
-          "optional": true
-        },
-        "react-dom": {
-          "optional": true
-        },
-        "react-native": {
-          "optional": true
-        }
-      }
-    },
     "node_modules/@rolldown/pluginutils": {
       "version": "1.0.0-beta.53",
       "resolved": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.0.0-beta.53.tgz",
@@ -18644,12 +18546,6 @@ Place in `public/` directory:
         "node": ">=20.0.0"
       }
     },
-    "node_modules/@tweenjs/tween.js": {
-      "version": "23.1.3",
-      "resolved": "https://registry.npmjs.org/@tweenjs/tween.js/-/tween.js-23.1.3.tgz",
-      "integrity": "sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA==",
-      "license": "MIT"
-    },
     "node_modules/@types/babel__core": {
       "version": "7.20.5",
       "resolved": "https://registry.npmjs.org/@types/babel__core/-/babel__core-7.20.5.tgz",
@@ -18758,11 +18654,15 @@ Place in `public/` directory:
       "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
       "license": "MIT"
     },
-    "node_modules/@types/draco3d": {
-      "version": "1.4.10",
-      "resolved": "https://registry.npmjs.org/@types/draco3d/-/draco3d-1.4.10.tgz",
-      "integrity": "sha512-AX22jp8Y7wwaBgAixaSvkoG4M/+PlAcm3Qs4OW8yT9DM4xUpWKeFhLueTAyZF39pviAdcDdeJoACapiAceqNcw==",
-      "license": "MIT"
+    "node_modules/@types/dompurify": {
+      "version": "3.0.5",
+      "resolved": "https://registry.npmjs.org/@types/dompurify/-/dompurify-3.0.5.tgz",
+      "integrity": "sha512-1Wg0g3BtQF7sSb27fJQAKck1HECM6zV1EB66j8JH9i3LCjYabJa0FSdiSgsD5K/RbrsR0SiraKacLB+T8ZVYAg==",
+      "dev": true,
+      "license": "MIT",
+      "dependencies": {
+        "@types/trusted-types": "*"
+      }
     },
     "node_modules/@types/estree": {
       "version": "1.0.8",
@@ -18787,12 +18687,6 @@ Place in `public/` directory:
         "undici-types": "~7.16.0"
       }
     },
-    "node_modules/@types/offscreencanvas": {
-      "version": "2019.7.3",
-      "resolved": "https://registry.npmjs.org/@types/offscreencanvas/-/offscreencanvas-2019.7.3.tgz",
-      "integrity": "sha512-ieXiYmgSRXUDeOntE1InxjWyvEelZGP63M+cGuquuRLuIKKT1osnkXjxev9B7d1nXSug5vpunx+gNlbVxMlC9A==",
-      "license": "MIT"
-    },
     "node_modules/@types/react": {
       "version": "19.2.7",
       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.2.7.tgz",
@@ -18813,40 +18707,11 @@ Place in `public/` directory:
         "@types/react": "^19.2.0"
       }
     },
-    "node_modules/@types/react-reconciler": {
-      "version": "0.28.9",
-      "resolved": "https://registry.npmjs.org/@types/react-reconciler/-/react-reconciler-0.28.9.tgz",
-      "integrity": "sha512-HHM3nxyUZ3zAylX8ZEyrDNd2XZOnQ0D5XfunJF5FLQnZbHHYq4UWvW1QfelQNXv1ICNkwYhfxjwfnqivYB6bFg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/react": "*"
-      }
-    },
-    "node_modules/@types/stats.js": {
-      "version": "0.17.4",
-      "resolved": "https://registry.npmjs.org/@types/stats.js/-/stats.js-0.17.4.tgz",
-      "integrity": "sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==",
-      "license": "MIT"
-    },
-    "node_modules/@types/three": {
-      "version": "0.182.0",
-      "resolved": "https://registry.npmjs.org/@types/three/-/three-0.182.0.tgz",
-      "integrity": "sha512-WByN9V3Sbwbe2OkWuSGyoqQO8Du6yhYaXtXLoA5FkKTUJorZ+yOHBZ35zUUPQXlAKABZmbYp5oAqpA4RBjtJ/Q==",
-      "license": "MIT",
-      "dependencies": {
-        "@dimforge/rapier3d-compat": "~0.12.0",
-        "@tweenjs/tween.js": "~23.1.3",
-        "@types/stats.js": "*",
-        "@types/webxr": ">=0.5.17",
-        "@webgpu/types": "*",
-        "fflate": "~0.8.2",
-        "meshoptimizer": "~0.22.0"
-      }
-    },
-    "node_modules/@types/webxr": {
-      "version": "0.5.24",
-      "resolved": "https://registry.npmjs.org/@types/webxr/-/webxr-0.5.24.tgz",
-      "integrity": "sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==",
+    "node_modules/@types/trusted-types": {
+      "version": "2.0.7",
+      "resolved": "https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz",
+      "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
+      "devOptional": true,
       "license": "MIT"
     },
     "node_modules/@types/ws": {
@@ -19127,24 +18992,6 @@ Place in `public/` directory:
         "url": "https://opencollective.com/typescript-eslint"
       }
     },
-    "node_modules/@use-gesture/core": {
-      "version": "10.3.1",
-      "resolved": "https://registry.npmjs.org/@use-gesture/core/-/core-10.3.1.tgz",
-      "integrity": "sha512-WcINiDt8WjqBdUXye25anHiNxPc0VOrlT8F6LLkU6cycrOGUDyY/yyFmsg3k8i5OLvv25llc0QC45GhR/C8llw==",
-      "license": "MIT"
-    },
-    "node_modules/@use-gesture/react": {
-      "version": "10.3.1",
-      "resolved": "https://registry.npmjs.org/@use-gesture/react/-/react-10.3.1.tgz",
-      "integrity": "sha512-Yy19y6O2GJq8f7CHf7L0nxL8bf4PZCPaVOCgJrusOeFHY1LvHgYXnmnXg6N5iwAnbgbZCDjo60SiM6IPJi9C5g==",
-      "license": "MIT",
-      "dependencies": {
-        "@use-gesture/core": "10.3.1"
-      },
-      "peerDependencies": {
-        "react": ">= 16.8.0"
-      }
-    },
     "node_modules/@vitejs/plugin-react": {
       "version": "5.1.2",
       "resolved": "https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-5.1.2.tgz",
@@ -19165,12 +19012,6 @@ Place in `public/` directory:
       "peerDependencies": {
         "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0"
       }
-    },
-    "node_modules/@webgpu/types": {
-      "version": "0.1.69",
-      "resolved": "https://registry.npmjs.org/@webgpu/types/-/types-0.1.69.tgz",
-      "integrity": "sha512-RPmm6kgRbI8e98zSD3RVACvnuktIja5+yLgDAkTmxLr90BEwdTXRQWNLF3ETTTyH/8mKhznZuN5AveXYFEsMGQ==",
-      "license": "BSD-3-Clause"
     },
     "node_modules/acorn": {
       "version": "8.15.0",
@@ -19374,26 +19215,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/base64-js": {
-      "version": "1.5.1",
-      "resolved": "https://registry.npmjs.org/base64-js/-/base64-js-1.5.1.tgz",
-      "integrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "MIT"
-    },
     "node_modules/baseline-browser-mapping": {
       "version": "2.9.11",
       "resolved": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.9.11.tgz",
@@ -19402,15 +19223,6 @@ Place in `public/` directory:
       "license": "Apache-2.0",
       "bin": {
         "baseline-browser-mapping": "dist/cli.js"
-      }
-    },
-    "node_modules/bidi-js": {
-      "version": "1.0.3",
-      "resolved": "https://registry.npmjs.org/bidi-js/-/bidi-js-1.0.3.tgz",
-      "integrity": "sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==",
-      "license": "MIT",
-      "dependencies": {
-        "require-from-string": "^2.0.2"
       }
     },
     "node_modules/binary-extensions": {
@@ -19484,30 +19296,6 @@ Place in `public/` directory:
         "node": "^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7"
       }
     },
-    "node_modules/buffer": {
-      "version": "6.0.3",
-      "resolved": "https://registry.npmjs.org/buffer/-/buffer-6.0.3.tgz",
-      "integrity": "sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "MIT",
-      "dependencies": {
-        "base64-js": "^1.3.1",
-        "ieee754": "^1.2.1"
-      }
-    },
     "node_modules/callsites": {
       "version": "3.1.0",
       "resolved": "https://registry.npmjs.org/callsites/-/callsites-3.1.0.tgz",
@@ -19526,19 +19314,6 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">= 6"
-      }
-    },
-    "node_modules/camera-controls": {
-      "version": "3.1.0",
-      "resolved": "https://registry.npmjs.org/camera-controls/-/camera-controls-3.1.0.tgz",
-      "integrity": "sha512-w5oULNpijgTRH0ARFJJ0R5ct1nUM3R3WP7/b8A6j9uTGpRfnsypc/RBMPQV8JQDPayUe37p/TZZY1PcUr4czOQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=20.11.0",
-        "npm": ">=10.8.2"
-      },
-      "peerDependencies": {
-        "three": ">=0.126.1"
       }
     },
     "node_modules/caniuse-lite": {
@@ -19712,28 +19487,11 @@ Place in `public/` directory:
         "url": "https://opencollective.com/core-js"
       }
     },
-    "node_modules/cross-env": {
-      "version": "7.0.3",
-      "resolved": "https://registry.npmjs.org/cross-env/-/cross-env-7.0.3.tgz",
-      "integrity": "sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==",
-      "license": "MIT",
-      "dependencies": {
-        "cross-spawn": "^7.0.1"
-      },
-      "bin": {
-        "cross-env": "src/bin/cross-env.js",
-        "cross-env-shell": "src/bin/cross-env-shell.js"
-      },
-      "engines": {
-        "node": ">=10.14",
-        "npm": ">=6",
-        "yarn": ">=1"
-      }
-    },
     "node_modules/cross-spawn": {
       "version": "7.0.6",
       "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
       "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+      "dev": true,
       "license": "MIT",
       "dependencies": {
         "path-key": "^3.1.0",
@@ -19931,15 +19689,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/detect-gpu": {
-      "version": "5.0.70",
-      "resolved": "https://registry.npmjs.org/detect-gpu/-/detect-gpu-5.0.70.tgz",
-      "integrity": "sha512-bqerEP1Ese6nt3rFkwPnGbsUF9a4q+gMmpTVVOEzoCyeCc+y7/RvJnQZJx1JwhgQI5Ntg0Kgat8Uu7XpBqnz1w==",
-      "license": "MIT",
-      "dependencies": {
-        "webgl-constants": "^1.1.1"
-      }
-    },
     "node_modules/detect-node-es": {
       "version": "1.1.0",
       "resolved": "https://registry.npmjs.org/detect-node-es/-/detect-node-es-1.1.0.tgz",
@@ -19970,11 +19719,14 @@ Place in `public/` directory:
         "csstype": "^3.0.2"
       }
     },
-    "node_modules/draco3d": {
-      "version": "1.5.7",
-      "resolved": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
-      "integrity": "sha512-m6WCKt/erDXcw+70IJXnG7M3awwQPAsZvJGX5zY7beBqpELw6RDGkYVU0W43AFxye4pDZ5i2Lbyc/NNGqwjUVQ==",
-      "license": "Apache-2.0"
+    "node_modules/dompurify": {
+      "version": "3.4.2",
+      "resolved": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.2.tgz",
+      "integrity": "sha512-lHeS9SA/IKeIFFyYciHBr2n0v1VMPlSj843HdLOwjb2OxNwdq9Xykxqhk+FE42MzAdHvInbAolSE4mhahPpjXA==",
+      "license": "(MPL-2.0 OR Apache-2.0)",
+      "optionalDependencies": {
+        "@types/trusted-types": "^2.0.7"
+      }
     },
     "node_modules/electron-to-chromium": {
       "version": "1.5.267",
@@ -20354,12 +20106,6 @@ Place in `public/` directory:
         }
       }
     },
-    "node_modules/fflate": {
-      "version": "0.8.2",
-      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.8.2.tgz",
-      "integrity": "sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==",
-      "license": "MIT"
-    },
     "node_modules/file-entry-cache": {
       "version": "8.0.0",
       "resolved": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
@@ -20508,12 +20254,6 @@ Place in `public/` directory:
         "url": "https://github.com/sponsors/sindresorhus"
       }
     },
-    "node_modules/glsl-noise": {
-      "version": "0.0.0",
-      "resolved": "https://registry.npmjs.org/glsl-noise/-/glsl-noise-0.0.0.tgz",
-      "integrity": "sha512-b/ZCF6amfAUb7dJM/MxRs7AetQEahYzJ8PtgfrmEdtw6uyGOr+ZSGtgjFm6mfsBkxJ4d2W7kg+Nlqzqvn3Bc0w==",
-      "license": "MIT"
-    },
     "node_modules/gsap": {
       "version": "3.14.2",
       "resolved": "https://registry.npmjs.org/gsap/-/gsap-3.14.2.tgz",
@@ -20560,12 +20300,6 @@ Place in `public/` directory:
         "hermes-estree": "0.25.1"
       }
     },
-    "node_modules/hls.js": {
-      "version": "1.6.15",
-      "resolved": "https://registry.npmjs.org/hls.js/-/hls.js-1.6.15.tgz",
-      "integrity": "sha512-E3a5VwgXimGHwpRGV+WxRTKeSp2DW5DI5MWv34ulL3t5UNmyJWCQ1KmLEHbYzcfThfXG8amBL+fCYPneGHC4VA==",
-      "license": "Apache-2.0"
-    },
     "node_modules/iceberg-js": {
       "version": "0.8.1",
       "resolved": "https://registry.npmjs.org/iceberg-js/-/iceberg-js-0.8.1.tgz",
@@ -20574,26 +20308,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">=20.0.0"
       }
-    },
-    "node_modules/ieee754": {
-      "version": "1.2.1",
-      "resolved": "https://registry.npmjs.org/ieee754/-/ieee754-1.2.1.tgz",
-      "integrity": "sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==",
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/feross"
-        },
-        {
-          "type": "patreon",
-          "url": "https://www.patreon.com/feross"
-        },
-        {
-          "type": "consulting",
-          "url": "https://feross.org/support"
-        }
-      ],
-      "license": "BSD-3-Clause"
     },
     "node_modules/ignore": {
       "version": "5.3.2",
@@ -20604,12 +20318,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">= 4"
       }
-    },
-    "node_modules/immediate": {
-      "version": "3.0.6",
-      "resolved": "https://registry.npmjs.org/immediate/-/immediate-3.0.6.tgz",
-      "integrity": "sha512-XXOFtyqDjNDAQxVfYxuF7g9Il/IbWmmlQg2MYKOH8ExIT1qg6xc4zyS3HaEEATgs1btfzxq15ciUiY7gjSXRGQ==",
-      "license": "MIT"
     },
     "node_modules/import-fresh": {
       "version": "3.3.1",
@@ -20725,29 +20433,12 @@ Place in `public/` directory:
         "node": ">=0.12.0"
       }
     },
-    "node_modules/is-promise": {
-      "version": "2.2.2",
-      "resolved": "https://registry.npmjs.org/is-promise/-/is-promise-2.2.2.tgz",
-      "integrity": "sha512-+lP4/6lKUBfQjZ2pdxThZvLUAafmZb8OAxFb8XXtiQmS35INgr85hdOGoEs124ez1FCnZJt6jau/T+alh58QFQ==",
-      "license": "MIT"
-    },
     "node_modules/isexe": {
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
       "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
+      "dev": true,
       "license": "ISC"
-    },
-    "node_modules/its-fine": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/its-fine/-/its-fine-2.0.0.tgz",
-      "integrity": "sha512-KLViCmWx94zOvpLwSlsx6yOCeMhZYaxrJV87Po5k/FoZzcPSahvK5qJ7fYhS61sZi5ikmh2S3Hz55A2l3U69ng==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/react-reconciler": "^0.28.9"
-      },
-      "peerDependencies": {
-        "react": "^19.0.0"
-      }
     },
     "node_modules/jiti": {
       "version": "1.21.7",
@@ -20868,15 +20559,6 @@ Place in `public/` directory:
         "node": ">= 0.8.0"
       }
     },
-    "node_modules/lie": {
-      "version": "3.3.0",
-      "resolved": "https://registry.npmjs.org/lie/-/lie-3.3.0.tgz",
-      "integrity": "sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==",
-      "license": "MIT",
-      "dependencies": {
-        "immediate": "~3.0.5"
-      }
-    },
     "node_modules/lilconfig": {
       "version": "3.1.3",
       "resolved": "https://registry.npmjs.org/lilconfig/-/lilconfig-3.1.3.tgz",
@@ -20964,16 +20646,6 @@ Place in `public/` directory:
         "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0"
       }
     },
-    "node_modules/maath": {
-      "version": "0.10.8",
-      "resolved": "https://registry.npmjs.org/maath/-/maath-0.10.8.tgz",
-      "integrity": "sha512-tRvbDF0Pgqz+9XUa4jjfgAQ8/aPKmQdWXilFu2tMy4GWj4NOsx99HlULO4IeREfbO3a0sA145DZYyvXPkybm0g==",
-      "license": "MIT",
-      "peerDependencies": {
-        "@types/three": ">=0.134.0",
-        "three": ">=0.134.0"
-      }
-    },
     "node_modules/magic-string": {
       "version": "0.30.21",
       "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
@@ -20993,21 +20665,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">= 8"
       }
-    },
-    "node_modules/meshline": {
-      "version": "3.3.1",
-      "resolved": "https://registry.npmjs.org/meshline/-/meshline-3.3.1.tgz",
-      "integrity": "sha512-/TQj+JdZkeSUOl5Mk2J7eLcYTLiQm2IDzmlSvYm7ov15anEcDJ92GHqqazxTSreeNgfnYu24kiEvvv0WlbCdFQ==",
-      "license": "MIT",
-      "peerDependencies": {
-        "three": ">=0.137"
-      }
-    },
-    "node_modules/meshoptimizer": {
-      "version": "0.22.0",
-      "resolved": "https://registry.npmjs.org/meshoptimizer/-/meshoptimizer-0.22.0.tgz",
-      "integrity": "sha512-IebiK79sqIy+E4EgOr+CAw+Ke8hAspXKzBd0JdgEmPHiAwmvEj2S4h1rfvo+o/BnfEYd/jAOg5IeeIjzlzSnDg==",
-      "license": "MIT"
     },
     "node_modules/micromatch": {
       "version": "4.0.8",
@@ -21217,6 +20874,7 @@ Place in `public/` directory:
       "version": "3.1.1",
       "resolved": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
       "integrity": "sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==",
+      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=8"
@@ -21432,12 +21090,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/potpack": {
-      "version": "1.0.2",
-      "resolved": "https://registry.npmjs.org/potpack/-/potpack-1.0.2.tgz",
-      "integrity": "sha512-choctRBIV9EMT9WGAZHn3V7t0Z2pMQyl0EZE6pFc/6ml3ssw7Dlf/oAOvFwjm1HVsqfQN8GfeFyJ+d8tRzqueQ==",
-      "license": "ISC"
-    },
     "node_modules/prelude-ls": {
       "version": "1.2.1",
       "resolved": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
@@ -21446,16 +21098,6 @@ Place in `public/` directory:
       "license": "MIT",
       "engines": {
         "node": ">= 0.8.0"
-      }
-    },
-    "node_modules/promise-worker-transferable": {
-      "version": "1.0.4",
-      "resolved": "https://registry.npmjs.org/promise-worker-transferable/-/promise-worker-transferable-1.0.4.tgz",
-      "integrity": "sha512-bN+0ehEnrXfxV2ZQvU2PetO0n4gqBD4ulq3MI1WOPLgr7/Mg9yRQkX5+0v1vagr74ZTsl7XtzlaYDo2EuCeYJw==",
-      "license": "Apache-2.0",
-      "dependencies": {
-        "is-promise": "^2.1.0",
-        "lie": "^3.0.2"
       }
     },
     "node_modules/prop-types": {
@@ -21722,21 +21364,6 @@ Place in `public/` directory:
         "react-dom": ">=16.6.0"
       }
     },
-    "node_modules/react-use-measure": {
-      "version": "2.1.7",
-      "resolved": "https://registry.npmjs.org/react-use-measure/-/react-use-measure-2.1.7.tgz",
-      "integrity": "sha512-KrvcAo13I/60HpwGO5jpW7E9DfusKyLPLvuHlUyP5zqnmAPhNc6qTRjUQrdTADl0lpPpDVU2/Gg51UlOGHXbdg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": ">=16.13",
-        "react-dom": ">=16.13"
-      },
-      "peerDependenciesMeta": {
-        "react-dom": {
-          "optional": true
-        }
-      }
-    },
     "node_modules/read-cache": {
       "version": "1.0.0",
       "resolved": "https://registry.npmjs.org/read-cache/-/read-cache-1.0.0.tgz",
@@ -21861,15 +21488,6 @@ Place in `public/` directory:
       },
       "bin": {
         "regjsparser": "bin/parser"
-      }
-    },
-    "node_modules/require-from-string": {
-      "version": "2.0.2",
-      "resolved": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
-      "integrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=0.10.0"
       }
     },
     "node_modules/resolve": {
@@ -22015,6 +21633,7 @@ Place in `public/` directory:
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
       "integrity": "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==",
+      "dev": true,
       "license": "MIT",
       "dependencies": {
         "shebang-regex": "^3.0.0"
@@ -22027,6 +21646,7 @@ Place in `public/` directory:
       "version": "3.0.0",
       "resolved": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
       "integrity": "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==",
+      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=8"
@@ -22051,32 +21671,6 @@ Place in `public/` directory:
       "engines": {
         "node": ">=0.10.0"
       }
-    },
-    "node_modules/stats-gl": {
-      "version": "2.4.2",
-      "resolved": "https://registry.npmjs.org/stats-gl/-/stats-gl-2.4.2.tgz",
-      "integrity": "sha512-g5O9B0hm9CvnM36+v7SFl39T7hmAlv541tU81ME8YeSb3i1CIP5/QdDeSB3A0la0bKNHpxpwxOVRo2wFTYEosQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/three": "*",
-        "three": "^0.170.0"
-      },
-      "peerDependencies": {
-        "@types/three": "*",
-        "three": "*"
-      }
-    },
-    "node_modules/stats-gl/node_modules/three": {
-      "version": "0.170.0",
-      "resolved": "https://registry.npmjs.org/three/-/three-0.170.0.tgz",
-      "integrity": "sha512-FQK+LEpYc0fBD+J8g6oSEyyNzjp+Q7Ks1C568WWaoMRLW+TkNNWmenWeGgJjV105Gd+p/2ql1ZcjYvNiPZBhuQ==",
-      "license": "MIT"
-    },
-    "node_modules/stats.js": {
-      "version": "0.17.0",
-      "resolved": "https://registry.npmjs.org/stats.js/-/stats.js-0.17.0.tgz",
-      "integrity": "sha512-hNKz8phvYLPEcRkeG1rsGmV5ChMjKDAWU7/OJJdDErPBNChQXxCo3WZurGpnWc6gZhAzEPFad1aVgyOANH1sMw==",
-      "license": "MIT"
     },
     "node_modules/strip-json-comments": {
       "version": "3.1.1",
@@ -22138,15 +21732,6 @@ Place in `public/` directory:
       },
       "funding": {
         "url": "https://github.com/sponsors/ljharb"
-      }
-    },
-    "node_modules/suspend-react": {
-      "version": "0.1.3",
-      "resolved": "https://registry.npmjs.org/suspend-react/-/suspend-react-0.1.3.tgz",
-      "integrity": "sha512-aqldKgX9aZqpoDp3e8/BZ8Dm7x1pJl+qI3ZKxDN0i/IQTWUwBx/ManmlVJ3wowqbno6c2bmiIfs+Um6LbsjJyQ==",
-      "license": "MIT",
-      "peerDependencies": {
-        "react": ">=17.0"
       }
     },
     "node_modules/tailwind-merge": {
@@ -22230,44 +21815,6 @@ Place in `public/` directory:
         "node": ">=0.8"
       }
     },
-    "node_modules/three": {
-      "version": "0.182.0",
-      "resolved": "https://registry.npmjs.org/three/-/three-0.182.0.tgz",
-      "integrity": "sha512-GbHabT+Irv+ihI1/f5kIIsZ+Ef9Sl5A1Y7imvS5RQjWgtTPfPnZ43JmlYI7NtCRDK9zir20lQpfg8/9Yd02OvQ==",
-      "license": "MIT"
-    },
-    "node_modules/three-mesh-bvh": {
-      "version": "0.8.3",
-      "resolved": "https://registry.npmjs.org/three-mesh-bvh/-/three-mesh-bvh-0.8.3.tgz",
-      "integrity": "sha512-4G5lBaF+g2auKX3P0yqx+MJC6oVt6sB5k+CchS6Ob0qvH0YIhuUk1eYr7ktsIpY+albCqE80/FVQGV190PmiAg==",
-      "license": "MIT",
-      "peerDependencies": {
-        "three": ">= 0.159.0"
-      }
-    },
-    "node_modules/three-stdlib": {
-      "version": "2.36.1",
-      "resolved": "https://registry.npmjs.org/three-stdlib/-/three-stdlib-2.36.1.tgz",
-      "integrity": "sha512-XyGQrFmNQ5O/IoKm556ftwKsBg11TIb301MB5dWNicziQBEs2g3gtOYIf7pFiLa0zI2gUwhtCjv9fmjnxKZ1Cg==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/draco3d": "^1.4.0",
-        "@types/offscreencanvas": "^2019.6.4",
-        "@types/webxr": "^0.5.2",
-        "draco3d": "^1.4.1",
-        "fflate": "^0.6.9",
-        "potpack": "^1.0.1"
-      },
-      "peerDependencies": {
-        "three": ">=0.128.0"
-      }
-    },
-    "node_modules/three-stdlib/node_modules/fflate": {
-      "version": "0.6.10",
-      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.6.10.tgz",
-      "integrity": "sha512-IQrh3lEPM93wVCEczc9SaAOvkmcoQn/G8Bo1e8ZPlY3X3bnAxWaBdvTdvM1hP62iZp0BXWDy4vTAy4fF0+Dlpg==",
-      "license": "MIT"
-    },
     "node_modules/tiny-invariant": {
       "version": "1.3.3",
       "resolved": "https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz",
@@ -22304,36 +21851,6 @@ Place in `public/` directory:
         "node": ">=8.0"
       }
     },
-    "node_modules/troika-three-text": {
-      "version": "0.52.4",
-      "resolved": "https://registry.npmjs.org/troika-three-text/-/troika-three-text-0.52.4.tgz",
-      "integrity": "sha512-V50EwcYGruV5rUZ9F4aNsrytGdKcXKALjEtQXIOBfhVoZU9VAqZNIoGQ3TMiooVqFAbR1w15T+f+8gkzoFzawg==",
-      "license": "MIT",
-      "dependencies": {
-        "bidi-js": "^1.0.2",
-        "troika-three-utils": "^0.52.4",
-        "troika-worker-utils": "^0.52.0",
-        "webgl-sdf-generator": "1.1.1"
-      },
-      "peerDependencies": {
-        "three": ">=0.125.0"
-      }
-    },
-    "node_modules/troika-three-utils": {
-      "version": "0.52.4",
-      "resolved": "https://registry.npmjs.org/troika-three-utils/-/troika-three-utils-0.52.4.tgz",
-      "integrity": "sha512-NORAStSVa/BDiG52Mfudk4j1FG4jC4ILutB3foPnfGbOeIs9+G5vZLa0pnmnaftZUGm4UwSoqEpWdqvC7zms3A==",
-      "license": "MIT",
-      "peerDependencies": {
-        "three": ">=0.125.0"
-      }
-    },
-    "node_modules/troika-worker-utils": {
-      "version": "0.52.0",
-      "resolved": "https://registry.npmjs.org/troika-worker-utils/-/troika-worker-utils-0.52.0.tgz",
-      "integrity": "sha512-W1CpvTHykaPH5brv5VHLfQo9D1OYuo0cSBEUQFFT/nBUzM8iD6Lq2/tgG/f1OelbAS1WtaTPQzE5uM49egnngw==",
-      "license": "MIT"
-    },
     "node_modules/ts-api-utils": {
       "version": "2.4.0",
       "resolved": "https://registry.npmjs.org/ts-api-utils/-/ts-api-utils-2.4.0.tgz",
@@ -22359,43 +21876,6 @@ Place in `public/` directory:
       "resolved": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
       "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
       "license": "0BSD"
-    },
-    "node_modules/tunnel-rat": {
-      "version": "0.1.2",
-      "resolved": "https://registry.npmjs.org/tunnel-rat/-/tunnel-rat-0.1.2.tgz",
-      "integrity": "sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==",
-      "license": "MIT",
-      "dependencies": {
-        "zustand": "^4.3.2"
-      }
-    },
-    "node_modules/tunnel-rat/node_modules/zustand": {
-      "version": "4.5.7",
-      "resolved": "https://registry.npmjs.org/zustand/-/zustand-4.5.7.tgz",
-      "integrity": "sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==",
-      "license": "MIT",
-      "dependencies": {
-        "use-sync-external-store": "^1.2.2"
-      },
-      "engines": {
-        "node": ">=12.7.0"
-      },
-      "peerDependencies": {
-        "@types/react": ">=16.8",
-        "immer": ">=9.0.6",
-        "react": ">=16.8"
-      },
-      "peerDependenciesMeta": {
-        "@types/react": {
-          "optional": true
-        },
-        "immer": {
-          "optional": true
-        },
-        "react": {
-          "optional": true
-        }
-      }
     },
     "node_modules/tw-animate-css": {
       "version": "1.4.0",
@@ -22620,15 +22100,6 @@ Place in `public/` directory:
       "dev": true,
       "license": "MIT"
     },
-    "node_modules/utility-types": {
-      "version": "3.11.0",
-      "resolved": "https://registry.npmjs.org/utility-types/-/utility-types-3.11.0.tgz",
-      "integrity": "sha512-6Z7Ma2aVEWisaL6TvBCy7P8rm2LQoPv6dJ7ecIaIixHcwfbJ0x7mWdbcwlIM5IGQxPZSFYeqRCqlOOeKoJYMkw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">= 4"
-      }
-    },
     "node_modules/vaul": {
       "version": "1.1.2",
       "resolved": "https://registry.npmjs.org/vaul/-/vaul-1.1.2.tgz",
@@ -22739,21 +22210,11 @@ Place in `public/` directory:
         }
       }
     },
-    "node_modules/webgl-constants": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/webgl-constants/-/webgl-constants-1.1.1.tgz",
-      "integrity": "sha512-LkBXKjU5r9vAW7Gcu3T5u+5cvSvh5WwINdr0C+9jpzVB41cjQAP5ePArDtk/WHYdVj0GefCgM73BA7FlIiNtdg=="
-    },
-    "node_modules/webgl-sdf-generator": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/webgl-sdf-generator/-/webgl-sdf-generator-1.1.1.tgz",
-      "integrity": "sha512-9Z0JcMTFxeE+b2x1LJTdnaT8rT8aEp7MVxkNwoycNmJWwPdzoXzMh0BjJSh/AEFP+KPYZUli814h8bJZFIZ2jA==",
-      "license": "MIT"
-    },
     "node_modules/which": {
       "version": "2.0.2",
       "resolved": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
       "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
+      "dev": true,
       "license": "ISC",
       "dependencies": {
         "isexe": "^2.0.0"
@@ -22926,13 +22387,12 @@ Place in `public/` directory:
     "@radix-ui/react-toggle": "^1.1.10",
     "@radix-ui/react-toggle-group": "^1.1.11",
     "@radix-ui/react-tooltip": "^1.2.8",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.5.0",
     "@supabase/supabase-js": "^2.57.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.1.0",
+    "dompurify": "^3.4.2",
     "embla-carousel-react": "^8.6.0",
     "gsap": "^3.14.2",
     "input-otp": "^1.4.2",
@@ -22947,13 +22407,13 @@ Place in `public/` directory:
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
-    "three": "^0.182.0",
     "vaul": "^1.1.2",
     "zod": "^4.3.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@types/dompurify": "^3.0.5",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
@@ -71369,6 +70829,8 @@ export async function loadImageBlobUrl(url: string): Promise<string | null> {
 ## `apps/morpheus-studio/src/lib/newsMore.ts`
 
 ```typescript
+import DOMPurify from 'dompurify';
+
 export interface NewsMorePost {
   id: string;
   title: string;
@@ -71410,29 +70872,17 @@ export async function fetchPublishedNewsMorePosts(signal?: AbortSignal): Promise
 export function sanitizeEmbeddedHtml(html: string): string {
   const source = String(html || '');
   if (!source.trim()) return '';
-
-  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
-    return source
-      .replace(/<\s*script\b[^>]*>.*?<\s*\/\s*script\s*>/gis, '')
-      .replace(/<\s*iframe\b[^>]*>.*?<\s*\/\s*iframe\s*>/gis, '')
-      .replace(/\s+on[a-z]+\s*=\s*(['"]).*?\1/gis, '')
-      .replace(/\s+on[a-z]+\s*=\s*[^\s>]+/gis, '')
-      .replace(/javascript\s*:/gi, '');
-  }
-
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(`<div>${source}</div>`, 'text/html');
-  doc.querySelectorAll('script, iframe').forEach((node) => node.remove());
-  doc.querySelectorAll('*').forEach((node) => {
-    [...node.attributes].forEach((attribute) => {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.toLowerCase();
-      if (name.startsWith('on') || value.includes('javascript:')) {
-        node.removeAttribute(attribute.name);
-      }
-    });
+  return DOMPurify.sanitize(source, {
+    ALLOWED_TAGS: [
+      'p', 'br', 'b', 'i', 'em', 'strong', 'a', 'ul', 'ol', 'li',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre',
+      'span', 'div', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
+      'hr', 'sup', 'sub', 'mark', 'small', 'del', 'ins', 'abbr', 'details',
+      'summary', 'figure', 'figcaption',
+    ],
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'class', 'id', 'target', 'rel', 'width', 'height'],
+    ALLOW_DATA_ATTR: false,
   });
-  return doc.body.firstElementChild?.innerHTML ?? '';
 }
 
 export function formatNewsPostDate(post: NewsMorePost): string {
@@ -85705,7 +85155,20 @@ def _build_problem(
 
 async def _http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail) if exc.detail else None
-    return _build_problem(exc.status_code, detail, request)
+    if exc.status_code >= 500:
+        cid = _correlation_id(request)
+        logger.error(
+            "gateway_http_exception_5xx status=%d path=%s method=%s cid=%s",
+            exc.status_code,
+            request.url.path,
+            request.method,
+            cid or "-",
+        )
+    resp = _build_problem(exc.status_code, detail, request)
+    if exc.headers:
+        for key, value in exc.headers.items():
+            resp.headers.append(key, value)
+    return resp
 
 
 async def _validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -85723,7 +85186,21 @@ async def _validation_exception_handler(request: Request, exc: RequestValidation
 
 
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("unhandled_exception url=%s", request.url)
+    cid = _correlation_id(request)
+    error_type = type(exc).__name__
+    # ClientDisconnect is benign — the browser closed the connection before
+    # the server finished responding. Log at WARNING to avoid noise.
+    is_client_disconnect = error_type in (
+        "ClientDisconnect", "ConnectionResetError", "BrokenPipeError",
+    )
+    log_fn = logger.warning if is_client_disconnect else logger.exception
+    log_fn(
+        "gateway_unhandled_exception path=%s method=%s error_type=%s cid=%s",
+        request.url.path,
+        request.method,
+        error_type,
+        cid or "-",
+    )
     return _build_problem(500, "An unexpected error occurred.", request)
 
 
@@ -85743,6 +85220,11 @@ Tracks request counts, error rates, and latency percentiles in sliding
 time windows.  Designed for single-replica Railway deployments; the
 data is process-local and resets on restart — no external dependencies.
 
+Uses time-bucketed 1-minute aggregation windows instead of a linear
+deque scan so that ``snapshot()`` and ``prometheus_text()`` are O(W)
+where W is the window size in minutes (~15), not O(N) where N is the
+record count (up to 50K).
+
 Usage:
     from gateway_metrics import get_metrics_collector, MetricsMiddleware
 
@@ -85753,8 +85235,9 @@ Usage:
 
 from __future__ import annotations
 
+import random
 import time
-from collections import deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -85789,16 +85272,82 @@ def _categorise_route(path: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Data structures
+# Time-bucketed aggregation
 # ---------------------------------------------------------------------------
 
+_LATENCY_RESERVOIR_SIZE = 200
+_CATEGORY_RESERVOIR_SIZE = 50
+
+
 @dataclass
-class _RequestRecord:
-    timestamp: float
-    method: str
-    category: str
-    status_code: int
-    latency_ms: float
+class _CategoryBucket:
+    """Per-category stats within a single minute bucket."""
+
+    request_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    latency_reservoir: list[float] = field(default_factory=list)
+    _reservoir_count: int = 0
+
+    def record(self, status_code: int, latency_ms: float) -> None:
+        self.request_count += 1
+        if 400 <= status_code < 500:
+            self.error_4xx += 1
+        elif status_code >= 500:
+            self.error_5xx += 1
+        self._reservoir_count += 1
+        if len(self.latency_reservoir) < _CATEGORY_RESERVOIR_SIZE:
+            self.latency_reservoir.append(latency_ms)
+        else:
+            j = random.randint(0, self._reservoir_count - 1)
+            if j < _CATEGORY_RESERVOIR_SIZE:
+                self.latency_reservoir[j] = latency_ms
+
+
+@dataclass
+class _MinuteBucket:
+    """Aggregated metrics for a single 1-minute window."""
+
+    minute_ts: int  # Unix timestamp floored to minute
+    request_count: int = 0
+    error_4xx: int = 0
+    error_5xx: int = 0
+    latency_sum: float = 0.0
+    latency_reservoir: list[float] = field(default_factory=list)
+    _reservoir_count: int = 0
+    by_category: dict[str, _CategoryBucket] = field(default_factory=dict)
+    by_method: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    by_status: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+
+    def record(
+        self,
+        category: str,
+        method: str,
+        status_code: int,
+        latency_ms: float,
+    ) -> None:
+        self.request_count += 1
+        if 400 <= status_code < 500:
+            self.error_4xx += 1
+        elif status_code >= 500:
+            self.error_5xx += 1
+        self.latency_sum += latency_ms
+        cat_bucket = self.by_category.get(category)
+        if cat_bucket is None:
+            cat_bucket = _CategoryBucket()
+            self.by_category[category] = cat_bucket
+        cat_bucket.record(status_code, latency_ms)
+        self.by_method[method] += 1
+        self.by_status[f"{status_code // 100}xx"] += 1
+        # Reservoir sampling for latency percentiles: keep up to
+        # _LATENCY_RESERVOIR_SIZE samples per bucket, uniformly sampled.
+        self._reservoir_count += 1
+        if len(self.latency_reservoir) < _LATENCY_RESERVOIR_SIZE:
+            self.latency_reservoir.append(latency_ms)
+        else:
+            j = random.randint(0, self._reservoir_count - 1)
+            if j < _LATENCY_RESERVOIR_SIZE:
+                self.latency_reservoir[j] = latency_ms
 
 
 @dataclass
@@ -85850,15 +85399,36 @@ class _WindowStats:
 # Collector
 # ---------------------------------------------------------------------------
 
-_MAX_RECORDS = 50_000  # cap memory; ~4MB at worst
+_MAX_BUCKETS = 20  # Keep 20 minutes of 1-minute buckets
 
 
 class MetricsCollector:
-    """Thread-safe sliding-window request metrics store."""
+    """Time-bucketed sliding-window request metrics store.
+
+    Records are aggregated into 1-minute buckets on write. Reads
+    (snapshot, prometheus_text) sum the relevant buckets — O(W) where
+    W is the window size in minutes, instead of O(N) record scan.
+    """
 
     def __init__(self) -> None:
-        self._records: deque[_RequestRecord] = deque(maxlen=_MAX_RECORDS)
+        self._buckets: dict[int, _MinuteBucket] = {}
         self._boot_time: float = time.time()
+
+    @staticmethod
+    def _minute_key(ts: float | None = None) -> int:
+        return int((ts or time.time()) // 60) * 60
+
+    def _get_or_create_bucket(self, minute_ts: int) -> _MinuteBucket:
+        bucket = self._buckets.get(minute_ts)
+        if bucket is not None:
+            return bucket
+        # Evict old buckets beyond retention window
+        if len(self._buckets) >= _MAX_BUCKETS:
+            oldest = min(self._buckets)
+            del self._buckets[oldest]
+        bucket = _MinuteBucket(minute_ts=minute_ts)
+        self._buckets[minute_ts] = bucket
+        return bucket
 
     def record(
         self,
@@ -85867,69 +85437,60 @@ class MetricsCollector:
         status_code: int,
         latency_ms: float,
     ) -> None:
-        self._records.append(_RequestRecord(
-            timestamp=time.time(),
-            method=method,
+        minute_ts = self._minute_key()
+        bucket = self._get_or_create_bucket(minute_ts)
+        bucket.record(
             category=_categorise_route(path),
+            method=method,
             status_code=status_code,
             latency_ms=latency_ms,
-        ))
+        )
+
+    def _buckets_in_window(self, seconds: int) -> list[_MinuteBucket]:
+        cutoff = self._minute_key() - seconds
+        return [b for b in self._buckets.values() if b.minute_ts >= cutoff]
 
     def _window_stats(self, seconds: int) -> _WindowStats:
-        cutoff = time.time() - seconds
         stats = _WindowStats(window_seconds=seconds)
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            stats.request_count += 1
-            if 400 <= rec.status_code < 500:
-                stats.error_4xx += 1
-            elif rec.status_code >= 500:
-                stats.error_5xx += 1
-            stats.latencies.append(rec.latency_ms)
+        for b in self._buckets_in_window(seconds):
+            stats.request_count += b.request_count
+            stats.error_4xx += b.error_4xx
+            stats.error_5xx += b.error_5xx
+            stats.latencies.extend(b.latency_reservoir)
         return stats
 
     def _category_breakdown(self, seconds: int) -> dict[str, dict[str, Any]]:
-        cutoff = time.time() - seconds
-        buckets: dict[str, _WindowStats] = {}
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            if rec.category not in buckets:
-                buckets[rec.category] = _WindowStats(window_seconds=seconds)
-            b = buckets[rec.category]
-            b.request_count += 1
-            if 400 <= rec.status_code < 500:
-                b.error_4xx += 1
-            elif rec.status_code >= 500:
-                b.error_5xx += 1
-            b.latencies.append(rec.latency_ms)
-        return {cat: stats.to_dict() for cat, stats in sorted(buckets.items())}
+        merged: dict[str, _WindowStats] = {}
+        for b in self._buckets_in_window(seconds):
+            for cat, cb in b.by_category.items():
+                if cat not in merged:
+                    merged[cat] = _WindowStats(window_seconds=seconds)
+                m = merged[cat]
+                m.request_count += cb.request_count
+                m.error_4xx += cb.error_4xx
+                m.error_5xx += cb.error_5xx
+                m.latencies.extend(cb.latency_reservoir)
+        return {cat: stats.to_dict() for cat, stats in sorted(merged.items())}
 
     def _method_breakdown(self, seconds: int) -> dict[str, int]:
-        cutoff = time.time() - seconds
         methods: dict[str, int] = {}
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            methods[rec.method] = methods.get(rec.method, 0) + 1
+        for b in self._buckets_in_window(seconds):
+            for method, count in b.by_method.items():
+                methods[method] = methods.get(method, 0) + count
         return dict(sorted(methods.items()))
 
     def _status_breakdown(self, seconds: int) -> dict[str, int]:
-        cutoff = time.time() - seconds
         statuses: dict[str, int] = {}
-        for rec in self._records:
-            if rec.timestamp < cutoff:
-                continue
-            bucket = f"{rec.status_code // 100}xx"
-            statuses[bucket] = statuses.get(bucket, 0) + 1
+        for b in self._buckets_in_window(seconds):
+            for bucket_name, count in b.by_status.items():
+                statuses[bucket_name] = statuses.get(bucket_name, 0) + count
         return dict(sorted(statuses.items()))
 
     def snapshot(self) -> dict[str, Any]:
         now = time.time()
         return {
             "uptime_seconds": round(now - self._boot_time, 1),
-            "total_records_buffered": len(self._records),
+            "total_buckets": len(self._buckets),
             "windows": {
                 "1m": self._window_stats(60).to_dict(),
                 "5m": self._window_stats(300).to_dict(),
@@ -85975,8 +85536,8 @@ class MetricsCollector:
 
         lines.append("")
         status_bd = self._status_breakdown(300)
-        for bucket, count in status_bd.items():
-            lines.append(f'gateway_http_5m_by_status{{status="{bucket}"}} {count}')
+        for bucket_name, count in status_bd.items():
+            lines.append(f'gateway_http_5m_by_status{{status="{bucket_name}"}} {count}')
 
         lines.append("")
         return "\n".join(lines) + "\n"
@@ -129611,6 +129172,106 @@ def track_infra_session_sync(
             end_session_sync(handle)
 ```
 
+## `jwt_local.py`
+
+```python
+"""Local JWT validation for Supabase access tokens.
+
+When SUPABASE_JWT_SECRET is set, validates the JWT signature and claims
+locally instead of calling Supabase ``/auth/v1/user`` on every request.
+This eliminates ~90% of auth egress traffic — the Supabase round-trip
+is only needed when local validation fails or when fresh user metadata
+is required (e.g. email changes, role updates).
+
+The fallback to remote validation is always available. If local
+validation is not configured (no JWT secret) or fails for any reason,
+callers should fall through to ``fetch_supabase_user()`` seamlessly.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from typing import Any
+
+logger = logging.getLogger("jwt_local")
+
+_JWT_SECRET: str = ""
+_JWT_ALGORITHMS: list[str] = ["HS256"]
+_jwt_module: Any = None
+
+
+def _ensure_loaded() -> bool:
+    """Lazy-load PyJWT and the JWT secret. Returns True when ready."""
+    global _JWT_SECRET, _jwt_module
+    if _jwt_module is not None and _JWT_SECRET:
+        return True
+    secret = (os.getenv("SUPABASE_JWT_SECRET") or "").strip()
+    if not secret:
+        return False
+    try:
+        import jwt as _jwt
+        _jwt_module = _jwt
+        _JWT_SECRET = secret
+        return True
+    except ImportError:
+        logger.warning("jwt_local_pyjwt_missing — pip install PyJWT to enable local JWT validation")
+        return False
+
+
+def validate_access_token(access_token: str) -> dict[str, Any] | None:
+    """Validate a Supabase access token locally.
+
+    Returns a user-like dict ``{"id": sub, "email": ..., "role": ...}``
+    on success, or ``None`` if local validation is unavailable or the
+    token is invalid/expired.
+
+    This function never raises — all failures return None so the caller
+    can fall through to the remote Supabase check.
+    """
+    if not access_token or not _ensure_loaded():
+        return None
+    jwt = _jwt_module
+    try:
+        payload = jwt.decode(
+            access_token,
+            _JWT_SECRET,
+            algorithms=_JWT_ALGORITHMS,
+            options={
+                "require": ["sub", "exp", "iat"],
+                "verify_exp": True,
+                "verify_iat": True,
+            },
+            leeway=30,
+        )
+    except jwt.ExpiredSignatureError:
+        return None
+    except jwt.InvalidTokenError:
+        return None
+    except Exception:
+        logger.debug("jwt_local_decode_unexpected_error", exc_info=True)
+        return None
+
+    sub = payload.get("sub")
+    if not sub:
+        return None
+
+    # Build a minimal user dict matching the shape returned by
+    # Supabase /auth/v1/user — only the fields the gateway actually
+    # reads. Callers that need richer user metadata (e.g. user_metadata,
+    # app_metadata) should still round-trip to Supabase.
+    email = payload.get("email", "")
+    role = payload.get("role", "authenticated")
+    return {
+        "id": sub,
+        "email": email,
+        "role": role,
+        "aud": payload.get("aud", "authenticated"),
+        "_jwt_local": True,
+    }
+```
+
 ## `launch.sh`
 
 ```bash
@@ -139789,7 +139450,7 @@ def modulate_local_breaker(breaker: Any, health_score: DownstreamHealthScore) ->
 ## `requirements.txt`
 
 ```text
-fastapi~=0.115.0
+fastapi>=0.115.0
 uvicorn[standard]~=0.30.0
 watchdog~=4.0
 tenacity~=8.2
@@ -139797,9 +139458,9 @@ python-dotenv~=1.0
 httpx~=0.27.0
 aiofiles~=24.1
 pydantic~=2.0
-pillow~=10.0
+pillow>=12.2.0
 python-multipart~=0.0.17
-pypdf>=5.0,<6.0
+pypdf>=6.10,<7.0
 python-docx>=1.1,<2.0
 openai>=1.35.0
 xai-sdk>=0.0.1
@@ -139811,6 +139472,7 @@ opentelemetry-api>=1.25,<2.0
 opentelemetry-sdk>=1.25,<2.0
 opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0
 opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
+PyJWT>=2.8,<3.0
 ```
 
 ## `run_pipeline.py`
@@ -161403,7 +161065,7 @@ class TimelineFrameEditRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=None)
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0))
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
     # Forward every WARNING+ log_event from handlers/base, web gateway,
@@ -206532,6 +206194,7 @@ from workspace_api import (
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
 # unset; dispatch_alert() no-ops silently in that case.
 from alerts import (
+    close_alert_client,
     dispatch_alert,
     register_circuit_breaker_alerts,
     stalled_sweep_interval_seconds,
@@ -206685,6 +206348,8 @@ HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections
 # proxy bounded but high enough for active production projects.
 RUNTIME_WS_MAX_SIZE_BYTES = int(os.getenv("RUNTIME_WS_MAX_SIZE_BYTES", str(16 * 1024 * 1024)))
 http_client: httpx.AsyncClient | None = None
+_inflight_requests: int = 0
+_shutdown_event: asyncio.Event | None = None
 _SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
 _WRITE_LEASE_TTL_SECONDS = max(
     15.0,
@@ -208091,28 +207756,39 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     Raises 401 when the caller is anonymous. Raises 503 when auth is not
     configured. Web-only usage requires Supabase auth for all environments.
 
+    Fast path: when SUPABASE_JWT_SECRET is configured, validates the JWT
+    locally (no network call) and returns a minimal user dict. Falls back
+    to the Supabase /auth/v1/user round-trip only when local validation
+    is unavailable or fails. This reduces auth egress by ~90%.
+
     Caches the resolved user on ``request.state.auth_user`` for the lifetime
-    of the single request. Before this, a handler that called this
-    dependency twice (or called a helper that called it again) re-hit
-    Supabase `/auth/v1/user` each time — a single workspace render could
-    fire 5-10 round-trips to the auth API just to answer "who is this".
-    WebSocket objects don't carry a mutable ``state``, so they still
-    round-trip every time (only HTTP requests benefit from the cache).
+    of the single request.
     """
     cached = getattr(getattr(request, "state", None), "auth_user", None)
     if isinstance(cached, dict) and cached.get("id"):
         return cached
 
     token = bearer_token_from_request(request)
+
+    # Fast path: local JWT validation (no Supabase round-trip).
+    from jwt_local import validate_access_token as _jwt_local_validate
+    local_user = _jwt_local_validate(token) if token else None
+    if local_user is not None:
+        state = getattr(request, "state", None)
+        if state is not None:
+            try:
+                state.auth_user = local_user
+            except AttributeError:
+                pass
+        return local_user
+
+    # Slow path: remote Supabase validation.
     try:
         user = await fetch_supabase_user(token)
     except SupabaseAuthTransientError as exc:
         # Supabase GoTrue is temporarily unreachable (5xx/timeout).
-        # Returning 401 here would force the client to treat a
-        # backend outage as a bad-token event — which, on 2026‑04‑23,
-        # surfaced as a 95% 401 rate on /bridge/* while Supabase was
-        # Cloudflare-502'ing. 503 with Retry-After keeps the session
-        # state intact and lets the client poll through the blip.
+        # 503 with Retry-After keeps the session state intact and lets
+        # the client poll through the blip.
         gateway_log(
             logging.WARNING,
             "supabase_auth_transient",
@@ -208134,8 +207810,6 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
         try:
             state.auth_user = resolved
         except AttributeError:  # pragma: no cover - defensive; WebSocket state etc.
-            # Some state containers (WebSocket.state on older Starlette versions)
-            # are read-only; silently skip the stash — callers re-resolve.
             pass
     return resolved
 
@@ -208820,8 +208494,17 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=ALLOW_CREDENTIALS,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Correlation-ID",
+        "X-Screenwire-Correlation-ID",
+        "X-Screenwire-Session-ID",
+        "X-Idempotency-Key",
+        "X-Requested-With",
+    ],
 )
 
 # SEC-01: Security headers — CSP, HSTS, X-Content-Type-Options, X-Frame-Options,
@@ -208928,58 +208611,15 @@ async def correlation_middleware(request: Request, call_next):
     return response
 
 
-# Pillar 1.3 — Exception handlers that guarantee every 5xx response body
-# carries a dedicated `correlation_id` field (NOT embedded inside the
-# user-facing `detail`, where users mistake it for the error cause). The
-# middleware above already echoes the ID on the response header; these
-# handlers extend that contract to the JSON body so the UI can display
-# it alongside the generic error copy ("support code: <cid>").
-@app.exception_handler(StarletteHTTPException)
-async def correlation_http_exception_handler(
-    request: Request, exc: StarletteHTTPException
-) -> Response:
-    cid = current_correlation_id()
-    headers = dict(exc.headers or {})
-    headers.setdefault("x-correlation-id", cid)
-    body: dict[str, Any] = {"detail": exc.detail}
-    if exc.status_code >= 500:
-        body["correlation_id"] = cid
-        gateway_log(
-            logging.ERROR,
-            "gateway_http_exception_5xx",
-            status_code=exc.status_code,
-            path=str(request.url.path),
-            method=request.method,
-            correlation_id=cid,
-        )
-    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
-
-
-@app.exception_handler(Exception)
-async def correlation_unhandled_exception_handler(
-    request: Request, exc: Exception
-) -> Response:
-    cid = current_correlation_id()
-    error_type = type(exc).__name__
-    # ClientDisconnect is benign — the browser closed the connection before
-    # the server finished responding (tab close, navigation, timeout).
-    # Log at WARNING instead of ERROR to avoid polluting the error feed.
-    is_client_disconnect = error_type in ("ClientDisconnect", "ConnectionResetError", "BrokenPipeError")
-    log_level = logging.WARNING if is_client_disconnect else logging.ERROR
-    gateway_log(
-        log_level,
-        "gateway_unhandled_exception",
-        path=str(request.url.path),
-        method=request.method,
-        error_type=error_type,
-        error=str(exc)[:500],
-        correlation_id=cid,
-    )
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error.", "correlation_id": cid},
-        headers={"x-correlation-id": cid},
-    )
+@app.middleware("http")
+async def inflight_tracking_middleware(request: Request, call_next):
+    """Track in-flight requests for graceful shutdown draining."""
+    global _inflight_requests
+    _inflight_requests += 1
+    try:
+        return await call_next(request)
+    finally:
+        _inflight_requests -= 1
 
 
 @app.on_event("startup")
@@ -209094,7 +208734,20 @@ async def startup_event() -> None:
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
-    gateway_log(logging.INFO, "gateway_shutdown")
+    gateway_log(logging.INFO, "gateway_shutdown_start", inflight=_inflight_requests)
+    # Drain in-flight requests (up to 10s) before tearing down resources.
+    _drain_deadline = 10.0
+    _drain_poll = 0.25
+    _drain_elapsed = 0.0
+    while _inflight_requests > 0 and _drain_elapsed < _drain_deadline:
+        await asyncio.sleep(_drain_poll)
+        _drain_elapsed += _drain_poll
+    if _inflight_requests > 0:
+        gateway_log(
+            logging.WARNING,
+            "gateway_shutdown_drain_timeout",
+            remaining=_inflight_requests,
+        )
     # Cancel the stalled-project sweep before tearing down the HTTP
     # client so any in-flight Supabase request is aborted cleanly.
     sweep_task = getattr(app.state, "stalled_sweep_task", None)
@@ -209115,6 +208768,8 @@ async def shutdown_event() -> None:
     if http_client is not None:
         await http_client.aclose()
         http_client = None
+    await close_alert_client()
+    gateway_log(logging.INFO, "gateway_shutdown_complete")
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -209215,6 +208870,8 @@ class ContactRequest(BaseModel):
 _RATE_LIMIT_BUCKETS: dict[str, dict[str, list[float]]] = {
     "beta": {},
     "contact": {},
+    "lookup": {},
+    "telemetry": {},
 }
 
 
@@ -209229,6 +208886,12 @@ def _ingress_rate_check(bucket: str, ip: str) -> bool:
     if bucket == "beta":
         max_per_window = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_MAX") or "20")
         window_s = int(os.getenv("BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS") or "3600")
+    elif bucket == "lookup":
+        max_per_window = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_MAX") or "30")
+        window_s = int(os.getenv("AUTH_LOOKUP_RATE_LIMIT_WINDOW_SECONDS") or "300")
+    elif bucket == "telemetry":
+        max_per_window = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_MAX") or "60")
+        window_s = int(os.getenv("AUTH_TELEMETRY_RATE_LIMIT_WINDOW_SECONDS") or "300")
     else:
         max_per_window = int(os.getenv("CONTACT_RATE_LIMIT_MAX") or "10")
         window_s = int(os.getenv("CONTACT_RATE_LIMIT_WINDOW_SECONDS") or "3600")
@@ -209410,6 +209073,9 @@ async def submit_contact_request(payload: ContactRequest, request: Request) -> d
 
 @app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("telemetry", ip):
+        raise HTTPException(status_code=429, detail="Too many requests.")
     # Client-side auth failures get surfaced to Railway logs for debugging.
     # Emails are masked to the local-part prefix so logs stay privacy-safe.
     masked_email: str | None = None
@@ -209491,7 +209157,14 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
             detail=str(exc.detail)[:200],
         )
         return {"posts": []}
-    return {"posts": [_serialize_public_news_more_post(row) for row in rows]}
+    safe_limit = max(1, min(int(limit or 20), 100))
+    posts = [_serialize_public_news_more_post(row) for row in rows]
+    return {
+        "posts": posts,
+        "total": len(posts),
+        "limit": safe_limit,
+        "offset": 0,
+    }
 
 
 # CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets
@@ -209600,7 +209273,10 @@ async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, An
 
 
 @app.get("/auth/lookup")
-async def auth_lookup(email: str) -> dict[str, Any]:
+async def auth_lookup(email: str, request: Request) -> dict[str, Any]:
+    ip = request.client.host if request.client else "unknown"
+    if not _ingress_rate_check("lookup", ip):
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
     normalized = normalize_email(email)
     if not normalized:
         raise HTTPException(status_code=400, detail="Email is required.")
@@ -209629,13 +209305,13 @@ async def auth_lookup(email: str) -> dict[str, Any]:
 # the email input shows a JSON-parse error. Both aliases proxy straight to
 # auth_lookup so the response shape is identical.
 @app.get("/api/auth/email-status")
-async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
-    return await auth_lookup(email)
+async def api_auth_email_status_alias(email: str, request: Request) -> dict[str, Any]:
+    return await auth_lookup(email, request)
 
 
 @app.get("/api/auth/lookup")
-async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
-    return await auth_lookup(email)
+async def api_auth_lookup_alias(email: str, request: Request) -> dict[str, Any]:
+    return await auth_lookup(email, request)
 
 
 @app.get("/auth/bootstrap")
@@ -209787,8 +209463,27 @@ async def ingest_client_error(request: Request) -> JSONResponse:
 
 
 @app.get("/ops/metrics")
-async def ops_metrics() -> Response:
-    """Prometheus-compatible metrics endpoint for external scraping."""
+async def ops_metrics(request: Request) -> Response:
+    """Prometheus-compatible metrics endpoint for external scraping.
+
+    Protected: requires either a MORPHEUSWIRE_OPS_TOKEN bearer token or
+    an authenticated super-admin session. Anonymous access would leak
+    request rates, error rates, and latency distributions.
+    """
+    ops_token = os.getenv("MORPHEUSWIRE_OPS_TOKEN", "").strip()
+    bearer = bearer_token_from_request(request)
+    if ops_token and bearer == ops_token:
+        pass  # static ops token auth — for Prometheus scraper
+    else:
+        try:
+            user = await require_authenticated_user(request)
+            email = normalize_email(str(user.get("email") or ""))
+            if email not in SUPER_ADMIN_EMAILS:
+                raise HTTPException(status_code=403, detail="Admin access required.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=401, detail="Authentication required.")
     try:
         from gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
@@ -211650,7 +211345,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
             target_url,
             headers=headers,
             content=await request.body(),
-            timeout=None,
+            timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=15.0),
         )
     except httpx.HTTPError as exc:
         # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
@@ -211779,6 +211474,9 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
         reset_correlation_id(correlation_tokens)
 
 
+_API_PREFIXES = ("api/", "auth/", "bridge/", "runtime/", "ops/", "team-console/", "healthz", "readyz", "ws/")
+
+
 @app.get("/{full_path:path}")
 async def frontend(full_path: str) -> Response:
     if not FRONTEND_DIST.exists():
@@ -211786,6 +211484,12 @@ async def frontend(full_path: str) -> Response:
             status_code=503,
             content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
         )
+
+    # Reject unknown API-like paths with 404 instead of silently serving
+    # index.html with 200 — prevents the frontend from JSON-parsing the
+    # SPA shell and hiding real routing errors.
+    if any(full_path.startswith(prefix) for prefix in _API_PREFIXES):
+        raise HTTPException(status_code=404, detail="Not found.")
 
     relative_path = full_path or "index.html"
     target = (FRONTEND_DIST / relative_path).resolve()
