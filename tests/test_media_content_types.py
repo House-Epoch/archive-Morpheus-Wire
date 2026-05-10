@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
 import media_mirror
+import security_headers
 import web_gateway
 from media_paths import media_content_type
 from supabase_persistence import SupabasePersistence, SupabaseSettings
@@ -146,6 +147,14 @@ def test_signed_url_location_includes_video_response_content_type() -> None:
     }
     assert params["token"] == ["abc"]
     assert params["response-content-type"] == ["video/mp4"]
+
+
+def test_default_csp_allows_supabase_video_media() -> None:
+    csp = security_headers._build_default_csp("https://example.supabase.co")
+
+    assert "media-src 'self' blob:" in csp
+    assert "media-src 'self' blob: https://example.supabase.co" in csp
+    assert "connect-src 'self' https://example.supabase.co wss://*.supabase.co" in csp
 
 
 def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:

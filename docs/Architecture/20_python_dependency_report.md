@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-10T00:34:20.273537+00:00`
+- Generated at: `2026-05-10T00:47:08.176105+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Python modules indexed: `149`
-- Internal dependency edges: `360`
+- Internal dependency edges: `361`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -16,23 +16,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `41` internal imports
 - `server` -> `20` internal imports
 - `web_gateway` -> `19` internal imports
-- `workers.supabase_pipeline_worker` -> `9` internal imports
 - `llm.project_tools` -> `9` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `handlers` -> `8` internal imports
-- `handlers.base` -> `8` internal imports
+- `workers.supabase_pipeline_worker` -> `9` internal imports
 - `graph.cc_parser` -> `8` internal imports
+- `handlers` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `handlers.base` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `graph.frame_enricher` -> `7` internal imports
-- `team_console_api` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `graph.continuity_validator` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
+- `tests.test_media_content_types` -> `5` internal imports
+- `handlers.xai_image` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `tests.test_video_bundle_planner` -> `5` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -44,18 +44,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` <- `15` internal dependents
 - `llm.xai_client` <- `14` internal dependents
 - `workspace_api` <- `13` internal dependents
-- `usage_tracking` <- `10` internal dependents
 - `graph.prompt_assembler` <- `10` internal dependents
+- `usage_tracking` <- `10` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
 - `graph.cc_parser` <- `8` internal dependents
 - `handlers.models` <- `8` internal dependents
 - `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
-- `graph.reference_collector` <- `6` internal dependents
 - `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
+- `graph.reference_collector` <- `6` internal dependents
+- `graph.runtime_state` <- `6` internal dependents
 - `graph.materializer` <- `6` internal dependents
 - `server` <- `6` internal dependents
-- `graph.runtime_state` <- `6` internal dependents
 
 ## Standard Library Modules
 
@@ -539,6 +539,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_manifest_v3_validation` -> `graph.manifest_parser_v3`
 - `tests.test_media_content_types` -> `media_mirror`
 - `tests.test_media_content_types` -> `media_paths`
+- `tests.test_media_content_types` -> `security_headers`
 - `tests.test_media_content_types` -> `supabase_persistence`
 - `tests.test_media_content_types` -> `web_gateway`
 - `tests.test_morpheus_agent_tools` -> `graph.store`

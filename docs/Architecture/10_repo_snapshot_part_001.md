@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-10T00:34:20.199236+00:00`
+- Generated at: `2026-05-10T00:47:08.105853+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `559`
 - Text files embedded: `525`
 - Binary files summarized: `34`
-- Total bytes scanned: `12000696`
+- Total bytes scanned: `12001237`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -160019,17 +160019,22 @@ if _raw_sb:
     except Exception:  # noqa: bare-except-ok
         pass
 
-_DEFAULT_CSP_PARTS = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    f"img-src 'self' data: blob: {_SUPABASE_ORIGIN}".strip(),
-    f"connect-src 'self' {_SUPABASE_ORIGIN} wss://*.supabase.co".strip(),
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-]
-_DEFAULT_CSP = "; ".join(_DEFAULT_CSP_PARTS)
+def _build_default_csp(supabase_origin: str) -> str:
+    parts = [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        f"img-src 'self' data: blob: {supabase_origin}".strip(),
+        f"media-src 'self' blob: {supabase_origin}".strip(),
+        f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    ]
+    return "; ".join(parts)
+
+
+_DEFAULT_CSP = _build_default_csp(_SUPABASE_ORIGIN)
 
 # All header values are resolved once at import time (env vars are stable
 # for the process lifetime). Override any header by setting the env var to
@@ -197727,6 +197732,7 @@ from urllib.parse import parse_qs, urlparse
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
 import media_mirror
+import security_headers
 import web_gateway
 from media_paths import media_content_type
 from supabase_persistence import SupabasePersistence, SupabaseSettings
@@ -197865,6 +197871,14 @@ def test_signed_url_location_includes_video_response_content_type() -> None:
     }
     assert params["token"] == ["abc"]
     assert params["response-content-type"] == ["video/mp4"]
+
+
+def test_default_csp_allows_supabase_video_media() -> None:
+    csp = security_headers._build_default_csp("https://example.supabase.co")
+
+    assert "media-src 'self' blob:" in csp
+    assert "media-src 'self' blob: https://example.supabase.co" in csp
+    assert "connect-src 'self' https://example.supabase.co wss://*.supabase.co" in csp
 
 
 def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:
