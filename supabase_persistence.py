@@ -1130,13 +1130,23 @@ class SupabasePersistence:
                 out[path] = f"{self.settings.url}/storage/v1/{signed.lstrip('/')}"
         return out
 
-    async def create_signed_url(self, bucket: str, object_path: str, *, expires_in: int | None = None) -> str:
+    async def create_signed_url(
+        self,
+        bucket: str,
+        object_path: str,
+        *,
+        expires_in: int | None = None,
+        response_content_type: str | None = None,
+    ) -> str:
         encoded = quote(object_path, safe="/")
+        payload: dict[str, Any] = {"expiresIn": expires_in or self.settings.signed_url_ttl_seconds}
+        if response_content_type:
+            payload["options"] = {"response-content-type": response_content_type}
         response = await self._request(
             "POST",
             f"/storage/v1/object/sign/{bucket}/{encoded}",
             headers=self._headers({"content-type": "application/json"}),
-            json={"expiresIn": expires_in or self.settings.signed_url_ttl_seconds},
+            json=payload,
         )
         data = response.json()
         signed = (
@@ -1264,6 +1274,7 @@ class SupabasePersistence:
         return await self.create_signed_url(
             str(row["storage_bucket"]),
             str(row["storage_object_path"]),
+            response_content_type=str(row.get("content_type") or "") or None,
         )
 
     @staticmethod

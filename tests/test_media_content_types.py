@@ -66,6 +66,46 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
     assert row["content_type"] == "video/mp4"
 
 
+def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    project_dir.mkdir()
+
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    signed_payload: dict[str, object] = {}
+
+    async def fake_get_asset_by_rel_path(project_id, rel_path):
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": "project_1/video/clips/frame_001.mp4",
+            "content_type": "video/mp4",
+        }
+
+    async def fake_create_signed_url(bucket, object_path, *, expires_in=None, response_content_type=None):
+        signed_payload["bucket"] = bucket
+        signed_payload["object_path"] = object_path
+        signed_payload["expires_in"] = expires_in
+        signed_payload["response_content_type"] = response_content_type
+        return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4"
+
+    client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client.create_signed_url = fake_create_signed_url
+
+    url = asyncio.run(client.get_signed_url_for_rel_path(project_dir, "video/clips/frame_001.mp4"))
+
+    assert url.startswith("https://example.supabase.co/storage/v1/object/sign/")
+    assert signed_payload["bucket"] == "project-assets"
+    assert signed_payload["object_path"] == "project_1/video/clips/frame_001.mp4"
+    assert signed_payload["response_content_type"] == "video/mp4"
+
+
 def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> None:
     clip = tmp_path / "frame_001.mp4"
     clip.write_bytes(b"mp4 bytes")
