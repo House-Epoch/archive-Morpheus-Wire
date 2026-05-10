@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
@@ -104,6 +105,46 @@ def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None
     assert signed_payload["bucket"] == "project-assets"
     assert signed_payload["object_path"] == "project_1/video/clips/frame_001.mp4"
     assert signed_payload["response_content_type"] == "video/mp4"
+
+
+def test_signed_url_location_includes_video_response_content_type() -> None:
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    signed_requests: list[dict[str, object]] = []
+
+    async def fake_request(method, path, *, headers=None, json=None):
+        signed_requests.append({"method": method, "path": path, "json": json})
+
+        class Response:
+            def json(self):
+                return {"signedURL": "/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4?token=abc"}
+
+        return Response()
+
+    client._request = fake_request
+
+    url = asyncio.run(
+        client.create_signed_url(
+            "project-assets",
+            "project_1/video/clips/frame_001.mp4",
+            response_content_type="video/mp4",
+        )
+    )
+    params = parse_qs(urlparse(url).query)
+
+    assert signed_requests[0]["json"] == {
+        "expiresIn": 3600,
+        "options": {"response-content-type": "video/mp4"},
+    }
+    assert params["token"] == ["abc"]
+    assert params["response-content-type"] == ["video/mp4"]
 
 
 def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> None:

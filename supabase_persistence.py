@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -1130,6 +1130,15 @@ class SupabasePersistence:
                 out[path] = f"{self.settings.url}/storage/v1/{signed.lstrip('/')}"
         return out
 
+    @staticmethod
+    def _with_response_content_type(url: str, content_type: str | None) -> str:
+        if not content_type:
+            return url
+        parsed = urlsplit(url)
+        query = urlencode({"response-content-type": content_type})
+        joined_query = f"{parsed.query}&{query}" if parsed.query else query
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, joined_query, parsed.fragment))
+
     async def create_signed_url(
         self,
         bucket: str,
@@ -1159,12 +1168,15 @@ class SupabasePersistence:
         if not signed:
             raise RuntimeError(f"Supabase sign URL response missing signed URL for {bucket}/{object_path}")
         if str(signed).startswith("http://") or str(signed).startswith("https://"):
-            return str(signed)
+            return self._with_response_content_type(str(signed), response_content_type)
         if str(signed).startswith("/storage/"):
-            return f"{self.settings.url}{signed}"
+            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
         if str(signed).startswith("/object/"):
-            return f"{self.settings.url}/storage/v1{signed}"
-        return f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}"
+            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
+        return self._with_response_content_type(
+            f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}",
+            response_content_type,
+        )
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
