@@ -6,10 +6,17 @@ instead of rebuilding path templates locally.
 """
 from __future__ import annotations
 
+import mimetypes
 import re
 from pathlib import Path
 
 MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
+MEDIA_CONTENT_TYPES_BY_SUFFIX = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+}
 
 KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("reports/project_cover", "covers"),
@@ -37,6 +44,13 @@ INDEXED_ASSET_KIND_BY_MEDIA_KIND: dict[str, str] = {
 def safe_media_filename(filename: str | Path) -> str:
     """Return a basename-only filename suitable for URL/path lookups."""
     return Path(str(filename or "")).name
+
+
+def media_content_type(path_value: str | Path) -> str:
+    suffix = Path(path_value).suffix.lower()
+    if suffix in MEDIA_CONTENT_TYPES_BY_SUFFIX:
+        return MEDIA_CONTENT_TYPES_BY_SUFFIX[suffix]
+    return mimetypes.guess_type(str(path_value))[0] or "application/octet-stream"
 
 
 def safe_state_tag(tag: str) -> str:

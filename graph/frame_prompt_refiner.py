@@ -183,8 +183,8 @@ the deterministic graph video prompt, the current frame image, and sometimes
 the previous/next frame images. Apply REP internally:
 - Decision: write the single best rep_video_prompt for this frame.
 - Sensitivities: notice how the decision should change if visual anchoring,
-  dialogue timing, speaker identity, tone_delivery, sfx_description, emotion,
-  or neighbor continuity would shift.
+  dialogue timing, speaker identity, tone_delivery, or neighbor continuity
+  would shift.
 - Aggregation: fold those sensitivities into one stable final prompt.
 
 Output only one unstructured plain-text prompt. Do not output JSON, markdown,
@@ -198,10 +198,9 @@ Rules for the prompt:
 - Preserve the story intent from the manifest and deterministic prompt.
 - Preserve spoken dialogue exactly when provided. Include speaker identity and
   tone_delivery as natural prose, not as a formatted field.
-- Include sfx_description and emotion as natural prose when present.
 - Never add subtitles, captions, visible text, UI overlays, labels, watermarks,
   posters, or typography unless the frame image and manifest require them.
-- Keep the prompt under 3500 characters.
+- Keep the prompt under 1000 characters including spaces.
 """
 
 REP_VIDEO_CACHE_KEY = build_prompt_cache_key("rep-video-prompt-refiner", REP_VIDEO_SYSTEM_PROMPT)
@@ -340,8 +339,6 @@ def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str)
         f"dialogue: {video_prompt.get('dialogue') or video_prompt.get('dialogue_line') or ''}",
         f"speaker_tag: {video_prompt.get('speaker_tag') or ''}",
         f"tone_delivery: {video_prompt.get('tone_delivery') or video_prompt.get('voice_delivery') or ''}",
-        f"sfx_description: {video_prompt.get('sfx_description') or ''}",
-        f"emotion: {video_prompt.get('emotion') or ''}",
         "",
         "Deterministic graph video prompt:",
         str(video_prompt.get("prompt") or ""),
@@ -845,6 +842,10 @@ async def refine_rep_video_prompt(
         video_prompt["rep_video_prompt_status"] = "skipped:rep_prompt_too_short"
         return video_prompt
 
+    # Hard cap at 1000 characters including spaces to stay well under R2V's
+    # 4096-character prompt limit after dialogue prefix is prepended.
+    if len(rep_text) > 1000:
+        rep_text = rep_text[:1000].rstrip()
     video_prompt["rep_video_prompt"] = rep_text
     video_prompt["rep_video_prompt_model"] = GROK_VISION_MODEL
     video_prompt["rep_video_prompt_elapsed_s"] = elapsed

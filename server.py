@@ -1097,6 +1097,7 @@ _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
 _video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
 _queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
 _catchup_last_run: dict[str, tuple[float, str]] = {}
+_video_preflight_repair_cooldown: dict[str, float] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
@@ -2503,7 +2504,15 @@ async def _project_file_response(project_dir: Path, requested_path: str):
     if persistence is not None and should_persist_rel_path(normalized):
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
-            return RedirectResponse(signed_url, status_code=307)
+            return RedirectResponse(
+                signed_url,
+                status_code=307,
+                headers={
+                    "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
         except FileNotFoundError:
             # Asset not in Supabase yet. If the local file exists, sync it
             # to Supabase first so subsequent requests hit the cloud path.
@@ -2544,6 +2553,16 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         )
         raise HTTPException(status_code=404, detail="Project file not found")
 
+    # Reject 0-byte media files — they are corrupted/incomplete downloads
+    # and will trigger "no video with supported format" browser errors.
+    if is_media and target.stat().st_size == 0:
+        logging.getLogger(__name__).warning(
+            "project_file_empty project_id=%s rel_path=%s",
+            project_dir.name,
+            normalized,
+        )
+        raise HTTPException(status_code=404, detail="Media asset is empty")
+
     if persistence is not None and is_media:
         # Media file exists on disk but Supabase path was not attempted
         # (should_persist_rel_path returned False). Block local serving so
@@ -2558,9 +2577,17 @@ async def _project_file_response(project_dir: Path, requested_path: str):
             detail="Media asset must be served from cloud storage",
         )
 
+    # Defensive: hardcode video/mp4 for .mp4 so browsers always get the
+    # correct Content-Type even when the container's /etc/mime.types is
+    # incomplete (prevents "no video with supported format found" errors).
+    suffix = Path(target).suffix.lower()
+    if suffix == ".mp4":
+        media_type = "video/mp4"
+    else:
+        media_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
     return FileResponse(
         target,
-        media_type=mimetypes.guess_type(str(target))[0] or "application/octet-stream",
+        media_type=media_type,
         headers={
             "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
             "Pragma": "no-cache",
@@ -3703,7 +3730,7 @@ async def _clear_invalid_video_generation_state(
             clear_approvals=(),
         )
     else:
-        _mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
+        await _mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
 
     job = ui_pipeline_jobs.get("video_generation")
     if job is not None:
@@ -4391,6 +4418,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
             await _repair_video_preflight_blockers(job)
             if job.get("cancelRequested"):
                 return
+            _video_preflight_repair_cooldown.pop(project_id, None)
             job["status"] = "complete"
             job["progress"] = 100
             job["activePhase"] = 6
@@ -4400,6 +4428,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
         except asyncio.CancelledError:
             return
         except Exception as exc:
+            _video_preflight_repair_cooldown[project_id] = time.monotonic()
             await _clear_invalid_video_generation_state(
                 str(exc),
                 source="video_preflight_repair",
@@ -4795,6 +4824,10 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # observed live on `frame_budget_test_1777170848233`, 2026-04-28).
     # Append-only: only fills in keys missing locally — never overwrites a
     # local approval the sidecar may have written but not yet flushed.
+    # Load invalidations early so hydration can avoid restoring approvals
+    # whose downstream phases are already marked dirty (the local state
+    # intentionally cleared them, likely via mark_pipeline_invalidation).
+    invalidations = load_pipeline_invalidations(PROJECT_DIR)
     persistence = get_supabase_persistence(http_client)
     if persistence is not None:
         try:
@@ -4811,7 +4844,27 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if db_approvals:
             local_state = load_workspace_state(PROJECT_DIR)
             local_approvals = dict(local_state.get("approvals") or {})
-            missing = {k: v for k, v in db_approvals.items() if not local_approvals.get(k)}
+            invalidated_phases = {
+                int(str(k).split("_", 1)[1])
+                for k in invalidations
+                if re.fullmatch(r"phase_\d+", str(k))
+            }
+            gate_to_min_phase = {
+                "skeletonApprovedAt": 1,
+                "preAssetsApprovedAt": 3,
+                "referencesApprovedAt": 4,
+                "timelineApprovedAt": 5,
+                "videoApprovedAt": 6,
+            }
+            # Only hydrate keys that are missing locally AND whose
+            # downstream phases are not invalidated. This prevents the
+            # append-only hydration from zombie-restoring an approval
+            # that was intentionally cleared by invalidation.
+            missing = {
+                k: v for k, v in db_approvals.items()
+                if not local_approvals.get(k)
+                and not any(gate_to_min_phase.get(k, 99) <= p for p in invalidated_phases)
+            }
             if missing:
                 local_approvals.update(missing)
                 local_state["approvals"] = local_approvals
@@ -4853,7 +4906,8 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
-    invalidations = load_pipeline_invalidations(PROJECT_DIR)
+    # `invalidations` was loaded before DB hydration so the hydration
+    # logic could gate zombie-restoration. Re-use it here.
     catchup_signature = json.dumps(
         {
             "approvals": approvals,
@@ -4916,6 +4970,16 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if approvals.get("timelineApprovedAt") and not frames_incomplete and 5 not in dirty_phases:
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
+            now_mono = time.monotonic()
+            last_fail = _video_preflight_repair_cooldown.get(project_id)
+            if last_fail and (now_mono - last_fail) < 300:
+                log(
+                    "PipelineCatchup",
+                    "Skipped video preflight repair — still within cooldown after last failure",
+                    project_id=project_id,
+                    cooldown_seconds=round(300 - (now_mono - last_fail), 1),
+                )
+                return
             await _spawn_video_preflight_repair_job()
             return
 
@@ -5085,7 +5149,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
 
 
-def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
+async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
     mark_pipeline_invalidation(
         PROJECT_DIR,
         6,
@@ -5095,9 +5159,14 @@ def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | No
         subject_id=subject_id,
         clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
     )
+    # Sync the cleared approvals to DB so catchup hydration doesn't
+    # zombie-restore them from stale DB state.
+    state = _workspace_state()
+    approvals = dict(state.get("approvals") or {})
+    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
-def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
+async def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
     mark_pipeline_invalidation(
         PROJECT_DIR,
         5,
@@ -5107,6 +5176,9 @@ def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str 
         subject_id=subject_id,
         clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
     )
+    state = _workspace_state()
+    approvals = dict(state.get("approvals") or {})
+    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
 def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
@@ -5779,11 +5851,16 @@ def _run_morpheus_chat(
     focus_targets: list[dict[str, Any]] | None = None,
     mode: str = "suggest",
     conversation_history: list[dict[str, Any]] | None = None,
-) -> str:
+) -> "MorpheusResult":
+    from llm.morpheus_agent import MorpheusResult
     if not XAI_API_KEY:
-        return (
-            "Morpheus is not configured yet because XAI_API_KEY is missing on the runtime backend. "
-            "The workspace is loaded, but chat reasoning is unavailable."
+        return MorpheusResult(
+            text=(
+                "Morpheus is not configured yet because XAI_API_KEY is missing on the runtime backend. "
+                "The workspace is loaded, but chat reasoning is unavailable."
+            ),
+            intent="error",
+            action="error",
         )
 
     mode_normalized = str(mode or "suggest").strip().lower()
@@ -7620,7 +7697,7 @@ async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadF
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
+    await _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -7744,7 +7821,7 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         expanded["imageRel"] = output_rel
         _save_timeline_overrides(overrides)
 
-    _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
+    await _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
 
     timeline = _workspace_snapshot(project_id)["timelineFrames"]
@@ -7897,7 +7974,7 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
             item["imageRel"] = target.relative_to(PROJECT_DIR).as_posix()
             _save_timeline_overrides(overrides)
             break
-    _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
+    await _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -8330,6 +8407,16 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
             req.mode,
             conversation_history=history,
         )
+    except Exception as chat_exc:
+        LOGGER.exception("morpheus_chat_failed project=%s error=%s", project_id, chat_exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "Agent failed",
+                "detail": str(chat_exc),
+                "recovery": "Please retry. If the error persists, check that XAI_API_KEY is set and the sidecar is healthy.",
+            },
+        )
     finally:
         await _sync_changed_chat_coordination_files(project_dir, coordination_before)
     LOGGER.info(
@@ -8339,18 +8426,17 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         len(response_text or ""),
         conv_id,
     )
-    approval_text, approval_plan = extract_approval_plan(response_text)
-    display_text, attachments = extract_visual_references(approval_text)
+    # MorpheusResult gives us structured data; no more regex-parsing hidden markers.
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text if display_text or attachments else approval_text,
+        "content": response_text.text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
-        "attachments": attachments,
+        "attachments": response_text.attachments,
     }
-    if approval_plan:
-        agent_message["approvalPlan"] = approval_plan
+    if response_text.approval_plan:
+        agent_message["approvalPlan"] = response_text.approval_plan
     history.append(agent_message)
     _save_conversation_history(conv_id, history)
     # Auto-title from the first user message — only if title is still the

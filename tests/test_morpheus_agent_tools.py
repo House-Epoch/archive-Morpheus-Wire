@@ -10,6 +10,7 @@ from graph.store import GraphStore
 from llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
+    MorpheusResult,
     extract_approval_plan,
     extract_visual_references,
 )
@@ -98,11 +99,11 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
         conversation_history=[],
     )
 
-    visible, plan = extract_approval_plan(response)
-    assert "review the execution plan" in visible.lower()
-    assert plan is not None
-    assert "Lin is downstairs" in plan["task"]
-    assert plan["status"] == "pending"
+    assert isinstance(response, MorpheusResult)
+    assert "review the execution plan" in response.text.lower()
+    assert response.approval_plan is not None
+    assert "Lin is downstairs" in response.approval_plan["task"]
+    assert response.approval_plan["status"] == "pending"
 
 
 def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) -> None:
@@ -154,12 +155,12 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
         conversation_history=[],
     )
 
-    visible, plan = extract_approval_plan(response)
-    assert "checked the focused storyboard range" in visible
-    assert "audit_storyboard_continuity" not in visible
-    assert plan is not None
-    assert plan["task"] == "these shots do not line up with the rest"
-    assert "Inspect the current focus selection" in plan["steps"][0]
+    assert isinstance(response, MorpheusResult)
+    assert "checked the focused storyboard range" in response.text
+    assert "audit_storyboard_continuity" not in response.text
+    assert response.approval_plan is not None
+    assert response.approval_plan["task"] == "these shots do not line up with the rest"
+    assert "Inspect the current focus selection" in response.approval_plan["steps"][0]
     assert len(client.calls) == 1
     tool_names = {tool["name"] for tool in client.calls[0]["tools"]}  # type: ignore[index]
     assert "audit_storyboard_continuity" in tool_names
@@ -187,9 +188,9 @@ def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path)
         )(),
     )
 
-    _, plan = extract_approval_plan(response)
-    assert plan is not None
-    assert plan["task"] == "these shots do not line up with the rest"
+    assert isinstance(response, MorpheusResult)
+    assert response.approval_plan is not None
+    assert response.approval_plan["task"] == "these shots do not line up with the rest"
 
 
 def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, monkeypatch) -> None:

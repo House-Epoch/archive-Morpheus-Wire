@@ -6,7 +6,7 @@ import logging
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -32,19 +32,25 @@ _INVOKE_XML_RE = re.compile(
     r"<invoke[^>]*>.*?</invoke>",
     re.DOTALL | re.IGNORECASE,
 )
+# User signals that approve a pending plan.
 _APPROVAL_RE = re.compile(
     r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
     r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
     r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
     re.IGNORECASE,
 )
-_PERMISSION_REQUEST_RE = re.compile(
-    r"\b(confirm|permission|approve|approved|reply yes|say yes|proceed|go ahead)\b",
+# User signals that decline a pending plan.
+_DECLINE_RE = re.compile(
+    r"^\s*(no|nope|nah|don't|do not|decline|reject|cancel|stop|abort|"
+    r"never mind|nevermind|ignore|forget it|pass)\b[\s.!,-]*$",
     re.IGNORECASE,
 )
-_APPROVAL_PLAN_RE = re.compile(
-    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
-    re.DOTALL,
+# User signals that ask for a revised plan.
+_REINSTRUCT_RE = re.compile(
+    r"^\s*(reinstruct|revise|rethink|retry|try again|change the plan|"
+    r"that's not right|not quite|almost|adjust|modify the plan|"
+    r"update the plan|different approach|another way)\b[\s.!,-]*$",
+    re.IGNORECASE,
 )
 
 
@@ -62,6 +68,26 @@ def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
     if not isinstance(payload, dict):
         return visible, None
     return visible, payload
+
+
+_APPROVAL_PLAN_RE = re.compile(
+    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
+    re.DOTALL,
+)
+
+
+@dataclass
+class MorpheusResult:
+    """Structured result from a Morpheus agent turn.
+
+    Replaces the previous string-only return so the transport layer no
+    longer has to regex-parse hidden markers out of response text.
+    """
+    text: str = ""
+    approval_plan: dict[str, Any] | None = None
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+    intent: str = "chat"
+    action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -232,12 +258,39 @@ OPERATIONAL:
         cache_key: str = "",
         max_tool_turns: int = 16,
         conversation_history: list[dict[str, Any]] | None = None,
-    ) -> str:
+    ) -> MorpheusResult:
         import time as _time
         prompt = str(content or "").strip()
         mode_normalized = str(mode or "suggest").strip().lower()
         full_system_prompt = self._compose_system_prompt(system_prompt)
-        approved_task = self._approved_pending_task(prompt, conversation_history or [])
+
+        # Detect explicit user actions (approve / decline / reinstruct) before
+        # intent classification so we can route directly without ambiguity.
+        user_action = self._resolve_user_action(prompt)
+        approved_task = None
+        if user_action == "approve":
+            approved_task = self._approved_pending_task(prompt, conversation_history or [])
+        elif user_action == "decline":
+            return MorpheusResult(
+                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
+                intent="execute",
+                action="declined",
+            )
+        elif user_action == "reinstruct":
+            return self._permission_request(
+                prompt,
+                MorpheusIntent(
+                    intent="execute",
+                    reasoning="User asked for a revised plan.",
+                    execute_task=prompt,
+                    task_steps=["Re-evaluate the request with the user's new instructions."],
+                ),
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+                is_replan=True,
+            )
+
         effective_prompt = approved_task or prompt
         _t_intent_start = _time.monotonic()
         if approved_task:
@@ -261,6 +314,13 @@ OPERATIONAL:
             _time.monotonic() - _t_intent_start,
         )
 
+        if intent.intent == "error":
+            return MorpheusResult(
+                text=intent.reasoning,
+                intent="error",
+                action="error",
+            )
+
         if intent.intent == "execute" and not approved_task:
             return self._permission_request(
                 effective_prompt,
@@ -283,6 +343,7 @@ OPERATIONAL:
                 project_root=self.project_root,
                 repo_root=self.repo_root,
                 skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
             )
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
                 result = self.client.generate_text_with_tools(
@@ -305,12 +366,19 @@ OPERATIONAL:
                 _time.monotonic() - _t_chat_start,
                 len(result or ""),
             )
-            return result
+            attachments = extract_visual_references(result)
+            return MorpheusResult(
+                text=result,
+                intent="chat",
+                action="chat",
+                attachments=attachments,
+            )
 
         tool_executor = make_project_tool_executor(
             project_root=self.project_root,
             repo_root=self.repo_root,
             skills_dir=self.skills_dir,
+            api_key=getattr(self.client, "api_key", None),
         )
         execute_prompt = (
             f"Confirmed user request:\n{effective_prompt}\n\n"
@@ -395,34 +463,43 @@ OPERATIONAL:
             _time.monotonic() - _t_stitch_start,
             len(stitched or ""),
         )
-        return _strip_unexecuted_tool_xml(stitched or "")
+        attachments = extract_visual_references(stitched or "")
+        return MorpheusResult(
+            text=_strip_unexecuted_tool_xml(stitched or ""),
+            intent="execute",
+            action="executed",
+            attachments=attachments,
+        )
+
+
+    @staticmethod
+    def _resolve_user_action(prompt: str) -> str | None:
+        """Detect explicit approval/decline/reinstruct signals from the user.
+
+        Returns "approve", "decline", "reinstruct", or None if the message
+        is a normal request that needs intent classification.
+        """
+        text = str(prompt or "").strip()
+        if _APPROVAL_RE.match(text):
+            return "approve"
+        if _DECLINE_RE.match(text):
+            return "decline"
+        if _REINSTRUCT_RE.match(text):
+            return "reinstruct"
+        return None
 
     def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
         if not _APPROVAL_RE.match(str(prompt or "")):
             return None
         prior_messages = list(conversation_history[:-1]) if conversation_history else []
-        saw_permission_request = False
-        pending_user_request = ""
         for message in reversed(prior_messages):
             role = str(message.get("role") or "").strip().lower()
-            content = str(message.get("content") or "").strip()
             approval_plan = message.get("approvalPlan") or message.get("approval_plan")
             if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
                 task = str(approval_plan.get("task") or "").strip()
                 if task:
                     return task
-            if not content:
-                continue
-            if role in {"agent", "assistant", "system"} and not saw_permission_request:
-                if _PERMISSION_REQUEST_RE.search(content):
-                    saw_permission_request = True
-                continue
-            if role == "user" and saw_permission_request:
-                if _APPROVAL_RE.match(content):
-                    continue
-                pending_user_request = content
-                break
-        return pending_user_request or None
+        return None
 
     @staticmethod
     def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
@@ -439,10 +516,15 @@ OPERATIONAL:
         system_prompt: str = "",
         cache_key: str = "",
         max_tool_turns: int = 8,
-    ) -> str:
+        is_replan: bool = False,
+    ) -> MorpheusResult:
         task = self._approval_task(prompt, intent)
         if not task:
-            return "I can make project changes after you confirm the exact edit you want applied."
+            return MorpheusResult(
+                text="I can make project changes after you confirm the exact edit you want applied.",
+                intent="execute",
+                action="pending",
+            )
         raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
         if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
             steps = [
@@ -457,8 +539,12 @@ OPERATIONAL:
             "kind": "morpheus_approval_plan",
             "status": "pending",
             "task": task,
-            "title": "Review execution plan",
-            "summary": "No project files or media will change until you approve this plan.",
+            "title": "Revised execution plan" if is_replan else "Review execution plan",
+            "summary": (
+                "No project files or media will change until you approve this revised plan."
+                if is_replan else
+                "No project files or media will change until you approve this plan."
+            ),
             "steps": steps,
             "acceptLabel": "Accept plan",
             "declineLabel": "Decline",
@@ -471,6 +557,7 @@ OPERATIONAL:
                 project_root=self.project_root,
                 repo_root=self.repo_root,
                 skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
             )
             planning_prompt = (
                 "The user appears to want a project change, but you must not mutate anything yet.\n"
@@ -504,13 +591,20 @@ OPERATIONAL:
                 LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
                 learned = ""
         if learned:
-            return learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
-        return (
-            "I can help make that change. Before I write to the manifest or launch any media edits, "
-            "review the execution plan below and adjust anything that feels off.\n\n"
-            f"What I understand: {task}\n\n"
-            "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
-            f"\n{marker}"
+            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
+        else:
+            text = (
+                "I can help make that change. Before I write to the manifest or launch any media edits, "
+                "review the execution plan below and adjust anything that feels off.\n\n"
+                f"What I understand: {task}\n\n"
+                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+                f"\n{marker}"
+            )
+        return MorpheusResult(
+            text=text,
+            intent="execute",
+            action="pending",
+            approval_plan=plan,
         )
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
@@ -619,6 +713,24 @@ OPERATIONAL:
                 )
         except Exception as exc:
             LOGGER.warning("morpheus_intent_classification_failed error=%s", exc)
+            # Distinguish API/network errors from malformed JSON responses.
+            err_str = str(exc).lower()
+            is_api_error = any(
+                kw in err_str
+                for kw in ("connect", "timeout", "certificate", "ssl", "dns", "unreachable",
+                           "400", "401", "403", "429", "500", "502", "503", "504",
+                           "incorrect api key", "invalid argument", "bad request",
+                           "authentication", "unauthorized", "rate limit")
+            )
+            if is_api_error:
+                return MorpheusIntent(
+                    intent="error",
+                    reasoning=(
+                        f"Unable to reach the reasoning backend ({exc}). "
+                        "Please check your XAI_API_KEY and network connectivity."
+                    ),
+                    execute_task=None,
+                )
             return MorpheusIntent(intent="chat", reasoning="Classifier failed; defaulting to chat.", execute_task=None)
 
         intent = str(data.get("intent") or "chat").strip().lower()

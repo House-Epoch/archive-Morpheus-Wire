@@ -77,6 +77,10 @@ def _run_print_mode(args: argparse.Namespace) -> int:
     cache_key = _resolve_cache_key(
         build_prompt_cache_key("agent-runner-print", model, system_prompt)
     )
+    if not os.environ.get("XAI_API_KEY"):
+        print("Error: XAI_API_KEY environment variable is required.", file=sys.stderr)
+        print("Set it in your .env.local or export XAI_API_KEY=your_key", file=sys.stderr)
+        return 2
     client = SyncXAIClient()
     project_dir_raw = os.environ.get("PROJECT_DIR", "")
     repo_root = Path(__file__).resolve().parent.parent
@@ -89,22 +93,24 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             project_root=project_root,
             repo_root=repo_root,
             skills_dir=skills_dir,
+            api_key=getattr(client, "api_key", None),
         )
         if "manifest_agent" in task_hint.lower():
             tool_model = model
         else:
             tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
         tool_task_hint = task_hint if tool_model == model else ""
+        # Pipeline agents pass --dangerously-skip-permissions because they
+        # create outputs from scratch (e.g. outline_skeleton.md before Phase 1).
+        # Human CLI users default to read-only for safety.
+        if args.dangerously_skip_permissions:
+            tools = build_project_tools(allow_raw_writes=True, allow_mutations=True)
+        else:
+            tools = build_project_tools(allow_raw_writes=False, allow_mutations=False)
         content = client.generate_text_with_tools(
             prompt=args.prompt or "",
             system_prompt=system_prompt,
-            # Pipeline agents (creative_coordinator at Phase 1, prose
-            # workers at 1b, frame enrichers, etc) need raw
-            # write_project_file / append_project_file to create
-            # outputs from scratch — outline_skeleton.md doesn't exist
-            # before Phase 1 runs. The chat-mode operator agent
-            # (llm/morpheus_agent.py) does NOT use this code path.
-            tools=build_project_tools(allow_raw_writes=True),
+            tools=tools,
             tool_executor=tool_executor,
             model=tool_model,
             task_hint=tool_task_hint,

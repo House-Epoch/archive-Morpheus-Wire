@@ -930,6 +930,7 @@ def make_project_tool_executor(
     project_root: Path,
     repo_root: Path,
     skills_dir: Path,
+    api_key: str | None = None,
 ) -> Any:
     """Create a callable that executes project-scoped tool requests."""
     project_root = project_root.resolve()
@@ -1396,7 +1397,7 @@ def make_project_tool_executor(
             }
         )
         try:
-            raw = SyncXAIClient().generate_json(
+            raw = SyncXAIClient(api_key=api_key).generate_json(
                 messages=[
                     {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
                     {"role": "user", "content": content},
@@ -2436,9 +2437,15 @@ def make_project_tool_executor(
         return json.dumps(matches, ensure_ascii=False, indent=2)
 
     def _post_internal_api(route: str, payload: dict[str, Any], timeout: float = 600.0) -> str:
-        response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
-        response.raise_for_status()
-        return json.dumps(response.json(), ensure_ascii=False, indent=2)
+        try:
+            response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
+            response.raise_for_status()
+            return json.dumps(response.json(), ensure_ascii=False, indent=2)
+        except httpx.ConnectError as exc:
+            return json.dumps({
+                "ok": False,
+                "error": f"Local sidecar not reachable on {_backend_base_url()}. Ensure server.py is running.",
+            }, ensure_ascii=False, indent=2)
 
     def _generate_image_with_nanobanana(
         prompt: str,

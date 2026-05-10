@@ -151,8 +151,8 @@ STUCK_PROGRESS_REQUEUE_SECONDS = max(
     float(os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
-    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
-    default={4, 5, 6},
+    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
+    default={3, 4, 5, 6},
 )
 
 
@@ -465,6 +465,31 @@ async def repair_stale_running_jobs(persistence) -> int:
             continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
+        # Best-effort race mitigation: re-read the row before updating to
+        # verify it's still stale. A concurrent claim may have flipped it
+        # to running with a fresh worker between our read and update.
+        try:
+            fresh_rows = await persistence.select_rows(
+                SCREENWIRE_PIPELINE_JOBS_TABLE,
+                columns="status,updated_at,worker_name,claimed_by",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "limit": "1",
+                },
+            )
+            if fresh_rows:
+                fresh = fresh_rows[0]
+                if str(fresh.get("status") or "").strip().lower() != "running":
+                    continue
+                fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
+                if fresh_updated and (now - fresh_updated).total_seconds() < STALE_RUNNING_REQUEUE_SECONDS:
+                    continue
+                fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
+                if fresh_worker and fresh_worker in fresh_names:
+                    continue
+        except Exception:
+            pass  # fail-open: proceed with repair
         repair_payload = _clear_dispatch_revision_metadata(dict(payload))
         repair_payload.update(
             {
@@ -2712,10 +2737,11 @@ async def _run_claimed_job_body(
                 cancel_requested=False,
                 payload=interrupt_payload,
                 worker_name="",
+                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat(),
                 # status='queued' branch in update_pipeline_job already
-                # zeros attempt_count and clears next_eligible_at, which
-                # is exactly the requeue semantics we want: a fresh
-                # claim without dead-letter pressure.
+                # zeros attempt_count, but we explicitly set next_eligible_at
+                # to add a 30s backoff so multiple workers don't stampede the
+                # same job while the sidecar is down.
             )
         # Raise so the supervisor's task-level error path runs (it
         # records the exception event) — but the row is already back
@@ -3059,17 +3085,28 @@ async def _run_claimed_job_body(
                         },
                     )
                 return
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="running",
-                progress=progress,
-                message=display_message,
-                active_phase=active_phase,
-                target_phase=target_phase,
-                payload=payload,
-                worker_name=WORKER_NAME,
-            )
+            try:
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="running",
+                    progress=progress,
+                    message=display_message,
+                    active_phase=active_phase,
+                    target_phase=target_phase,
+                    payload=payload,
+                    worker_name=WORKER_NAME,
+                )
+            except Exception as hb_exc:
+                log_exception(
+                    LOGGER,
+                    "worker_heartbeat_failed",
+                    hb_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                )
 
             now = time.monotonic()
             checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)

@@ -1,0 +1,165 @@
+import { useEffect, useState } from 'react';
+import { DollarSign } from 'lucide-react';
+import { fetchCostsOverview, fetchInfraCostsMtd, type CostsOverviewResponse } from '../../lib/teamConsoleApi';
+
+export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+  const [overview, setOverview] = useState<CostsOverviewResponse | null>(null);
+  const [period, setPeriod] = useState('');
+  const [, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [o, i] = await Promise.all([
+        fetchCostsOverview(teamId, { accessToken, period: period || undefined }).catch(() => null),
+        fetchInfraCostsMtd(teamId, { accessToken }).catch(() => null),
+      ]);
+      setOverview(o);
+      void i;
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [teamId, accessToken, period]);
+
+  const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Period selector + totals */}
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <p className="team-console-eyebrow">Costs</p>
+          <h3>{overview?.period || 'Current period'}</h3>
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <input
+            type="month"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}
+          />
+          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+            <DollarSign size={12} />
+            {formatUsd(overview?.totals.grand_total || 0)}
+          </span>
+        </div>
+      </div>
+
+      {/* Source breakdown */}
+      {overview && overview.source_breakdown.length > 0 && (
+        <div className="team-console-card-grid">
+          <div className="team-console-card">
+            <p className="team-console-eyebrow">External API spend by source</p>
+            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+              {overview.source_breakdown.map((s) => (
+                <div key={s.source} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <span style={{ fontSize: 13, fontWeight: 500 }}>{s.source}</span>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, color: '#94a3b8' }}>{s.calls.toLocaleString()} calls</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{formatUsd(s.cost)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="team-console-card">
+            <p className="team-console-eyebrow">Totals</p>
+            <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
+              <TotalRow label="External API" value={overview.totals.external_api} />
+              <TotalRow label="Infrastructure" value={overview.totals.infra} />
+              <TotalRow label="Grand total" value={overview.totals.grand_total} highlight />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Model breakdown */}
+      {overview && overview.model_breakdown.length > 0 && (
+        <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ padding: '22px 22px 0' }}>
+            <p className="team-console-eyebrow">Per-model breakdown</p>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                  <th style={{ padding: '10px 14px' }}>Model</th>
+                  <th style={{ padding: '10px 14px' }}>Source</th>
+                  <th style={{ padding: '10px 14px' }}>Calls</th>
+                  <th style={{ padding: '10px 14px' }}>Avg cost</th>
+                  <th style={{ padding: '10px 14px' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.model_breakdown.map((m) => (
+                  <tr key={`${m.provider}:${m.model}`} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                    <td style={{ padding: '8px 14px', fontWeight: 600 }}>{m.model}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.source}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.calls.toLocaleString()}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(m.avg_cost)}</td>
+                    <td style={{ padding: '8px 14px', fontWeight: 700 }}>{formatUsd(m.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Project costs */}
+      {overview && overview.project_costs.length > 0 && (
+        <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ padding: '22px 22px 0' }}>
+            <p className="team-console-eyebrow">Project-level costs</p>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                  <th style={{ padding: '10px 14px' }}>Project</th>
+                  <th style={{ padding: '10px 14px' }}>Jobs</th>
+                  <th style={{ padding: '10px 14px' }}>Replicate</th>
+                  <th style={{ padding: '10px 14px' }}>xAI</th>
+                  <th style={{ padding: '10px 14px' }}>ElevenLabs</th>
+                  <th style={{ padding: '10px 14px' }}>Infra</th>
+                  <th style={{ padding: '10px 14px' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.project_costs.map((p) => (
+                  <tr key={p.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                    <td style={{ padding: '8px 14px', fontWeight: 600, fontFamily: 'monospace', fontSize: 12 }}>{p.project_id.slice(0, 16)}…</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.jobs}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.replicate)}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.xai)}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.elevenlabs)}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.infra)}</td>
+                    <td style={{ padding: '8px 14px', fontWeight: 700 }}>{formatUsd(p.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TotalRow({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+      <span style={{ fontSize: 13, fontWeight: highlight ? 700 : 500, color: highlight ? '#0f172a' : '#445264' }}>{label}</span>
+      <span style={{ fontSize: 15, fontWeight: 800, color: highlight ? '#0f62fe' : '#0f172a' }}>
+        ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </span>
+    </div>
+  );
+}

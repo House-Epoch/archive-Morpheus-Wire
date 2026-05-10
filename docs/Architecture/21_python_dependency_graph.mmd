@@ -26,6 +26,7 @@ graph TD
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
     graph_grid_generate["graph.grid_generate"]
     graph_guiding_agents["graph.guiding_agents"]
+    graph_manifest_parser_v3["graph.manifest_parser_v3"]
     graph_materializer["graph.materializer"]
     graph_phase2_node_rep["graph.phase2_node_rep"]
     graph_position_blocks["graph.position_blocks"]
@@ -60,7 +61,6 @@ graph TD
     idempotency["idempotency"]
     image_tagger["image_tagger"]
     infra_cost_tracker["infra_cost_tracker"]
-    jwt_local["jwt_local"]
     llm["llm"]
     llm_agent_runner["llm.agent_runner"]
     llm_morpheus_agent["llm.morpheus_agent"]
@@ -101,7 +101,6 @@ graph TD
     team_console_api["team_console_api"]
     telemetry["telemetry"]
     tests["tests"]
-    tests__manifest_v3_parser["tests._manifest_v3_parser"]
     tests_conftest["tests.conftest"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
@@ -111,7 +110,9 @@ graph TD
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
     tests_test_manifest_language_parser["tests.test_manifest_language_parser"]
+    tests_test_manifest_shim_units["tests.test_manifest_shim_units"]
     tests_test_manifest_v3_validation["tests.test_manifest_v3_validation"]
+    tests_test_media_content_types["tests.test_media_content_types"]
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
     tests_test_phase1_frame_blueprint_normalization["tests.test_phase1_frame_blueprint_normalization"]
@@ -159,6 +160,7 @@ graph TD
     graph_bible_builder --> graph_cc_parser
     graph_cc_parser --> graph_api
     graph_cc_parser --> graph_field_provenance
+    graph_cc_parser --> graph_manifest_parser_v3
     graph_cc_parser --> graph_position_blocks
     graph_cc_parser --> graph_runtime_state
     graph_cc_parser --> graph_schema
@@ -404,7 +406,13 @@ graph TD
     tests_test_manifest_language_parser --> graph_store
     tests_test_manifest_language_parser --> run_pipeline
     tests_test_manifest_language_parser --> workspace_api
-    tests_test_manifest_v3_validation --> tests__manifest_v3_parser
+    tests_test_manifest_shim_units --> graph_cc_parser
+    tests_test_manifest_v3_validation --> graph_manifest_parser_v3
+    tests_test_media_content_types --> media_mirror
+    tests_test_media_content_types --> media_paths
+    tests_test_media_content_types --> security_headers
+    tests_test_media_content_types --> supabase_persistence
+    tests_test_media_content_types --> web_gateway
     tests_test_morpheus_agent_tools --> graph_store
     tests_test_morpheus_agent_tools --> llm_morpheus_agent
     tests_test_morpheus_agent_tools --> llm_project_tools
@@ -476,7 +484,6 @@ graph TD
     web_gateway --> graph_api
     web_gateway --> idempotency
     web_gateway --> infra_cost_tracker
-    web_gateway --> jwt_local
     web_gateway --> media_mirror
     web_gateway --> media_paths
     web_gateway --> observability_otel_setup

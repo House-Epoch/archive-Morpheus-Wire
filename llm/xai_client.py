@@ -234,9 +234,9 @@ def _track_xai_usage(
             # Sync call site — push onto the tracker's loop if available.
             from usage_tracking import _submit_coroutine  # noqa: WPS433
             _submit_coroutine(coro)
-    except Exception:
+    except Exception as exc:
         # Observability path — never let tracking break a generation.
-        pass
+        LOGGER.debug("usage_tracking_failed: %s", exc)
 
 _STAGE1_HINTS = (
     "creative_coordinator",

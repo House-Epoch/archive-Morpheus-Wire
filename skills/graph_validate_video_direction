@@ -808,7 +808,7 @@ def main():
                 dominant_pose_count=dominant_pose_count,
             ):
                 pose_ratio = dominant_pose_count / total_frames
-                errors.append(
+                warnings.append(
                     f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
                     f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
                 )

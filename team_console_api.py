@@ -35,7 +35,7 @@ import secrets
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import urlencode
 
 import httpx
@@ -3341,3 +3341,1101 @@ async def list_client_errors(
         "window_hours": hours,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+# ---------------------------------------------------------------------------
+# Team Console v2 — Centralized Operations Log, Agent API, Costs Overview,
+# Staff / Members split, Worker Fleet, and Deployments.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{team_id}/operations/log")
+async def operations_log(
+    team_id: str,
+    request: Request,
+    project_id: str | None = Query(None),
+    level: str | None = Query(None, description="info, warning, error, critical or comma-separated"),
+    log_type: str | None = Query(None, alias="type", description="job, event, worker, system, deployment, user"),
+    worker: str | None = Query(None),
+    search: str | None = Query(None),
+    since: str | None = Query(None, description="ISO timestamp"),
+    until: str | None = Query(None, description="ISO timestamp"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Unified operations log — single query across jobs, events, workers, deployments.
+
+    The canonical operational data stream for the Team Console Operations Log tab
+    and for the Agent API. Returns a single time-ordered table of log entries
+    from all operational subsystems.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Resolve team projects for scope
+    team_projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={"team_id": f"eq.{team_id}", "select": "id"},
+    )
+    team_project_ids = {p["id"] for p in team_projects if p.get("id")}
+
+    # Time bounds
+    now = datetime.now(timezone.utc)
+    since_dt = since or (now - timedelta(hours=24)).isoformat()
+    until_dt = until or now.isoformat()
+
+    entries: list[dict[str, Any]] = []
+
+    # --- 1. Pipeline jobs as log entries ---
+    if log_type is None or log_type in ("job", "all"):
+        job_params: dict[str, str] = {
+            "select": "id,project_id,job_key,status,target_phase,active_phase,progress,message,worker_name,created_at,started_at,completed_at,updated_at",
+            "order": "updated_at.desc",
+            "limit": str(min(limit * 2, 500)),
+        }
+        if team_project_ids:
+            job_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_id:
+            job_params["project_id"] = f"eq.{project_id}"
+        if since_dt:
+            job_params["updated_at"] = f"gte.{since_dt}"
+        if worker:
+            job_params["worker_name"] = f"ilike.*{worker}*"
+        if search:
+            safe = search.replace("%", "").replace("*", "")[:200]
+            job_params["or"] = f"(job_key.ilike.*{safe}*,message.ilike.*{safe}*)"
+
+        try:
+            job_rows = await _pgrest_service_get("screenwire_pipeline_jobs", params=job_params)
+        except HTTPException:
+            job_rows = []
+
+        for row in job_rows:
+            entries.append({
+                "id": f"job:{row.get('id')}",
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "project_id": row.get("project_id"),
+                "type": "job",
+                "level": _job_status_to_level(str(row.get("status") or "unknown")),
+                "worker": row.get("worker_name"),
+                "message": f"{row.get('job_key')} — {row.get('status')} (phase {row.get('active_phase') or row.get('target_phase') or '?'}, {row.get('progress') or 0}%)",
+                "details": {
+                    "job_key": row.get("job_key"),
+                    "status": row.get("status"),
+                    "progress": row.get("progress"),
+                    "phase": row.get("active_phase") or row.get("target_phase"),
+                    "started_at": row.get("started_at"),
+                    "completed_at": row.get("completed_at"),
+                },
+            })
+
+    # --- 2. Pipeline events as log entries ---
+    if log_type is None or log_type in ("event", "all"):
+        evt_params: dict[str, str] = {
+            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at",
+            "order": "created_at.desc",
+            "limit": str(min(limit * 2, 500)),
+        }
+        if team_project_ids:
+            evt_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_id:
+            evt_params["project_id"] = f"eq.{project_id}"
+        if since_dt:
+            evt_params["created_at"] = f"gte.{since_dt}"
+        if until_dt:
+            evt_params["and"] = f"(created_at.lte.{until_dt})"
+        if level:
+            if "," in level:
+                evt_params["level"] = f"in.({level})"
+            else:
+                evt_params["level"] = f"eq.{level}"
+        if search:
+            safe = search.replace("%", "").replace("*", "")[:200]
+            evt_params["or"] = f"(message.ilike.*{safe}*,error_type.ilike.*{safe}*,event.ilike.*{safe}*)"
+
+        try:
+            evt_rows = await _pgrest_service_get("screenwire_pipeline_events", params=evt_params)
+        except HTTPException:
+            evt_rows = []
+
+        for row in evt_rows:
+            entries.append({
+                "id": f"evt:{row.get('id')}",
+                "timestamp": row.get("created_at"),
+                "project_id": row.get("project_id"),
+                "type": "event",
+                "level": row.get("level", "info"),
+                "worker": row.get("job_key"),
+                "message": row.get("message") or row.get("event") or "—",
+                "details": {
+                    "event": row.get("event"),
+                    "error_type": row.get("error_type"),
+                    "phase": row.get("phase"),
+                    "resolved_at": row.get("resolved_at"),
+                    "resolved_by": row.get("resolved_by"),
+                    "resolution_note": row.get("resolution_note"),
+                    "repeat_count": int(row.get("repeat_count") or 1),
+                    "last_seen_at": row.get("last_seen_at"),
+                },
+            })
+
+    # --- 3. Worker health signals as log entries ---
+    if log_type is None or log_type in ("worker", "system", "all"):
+        try:
+            wkr_rows = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": str(min(limit, 200)),
+                },
+            )
+        except HTTPException:
+            wkr_rows = []
+
+        for row in wkr_rows:
+            breaker = str(row.get("breaker_state") or "closed")
+            level_w = "error" if breaker == "open" else ("warning" if float(row.get("error_rate_60s") or 0) > 0.1 else "info")
+            entries.append({
+                "id": f"wkr:{row.get('worker_name')}:{row.get('updated_at')}",
+                "timestamp": row.get("updated_at"),
+                "project_id": None,
+                "type": "worker",
+                "level": level_w,
+                "worker": row.get("worker_name"),
+                "message": f"Worker {row.get('worker_name')} — breaker:{breaker}, error_rate:{float(row.get('error_rate_60s') or 0):.2%}, p99:{float(row.get('p99_latency_ms') or 0):.0f}ms",
+                "details": {
+                    "service_name": row.get("service_name"),
+                    "breaker_state": breaker,
+                    "error_rate_60s": float(row.get("error_rate_60s") or 0),
+                    "avg_latency_ms": float(row.get("avg_latency_ms") or 0),
+                    "p99_latency_ms": float(row.get("p99_latency_ms") or 0),
+                    "concurrency_level": int(row.get("concurrency_level") or 4),
+                },
+            })
+
+    # --- 4. Gateway metrics snapshots as system log entries ---
+    if log_type is None or log_type in ("system", "all"):
+        try:
+            from gateway_metrics import get_metrics_collector
+            collector = get_metrics_collector()
+            metrics = collector.snapshot()
+            windows = metrics.get("windows", {})
+            w5m = windows.get("5m", {})
+            entries.append({
+                "id": f"sys:gateway:{now.isoformat()}",
+                "timestamp": now.isoformat(),
+                "project_id": None,
+                "type": "system",
+                "level": "warning" if float(w5m.get("error_rate", 0)) > 0.05 else "info",
+                "worker": "gateway",
+                "message": f"Gateway — {w5m.get('requests_per_minute', 0):.0f} rpm, error_rate {float(w5m.get('error_rate', 0)):.2%}, p95 {float(w5m.get('latency_p95_ms', 0)):.0f}ms",
+                "details": {"windows": windows, "by_category_5m": metrics.get("by_category_5m", {})},
+            })
+        except Exception:
+            pass
+
+    # --- Sort, filter, paginate ---
+    entries.sort(key=lambda e: e.get("timestamp") or "", reverse=True)
+
+    # Apply level filter post-hoc for non-event types
+    if level:
+        allowed_levels = {l.strip() for l in level.split(",")}
+        entries = [e for e in entries if e.get("level") in allowed_levels]
+
+    total = len(entries)
+    page = entries[offset:offset + limit]
+
+    return JSONResponse({
+        "entries": page,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "filters": {
+            "project_id": project_id,
+            "level": level,
+            "type": log_type,
+            "worker": worker,
+            "search": search,
+            "since": since_dt,
+            "until": until_dt,
+        },
+        "generated_at": now.isoformat(),
+    })
+
+
+def _job_status_to_level(status: str) -> str:
+    return {"error": "error", "failed": "error", "running": "info", "complete": "info", "queued": "info"}.get(status, "info")
+
+
+@router.post("/{team_id}/agent/query")
+async def agent_query(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Agent API — centralized cross-table search for AI agents and operators.
+
+    Body schema:
+      {
+        "query": "free-text search string",
+        "tables": ["jobs", "events", "workers", "projects", "members", "costs"],
+        "filters": {
+          "project_id": "...",
+          "level": "error",
+          "since": "2026-05-01T00:00:00Z",
+          "until": "2026-05-09T23:59:59Z"
+        },
+        "limit": 50,
+        "group_by": "project" | "hour" | null
+      }
+
+    Returns a unified result set with table attribution so agents can reason
+    across the entire platform state in a single call.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    query_text = str((body or {}).get("query") or "").strip()
+    tables = (body or {}).get("tables") or ["jobs", "events", "workers", "projects"]
+    if isinstance(tables, str):
+        tables = [t.strip() for t in tables.split(",")]
+    filters = (body or {}).get("filters") or {}
+    limit = min(int((body or {}).get("limit") or 50), 200)
+    group_by = (body or {}).get("group_by")
+
+    since_filter = filters.get("since")
+    until_filter = filters.get("until")
+    project_filter = filters.get("project_id")
+    level_filter = filters.get("level")
+
+    # Resolve team projects
+    team_projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={"team_id": f"eq.{team_id}", "select": "id,name"},
+    )
+    team_project_ids = {p["id"] for p in team_projects if p.get("id")}
+    project_name_map = {p["id"]: p.get("name") or p["id"] for p in team_projects}
+
+    results: list[dict[str, Any]] = []
+
+    # --- jobs ---
+    if "jobs" in tables:
+        job_params: dict[str, str] = {
+            "select": "id,project_id,job_key,status,target_phase,active_phase,progress,message,worker_name,created_at,started_at,completed_at,updated_at",
+            "order": "updated_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            job_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            job_params["project_id"] = f"eq.{project_filter}"
+        if since_filter:
+            job_params["updated_at"] = f"gte.{since_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            job_params["or"] = f"(job_key.ilike.*{safe}*,message.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_pipeline_jobs", params=job_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "jobs",
+                "id": row.get("id"),
+                "project_id": row.get("project_id"),
+                "project_name": project_name_map.get(row.get("project_id")),
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "title": row.get("job_key"),
+                "status": row.get("status"),
+                "summary": row.get("message") or f"phase {row.get('active_phase') or row.get('target_phase')} — {row.get('progress', 0)}%",
+                "data": row,
+            })
+
+    # --- events ---
+    if "events" in tables:
+        evt_params: dict[str, str] = {
+            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            evt_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            evt_params["project_id"] = f"eq.{project_filter}"
+        if since_filter:
+            evt_params["created_at"] = f"gte.{since_filter}"
+        if until_filter:
+            evt_params["and"] = f"(created_at.lte.{until_filter})"
+        if level_filter:
+            evt_params["level"] = f"eq.{level_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            evt_params["or"] = f"(message.ilike.*{safe}*,error_type.ilike.*{safe}*,event.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_pipeline_events", params=evt_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "events",
+                "id": row.get("id"),
+                "project_id": row.get("project_id"),
+                "project_name": project_name_map.get(row.get("project_id")),
+                "timestamp": row.get("created_at"),
+                "title": row.get("event"),
+                "level": row.get("level"),
+                "status": "resolved" if row.get("resolved_at") else "open",
+                "summary": row.get("message") or row.get("error_type") or "—",
+                "data": row,
+            })
+
+    # --- workers ---
+    if "workers" in tables:
+        try:
+            rows = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            breaker = str(row.get("breaker_state") or "closed")
+            results.append({
+                "table": "workers",
+                "id": row.get("worker_name"),
+                "project_id": None,
+                "project_name": None,
+                "timestamp": row.get("updated_at"),
+                "title": row.get("worker_name"),
+                "status": breaker,
+                "level": "error" if breaker == "open" else ("warning" if float(row.get("error_rate_60s") or 0) > 0.1 else "info"),
+                "summary": f"service={row.get('service_name')} error_rate={float(row.get('error_rate_60s') or 0):.2%} p99={float(row.get('p99_latency_ms') or 0):.0f}ms",
+                "data": row,
+            })
+
+    # --- projects ---
+    if "projects" in tables:
+        prj_params: dict[str, str] = {
+            "select": "id,name,status,created_at,updated_at,team_id",
+            "order": "updated_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            prj_params["id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            prj_params["id"] = f"eq.{project_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            prj_params["or"] = f"(name.ilike.*{safe}*,id.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_projects", params=prj_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "projects",
+                "id": row.get("id"),
+                "project_id": row.get("id"),
+                "project_name": row.get("name") or row.get("id"),
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "title": row.get("name"),
+                "status": row.get("status"),
+                "summary": f"status={row.get('status')} team={row.get('team_id')}",
+                "data": row,
+            })
+
+    # --- members (access_grants) ---
+    if "members" in tables:
+        mem_params: dict[str, str] = {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,revoked_at,created_at,updated_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            mem_params["or"] = f"(email.ilike.*{safe}*,role.ilike.*{safe}*)"
+        try:
+            rows = await _pgrest_service_get("access_grants", params=mem_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "members",
+                "id": row.get("id"),
+                "project_id": None,
+                "project_name": None,
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "title": row.get("email"),
+                "status": "revoked" if row.get("revoked_at") else ("expired" if row.get("expires_at") and row.get("expires_at") < now.isoformat() else "active"),
+                "summary": f"role={row.get('role')} granted_by={row.get('granted_by_email')}",
+                "data": row,
+            })
+
+    # --- costs ---
+    if "costs" in tables:
+        cost_params: dict[str, str] = {
+            "select": "id,project_id,job_type,phase,handler,status,estimated_cost_usd,created_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            cost_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            cost_params["project_id"] = f"eq.{project_filter}"
+        if since_filter:
+            cost_params["created_at"] = f"gte.{since_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            cost_params["or"] = f"(job_type.ilike.*{safe}*,handler.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_usage_jobs", params=cost_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "costs",
+                "id": row.get("id"),
+                "project_id": row.get("project_id"),
+                "project_name": project_name_map.get(row.get("project_id")),
+                "timestamp": row.get("created_at"),
+                "title": row.get("job_type"),
+                "status": row.get("status"),
+                "summary": f"${float(row.get('estimated_cost_usd') or 0):.4f} — {row.get('handler') or 'unknown'}",
+                "data": row,
+            })
+
+    # Sort and optionally group
+    results.sort(key=lambda r: r.get("timestamp") or "", reverse=True)
+
+    grouped = None
+    if group_by == "project":
+        grouped = {}
+        for r in results:
+            pid = r.get("project_id") or "_platform"
+            grouped.setdefault(pid, []).append(r)
+    elif group_by == "hour":
+        grouped = {}
+        for r in results:
+            ts = str(r.get("timestamp") or "")[:13]
+            grouped.setdefault(ts or "unknown", []).append(r)
+
+    return JSONResponse({
+        "results": results[:limit] if grouped is None else None,
+        "grouped": grouped,
+        "count": len(results),
+        "query": query_text,
+        "tables": tables,
+        "filters": filters,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/costs/overview")
+async def costs_overview(
+    team_id: str,
+    request: Request,
+    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
+) -> JSONResponse:
+    """Cost overview: per-model breakdown + per-API external call costs by monthly period.
+
+    Top section of the Costs tab. Returns external API spend grouped by source
+    (Replicate, xAI, ElevenLabs, Supabase) and per-model attribution.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Resolve month bounds
+    if period:
+        try:
+            year, month = period.split("-")
+            month_start = datetime(int(year), int(month), 1, tzinfo=timezone.utc)
+            if int(month) == 12:
+                month_end = datetime(int(year) + 1, 1, 1, tzinfo=timezone.utc)
+            else:
+                month_end = datetime(int(year), int(month) + 1, 1, tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid_period_format")
+    else:
+        today = date.today()
+        month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
+        if today.month == 12:
+            month_end = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
+        else:
+            month_end = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
+
+    # 1. Token usage (model costs) from screenwire_token_usage
+    token_params = {
+        "created_at": f"gte.{month_start.isoformat()}",
+        "and": f"(created_at.lt.{month_end.isoformat()})",
+        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata",
+        "order": "created_at.desc",
+        "limit": "5000",
+    }
+    try:
+        token_rows = await _pgrest_service_get("screenwire_token_usage", params=token_params)
+    except HTTPException:
+        token_rows = []
+
+    # 2. Usage jobs (project-level attribution)
+    job_params = {
+        "team_id": f"eq.{team_id}",
+        "created_at": f"gte.{month_start.isoformat()}",
+        "and": f"(created_at.lt.{month_end.isoformat()})",
+        "select": "id,project_id,job_type,handler,status,estimated_cost_usd,created_at",
+        "order": "created_at.desc",
+        "limit": "5000",
+    }
+    try:
+        job_rows = await _pgrest_service_get("screenwire_usage_jobs", params=job_params)
+    except HTTPException:
+        job_rows = []
+
+    # 3. Infra costs
+    infra_params = {
+        "team_id": f"eq.{team_id}",
+        "day": f"gte.{month_start.date().isoformat()}",
+        "and": f"(day.lt.{month_end.date().isoformat()})",
+        "select": "service_kind,day,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
+        "order": "day.desc",
+    }
+    try:
+        infra_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_params)
+    except HTTPException:
+        infra_rows = []
+
+    # Aggregate per-model
+    model_breakdown: dict[str, dict[str, Any]] = {}
+    source_totals: dict[str, dict[str, Any]] = {}
+    total_external = 0.0
+
+    for row in token_rows:
+        provider = str(row.get("provider") or "unknown")
+        model = str(row.get("model") or "unknown")
+        cost = float(row.get("estimated_cost_usd") or 0)
+        key = f"{provider}:{model}"
+
+        if key not in model_breakdown:
+            model_breakdown[key] = {
+                "provider": provider,
+                "model": model,
+                "source": _provider_to_source(provider),
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "cached_tokens": 0,
+                "avg_cost": 0.0,
+                "total": 0.0,
+            }
+        entry = model_breakdown[key]
+        entry["calls"] += 1
+        entry["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
+        entry["total"] += cost
+        total_external += cost
+
+    for entry in model_breakdown.values():
+        entry["avg_cost"] = round(entry["total"] / max(entry["calls"], 1), 4)
+        entry["total"] = round(entry["total"], 4)
+        src = entry["source"]
+        if src not in source_totals:
+            source_totals[src] = {"source": src, "calls": 0, "cost": 0.0}
+        source_totals[src]["calls"] += entry["calls"]
+        source_totals[src]["cost"] += entry["total"]
+
+    # Project-level cost attribution
+    project_costs: dict[str, dict[str, Any]] = {}
+    for row in job_rows:
+        pid = str(row.get("project_id") or "unknown")
+        cost = float(row.get("estimated_cost_usd") or 0)
+        if pid not in project_costs:
+            project_costs[pid] = {"project_id": pid, "jobs": 0, "replicate": 0.0, "xai": 0.0, "elevenlabs": 0.0, "infra": 0.0, "total": 0.0}
+        project_costs[pid]["jobs"] += 1
+        project_costs[pid]["total"] += cost
+        # Heuristic: attribute by handler name
+        handler = str(row.get("handler") or "").lower()
+        if "replicate" in handler or "video" in handler or "image" in handler:
+            project_costs[pid]["replicate"] += cost
+        elif "xai" in handler or "grok" in handler:
+            project_costs[pid]["xai"] += cost
+        elif "eleven" in handler or "tts" in handler or "voice" in handler:
+            project_costs[pid]["elevenlabs"] += cost
+        else:
+            project_costs[pid]["infra"] += cost
+
+    # Infra rollup
+    infra_total = 0.0
+    infra_by_service: dict[str, float] = {}
+    for row in infra_rows:
+        svc = str(row.get("service_kind") or "unknown")
+        cost = float(row.get("total_cost_usd") or 0)
+        infra_total += cost
+        infra_by_service[svc] = infra_by_service.get(svc, 0.0) + cost
+
+    # Source totals include infra
+    if infra_total > 0:
+        source_totals["Infra"] = {"source": "Infra", "calls": len(infra_rows), "cost": round(infra_total, 4)}
+
+    # Round project costs
+    for p in project_costs.values():
+        for k in ["replicate", "xai", "elevenlabs", "infra", "total"]:
+            p[k] = round(p[k], 4)
+
+    # Grand total
+    grand_total = round(total_external + infra_total, 4)
+
+    return JSONResponse({
+        "period": period or month_start.strftime("%Y-%m"),
+        "month_start": month_start.isoformat(),
+        "month_end": month_end.isoformat(),
+        "source_breakdown": sorted(source_totals.values(), key=lambda x: x["cost"], reverse=True),
+        "model_breakdown": sorted(model_breakdown.values(), key=lambda x: x["total"], reverse=True),
+        "project_costs": sorted(project_costs.values(), key=lambda x: x["total"], reverse=True),
+        "infra_by_service": {k: round(v, 4) for k, v in sorted(infra_by_service.items(), key=lambda x: x[1], reverse=True)},
+        "totals": {
+            "external_api": round(total_external, 4),
+            "infra": round(infra_total, 4),
+            "grand_total": grand_total,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+def _provider_to_source(provider: str) -> str:
+    p = provider.lower()
+    if "replicate" in p:
+        return "Replicate API"
+    if "xai" in p or "grok" in p:
+        return "xAI API"
+    if "eleven" in p:
+        return "ElevenLabs API"
+    if "openai" in p:
+        return "OpenAI API"
+    if "google" in p or "gemini" in p:
+        return "Google API"
+    return provider
+
+
+@router.get("/{team_id}/staff")
+async def list_staff(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List internal staff: super_admin, admin, promoter roles only."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "role": "in.(super_admin,admin,promoter)",
+        "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    rows = await _pgrest_service_get("access_grants", params=params)
+
+    # Permission audit log for staff changes
+    audit_params: dict[str, str] = {
+        "select": "id,actor_email,actor_role,action,resource_type,resource_id,team_id,before_state,after_state,metadata,created_at",
+        "order": "created_at.desc",
+        "limit": "50",
+    }
+    if team_id != "platform":
+        audit_params["team_id"] = f"eq.{team_id}"
+    try:
+        from observability.audit_log import AUDIT_LOG_TABLE
+        audit_rows = await _pgrest_service_get(AUDIT_LOG_TABLE, params=audit_params)
+    except Exception:
+        audit_rows = []
+
+    return JSONResponse({
+        "staff": rows,
+        "audit_log": audit_rows,
+        "limit": limit,
+        "offset": offset,
+    })
+
+
+@router.get("/{team_id}/members/external")
+async def list_external_members(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    role_filter: str | None = Query(None, alias="role"),
+) -> JSONResponse:
+    """List external members: basic, beta_user, premium, member, trial. Excludes staff."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "role": "in.(basic,beta_user,premium,member,trial)",
+        "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if role_filter and role_filter in _VALID_GRANT_ROLES:
+        params["role"] = f"eq.{role_filter}"
+
+    rows = await _pgrest_service_get("access_grants", params=params)
+
+    # Beta signup requests (pending approval)
+    beta_params: dict[str, str] = {
+        "select": "id,requester_email,name,company,interest,source_role,status,created_at",
+        "order": "created_at.desc",
+        "limit": "50",
+    }
+    try:
+        beta_rows = await _pgrest_service_get("beta_signups", params=beta_params)
+    except HTTPException:
+        beta_rows = []
+
+    return JSONResponse({
+        "members": rows,
+        "access_requests": beta_rows,
+        "limit": limit,
+        "offset": offset,
+    })
+
+
+@router.get("/{team_id}/worker-fleet")
+async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
+    """Current worker fleet snapshot with heartbeat status."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        rows = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "order": "updated_at.desc",
+                "limit": "100",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    now = datetime.now(timezone.utc)
+    stale_threshold = 120  # seconds
+
+    workers = []
+    for row in rows:
+        updated_at_str = str(row.get("updated_at") or "")
+        is_stale = True
+        try:
+            updated_at = datetime.fromisoformat(updated_at_str.replace("Z", "+00:00"))
+            is_stale = (now - updated_at).total_seconds() > stale_threshold
+        except (ValueError, TypeError):
+            pass
+
+        breaker = str(row.get("breaker_state") or "closed")
+        status = "stale" if is_stale else ("error" if breaker == "open" else ("warning" if float(row.get("error_rate_60s") or 0) > 0.1 else "healthy"))
+
+        workers.append({
+            "worker_name": row.get("worker_name"),
+            "service_name": row.get("service_name"),
+            "host_id": row.get("host_id"),
+            "version": row.get("version"),
+            "status": status,
+            "breaker_state": breaker,
+            "error_rate_60s": float(row.get("error_rate_60s") or 0),
+            "avg_latency_ms": float(row.get("avg_latency_ms") or 0),
+            "p99_latency_ms": float(row.get("p99_latency_ms") or 0),
+            "concurrency_level": int(row.get("concurrency_level") or 4),
+            "sensitivity_text": row.get("sensitivity_text"),
+            "updated_at": updated_at_str,
+            "is_stale": is_stale,
+        })
+
+    # Queue summary
+    try:
+        job_rows = await _pgrest_service_get(
+            "screenwire_pipeline_jobs",
+            params={
+                "select": "status,project_id,job_key,active_phase,progress,worker_name,updated_at",
+                "order": "updated_at.desc",
+                "limit": "200",
+            },
+        )
+    except HTTPException:
+        job_rows = []
+
+    running = [j for j in job_rows if j.get("status") == "running"]
+    queued = [j for j in job_rows if j.get("status") == "queued"]
+    stuck = [j for j in running if j.get("updated_at") and _is_stale(j["updated_at"], now, 600)]
+
+    return JSONResponse({
+        "workers": workers,
+        "queue": {
+            "running": len(running),
+            "queued": len(queued),
+            "stuck": len(stuck),
+            "running_jobs": [
+                {
+                    "project_id": j.get("project_id"),
+                    "job_key": j.get("job_key"),
+                    "phase": j.get("active_phase"),
+                    "progress": j.get("progress"),
+                    "worker": j.get("worker_name"),
+                    "updated_at": j.get("updated_at"),
+                }
+                for j in running[:20]
+            ],
+        },
+        "generated_at": now.isoformat(),
+    })
+
+
+def _is_stale(ts_str: str, now: datetime, threshold_seconds: int) -> bool:
+    try:
+        ts = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
+        return (now - ts).total_seconds() > threshold_seconds
+    except (ValueError, TypeError):
+        return True
+
+
+@router.get("/{team_id}/deployments")
+async def list_deployments(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Deployment events: Railway deploys, service restarts, migrations.
+
+    Reads from a screenwire_deployments table if present; falls back to
+    inference from worker_health_signals version changes.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Try dedicated deployments table
+    try:
+        rows = await _pgrest_service_get(
+            "screenwire_deployments",
+            params={
+                "select": "id,service_name,version,commit_sha,deployed_by,status,metadata,created_at",
+                "order": "created_at.desc",
+                "limit": str(limit),
+                "offset": str(offset),
+            },
+        )
+        deployments = rows
+    except HTTPException:
+        deployments = []
+
+    # Fallback: infer from worker signal version diversity
+    if not deployments:
+        try:
+            wkr_rows = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": "service_name,version,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": "100",
+                },
+            )
+        except HTTPException:
+            wkr_rows = []
+
+        seen: set[tuple[str, str]] = set()
+        for row in wkr_rows:
+            key = (str(row.get("service_name") or "unknown"), str(row.get("version") or "unknown"))
+            if key not in seen and row.get("version"):
+                seen.add(key)
+                deployments.append({
+                    "id": f"inferred:{key[0]}:{key[1]}",
+                    "service_name": key[0],
+                    "version": key[1],
+                    "commit_sha": None,
+                    "deployed_by": None,
+                    "status": "active",
+                    "metadata": {"inferred_from": "worker_health_signals"},
+                    "created_at": row.get("updated_at"),
+                })
+
+    return JSONResponse({
+        "deployments": deployments,
+        "limit": limit,
+        "offset": offset,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+# ---------------------------------------------------------------------------
+# News & More — v2 block-editor posts (structured JSON, not markdown)
+# ---------------------------------------------------------------------------
+
+class NewsPostBlock(TypedDict):
+    type: str  # "paragraph" | "heading" | "bullet" | "embed"
+    content: str
+    attrs: dict[str, Any]
+
+
+@router.get("/{team_id}/news-posts")
+async def list_news_posts(
+    team_id: str,
+    request: Request,
+    include_drafts: bool = Query(True),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List v2 news posts with structured block content."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "select": "id,title,slug,eyebrow,summary,blocks,status,featured,sort_order,published_at,created_by_email,created_at,updated_at",
+        "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if not include_drafts:
+        params["status"] = "eq.published"
+
+    try:
+        rows = await _pgrest_service_get("news_posts", params=params)
+    except HTTPException:
+        rows = []
+
+    posts = []
+    for row in rows:
+        posts.append({
+            "id": row.get("id"),
+            "title": row.get("title") or "",
+            "slug": row.get("slug") or "",
+            "eyebrow": row.get("eyebrow") or "Update",
+            "summary": row.get("summary") or "",
+            "blocks": row.get("blocks") or [],
+            "status": row.get("status") or "draft",
+            "featured": bool(row.get("featured")),
+            "sort_order": int(row.get("sort_order") or 100),
+            "published_at": row.get("published_at"),
+            "created_by_email": row.get("created_by_email"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+        })
+
+    return JSONResponse({"posts": posts, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/news-posts")
+async def create_news_post(team_id: str, request: Request) -> JSONResponse:
+    """Create a v2 news post with structured block content."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="body_must_be_object")
+
+    title = _plain_text(body.get("title"), max_length=180)
+    if not title:
+        raise HTTPException(status_code=400, detail="title_required")
+
+    slug = _plain_text(body.get("slug") or "", max_length=180)
+    if not slug:
+        import re as _re
+        slug = _re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:80]
+
+    status = _plain_text(body.get("status") or "draft", max_length=20).lower()
+    if status not in {"draft", "published", "scheduled", "archived"}:
+        status = "draft"
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "title": title,
+        "slug": slug,
+        "eyebrow": _plain_text(body.get("eyebrow") or "Update", max_length=80) or "Update",
+        "summary": _plain_text(body.get("summary"), max_length=800),
+        "blocks": body.get("blocks") or [],
+        "status": status,
+        "featured": bool(body.get("featured")),
+        "sort_order": int(body.get("sort_order") or 100),
+        "published_at": now_iso if status == "published" else body.get("published_at"),
+        "created_by_user_id": viewer.get("user_id"),
+        "created_by_email": viewer.get("email"),
+    }
+
+    rows = await _pgrest_write("POST", "news_posts", body=payload, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=500, detail="news_post_create_failed")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"post": result}, status_code=201)
+
+
+@router.patch("/{team_id}/news-posts/{post_id}")
+async def update_news_post(team_id: str, post_id: str, request: Request) -> JSONResponse:
+    """Update a v2 news post."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    patch: dict[str, Any] = {}
+    allowed = {"title", "slug", "eyebrow", "summary", "blocks", "status", "featured", "sort_order", "published_at"}
+    for field in allowed:
+        if field in (body or {}):
+            if field in {"title", "slug", "eyebrow", "summary"}:
+                patch[field] = _plain_text(body[field], max_length=800 if field == "summary" else 180)
+            elif field == "blocks":
+                patch[field] = body[field]
+            elif field == "status":
+                s = _plain_text(body[field], max_length=20).lower()
+                patch[field] = s if s in {"draft", "published", "scheduled", "archived"} else "draft"
+            elif field == "published_at":
+                patch[field] = body[field] or None
+            else:
+                patch[field] = body[field]
+
+    if not patch:
+        raise HTTPException(status_code=400, detail="no_fields_to_update")
+
+    if patch.get("status") == "published" and "published_at" not in patch:
+        patch["published_at"] = datetime.now(timezone.utc).isoformat()
+
+    rows = await _pgrest_write("PATCH", "news_posts", body=patch, params={"id": f"eq.{post_id}"})
+    if not rows:
+        raise HTTPException(status_code=404, detail="post_not_found")
+    return JSONResponse({"post": rows[0] if isinstance(rows, list) else rows})
+
+
+@router.delete("/{team_id}/news-posts/{post_id}")
+async def delete_news_post(team_id: str, post_id: str, request: Request) -> JSONResponse:
+    """Delete a v2 news post."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_write("DELETE", "news_posts", params={"id": f"eq.{post_id}"})
+    return JSONResponse({"ok": True, "deleted": bool(rows)})

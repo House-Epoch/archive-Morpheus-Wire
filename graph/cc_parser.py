@@ -34,6 +34,10 @@ from typing import Any, Optional
 from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_state_models
+try:
+    from .manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
+except Exception:  # pragma: no cover
+    _parse_manifest_v3 = None
 from .schema import (
     NarrativeGraph,
     ProjectNode,
@@ -1311,16 +1315,12 @@ def _manifest_visual_direction_from_document(text: str, project_node: ProjectNod
     return VisualDirection(media_style=media_style, style_prefix=style_prefix)
 
 
-def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str, str]:
-    """Translate Manifest_Agent_Prompt language into legacy parser text in memory."""
-    doc = _parse_manifest_document(text)
+def _manifest_build_name_map(doc: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Build name resolution maps and metadata for all entities."""
     nodes = doc["nodes"]
-    beats = doc["beats"]
-
     cast_nodes = [node for node in nodes if node.get("kind") == "cast"]
     location_nodes = [node for node in nodes if node.get("kind") in {"location", "locations"}]
     prop_nodes = [node for node in nodes if node.get("kind") in {"prop", "props"}]
-    world_nodes = [node for node in nodes if node.get("kind") == "world"]
 
     name_map: dict[str, str] = {}
     cast_meta: dict[str, dict[str, Any]] = {}
@@ -1360,6 +1360,19 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
             if token:
                 name_map[str(token).lower()] = prop_id
 
+    return name_map, cast_meta, loc_meta, prop_meta
+
+
+def _manifest_translate_entities(
+    doc: dict[str, Any],
+    name_map: dict[str, str],
+    cast_meta: dict[str, dict[str, Any]],
+    loc_meta: dict[str, dict[str, Any]],
+    prop_meta: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Translate world, cast, location, and prop nodes into legacy skeleton lines."""
+    nodes = doc["nodes"]
+    world_nodes = [node for node in nodes if node.get("kind") == "world"]
     skeleton_lines: list[str] = []
     creative_lines: list[str] = []
 
@@ -1713,6 +1726,21 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                 "]",
             ])
 
+    return skeleton_lines
+
+
+def _manifest_translate_beats(
+    doc: dict[str, Any],
+    name_map: dict[str, str],
+    cast_meta: dict[str, dict[str, Any]],
+    loc_meta: dict[str, dict[str, Any]],
+    prop_meta: dict[str, dict[str, Any]],
+    warnings: list[str],
+    skeleton_lines: list[str],
+) -> list[str]:
+    """Translate beats and frames into legacy creative text lines."""
+    beats = doc["beats"]
+    creative_lines: list[str] = []
     global_frame_index = 0
     for beat_index, beat in enumerate(beats, start=1):
         scene_id = _ensure_prefix_id(_manifest_first(beat, "id") or f"scene_{beat_index:02d}", "scene", f"{beat_index:02d}")
@@ -2016,9 +2044,19 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                     f"| location.{frame_location_id}.lighting_override: {lighting_text or 'ambient diffused light'}",
                 ])
 
-    if not beats:
+    return creative_lines
+
+
+def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str, str]:
+    """Translate Manifest_Agent_Prompt language into legacy parser text in memory."""
+    doc = _parse_manifest_document(text)
+    name_map, cast_meta, loc_meta, prop_meta = _manifest_build_name_map(doc)
+    skeleton_lines = _manifest_translate_entities(doc, name_map, cast_meta, loc_meta, prop_meta)
+    creative_lines = _manifest_translate_beats(doc, name_map, cast_meta, loc_meta, prop_meta, warnings, skeleton_lines)
+    if not doc.get("beats"):
         warnings.append("WARN: manifest.md has no ///Beats sections")
     return "\n".join(skeleton_lines).strip() + "\n", "\n".join(creative_lines).strip() + "\n"
+
 
 
 def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
@@ -3910,11 +3948,15 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             } if frame.location_id and _location_media_path((graph.locations or {}).get(frame.location_id)) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
+                    (
+                        graph.cast_prompt_nodes.get(item.cast_id).state_prompts.get(item.state)
+                        if graph.cast_prompt_nodes.get(item.cast_id) and item.state
+                        else ""
+                    ),
                     item.position,
                     item.depth,
                     item.head_facing,
                     item.body_facing,
-                    item.state,
                     item.interaction_document,
                 )
                 for item in frame.cast_visible
@@ -5481,6 +5523,16 @@ def parse_cc_output(
         if manifest_path.exists():
             _CURRENT_CC_SOURCE_PATH = "creative_output/manifest.md"
             manifest_text = manifest_path.read_text(encoding='utf-8')
+            # Fast pre-validation gate (<10ms) — catches structural issues before translation
+            if _parse_manifest_v3 is not None:
+                try:
+                    doc_v3 = _parse_manifest_v3(manifest_text)
+                    if doc_v3.errors:
+                        warnings.extend(f"MANIFEST_SYNTAX: {e}" for e in doc_v3.errors)
+                    if doc_v3.warnings:
+                        warnings.extend(f"MANIFEST_WARNING: {w}" for w in doc_v3.warnings)
+                except Exception:
+                    pass  # validation is best-effort; never block parsing
             project_node = _manifest_apply_project_fields(project_node, manifest_text)
             visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)

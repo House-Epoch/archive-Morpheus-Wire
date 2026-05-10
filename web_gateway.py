@@ -3985,6 +3985,7 @@ async def bridge_media_signed_url(
                         row["storage_bucket"],
                         row["storage_object_path"],
                         expires_in=ttl_seconds,
+                        response_content_type=str(row.get("content_type") or "") or None,
                     )
                     return {
                         "url": signed,
