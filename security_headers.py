@@ -37,17 +37,22 @@ if _raw_sb:
     except Exception:  # noqa: bare-except-ok
         pass
 
-_DEFAULT_CSP_PARTS = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    f"img-src 'self' data: blob: {_SUPABASE_ORIGIN}".strip(),
-    f"connect-src 'self' {_SUPABASE_ORIGIN} wss://*.supabase.co".strip(),
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-]
-_DEFAULT_CSP = "; ".join(_DEFAULT_CSP_PARTS)
+def _build_default_csp(supabase_origin: str) -> str:
+    parts = [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        f"img-src 'self' data: blob: {supabase_origin}".strip(),
+        f"media-src 'self' blob: {supabase_origin}".strip(),
+        f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    ]
+    return "; ".join(parts)
+
+
+_DEFAULT_CSP = _build_default_csp(_SUPABASE_ORIGIN)
 
 # All header values are resolved once at import time (env vars are stable
 # for the process lifetime). Override any header by setting the env var to

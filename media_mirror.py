@@ -24,7 +24,6 @@ pulling a request context through.
 from __future__ import annotations
 
 import asyncio
-import mimetypes
 import os
 from pathlib import Path
 from typing import Any
@@ -38,6 +37,7 @@ from media_paths import (
     canonical_relative_media_path,
     frame_composed_dir,
     location_primary_dir,
+    media_content_type,
     prop_generated_dir,
     relative_media_path_candidates,
     storage_kind_for_relative_path,
@@ -207,11 +207,7 @@ async def upload_media_file(
         raise FileNotFoundError(f"Local media file missing: {local_path}")
 
     path = object_path(owner_user_id, project_id, kind, filename or local_path.name)
-    mime = (
-        content_type
-        or mimetypes.guess_type(str(local_path))[0]
-        or "application/octet-stream"
-    )
+    mime = content_type or media_content_type(local_path)
     cache_directive = cache_control or _cache_control_for_kind(kind)
     url = f"{SUPABASE_URL}/storage/v1/object/{USER_MEDIA_BUCKET}/{path}"
     headers = {
@@ -229,6 +225,7 @@ async def upload_media_file(
     data = local_path.read_bytes()
     original_size = len(data)
     data, mime = _maybe_optimize_image(data, mime, local_path)
+    headers["Content-Type"] = mime
     response = await _storage_client().post(url, headers=headers, content=data)
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
@@ -603,7 +600,7 @@ async def upload_project_tree(
         except FileNotFoundError:
             skipped += 1
             return
-        content_type = mimetypes.guess_type(str(abs_path))[0] or "application/octet-stream"
+        content_type = media_content_type(abs_path)
         async with semaphore:
             try:
                 await _storage_upload_raw(object_key, data, content_type)

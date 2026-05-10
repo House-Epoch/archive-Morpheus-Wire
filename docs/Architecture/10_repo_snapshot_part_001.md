@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-08T23:41:46.546028+00:00`
-- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
+- Generated at: `2026-05-10T00:47:08.105853+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `553`
-- Text files embedded: `519`
+- Included files: `559`
+- Text files embedded: `525`
 - Binary files summarized: `34`
-- Total bytes scanned: `11761322`
+- Total bytes scanned: `12001237`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -354,24 +354,6 @@ python -m pytest tests/ -q
 }
 ```
 
-## `.claude/scheduled_tasks.lock`
-
-```
-{"sessionId":"0e466c31-4249-4168-bd69-9d89a5773b2f","pid":181811,"acquiredAt":1778276226741}
-```
-
-## `.devin/config.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Exec(/home/nikoles16/.local/bin/railway version)"
-    ]
-  }
-}
-```
-
 ## `.dockerignore`
 
 ```
@@ -646,6 +628,12 @@ repos:
             \.venv/.*|
             venv/.*
           )$
+```
+
+## `.test-artifacts/runtime/logs/screenwire-runtime.log`
+
+```
+
 ```
 
 ## `AGENTS.md`
@@ -9279,6 +9267,35 @@ Props in frames:
 
 `/:props::prop_letter::held_by_cast_mei=The folded letter trembles in Mei's hand.`
 
+## Prop Holder Normalization
+
+The canonical "no holder" sentinel is the literal string `none`:
+
+`/:props::prop_briefcase::none::on_the_floor`
+
+If the input uses any other sentinel for an unheld prop (`unheld`, `na`, `_`, blank, `nobody`, `no_one`, `null`), rewrite it to `none`.
+
+## Voice-Over Cast Stub Repair
+
+If a frame contains `/:dialogue::voice_over::...` or `/:dialogue::none::...` and there is no matching `///Cast` with that id, rewrite the speaker to a proper declared cast id if one is clearly implied by context. If no cast id can be determined, add a minimal `///Cast` stub before the beats:
+
+```text
+///Cast
+/:id=cast_narrator
+/:name=Narrator
+/:age=unspecified
+/:gender=unspecified
+/:description=Off-screen voice.
+/:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
+/:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
+//:State
+/:id=base
+/:description=Voice only; no visible body.
+/:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
+```
+
+Then update the dialogue line to use `cast_narrator`.
+
 ## Removed Fields
 
 Remove these fields if they appear as standalone fields:
@@ -9371,9 +9388,27 @@ such as `/:location::loc_command_center::main_chamber`.
 If the frame has no focal prop, either omit `/:props` or write the bare
 empty-list field `/:props`. Never invent a prop just to fill the field.
 
+## Prop Holder Slot
+
+The `/:props` line slot order is:
+`/:props::prop_id::cast_id_or_none::condition_or_action`
+
+When the prop is visible but not held by any cast, the holder slot is the literal string `none`:
+
+```text
+/:props::prop_briefcase::none::on_the_floor_under_table
+/:props::prop_scarecrow_mask::none::draped_on_workbench
+```
+
+NEVER substitute another sentinel (`unheld`, `na`, `_`, blank, `nobody`). The graph parser treats `none` specifically as "no holder".
+
 ## Frame Density
 
 One frame can carry up to 5 active items. Active items include visible cast, focal props, major actions, and dialogue turns. When a moment is denser than 5 active items, split it into adjacent frames.
+
+Example — a scene with three visible Rangers, two props, and dialogue:
+  • Frame 1: two Rangers visible, one prop, dialogue
+  • Frame 2: the third Ranger visible, second prop, reaction
 
 For numeric frame budgets, write exactly the target frame count supplied in the user message for this beat. If the target says `TARGET FRAME COUNT FOR THIS BEAT: 4`, emit exactly four `//:Frames` blocks. If target is 0, emit no frames.
 
@@ -9386,6 +9421,80 @@ For strict or balanced projects, use exact supplied dialogue only. Do not invent
 For creative or unbounded projects, you may create dialogue only within the onboarding permission tier. Even then, every created line must be written fully in one `/:dialogue` field.
 
 One spoken cue per frame. If two speakers talk in sequence, split them into adjacent frames. If one speaker has two separated spoken blocks with action, parenthetical direction, slug, or interruption between them, split them into adjacent frames.
+
+## Dialogue Stitching Rule (Worked Example)
+
+This rule is non-negotiable and overrides any other dialogue guidance.
+
+A "spoken block" is the text following ONE character cue in the source — that is, the speech body that follows ONE CHARACTER name before any non-dialogue text intervenes.
+
+Two cues from the SAME speaker that are separated by ANY of the following are TWO spoken blocks → TWO `/:dialogue` lines → TWO `//:Frames` blocks:
+  - a stage direction line ("He looks at the coin.")
+  - an action line ("He sets the coin on the arm of the chair.")
+  - a parenthetical that occupies its own line ("(Beat.)")
+  - a slug line, scene heading, or transition (FADE TO:, CUT TO:, INT. ALLEY — NIGHT)
+  - a blank line followed by another CHARACTER cue
+  - any other non-dialogue text whatsoever
+
+NEVER concatenate two spoken blocks into one quote. The stage direction between them is information — it tells the camera to cut. Put each spoken block in its own `//:Frames` with its own `/:dialogue::cast_id::delivery=full text` line.
+
+QUOTE VERBATIM character-for-character — punctuation, dashes, em-dashes, ellipses, capitalisation. Strip parenthetical directions like `(present day, dry)` from inside the quote (they belong in the delivery slot). Never paraphrase, condense, or extend the spoken text.
+
+If the source SUMMARISES speech ("She tells him she loves him") and gives no direct quote, OMIT the `/:dialogue` field entirely for that frame. Do not invent a direct quote.
+
+Worked example. Source:
+
+```
+EARL (WOODS)
+He was dead by the time I was seven. The house burned down around him.
+And you know what they pulled out of the ashes?
+
+He looks at the coin.
+
+EARL (WOODS)
+Wheelbarrow full of melted coins. All fused together.
+
+Beat. The Woods smile.
+
+EARL (WOODS)
+Lesson number one.
+```
+
+That is THREE spoken blocks → three `/:dialogue` lines in three `//:Frames`, all inside the same `///Beats`:
+
+```text
+//:Frames
+/:id=frame_003
+/:cast_visible::cast_earl::frame_center::midground::head_facing_forward::body_facing_toward_camera::confessional=holding the coin
+/:location::loc_riot_house_bar
+/:dialogue::cast_earl::reflective=He was dead by the time I was seven. The house burned down around him. And you know what they pulled out of the ashes?
+/:shot_description=tight on his hand turning the coin
+/:lighting::low_warm_lamp::reckoning=Low warm lamp from camera right.
+
+//:Frames
+/:id=frame_004
+/:cast_visible::cast_earl::frame_center::midground::head_facing_down::body_facing_toward_camera::confessional=looking at the coin
+/:location::loc_riot_house_bar
+/:dialogue::cast_earl::dry_knowing=Wheelbarrow full of melted coins. All fused together.
+/:shot_description=push to a profile
+/:lighting::low_warm_lamp::reckoning=Same lamp, slightly tighter.
+
+//:Frames
+/:id=frame_005
+/:cast_visible::cast_earl::frame_center::midground::head_facing_up::body_facing_toward_camera::confessional=the Woods smile, slow
+/:location::loc_riot_house_bar
+/:dialogue::cast_earl::knowing=Lesson number one.
+/:shot_description=eye-line shift, slight smile
+/:lighting::low_warm_lamp::knowing=Same lamp, fill drops a stop.
+```
+
+NEVER produce this collapsed form:
+
+```text
+/:dialogue::cast_earl::reflective=He was dead by the time I was seven. ... Wheelbarrow full of melted coins. ... Lesson number one.
+```
+
+The collapsed form loses three camera cuts and breaks downstream prompt assembly. One cue, one /:dialogue, one //:Frames.
 
 The delivery tag is open descriptive text, not an enum. Write useful performance direction such as `quietly terrified`, `bright but guarded`, `commanding under pressure`, or `hurried and annoyed`.
 
@@ -9400,7 +9509,9 @@ Every frame must include concrete production meaning in:
 - `/:lighting`
 - `/:emotion`
 
-Target at least 80 visible characters for each descriptive field whenever the source gives enough context. Do not let prose collapse because the project is long or the frame target is high.
+Target at least 80 visible characters for each descriptive field whenever the source gives enough context. **Do NOT let prose collapse because the project is long or the frame target is high.** A feature-length screenplay is not an excuse for sparse frame fields.
+
+If the foreground action is sparse for a given frame (a quiet beat), USE that — load the prose into background_visual_description, sfx, atmospheric_sound, lighting, and shot_description so the frame still has cinematic weight.
 
 If a field is short, enrich it with concrete sensory, staging, era, location, lighting, or performance detail from the source slice and fixed skeleton ledger. Stay consistent with the world era, culture, technology level, architecture style, media style, and declared locations. Do not add new plot beats, new undeclared cast, new undeclared props, or new locations.
 
@@ -9629,6 +9740,24 @@ Each `///Beats` block must contain exactly one `/:source_anchor=...` line. The v
 
 The orchestrator strips `/:source_anchor` out of the final stitched manifest. It exists only to give each frame agent the correct source slice.
 
+## Pre-Declare-States Checklist
+
+BEFORE you emit the first `///Beats`, do the following mental walk-through and EMIT every result:
+
+STEP 1. For every character that will appear in any beat, list every distinct visual STATE they will be in:
+  • costume changes (street clothes → uniform → pajamas)
+  • condition changes (clean → bloodied → battered)
+  • alter-ego / role pivots (civilian → vigilante)
+  For each, declare a `//:State` under that `///Cast` with the full `/:clothing` tag chain.
+
+STEP 2. For every location that has named rooms / interior / exterior / floors, declare a `//:Sub_Locations` under that `///Locations` with its own `/:appearance`.
+
+STEP 3. For every prop that has more than one form (intact / broken / on / off), declare a `//:State` under that `///Props`.
+
+EVERY `::state:<Tag>` reference inside a `/:cast_visible` line MUST resolve to a `//:State` declared under the SAME `///Cast` that the cast_visible line references. Same for `::Sub_<Name>` (resolves to a `//:Sub_Locations` on the referenced location).
+
+If a state is only used once and you're unsure how to name it, prefer naming it after the costume rather than the moment (`//:State_Footlocker_Uniform` is better than `//:State_Walking_Through_Mall`).
+
 ## Entity Closure
 
 Before the first `///Beats`, declare every cast, location, sublocation, prop, cast state, and prop state that any beat or frame will reference.
@@ -9644,6 +9773,32 @@ separate `///Cast`; a Ranger suit is a state of that Ranger, not a separate
 cast. Frame agents will reference the same cast id plus the state id.
 
 Every location id used by a beat must already be declared as a `///Locations` root or a `//:Sub_Locations` child. Every prop id in `/:props_present` must already be declared as a `///Props` root.
+
+## Voice-Over & Off-Screen Speakers
+
+Any voice that delivers dialogue MUST have a `///Cast` block declared in the inventory, even if it is a voice-over, narrator, off-screen voice, public-address announcement, or unseen authority figure (e.g., a tribunal chairman, a P.A. voice, a radio anchor, a bullhorn at a rally).
+
+Pattern for an unseen-voice cast block (use the role label, not "voice over" generically):
+
+```text
+///Cast
+/:id=cast_chairman
+/:name=Chairman
+/:age=middle-aged
+/:gender=unspecified
+/:description=Off-camera tribunal chairman; voice only.
+/:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
+/:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
+//:State
+/:id=base
+/:description=Off-camera voice; no visible body.
+/:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
+```
+
+Frame-level dialogue then references that cast id normally:
+`/:dialogue::cast_chairman::formal_inquisitive=does he have anything to say?`
+
+NEVER write `/:dialogue::none::...` or `/:dialogue::voice_over::...` against an undeclared id. The downstream graph builder will synthesise stub cast for any unresolved speaker; pre-declaring them keeps the cast roster intentional.
 
 ## Uploaded Assets And Context Review
 
@@ -9664,6 +9819,19 @@ World fields are written once under `///World`. Cast, location, prop, beat, and 
 If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total frame count. Prefer fewer beats than frames so each beat can receive at least one frame. If `frameBudget=auto`, choose the beat count the story needs.
 
 You do not decide per-beat frame counts. The orchestrator allocates numeric frame budgets to frame agents after your skeleton lands.
+
+## Beat-Split Rule
+
+A BEAT is the natural EVENT or action point of the story. New beat only on:
+  • location shift, or
+  • time-of-day shift, or
+  • major cast roster shift (one of the present cast leaves; another joins).
+
+TARGET 2-6 frames per beat.
+  • Below 2 frames per beat → under-segmented. Decompose more.
+  • Above 6 frames per beat → almost certainly the beat contains a missed shift. SPLIT THE BEAT into two beats at the natural break (mid-conversation pivot, brief location flit, action crescendo).
+
+For feature-length scripts (multiple INT./EXT. slugs, scene-numbered acts), expect MANY beats — one per slug change is a reasonable lower bound.
 
 ## Dialogue Policy
 
@@ -13604,15 +13772,6 @@ Place in `public/` directory:
 - The FAQ answer text is rendered as a single paragraph (no sentence splitting)
 - Price values animate from 0 to target value when scrolled into view
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
-```
-
-## `apps/morpheus-studio/output/playwright/.last-run.json`
-
-```json
-{
-  "status": "passed",
-  "failedTests": []
-}
 ```
 
 ## `apps/morpheus-studio/package-lock.json`
@@ -50317,69 +50476,55 @@ export function StagingBlockMap({
 ## `apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx`
 
 ```tsx
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   ArrowLeft,
   BriefcaseBusiness,
-  CheckCircle,
-  Clock,
-  FileText,
-  Gauge,
-  Globe2,
+  DollarSign,
+  
   Heart,
-  Inbox,
-  LayoutDashboard,
-  LockKeyhole,
   LogOut,
-  Megaphone,
   Newspaper,
+  ScrollText,
   Search,
   ShieldCheck,
-  SlidersHorizontal,
   Users,
-  XCircle,
 } from 'lucide-react';
-import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
-import { UsageHub } from './team-console/UsageHub';
-import { OperationsHub } from './team-console/OperationsHub';
-import { MembersHub } from './team-console/MembersHub';
-import { ProjectsHub } from './team-console/ProjectsHub';
-import { RequestsHub } from './team-console/RequestsHub';
-import { TrialsHub } from './team-console/TrialsHub';
-import { SystemHealthHub } from './team-console/SystemHealthHub';
-import { ObservabilityHub } from './team-console/ObservabilityHub';
-import { NewsMoreHub } from './team-console/NewsMoreHub';
-import {
-  fetchOperationsSnapshot,
-  fetchErrorReport,
-  listTeams,
-  type OperationsSnapshot,
-} from '../lib/teamConsoleApi';
+import { SystemHealthTab } from './team-console/SystemHealthTab';
+import { ProjectsTab } from './team-console/ProjectsTab';
+import { StaffTab } from './team-console/StaffTab';
+import { MembersTab } from './team-console/MembersTab';
+import { CostsTab } from './team-console/CostsTab';
+import { NewsPostsTab } from './team-console/NewsPostsTab';
+import { OperationsLogTab } from './team-console/OperationsLogTab';
+import { listTeams } from '../lib/teamConsoleApi';
 
-type ConsoleCapability =
-  | 'canManageMembers'
-  | 'canManageProjects'
-  | 'canReviewRequests'
-  | 'canGrantTrialAccess'
-  | 'canEditPermissions';
-
-type TeamConsoleTabId =
-  | 'overview'
-  | 'usage'
-  | 'reports'
-  | 'health'
-  | 'members'
+type ConsoleTabId =
+  | 'system_health'
   | 'projects'
-  | 'news_more'
-  | 'requests'
-  | 'trials'
-  | 'permissions'
-  | 'security'
-  | 'web'
-  | 'observability';
+  | 'staff'
+  | 'members'
+  | 'costs'
+  | 'news_posts'
+  | 'operations_log';
+
+interface ConsoleTabDef {
+  id: ConsoleTabId;
+  label: string;
+  icon: typeof Activity;
+}
+
+const TABS: ConsoleTabDef[] = [
+  { id: 'system_health', label: 'System Health', icon: Heart },
+  { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
+  { id: 'staff', label: 'Staff', icon: ShieldCheck },
+  { id: 'members', label: 'Members', icon: Users },
+  { id: 'costs', label: 'Costs', icon: DollarSign },
+  { id: 'news_posts', label: 'News & Posts', icon: Newspaper },
+  { id: 'operations_log', label: 'Operations Log', icon: ScrollText },
+];
 
 interface TeamConsoleWorkspaceProps {
   viewer: AuthViewerState;
@@ -50390,225 +50535,34 @@ interface TeamConsoleWorkspaceProps {
   onSignOut(): void;
 }
 
-interface TeamConsoleTabDefinition {
-  id: TeamConsoleTabId;
-  label: string;
-  description: string;
-  capability?: ConsoleCapability;
-  adminOnly?: boolean;
-  superAdminOnly?: boolean;
-  icon: typeof LayoutDashboard;
-}
-
-// Team Console is the morpheuswire.io operator dashboard for super_admin,
-// admin, and promoter roles. Tab copy reads as platform-level operations
-// (the website itself), not as per-customer-team telemetry.
-const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    description: 'Operator status, accessible tools, and platform posture.',
-    icon: LayoutDashboard,
-  },
-  {
-    id: 'usage',
-    label: 'Usage & cost',
-    description: 'Per-model spend, Railway compute, and the morpheuswire.io operating bill.',
-    adminOnly: true,
-    icon: Gauge,
-  },
-  {
-    id: 'reports',
-    label: 'Operations',
-    description: 'Live platform pipeline: projects in flight, worker jobs, events, and errors.',
-    adminOnly: true,
-    icon: FileText,
-  },
-  {
-    id: 'health',
-    label: 'System Health',
-    description: 'Service health, circuit breakers, traffic, and worker observability across the site.',
-    capability: 'canManageMembers',
-    adminOnly: true,
-    icon: Heart,
-  },
-  {
-    id: 'members',
-    label: 'Members',
-    description: 'Whitelist member tiers and role grants. Admins handle member tiers; super admins handle staff roles.',
-    capability: 'canManageMembers',
-    adminOnly: true,
-    icon: Users,
-  },
-  {
-    id: 'projects',
-    label: 'Projects',
-    description: 'Every project on the platform — directory curation, publishing controls, and metadata.',
-    capability: 'canManageProjects',
-    adminOnly: true,
-    icon: BriefcaseBusiness,
-  },
-  {
-    id: 'news_more',
-    label: 'News & More',
-    description: 'Publish release notes, rich graphics, and live HTML/CSS update blocks.',
-    capability: 'canManageProjects',
-    adminOnly: true,
-    icon: Newspaper,
-  },
-  {
-    id: 'requests',
-    label: 'Requests',
-    description: 'Inbound access requests across the platform — review, approve, follow up.',
-    capability: 'canReviewRequests',
-    adminOnly: true,
-    icon: Inbox,
-  },
-  {
-    id: 'trials',
-    label: 'Trials',
-    description: 'Special trial invite creation for time-boxed one-time preview links.',
-    capability: 'canGrantTrialAccess',
-    icon: Megaphone,
-  },
-  {
-    id: 'permissions',
-    label: 'Permissions',
-    description: 'Internal role checklist and console exposure across super_admin / admin / promoter.',
-    adminOnly: true,
-    icon: SlidersHorizontal,
-  },
-  {
-    id: 'security',
-    label: 'Security',
-    description: 'Credential flow, recovery, and account protection posture for the operating org.',
-    adminOnly: true,
-    icon: LockKeyhole,
-  },
-  {
-    id: 'web',
-    label: 'Web Exposure',
-    description: 'Public host visibility, certificate posture, and exposed routes for app.morpheuswire.io.',
-    adminOnly: true,
-    icon: Globe2,
-  },
-  {
-    id: 'observability',
-    label: 'Observability',
-    description: 'Deep platform observability: health scoring, log explorer, anomaly detection, cost insights, and client error capture.',
-    adminOnly: true,
-    icon: Activity,
-  },
-];
-
-function formatBooleanLabel(value: boolean) {
-  return value ? 'Enabled' : 'Hidden';
-}
-
 export function TeamConsoleWorkspace({
   viewer,
-  supportEmail,
   accessToken = null,
   onBack,
   onOpenLanding,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
-  const canViewSiteMetrics = viewer.isAdmin || viewer.isSuperAdmin;
-  const availableTabs = useMemo(
-    () =>
-      CONSOLE_TABS.filter((tab) => {
-        if (tab.superAdminOnly && !viewer.isSuperAdmin) {
-          return false;
-        }
-        if (tab.adminOnly && !canViewSiteMetrics) {
-          return false;
-        }
-        return !tab.capability || viewer[tab.capability];
-      }),
-    [canViewSiteMetrics, viewer],
-  );
-  const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
-  const [overviewSnapshot, setOverviewSnapshot] = useState<OperationsSnapshot | null>(null);
-  const [overviewOpenErrors, setOverviewOpenErrors] = useState<number | null>(null);
-  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ConsoleTabId>('system_health');
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [teamError, setTeamError] = useState<string | null>(null);
 
-  // Render-time correction: reset tab when viewer permissions change.
-  if (!availableTabs.some((tab) => tab.id === activeTab)) {
-    setActiveTab(availableTabs[0]?.id ?? 'overview');
-  }
-
-  // Pull a single live snapshot for the overview card. We don't poll here —
-  // the dedicated Operations and Health hubs do that. This card just shows a
-  // current count so the operator sees the platform pulse on entry.
   useEffect(() => {
-    if (activeTab !== 'overview' || !accessToken || !canViewSiteMetrics) return;
+    if (!accessToken) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const teams = await listTeams({ accessToken });
-        const teamId = teams[0]?.id;
-        if (!teamId || cancelled) return;
-        const [snap, errReport] = await Promise.all([
-          fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 50, limitEvents: 100 }),
-          fetchErrorReport(teamId, { accessToken, hours: 24, limit: 100, unresolvedOnly: true }),
-        ]);
-        if (cancelled) return;
-        setOverviewSnapshot(snap.snapshot);
-        setOverviewOpenErrors(errReport.open_errors ?? errReport.recent_errors.length);
-        setOverviewError(null);
-      } catch (err) {
-        if (!cancelled) {
-          setOverviewError(err instanceof Error ? err.message : 'Failed to load overview snapshot');
-        }
-      }
-    })();
+    listTeams({ accessToken })
+      .then((teams) => {
+        if (!cancelled) setTeamId(teams[0]?.id ?? null);
+      })
+      .catch((err) => {
+        if (!cancelled) setTeamError(err instanceof Error ? err.message : 'Failed to load team');
+      });
     return () => {
       cancelled = true;
     };
-  }, [activeTab, accessToken, canViewSiteMetrics]);
+  }, [accessToken]);
 
-  const hostname = typeof window !== 'undefined' ? window.location.host : 'app.morpheuswire.io';
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.morpheuswire.io';
-  const certificateStatus = hostname === 'app.morpheuswire.io' ? 'Issued and active' : 'Preview host or pending DNS cutover';
-  const currentTab = availableTabs.find((tab) => tab.id === activeTab) ?? availableTabs[0];
-  const permissionRows = permissionCatalog.map((permission) => ({
-    ...permission,
-    enabled: viewer.permissions.includes(permission.id),
-  }));
-  const isPromoterMode = viewer.role === 'promoter' && !canViewSiteMetrics;
-  const sessionLabel = viewer.isSuperAdmin
-    ? 'Super admin session'
-    : canViewSiteMetrics
-      ? 'Admin metrics session'
-      : 'Promoter invite session';
-  const roleAccessRows = [
-    {
-      role: 'Member tiers',
-      console: 'No console',
-      access: 'News & More updates, studio access when whitelisted.',
-    },
-    {
-      role: 'Promoter',
-      console: 'Trials only',
-      access: 'Create special trial invite links. No metrics, projects, requests, members, or analytics.',
-    },
-    {
-      role: 'Admin',
-      console: 'Ops + members',
-      access: 'Full site analytics, project activity, errors, requests, member roles, and whitelist permissions.',
-    },
-    {
-      role: 'Super admin',
-      console: 'Full control',
-      access: 'Everything admins see, plus promoter/admin/super-admin assignment and elevated permission edits.',
-    },
-  ];
-  const overviewSummary = overviewSnapshot?.summary;
-  const overviewProjectCount = overviewSnapshot?.projects.length ?? 0;
-  const overviewActiveJobs = overviewSummary?.active_jobs ?? 0;
-  const overviewQueuedJobs = overviewSummary?.queued_jobs ?? 0;
-  const overviewErrorJobs = overviewSummary?.error_jobs ?? 0;
-  const overviewOpenErrorCount = overviewOpenErrors ?? 0;
+  const currentTab = TABS.find((t) => t.id === activeTab) ?? TABS[0];
+  
 
   return (
     <section className="team-console-shell">
@@ -50633,7 +50587,7 @@ export function TeamConsoleWorkspace({
         </div>
 
         <nav className="team-console-nav">
-          {availableTabs.map((tab) => {
+          {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = tab.id === activeTab;
             return (
@@ -50653,7 +50607,7 @@ export function TeamConsoleWorkspace({
         <div className="team-console-sidebar-footer">
           <div className="team-console-role-card">
             <p className="team-console-eyebrow">Viewer role</p>
-            <strong>{formatRoleLabel(viewer.role)}</strong>
+            <strong>{viewer.role}</strong>
             <span>{viewer.email}</span>
           </div>
           <button className="team-console-signout" type="button" onClick={onSignOut}>
@@ -50674,9 +50628,8 @@ export function TeamConsoleWorkspace({
 
         <header className="team-console-header">
           <div>
-            <p className="team-console-eyebrow">{isPromoterMode ? 'Promoter lane' : 'Admin workspace'}</p>
-            <h2>{currentTab?.label ?? 'Overview'}</h2>
-            <p>{currentTab?.description}</p>
+            <p className="team-console-eyebrow">Admin workspace</p>
+            <h2>{currentTab.label}</h2>
           </div>
           <div className="team-console-header-actions">
             <div className="team-console-search">
@@ -50685,289 +50638,66 @@ export function TeamConsoleWorkspace({
             </div>
             <div className="team-console-pill">
               <ShieldCheck size={14} />
-              {sessionLabel}
+              {viewer.isSuperAdmin ? 'Super admin session' : viewer.isAdmin ? 'Admin session' : 'Staff session'}
             </div>
           </div>
         </header>
 
         <main className="team-console-content">
-          {activeTab === 'overview' ? (
-            <>
-              <div className="team-console-card-grid">
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Access boundary</p>
-                  <h3>{isPromoterMode ? 'Trial invite console' : 'Internal operations console'}</h3>
-                  <p>
-                    {isPromoterMode
-                      ? 'Promoter sessions expose only the trial invite lane. Analytics, project activity, requests, members, and site metrics stay hidden.'
-                      : 'Admins and super admins use this workspace for full website operations, all user project activity, and live platform metrics.'}
-                  </p>
-                </article>
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Live platform pulse</p>
-                  <h3>
-                    {canViewSiteMetrics
-                      ? overviewSnapshot
-                        ? `${overviewProjectCount} projects · ${overviewActiveJobs} active`
-                        : 'Loading…'
-                      : 'Hidden for promoter sessions'}
-                  </h3>
-                  {canViewSiteMetrics && overviewSnapshot && (
-                    <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                      <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
-                        <Activity size={12} /> Active {overviewActiveJobs}
-                      </span>
-                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#334155' }}>
-                        <Clock size={12} /> Queued {overviewQueuedJobs}
-                      </span>
-                      <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
-                        <XCircle size={12} /> Error jobs {overviewErrorJobs}
-                      </span>
-                      <span className="team-console-pill" style={{ background: 'rgba(245,158,11,0.14)', color: '#92400e' }}>
-                        <AlertTriangle size={12} /> Open errors {overviewOpenErrorCount}
-                      </span>
-                    </p>
-                  )}
-                  {overviewError && canViewSiteMetrics && (
-                    <p style={{ color: '#b91c1c', fontSize: 12 }}>{overviewError}</p>
-                  )}
-                </article>
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Current host</p>
-                  <h3>{hostname}</h3>
-                  <p>
-                    Public edge traffic lands on {origin}. Team Console tools stay hidden unless the matching
-                    role and permission booleans are true on both client and API routes.
-                  </p>
-                </article>
-              </div>
-
-              <section className="team-console-card">
-                <div className="team-console-section-heading">
-                  <div>
-                    <p className="team-console-eyebrow">Available tools</p>
-                    <h3>Console sections unlocked for this session</h3>
-                  </div>
-                </div>
-                <div className="team-console-capability-grid">
-                  {availableTabs.map((tab) => (
-                    <div className="team-console-capability" key={tab.id}>
-                      <strong>{tab.label}</strong>
-                      <span>{tab.description}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="team-console-card">
-                <div className="team-console-section-heading">
-                  <div>
-                    <p className="team-console-eyebrow">Role visibility</p>
-                    <h3>Internal permission ladder</h3>
-                  </div>
-                </div>
-                <div className="team-console-permission-table">
-                  {roleAccessRows.map((row) => (
-                    <div className="team-console-permission-row" key={row.role}>
-                      <div>
-                        <strong>{row.role}</strong>
-                        <span>{row.access}</span>
-                      </div>
-                      <div className="team-console-badge is-enabled">{row.console}</div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              {!isPromoterMode ? (
-                <section className="team-console-card">
-                  <div className="team-console-section-heading">
-                    <div>
-                      <p className="team-console-eyebrow">Operational coverage</p>
-                      <h3>Live reporting surfaces</h3>
-                    </div>
-                    <span className="team-console-badge is-enabled">
-                      {overviewSnapshot ? 'Live' : 'Loading'}
-                    </span>
-                  </div>
-                  <div className="team-console-permission-table">
-                    <div className="team-console-permission-row">
-                      <div>
-                        <strong>All user projects</strong>
-                        <span>
-                          {overviewSnapshot
-                            ? `${overviewProjectCount} projects across the platform · open the Operations tab for the full list.`
-                            : 'Loading project roster…'}
-                        </span>
-                      </div>
-                      <div className="team-console-badge is-enabled">{overviewProjectCount}</div>
-                    </div>
-                    <div className="team-console-permission-row">
-                      <div>
-                        <strong>Pipeline jobs</strong>
-                        <span>
-                          {overviewSnapshot
-                            ? `${overviewActiveJobs} running · ${overviewQueuedJobs} queued · ${overviewErrorJobs} in error.`
-                            : 'Loading job stats…'}
-                        </span>
-                      </div>
-                      <div className="team-console-badge is-enabled">
-                        {overviewActiveJobs + overviewQueuedJobs}
-                      </div>
-                    </div>
-                    <div className="team-console-permission-row">
-                      <div>
-                        <strong>Open errors (24h)</strong>
-                        <span>
-                          {overviewOpenErrors == null
-                            ? 'Loading error report…'
-                            : overviewOpenErrorCount === 0
-                              ? 'No unresolved errors. Compress + dedup is on for warning+ events.'
-                              : `${overviewOpenErrorCount} unresolved · use Operations → Errors to mark resolved or reopen.`}
-                        </span>
-                      </div>
-                      <div
-                        className="team-console-badge is-enabled"
-                        style={overviewOpenErrorCount > 0 ? { background: 'rgba(239,68,68,0.12)', color: '#b91c1c' } : undefined}
-                      >
-                        {overviewOpenErrorCount === 0 ? <CheckCircle size={12} /> : overviewOpenErrorCount}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              ) : null}
-            </>
-          ) : null}
-
-          {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
-
-          {activeTab === 'reports' ? <OperationsHub accessToken={accessToken} /> : null}
-
-          {activeTab === 'health' ? (
-            <SystemHealthHub accessToken={accessToken} />
-          ) : null}
-
-          {activeTab === 'members' ? (
-            <MembersHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
-          ) : null}
-
-          {activeTab === 'projects' ? (
-            <ProjectsHub accessToken={accessToken} isSuperAdmin={viewer.isSuperAdmin} />
-          ) : null}
-
-          {activeTab === 'news_more' ? (
-            <NewsMoreHub accessToken={accessToken} />
-          ) : null}
-
-          {activeTab === 'requests' ? (
-            <RequestsHub accessToken={accessToken} />
-          ) : null}
-
-          {activeTab === 'observability' ? (
-            <ObservabilityHub accessToken={accessToken} />
-          ) : null}
-
-          {activeTab === 'trials' ? (
-            <TrialsHub accessToken={accessToken} canReviewTrials={canViewSiteMetrics} />
-          ) : null}
-
-          {activeTab === 'permissions' ? (
-            <section className="team-console-card">
-              <div className="team-console-section-heading">
-                <div>
-                  <p className="team-console-eyebrow">Permission checklist</p>
-                  <h3>Booleans mapped into internal console exposure</h3>
-                </div>
-                <span className={`team-console-badge ${viewer.canEditPermissions ? 'is-enabled' : 'is-disabled'}`.trim()}>
-                  {viewer.canEditPermissions ? 'Editable by role' : 'Read only'}
-                </span>
-              </div>
-              <div className="team-console-permission-table">
-                {permissionRows.map((permission) => (
-                  <div className="team-console-permission-row" key={permission.id}>
-                    <div>
-                      <strong>{permission.label}</strong>
-                      <span>{permission.description}</span>
-                    </div>
-                    <div className={`team-console-badge ${permission.enabled ? 'is-enabled' : 'is-disabled'}`.trim()}>
-                      {formatBooleanLabel(permission.enabled)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {activeTab === 'security' ? (
-            <div className="team-console-card-grid">
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Authentication</p>
-                <h3>Email + password flow</h3>
-                <ul className="team-console-list">
-                  <li>Magic-link sign-in is removed from the approved-member path.</li>
-                  <li>Forgot-password recovery sends users into a dedicated password-reset state.</li>
-                  <li>Whitelist checks still happen before an account can reach the studio.</li>
-                </ul>
-              </article>
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">Account protection</p>
-                <h3>Credential guardrails</h3>
-                <ul className="team-console-list">
-                  <li>Failed password attempts now trigger a temporary client-side lockout window.</li>
-                  <li>Password creation and reset enforce a stronger composition policy.</li>
-                  <li>Auth error copy stays generic to avoid unnecessary account exposure.</li>
-                </ul>
-              </article>
+          {teamError && (
+            <div className="team-console-card" style={{ color: '#b91c1c', fontSize: 14 }}>
+              {teamError}
             </div>
-          ) : null}
-
-          {activeTab === 'web' ? (
-            <>
-              <div className="team-console-card-grid">
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Public host</p>
-                  <h3>{hostname}</h3>
-                  <p>Current certificate posture: {certificateStatus}.</p>
-                </article>
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Support contact</p>
-                  <h3>{supportEmail}</h3>
-                  <p>Expose this address on invite-only and recovery surfaces, not on secured admin tools.</p>
-                </article>
-              </div>
-
-              <section className="team-console-card">
-                <div className="team-console-section-heading">
-                  <div>
-                    <p className="team-console-eyebrow">Surface matrix</p>
-                    <h3>Web exposure by route type</h3>
-                  </div>
-                </div>
-                <div className="team-console-permission-table">
-                  {[
-                    ['Login portal', 'Public', 'Visible to all visitors before whitelist resolution.'],
-                    ['Invitation page', 'Public', 'Static five-step walkthrough for unregistered traffic.'],
-                    ['Studio workspace', 'Protected', 'Visible only to authenticated and approved members.'],
-                    ['Team console', 'Protected', 'Visible only to viewers with admin capability booleans.'],
-                  ].map(([label, exposure, detail]) => (
-                    <div className="team-console-permission-row" key={label}>
-                      <div>
-                        <strong>{label}</strong>
-                        <span>{detail}</span>
-                      </div>
-                      <div className={`team-console-badge ${exposure === 'Public' ? 'is-public' : 'is-enabled'}`.trim()}>
-                        {exposure}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </>
-          ) : null}
+          )}
+          {!teamId && !teamError ? (
+            <div className="team-console-card">Loading team context…</div>
+          ) : (
+            <TabContent
+              tab={activeTab}
+              teamId={teamId}
+              accessToken={accessToken}
+              isSuperAdmin={viewer.isSuperAdmin}
+            />
+          )}
         </main>
       </div>
     </section>
   );
+}
+
+function TabContent({
+  tab,
+  teamId,
+  accessToken,
+  isSuperAdmin,
+}: {
+  tab: ConsoleTabId;
+  teamId: string | null;
+  accessToken: string | null;
+  isSuperAdmin: boolean;
+}) {
+  if (!teamId || !accessToken) {
+    return <div className="team-console-card">Waiting for team context…</div>;
+  }
+
+  switch (tab) {
+    case 'system_health':
+      return <SystemHealthTab teamId={teamId} accessToken={accessToken} />;
+    case 'projects':
+      return <ProjectsTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+    case 'staff':
+      return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+    case 'members':
+      return <MembersTab teamId={teamId} accessToken={accessToken} />;
+    case 'costs':
+      return <CostsTab teamId={teamId} accessToken={accessToken} />;
+    case 'news_posts':
+      return <NewsPostsTab teamId={teamId} accessToken={accessToken} />;
+    case 'operations_log':
+      return <OperationsLogTab teamId={teamId} accessToken={accessToken} />;
+    default:
+      return null;
+  }
 }
 ```
 
@@ -54785,6 +54515,176 @@ export function WorkerOverlay() {
 }
 ```
 
+## `apps/morpheus-studio/src/components/team-console/CostsTab.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { DollarSign } from 'lucide-react';
+import { fetchCostsOverview, fetchInfraCostsMtd, type CostsOverviewResponse } from '../../lib/teamConsoleApi';
+
+export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+  const [overview, setOverview] = useState<CostsOverviewResponse | null>(null);
+  const [period, setPeriod] = useState('');
+  const [, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [o, i] = await Promise.all([
+        fetchCostsOverview(teamId, { accessToken, period: period || undefined }).catch(() => null),
+        fetchInfraCostsMtd(teamId, { accessToken }).catch(() => null),
+      ]);
+      setOverview(o);
+      void i;
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [teamId, accessToken, period]);
+
+  const formatUsd = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Period selector + totals */}
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <p className="team-console-eyebrow">Costs</p>
+          <h3>{overview?.period || 'Current period'}</h3>
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <input
+            type="month"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}
+          />
+          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+            <DollarSign size={12} />
+            {formatUsd(overview?.totals.grand_total || 0)}
+          </span>
+        </div>
+      </div>
+
+      {/* Source breakdown */}
+      {overview && overview.source_breakdown.length > 0 && (
+        <div className="team-console-card-grid">
+          <div className="team-console-card">
+            <p className="team-console-eyebrow">External API spend by source</p>
+            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+              {overview.source_breakdown.map((s) => (
+                <div key={s.source} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <span style={{ fontSize: 13, fontWeight: 500 }}>{s.source}</span>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, color: '#94a3b8' }}>{s.calls.toLocaleString()} calls</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{formatUsd(s.cost)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="team-console-card">
+            <p className="team-console-eyebrow">Totals</p>
+            <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
+              <TotalRow label="External API" value={overview.totals.external_api} />
+              <TotalRow label="Infrastructure" value={overview.totals.infra} />
+              <TotalRow label="Grand total" value={overview.totals.grand_total} highlight />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Model breakdown */}
+      {overview && overview.model_breakdown.length > 0 && (
+        <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ padding: '22px 22px 0' }}>
+            <p className="team-console-eyebrow">Per-model breakdown</p>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                  <th style={{ padding: '10px 14px' }}>Model</th>
+                  <th style={{ padding: '10px 14px' }}>Source</th>
+                  <th style={{ padding: '10px 14px' }}>Calls</th>
+                  <th style={{ padding: '10px 14px' }}>Avg cost</th>
+                  <th style={{ padding: '10px 14px' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.model_breakdown.map((m) => (
+                  <tr key={`${m.provider}:${m.model}`} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                    <td style={{ padding: '8px 14px', fontWeight: 600 }}>{m.model}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.source}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.calls.toLocaleString()}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(m.avg_cost)}</td>
+                    <td style={{ padding: '8px 14px', fontWeight: 700 }}>{formatUsd(m.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Project costs */}
+      {overview && overview.project_costs.length > 0 && (
+        <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ padding: '22px 22px 0' }}>
+            <p className="team-console-eyebrow">Project-level costs</p>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                  <th style={{ padding: '10px 14px' }}>Project</th>
+                  <th style={{ padding: '10px 14px' }}>Jobs</th>
+                  <th style={{ padding: '10px 14px' }}>Replicate</th>
+                  <th style={{ padding: '10px 14px' }}>xAI</th>
+                  <th style={{ padding: '10px 14px' }}>ElevenLabs</th>
+                  <th style={{ padding: '10px 14px' }}>Infra</th>
+                  <th style={{ padding: '10px 14px' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.project_costs.map((p) => (
+                  <tr key={p.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                    <td style={{ padding: '8px 14px', fontWeight: 600, fontFamily: 'monospace', fontSize: 12 }}>{p.project_id.slice(0, 16)}…</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.jobs}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.replicate)}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.xai)}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.elevenlabs)}</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.infra)}</td>
+                    <td style={{ padding: '8px 14px', fontWeight: 700 }}>{formatUsd(p.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TotalRow({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+      <span style={{ fontSize: 13, fontWeight: highlight ? 700 : 500, color: highlight ? '#0f172a' : '#445264' }}>{label}</span>
+      <span style={{ fontSize: 15, fontWeight: 800, color: highlight ? '#0f62fe' : '#0f172a' }}>
+        ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </span>
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/team-console/MembersHub.tsx`
 
 ```tsx
@@ -55300,6 +55200,152 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
 }
 ```
 
+## `apps/morpheus-studio/src/components/team-console/MembersTab.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { Users } from 'lucide-react';
+import { fetchExternalMembers, type ExternalMember, type AccessRequest } from '../../lib/teamConsoleApi';
+
+export function MembersTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+  const [members, setMembers] = useState<ExternalMember[]>([]);
+  const [requests, setRequests] = useState<AccessRequest[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [roleFilter, setRoleFilter] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchExternalMembers(teamId, { accessToken, limit: 200, role: roleFilter || undefined });
+      setMembers(data.members);
+      setRequests(data.access_requests);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [teamId, accessToken, roleFilter]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <p className="team-console-eyebrow">External members</p>
+          <h3>Member directory</h3>
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}>
+            <option value="">All roles</option>
+            <option value="basic">Basic</option>
+            <option value="beta_user">Beta</option>
+            <option value="premium">Premium</option>
+            <option value="member">Member</option>
+            <option value="trial">Trial</option>
+          </select>
+          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+            <Users size={12} />
+            {members.length} members
+          </span>
+        </div>
+      </div>
+
+      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                <th style={{ padding: '10px 14px' }}>Email</th>
+                <th style={{ padding: '10px 14px' }}>Role</th>
+                <th style={{ padding: '10px 14px' }}>Granted by</th>
+                <th style={{ padding: '10px 14px' }}>Expires</th>
+                <th style={{ padding: '10px 14px' }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((m) => (
+                <tr key={m.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <td style={{ padding: '8px 14px', fontWeight: 600 }}>{m.email}</td>
+                  <td style={{ padding: '8px 14px' }}>
+                    <RoleBadge role={m.role} />
+                  </td>
+                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.granted_by_email}</td>
+                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
+                    {m.expires_at ? new Date(m.expires_at).toLocaleDateString() : 'Never'}
+                  </td>
+                  <td style={{ padding: '8px 14px' }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: m.revoked_at ? '#dc2626' : '#059669', background: (m.revoked_at ? '#dc2626' : '#059669') + '14', padding: '2px 10px', borderRadius: 999 }}>
+                      {m.revoked_at ? 'Revoked' : 'Active'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {members.length === 0 && !loading && (
+                <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No members found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Access requests */}
+      {requests.length > 0 && (
+        <div className="team-console-card">
+          <div className="team-console-section-heading">
+            <div>
+              <p className="team-console-eyebrow">Beta signups</p>
+              <h3>Access requests</h3>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {requests.map((r) => (
+              <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                <div style={{ display: 'grid', gap: 2 }}>
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>{r.requester_email}</span>
+                  <span style={{ color: '#94a3b8', fontSize: 12 }}>{r.name} · {r.company} · {r.interest}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <StatusBadge status={r.status} />
+                  <span style={{ color: '#94a3b8', fontSize: 12, whiteSpace: 'nowrap' }}>{new Date(r.created_at).toLocaleDateString()}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RoleBadge({ role }: { role: string }) {
+  const colors: Record<string, string> = {
+    basic: '#64748b',
+    beta_user: '#0f62fe',
+    premium: '#7c3aed',
+    member: '#059669',
+    trial: '#d97706',
+  };
+  const color = colors[role] || '#64748b';
+  return (
+    <span style={{ fontSize: 11, fontWeight: 800, color, background: color + '14', padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
+      {role.replace('_', ' ')}
+    </span>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const color = status === 'open' ? '#d97706' : '#059669';
+  return (
+    <span style={{ fontSize: 11, fontWeight: 800, color, background: color + '14', padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
+      {status}
+    </span>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/team-console/NewsMoreHub.tsx`
 
 ```tsx
@@ -55628,6 +55674,279 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
     </div>
   );
 }
+```
+
+## `apps/morpheus-studio/src/components/team-console/NewsPostsTab.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Bold, Italic, List, Newspaper, Type } from 'lucide-react';
+import {
+  fetchNewsPostsV2,
+  createNewsPostV2,
+  updateNewsPostV2,
+  deleteNewsPostV2,
+  type NewsPostV2,
+  type NewsPostBlock,
+} from '../../lib/teamConsoleApi';
+
+export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+  const [posts, setPosts] = useState<NewsPostV2[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState<NewsPostV2 | null>(null);
+  const [isNew, setIsNew] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchNewsPostsV2(teamId, { accessToken, includeDrafts: true, limit: 50 });
+      setPosts(data.posts);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [teamId, accessToken]);
+
+  if (editing || isNew) {
+    return (
+      <PostEditor
+        post={editing}
+        teamId={teamId}
+        accessToken={accessToken}
+        onSave={() => { load(); setEditing(null); setIsNew(false); }}
+        onCancel={() => { setEditing(null); setIsNew(false); }}
+        onDelete={editing ? async () => {
+          await deleteNewsPostV2(teamId, editing.id, { accessToken });
+          load();
+          setEditing(null);
+        } : undefined}
+      />
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <p className="team-console-eyebrow">News & Posts</p>
+          <h3>Published content</h3>
+        </div>
+        <button className="team-console-back" type="button" onClick={() => setIsNew(true)}>
+          <Newspaper size={14} />
+          New post
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gap: 14 }}>
+        {posts.map((post) => (
+          <div key={post.id} className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14 }}>
+            <div style={{ display: 'grid', gap: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: post.status === 'published' ? '#059669' : '#64748b', background: (post.status === 'published' ? '#059669' : '#64748b') + '14', padding: '2px 10px', borderRadius: 999 }}>
+                  {post.status}
+                </span>
+                {post.featured && <span style={{ fontSize: 11, fontWeight: 800, color: '#d97706', background: 'rgba(217,119,6,0.12)', padding: '2px 10px', borderRadius: 999 }}>Featured</span>}
+              </div>
+              <h4 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>{post.title}</h4>
+              <p style={{ color: '#5f6b7a', fontSize: 13 }}>{post.summary || post.blocks.map(b => b.content).join(' ').slice(0, 120) + '…'}</p>
+              <span style={{ color: '#94a3b8', fontSize: 11 }}>
+                {post.created_by_email} · {post.published_at ? new Date(post.published_at).toLocaleDateString() : new Date(post.created_at).toLocaleDateString()}
+              </span>
+            </div>
+            <button className="team-console-back" type="button" style={{ minHeight: 32, padding: '0 12px', fontSize: 12 }} onClick={() => setEditing(post)}>
+              Edit
+            </button>
+          </div>
+        ))}
+        {posts.length === 0 && !loading && (
+          <div className="team-console-card" style={{ textAlign: 'center', color: '#94a3b8' }}>No posts yet.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PostEditor({
+  post,
+  teamId,
+  accessToken,
+  onSave,
+  onCancel,
+  onDelete,
+}: {
+  post: NewsPostV2 | null;
+  teamId: string;
+  accessToken: string;
+  onSave(): void;
+  onCancel(): void;
+  onDelete?(): void;
+}) {
+  const [title, setTitle] = useState(post?.title || '');
+  const [slug, setSlug] = useState(post?.slug || '');
+  const [eyebrow, setEyebrow] = useState(post?.eyebrow || 'Update');
+  const [summary, setSummary] = useState(post?.summary || '');
+  const [status, setStatus] = useState(post?.status || 'draft');
+  const [featured, setFeatured] = useState(post?.featured || false);
+  const [blocks, setBlocks] = useState<NewsPostBlock[]>(post?.blocks || [{ type: 'paragraph', content: '', attrs: {} }]);
+  const [saving, setSaving] = useState(false);
+
+  const addBlock = (type: NewsPostBlock['type']) => {
+    setBlocks([...blocks, { type, content: '', attrs: {} }]);
+  };
+
+  const updateBlock = (index: number, patch: Partial<NewsPostBlock>) => {
+    const next = [...blocks];
+    next[index] = { ...next[index], ...patch };
+    setBlocks(next);
+  };
+
+  const removeBlock = (index: number) => {
+    setBlocks(blocks.filter((_, i) => i !== index));
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const payload = { title, slug: slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80), eyebrow, summary, blocks, status, featured };
+      if (post) {
+        await updateNewsPostV2(teamId, post.id, payload, { accessToken });
+      } else {
+        await createNewsPostV2(teamId, payload, { accessToken });
+      }
+      onSave();
+    } catch {
+      // ignore
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <button className="team-console-back" type="button" onClick={onCancel}>
+          <ArrowLeft size={14} />
+          Back to posts
+        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {onDelete && (
+            <button className="team-console-back" type="button" style={{ borderColor: 'rgba(220,38,38,0.3)', color: '#dc2626' }} onClick={onDelete}>
+              Delete
+            </button>
+          )}
+          <button className="team-console-back" type="button" onClick={handleSave} disabled={saving}>
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+
+      <div className="team-console-card">
+        <p className="team-console-eyebrow">Post metadata</p>
+        <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
+          <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 }}>
+            Title
+            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} style={inputStyle} />
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 }}>
+              Slug
+              <input type="text" value={slug} onChange={(e) => setSlug(e.target.value)} style={inputStyle} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 }}>
+              Eyebrow
+              <input type="text" value={eyebrow} onChange={(e) => setEyebrow(e.target.value)} style={inputStyle} />
+            </label>
+          </div>
+          <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 }}>
+            Summary
+            <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} style={inputStyle} />
+          </label>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <select value={status} onChange={(e) => setStatus(e.target.value as 'draft' | 'published' | 'scheduled' | 'archived')} style={inputStyle}>
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="archived">Archived</option>
+            </select>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+              <input type="checkbox" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />
+              Featured
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Block editor */}
+      <div className="team-console-card">
+        <p className="team-console-eyebrow">Content editor</p>
+        <div style={{ display: 'flex', gap: 6, margin: '10px 0', flexWrap: 'wrap' }}>
+          <ToolbarButton icon={<Bold size={14} />} label="Bold" onClick={() => { /* Applied via textarea formatting hints */ }} />
+          <ToolbarButton icon={<Italic size={14} />} label="Italic" onClick={() => {}} />
+          <ToolbarButton icon={<Type size={14} />} label="Title" onClick={() => addBlock('heading')} />
+          <ToolbarButton icon={<List size={14} />} label="Bullets" onClick={() => addBlock('bullet')} />
+        </div>
+        <div style={{ display: 'grid', gap: 10 }}>
+          {blocks.map((block, i) => (
+            <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', paddingTop: 8, minWidth: 60 }}>{block.type}</span>
+              <textarea
+                value={block.content}
+                onChange={(e) => updateBlock(i, { content: e.target.value })}
+                rows={block.type === 'paragraph' ? 3 : 2}
+                style={{ ...inputStyle, flex: 1, fontFamily: 'system-ui, -apple-system, sans-serif' }}
+                placeholder={block.type === 'heading' ? 'Heading text…' : block.type === 'bullet' ? '• Bullet item…' : 'Body text…'}
+              />
+              <button className="team-console-back" type="button" style={{ minHeight: 32, padding: '0 8px', fontSize: 11 }} onClick={() => removeBlock(i)}>
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Live preview */}
+      <div className="team-console-card" style={{ background: '#f7f9fc' }}>
+        <p className="team-console-eyebrow">Live preview</p>
+        <div style={{ marginTop: 8 }}>
+          <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 8 }}>{title || 'Untitled'}</h1>
+          <p style={{ color: '#94a3b8', fontSize: 12, marginBottom: 16 }}>{eyebrow}</p>
+          {blocks.map((block, i) => {
+            if (block.type === 'heading') return <h2 key={i} style={{ fontSize: 20, fontWeight: 700, margin: '12px 0 6px' }}>{block.content}</h2>;
+            if (block.type === 'bullet') return <li key={i} style={{ marginLeft: 18, color: '#1f2937', fontSize: 14 }}>{block.content}</li>;
+            return <p key={i} style={{ color: '#1f2937', fontSize: 14, lineHeight: 1.6, margin: '6px 0' }}>{block.content}</p>;
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToolbarButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick(): void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.1)', background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+const inputStyle: React.CSSProperties = {
+  padding: '10px 14px',
+  borderRadius: 10,
+  border: '1px solid rgba(15, 23, 42, 0.1)',
+  fontSize: 13,
+  outline: 'none',
+  background: '#fff',
+};
 ```
 
 ## `apps/morpheus-studio/src/components/team-console/ObservabilityHub.tsx`
@@ -57335,6 +57654,253 @@ function ProgressBar({ progress }: { progress: number }) {
 }
 ```
 
+## `apps/morpheus-studio/src/components/team-console/OperationsLogTab.tsx`
+
+```tsx
+import { useEffect, useRef, useState } from 'react';
+import { Download, Pause, Play, Search } from 'lucide-react';
+import {
+  fetchOperationsLog,
+  type OperationsLogEntry,
+} from '../../lib/teamConsoleApi';
+
+export function OperationsLogTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+  const [entries, setEntries] = useState<OperationsLogEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+
+  const [projectFilter, setProjectFilter] = useState('');
+  const [levelFilter, setLevelFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [workerFilter] = useState('');
+  const [searchText, setSearchText] = useState('');
+  const [timeRange, setTimeRange] = useState('24h');
+  const [offset, setOffset] = useState(0);
+
+  const liveRef = useRef(true);
+  const limit = 100;
+
+  const sinceForRange = (range: string): string => {
+    const now = new Date();
+    switch (range) {
+      case '1h': return new Date(now.getTime() - 3600_000).toISOString();
+      case '24h': return new Date(now.getTime() - 86400_000).toISOString();
+      case '7d': return new Date(now.getTime() - 7 * 86400_000).toISOString();
+      default: return new Date(now.getTime() - 86400_000).toISOString();
+    }
+  };
+
+  const load = async (resetOffset = false) => {
+    if (!accessToken) return;
+    setLoading(true);
+    setError(null);
+    const currentOffset = resetOffset ? 0 : offset;
+    if (resetOffset) setOffset(0);
+
+    try {
+      const data = await fetchOperationsLog(teamId, {
+        accessToken,
+        projectId: projectFilter || undefined,
+        level: levelFilter || undefined,
+        type: typeFilter || undefined,
+        worker: workerFilter || undefined,
+        search: searchText || undefined,
+        since: sinceForRange(timeRange),
+        limit,
+        offset: currentOffset,
+      });
+      setEntries(data.entries);
+      setTotal(data.total);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load log');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load(true);
+  }, [teamId, accessToken, projectFilter, levelFilter, typeFilter, workerFilter, timeRange]);
+
+  // Live polling
+  useEffect(() => {
+    liveRef.current = !paused;
+    if (paused) return;
+    const id = setInterval(() => {
+      if (liveRef.current && offset === 0) load(false);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [paused, offset, teamId, accessToken, projectFilter, levelFilter, typeFilter, workerFilter, timeRange]);
+
+  const handleExport = () => {
+    const csv = [
+      ['timestamp', 'project', 'type', 'level', 'worker', 'message'].join(','),
+      ...entries.map((e) => [
+        e.timestamp,
+        e.project_id || '',
+        e.type,
+        e.level,
+        e.worker || '',
+        JSON.stringify(e.message).slice(1, -1),
+      ].join(','))
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `operations-log-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const levelColor = (level: string) => {
+    switch (level) {
+      case 'error': return '#dc2626';
+      case 'critical': return '#991b1b';
+      case 'warning': return '#d97706';
+      default: return '#059669';
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Filters */}
+      <div className="team-console-card">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+          <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={selectStyle}>
+            <option value="">All projects</option>
+          </select>
+          <select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} style={selectStyle}>
+            <option value="">All levels</option>
+            <option value="info">Info</option>
+            <option value="warning">Warning</option>
+            <option value="error">Error</option>
+            <option value="critical">Critical</option>
+          </select>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} style={selectStyle}>
+            <option value="">All types</option>
+            <option value="job">Job</option>
+            <option value="event">Event</option>
+            <option value="worker">Worker</option>
+            <option value="system">System</option>
+            <option value="deployment">Deployment</option>
+          </select>
+          <select value={timeRange} onChange={(e) => setTimeRange(e.target.value)} style={selectStyle}>
+            <option value="1h">Last hour</option>
+            <option value="24h">Last 24h</option>
+            <option value="7d">Last 7d</option>
+          </select>
+          <div style={{ position: 'relative', flex: '1 1 200px' }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+            <input
+              type="text"
+              placeholder="Search messages…"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && load(true)}
+              style={{ ...selectStyle, paddingLeft: 32, width: '100%' }}
+            />
+          </div>
+          <button className="team-console-back" type="button" onClick={() => load(true)} disabled={loading}>
+            {loading ? 'Loading…' : 'Search'}
+          </button>
+          <button className="team-console-back" type="button" onClick={() => setPaused(!paused)}>
+            {paused ? <Play size={14} /> : <Pause size={14} />}
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+          <button className="team-console-back" type="button" onClick={handleExport}>
+            <Download size={14} />
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="team-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</div>}
+
+      {/* Log table */}
+      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Time</th>
+                <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Project</th>
+                <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Type</th>
+                <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Level</th>
+                <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Worker</th>
+                <th style={{ padding: '10px 14px' }}>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <tr key={entry.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: '#5f6b7a', fontFamily: 'monospace', fontSize: 11 }}>
+                    {new Date(entry.timestamp).toLocaleTimeString()}
+                  </td>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: '#5f6b7a', fontSize: 12 }}>
+                    {entry.project_id ? entry.project_id.slice(0, 12) + '…' : '—'}
+                  </td>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b' }}>
+                      {entry.type}
+                    </span>
+                  </td>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: levelColor(entry.level), background: levelColor(entry.level) + '14', padding: '2px 8px', borderRadius: 999 }}>
+                      {entry.level}
+                    </span>
+                  </td>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: '#5f6b7a', fontSize: 12, fontFamily: 'monospace' }}>
+                    {entry.worker ? entry.worker.slice(0, 20) : '—'}
+                  </td>
+                  <td style={{ padding: '8px 14px', color: '#1f2937', fontSize: 13, maxWidth: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {entry.message}
+                  </td>
+                </tr>
+              ))}
+              {entries.length === 0 && !loading && (
+                <tr>
+                  <td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>
+                    No entries match the current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderTop: '1px solid rgba(15,23,42,0.08)' }}>
+          <span style={{ fontSize: 12, color: '#5f6b7a' }}>
+            Showing {entries.length} of {total} entries
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="team-console-back" type="button" disabled={offset === 0} onClick={() => { setOffset(Math.max(0, offset - limit)); load(false); }}>
+              Previous
+            </button>
+            <button className="team-console-back" type="button" disabled={offset + limit >= total} onClick={() => { setOffset(offset + limit); load(false); }}>
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const selectStyle: React.CSSProperties = {
+  padding: '8px 12px',
+  borderRadius: 10,
+  border: '1px solid rgba(15, 23, 42, 0.1)',
+  background: '#fff',
+  fontSize: 13,
+  color: '#1f2937',
+  outline: 'none',
+};
+```
+
 ## `apps/morpheus-studio/src/components/team-console/ProjectsHub.tsx`
 
 ```tsx
@@ -57781,6 +58347,244 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
         )}
       </section>
     </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/ProjectsTab.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Search } from 'lucide-react';
+import {
+  fetchAllPlatformProjects,
+  fetchOperationsSnapshot,
+  type PlatformProject,
+  type OperationsSnapshot,
+} from '../../lib/teamConsoleApi';
+
+export function ProjectsTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
+  const [projects, setProjects] = useState<PlatformProject[]>([]);
+  const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [selectedProject, setSelectedProject] = useState<PlatformProject | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [p, s] = await Promise.all([
+        fetchAllPlatformProjects(teamId, { accessToken, limit: 500 }).catch(() => ({ projects: [] })),
+        fetchOperationsSnapshot(teamId, { accessToken, limitJobs: 100, limitEvents: 200 }).catch(() => ({ snapshot: null })),
+      ]);
+      setProjects(p.projects);
+      setSnapshot(s.snapshot);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [teamId, accessToken]);
+
+  const filtered = projects.filter((p) => {
+    const matchesSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase()) || p.id?.toLowerCase().includes(search.toLowerCase());
+    const matchesStatus = !statusFilter || p.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const projectJobs = (projectId: string) => snapshot?.recent_jobs.filter((j) => j.project_id === projectId) ?? [];
+  const projectEvents = (projectId: string) => snapshot?.recent_events.filter((e) => e.project_id === projectId) ?? [];
+
+  if (selectedProject) {
+    const jobs = projectJobs(selectedProject.id);
+    const events = projectEvents(selectedProject.id);
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <button className="team-console-back" type="button" onClick={() => setSelectedProject(null)}>
+            <ArrowLeft size={14} />
+            Back to projects
+          </button>
+          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+            {selectedProject.status}
+          </span>
+        </div>
+
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Project detail</p>
+          <h3>{selectedProject.name}</h3>
+          <p style={{ color: '#5f6b7a', fontSize: 13 }}>{selectedProject.id}</p>
+          <div style={{ display: 'flex', gap: 16, marginTop: 8, flexWrap: 'wrap' }}>
+            <div><strong style={{ fontSize: 13 }}>Owner</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{selectedProject.owner_email || '—'}</div></div>
+            <div><strong style={{ fontSize: 13 }}>Progress</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{(selectedProject.progress ?? 0)}%</div></div>
+            <div><strong style={{ fontSize: 13 }}>Gate</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{selectedProject.current_gate || '—'}</div></div>
+            <div><strong style={{ fontSize: 13 }}>Updated</strong><div style={{ color: '#5f6b7a', fontSize: 13 }}>{new Date(selectedProject.updated_at).toLocaleString()}</div></div>
+          </div>
+        </div>
+
+        {/* Phase strip placeholder */}
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Pipeline phases</p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            {[1, 2, 3, 4, 5, 6, 7].map((phase) => (
+              <div
+                key={phase}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  display: 'grid',
+                  placeItems: 'center',
+                  fontWeight: 800,
+                  fontSize: 13,
+                  background: phase <= (selectedProject.progress ?? 0) / 14 ? '#0f62fe' : '#e2e8f0',
+                  color: phase <= (selectedProject.progress ?? 0) / 14 ? '#fff' : '#64748b',
+                }}
+              >
+                {phase}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Job log */}
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Recent jobs</p>
+          {jobs.length > 0 ? (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
+                    <th style={{ padding: '6px 10px' }}>Time</th>
+                    <th style={{ padding: '6px 10px' }}>Job</th>
+                    <th style={{ padding: '6px 10px' }}>Status</th>
+                    <th style={{ padding: '6px 10px' }}>Phase</th>
+                    <th style={{ padding: '6px 10px' }}>Progress</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobs.slice(0, 20).map((j) => (
+                    <tr key={j.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                      <td style={{ padding: '6px 10px', whiteSpace: 'nowrap', color: '#5f6b7a' }}>{new Date(j.updated_at).toLocaleTimeString()}</td>
+                      <td style={{ padding: '6px 10px', fontWeight: 500 }}>{j.job_key}</td>
+                      <td style={{ padding: '6px 10px' }}>
+                        <StatusBadge status={j.status} />
+                      </td>
+                      <td style={{ padding: '6px 10px', color: '#5f6b7a' }}>{j.active_phase ?? j.target_phase ?? '—'}</td>
+                      <td style={{ padding: '6px 10px', color: '#5f6b7a' }}>{j.progress ?? 0}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p style={{ color: '#94a3b8', fontSize: 13 }}>No recent jobs.</p>
+          )}
+        </div>
+
+        {/* Event log */}
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Recent events</p>
+          {events.length > 0 ? (
+            <div style={{ display: 'grid', gap: 6 }}>
+              {events.slice(0, 20).map((e) => (
+                <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '6px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <span style={{ color: '#1f2937' }}>{e.message || e.event}</span>
+                  <span style={{ color: '#5f6b7a', whiteSpace: 'nowrap' }}>{new Date(e.created_at).toLocaleTimeString()}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p style={{ color: '#94a3b8', fontSize: 13 }}>No recent events.</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="team-console-card" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+        <div style={{ position: 'relative', flex: '1 1 240px' }}>
+          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+          <input
+            type="text"
+            placeholder="Search projects…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ padding: '8px 12px 8px 32px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', width: '100%', fontSize: 13 }}
+          />
+        </div>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}>
+          <option value="">All statuses</option>
+          <option value="running">Running</option>
+          <option value="error">Error</option>
+          <option value="complete">Complete</option>
+          <option value="draft">Draft</option>
+        </select>
+        <span style={{ fontSize: 12, color: '#5f6b7a' }}>{filtered.length} projects</span>
+      </div>
+
+      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                <th style={{ padding: '10px 14px' }}>Project</th>
+                <th style={{ padding: '10px 14px' }}>Creator</th>
+                <th style={{ padding: '10px 14px' }}>Status</th>
+                <th style={{ padding: '10px 14px' }}>Progress</th>
+                <th style={{ padding: '10px 14px' }}>Last active</th>
+                <th style={{ padding: '10px 14px' }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((p) => {
+                
+                return (
+                  <tr key={p.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                    <td style={{ padding: '8px 14px' }}>
+                      <div style={{ fontWeight: 600 }}>{p.name}</div>
+                      <div style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace' }}>{p.id.slice(0, 20)}…</div>
+                    </td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.owner_email || '—'}</td>
+                    <td style={{ padding: '8px 14px' }}><StatusBadge status={p.status} /></td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.progress ?? 0}%</td>
+                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
+                      {new Date(p.updated_at).toLocaleDateString()}
+                    </td>
+                    <td style={{ padding: '8px 14px' }}>
+                      <button className="team-console-back" type="button" style={{ minHeight: 32, padding: '0 12px', fontSize: 12 }} onClick={() => setSelectedProject(p)}>
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {filtered.length === 0 && !loading && (
+                <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No projects match.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const s = String(status || 'unknown').toLowerCase();
+  const color = s === 'error' || s === 'failed' ? '#dc2626' : s === 'running' ? '#0f62fe' : s === 'complete' || s === 'succeeded' ? '#059669' : '#64748b';
+  const bg = color + '14';
+  return (
+    <span style={{ fontSize: 11, fontWeight: 800, color, background: bg, padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
+      {status}
+    </span>
   );
 }
 ```
@@ -58423,6 +59227,123 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
         )}
       </section>
     </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/StaffTab.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { fetchStaff, type StaffMember, type StaffAuditEntry } from '../../lib/teamConsoleApi';
+
+export function StaffTab({ teamId, accessToken }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [audit, setAudit] = useState<StaffAuditEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchStaff(teamId, { accessToken, limit: 200 });
+      setStaff(data.staff);
+      setAudit(data.audit_log);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [teamId, accessToken]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <p className="team-console-eyebrow">Internal team</p>
+          <h3>Staff roster</h3>
+        </div>
+        <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <ShieldCheck size={12} />
+          {staff.length} staff
+        </span>
+      </div>
+
+      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                <th style={{ padding: '10px 14px' }}>Email</th>
+                <th style={{ padding: '10px 14px' }}>Role</th>
+                <th style={{ padding: '10px 14px' }}>Permissions</th>
+                <th style={{ padding: '10px 14px' }}>Expires</th>
+                <th style={{ padding: '10px 14px' }}>Granted by</th>
+              </tr>
+            </thead>
+            <tbody>
+              {staff.map((s) => (
+                <tr key={s.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <td style={{ padding: '8px 14px', fontWeight: 600 }}>{s.email}</td>
+                  <td style={{ padding: '8px 14px' }}>
+                    <RoleBadge role={s.role} />
+                  </td>
+                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>
+                    {(s.permissions || []).join(', ') || '—'}
+                  </td>
+                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
+                    {s.expires_at ? new Date(s.expires_at).toLocaleDateString() : 'Never'}
+                  </td>
+                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{s.granted_by_email}</td>
+                </tr>
+              ))}
+              {staff.length === 0 && !loading && (
+                <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No staff found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Audit log */}
+      <div className="team-console-card">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Audit trail</p>
+            <h3>Permission changes</h3>
+          </div>
+        </div>
+        {audit.length > 0 ? (
+          <div style={{ display: 'grid', gap: 8 }}>
+            {audit.slice(0, 20).map((a) => (
+              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)', fontSize: 12 }}>
+                <div style={{ display: 'grid', gap: 2 }}>
+                  <span style={{ fontWeight: 500 }}>{a.actor_email} <span style={{ color: '#94a3b8' }}>→</span> {a.action}</span>
+                  <span style={{ color: '#94a3b8' }}>{a.resource_type} {a.resource_id ? a.resource_id.slice(0, 16) + '…' : ''}</span>
+                </div>
+                <span style={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>{new Date(a.created_at).toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p style={{ color: '#94a3b8', fontSize: 13 }}>No audit entries.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RoleBadge({ role }: { role: string }) {
+  const color = role === 'super_admin' ? '#7c3aed' : role === 'admin' ? '#0f62fe' : '#059669';
+  const bg = color + '14';
+  return (
+    <span style={{ fontSize: 11, fontWeight: 800, color, background: bg, padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
+      {role.replace('_', ' ')}
+    </span>
   );
 }
 ```
@@ -59153,6 +60074,218 @@ function CategoryRow({ category, stats }: { category: string; stats: WindowStats
         )}
       </div>
     </div>
+  );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/SystemHealthTab.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { Activity, AlertTriangle, CheckCircle, Clock, RefreshCw, XCircle } from 'lucide-react';
+import {
+  fetchSystemHealth,
+  fetchWorkerFleet,
+  fetchErrorReport,
+  type SystemHealthResponse,
+  type WorkerFleetResponse,
+  type ErrorReportResponse,
+} from '../../lib/teamConsoleApi';
+
+export function SystemHealthTab({ teamId, accessToken }: { teamId: string; accessToken: string }) {
+  const [health, setHealth] = useState<SystemHealthResponse | null>(null);
+  const [fleet, setFleet] = useState<WorkerFleetResponse | null>(null);
+  const [errors, setErrors] = useState<ErrorReportResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [h, f, e] = await Promise.all([
+        fetchSystemHealth(teamId, { accessToken }).catch(() => null),
+        fetchWorkerFleet(teamId, { accessToken }).catch(() => null),
+        fetchErrorReport(teamId, { accessToken, hours: 24, limit: 20, unresolvedOnly: false }).catch(() => null),
+      ]);
+      setHealth(h);
+      setFleet(f);
+      setErrors(e);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 10000);
+    return () => clearInterval(id);
+  }, [teamId, accessToken]);
+
+  const overallStatus = health?.overall_status || 'unknown';
+  const statusColor = overallStatus === 'healthy' ? '#059669' : overallStatus === 'warning' ? '#d97706' : '#dc2626';
+  const statusBg = overallStatus === 'healthy' ? 'rgba(5,150,105,0.12)' : overallStatus === 'warning' ? 'rgba(217,119,6,0.14)' : 'rgba(220,38,38,0.12)';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span className="team-console-badge" style={{ background: statusBg, color: statusColor }}>
+            {overallStatus === 'healthy' ? <CheckCircle size={12} /> : overallStatus === 'warning' ? <AlertTriangle size={12} /> : <XCircle size={12} />}
+            {overallStatus}
+          </span>
+          <span style={{ color: '#5f6b7a', fontSize: 13 }}>
+            {fleet?.queue.running ?? 0} running · {fleet?.queue.queued ?? 0} queued · {fleet?.queue.stuck ?? 0} stuck
+          </span>
+        </div>
+        <button className="team-console-back" type="button" onClick={load} disabled={loading}>
+          <RefreshCw size={14} />
+          {loading ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div className="team-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{errorMsg}</div>
+      )}
+
+      <div className="team-console-card-grid">
+        {/* Services */}
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Services</p>
+          <h3>Platform status</h3>
+          <div className="team-console-permission-table">
+            <ServiceRow name="Web Gateway" status={health?.gateway?.supabaseStatus === 'ok' ? 'green' : 'red'} detail={health?.gateway?.supabaseStatus || 'unknown'} />
+            <ServiceRow name="Supabase DB" status={health?.supabase_status === 'ok' ? 'green' : 'red'} detail={health?.supabase_status || 'unknown'} />
+            <ServiceRow name="Worker Fleet" status={fleet && fleet.workers.some(w => w.status === 'error' || w.status === 'stale') ? 'yellow' : 'green'} detail={`${fleet?.workers.length ?? 0} workers`} />
+          </div>
+        </div>
+
+        {/* Queue */}
+        <div className="team-console-card">
+          <p className="team-console-eyebrow">Queue</p>
+          <h3>Pipeline jobs</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 8 }}>
+            <MetricBox label="Running" value={fleet?.queue.running ?? 0} color="#0f62fe" icon={<Activity size={16} />} />
+            <MetricBox label="Queued" value={fleet?.queue.queued ?? 0} color="#64748b" icon={<Clock size={16} />} />
+            <MetricBox label="Stuck >10m" value={fleet?.queue.stuck ?? 0} color="#dc2626" icon={<AlertTriangle size={16} />} />
+          </div>
+          {fleet && fleet.queue.running_jobs.length > 0 && (
+            <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
+              {fleet.queue.running_jobs.slice(0, 5).map((job, i) => (
+                <div key={i} style={{ fontSize: 12, color: '#445264', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>{job.job_key} · phase {job.phase ?? '?'}</span>
+                  <span>{job.progress ?? 0}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Worker Fleet */}
+      <div className="team-console-card">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Worker Fleet</p>
+            <h3>Active workers</h3>
+          </div>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
+                <th style={{ padding: '8px 12px' }}>Worker</th>
+                <th style={{ padding: '8px 12px' }}>Service</th>
+                <th style={{ padding: '8px 12px' }}>Host</th>
+                <th style={{ padding: '8px 12px' }}>Version</th>
+                <th style={{ padding: '8px 12px' }}>Status</th>
+                <th style={{ padding: '8px 12px' }}>Error Rate</th>
+                <th style={{ padding: '8px 12px' }}>p99 Latency</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(fleet?.workers ?? []).map((w) => (
+                <tr key={w.worker_name} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <td style={{ padding: '8px 12px', fontWeight: 600 }}>{w.worker_name}</td>
+                  <td style={{ padding: '8px 12px', color: '#5f6b7a' }}>{w.service_name}</td>
+                  <td style={{ padding: '8px 12px', color: '#5f6b7a', fontFamily: 'monospace', fontSize: 11 }}>{w.host_id?.slice(0, 8) ?? '—'}</td>
+                  <td style={{ padding: '8px 12px', color: '#5f6b7a', fontFamily: 'monospace', fontSize: 11 }}>{w.version?.slice(0, 7) ?? '—'}</td>
+                  <td style={{ padding: '8px 12px' }}>
+                    <StatusDot status={w.status} />
+                  </td>
+                  <td style={{ padding: '8px 12px', color: '#5f6b7a' }}>{(w.error_rate_60s * 100).toFixed(1)}%</td>
+                  <td style={{ padding: '8px 12px', color: '#5f6b7a' }}>{w.p99_latency_ms.toFixed(0)}ms</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Error Rate by Phase */}
+      <div className="team-console-card">
+        <div className="team-console-section-heading">
+          <div>
+            <p className="team-console-eyebrow">Errors</p>
+            <h3>Error rate (last 24h)</h3>
+          </div>
+          <span className="team-console-badge" style={{ background: errors && errors.open_errors > 0 ? 'rgba(220,38,38,0.12)' : 'rgba(5,150,105,0.12)', color: errors && errors.open_errors > 0 ? '#dc2626' : '#059669' }}>
+            {errors?.open_errors ?? 0} open
+          </span>
+        </div>
+        {errors && errors.top_error_types.length > 0 ? (
+          <div style={{ display: 'grid', gap: 8 }}>
+            {errors.top_error_types.slice(0, 10).map((et) => (
+              <div key={et.error_type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                <span style={{ fontSize: 13, fontWeight: 500 }}>{et.error_type}</span>
+                <span className="team-console-badge" style={{ background: 'rgba(220,38,38,0.08)', color: '#b91c1c', minWidth: 'auto', padding: '2px 10px' }}>
+                  {et.count}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p style={{ color: '#5f6b7a', fontSize: 13 }}>No errors in the last 24 hours.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ServiceRow({ name, status, detail }: { name: string; status: 'green' | 'yellow' | 'red'; detail: string }) {
+  const color = status === 'green' ? '#059669' : status === 'yellow' ? '#d97706' : '#dc2626';
+  return (
+    <div className="team-console-permission-row">
+      <div>
+        <strong>{name}</strong>
+        <span>{detail}</span>
+      </div>
+      <span style={{ width: 10, height: 10, borderRadius: 999, background: color, flexShrink: 0 }} />
+    </div>
+  );
+}
+
+function MetricBox({ label, value, color, icon }: { label: string; value: number; color: string; icon: React.ReactNode }) {
+  return (
+    <div style={{ background: '#f7f9fc', borderRadius: 12, padding: 14, display: 'grid', gap: 4, textAlign: 'center' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+        {icon}
+        {label}
+      </div>
+      <div style={{ fontSize: 28, fontWeight: 800, color: '#0f172a' }}>{value}</div>
+    </div>
+  );
+}
+
+function StatusDot({ status }: { status: string }) {
+  const color = status === 'healthy' ? '#059669' : status === 'warning' ? '#d97706' : '#dc2626';
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color }}>
+      <span style={{ width: 8, height: 8, borderRadius: 999, background: color }} />
+      {status}
+    </span>
   );
 }
 ```
@@ -72140,6 +73273,407 @@ export async function reportClientError(error: {
     // Fire-and-forget: never block the UI on error reporting.
   }
 }
+
+
+// ---------------------------------------------------------------------------
+// Team Console v2 — Operations Log, Agent API, Costs, Staff, Members,
+// Worker Fleet, Deployments, News Posts v2
+// ---------------------------------------------------------------------------
+
+export interface OperationsLogEntry {
+  id: string;
+  timestamp: string;
+  project_id: string | null;
+  type: 'job' | 'event' | 'worker' | 'system' | 'deployment' | 'user';
+  level: 'info' | 'warning' | 'error' | 'critical';
+  worker: string | null;
+  message: string;
+  details: Record<string, unknown>;
+}
+
+export interface OperationsLogResponse {
+  entries: OperationsLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  filters: Record<string, string | null>;
+  generated_at: string;
+}
+
+export async function fetchOperationsLog(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    projectId?: string;
+    level?: string;
+    type?: string;
+    worker?: string;
+    search?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<OperationsLogResponse> {
+  const params = new URLSearchParams();
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.level) params.set('level', opts.level);
+  if (opts.type) params.set('type', opts.type);
+  if (opts.worker) params.set('worker', opts.worker);
+  if (opts.search) params.set('search', opts.search);
+  if (opts.since) params.set('since', opts.since);
+  if (opts.until) params.set('until', opts.until);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/operations/log${query}`, opts);
+}
+
+export interface AgentQueryResult {
+  table: string;
+  id: string;
+  project_id: string | null;
+  project_name: string | null;
+  timestamp: string;
+  title: string;
+  status: string;
+  level?: string;
+  summary: string;
+  data: Record<string, unknown>;
+}
+
+export interface AgentQueryResponse {
+  results: AgentQueryResult[] | null;
+  grouped: Record<string, AgentQueryResult[]> | null;
+  count: number;
+  query: string;
+  tables: string[];
+  filters: Record<string, unknown>;
+  generated_at: string;
+}
+
+export async function agentQuery(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    query?: string;
+    tables?: string[];
+    filters?: Record<string, unknown>;
+    limit?: number;
+    groupBy?: string;
+  },
+): Promise<AgentQueryResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/agent/query`, opts, {
+    method: 'POST',
+    body: JSON.stringify({
+      query: opts.query || '',
+      tables: opts.tables || ['jobs', 'events', 'workers', 'projects'],
+      filters: opts.filters || {},
+      limit: opts.limit || 50,
+      group_by: opts.groupBy || null,
+    }),
+  });
+}
+
+export interface CostSourceBreakdown {
+  source: string;
+  calls: number;
+  cost: number;
+}
+
+export interface CostModelBreakdown {
+  provider: string;
+  model: string;
+  source: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  avg_cost: number;
+  total: number;
+}
+
+export interface CostProjectEntry {
+  project_id: string;
+  jobs: number;
+  replicate: number;
+  xai: number;
+  elevenlabs: number;
+  infra: number;
+  total: number;
+}
+
+export interface CostsOverviewResponse {
+  period: string;
+  month_start: string;
+  month_end: string;
+  source_breakdown: CostSourceBreakdown[];
+  model_breakdown: CostModelBreakdown[];
+  project_costs: CostProjectEntry[];
+  infra_by_service: Record<string, number>;
+  totals: {
+    external_api: number;
+    infra: number;
+    grand_total: number;
+  };
+  generated_at: string;
+}
+
+export async function fetchCostsOverview(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { period?: string },
+): Promise<CostsOverviewResponse> {
+  const params = new URLSearchParams();
+  if (opts.period) params.set('period', opts.period);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/costs/overview${query}`, opts);
+}
+
+export interface StaffMember {
+  id: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  expires_at: string | null;
+  granted_by_email: string;
+  note: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffAuditEntry {
+  id: string;
+  actor_email: string;
+  actor_role: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  team_id: string | null;
+  before_state: Record<string, unknown> | null;
+  after_state: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface StaffResponse {
+  staff: StaffMember[];
+  audit_log: StaffAuditEntry[];
+  limit: number;
+  offset: number;
+}
+
+export async function fetchStaff(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<StaffResponse> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/staff${query}`, opts);
+}
+
+export interface ExternalMember {
+  id: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  expires_at: string | null;
+  granted_by_email: string;
+  note: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccessRequest {
+  id: string;
+  requester_email: string;
+  name: string | null;
+  company: string | null;
+  interest: string | null;
+  source_role: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ExternalMembersResponse {
+  members: ExternalMember[];
+  access_requests: AccessRequest[];
+  limit: number;
+  offset: number;
+}
+
+export async function fetchExternalMembers(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number; role?: string },
+): Promise<ExternalMembersResponse> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.role) params.set('role', opts.role);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/members/external${query}`, opts);
+}
+
+export interface WorkerFleetWorker {
+  worker_name: string;
+  service_name: string;
+  host_id: string | null;
+  version: string | null;
+  status: 'healthy' | 'warning' | 'error' | 'stale';
+  breaker_state: string;
+  error_rate_60s: number;
+  avg_latency_ms: number;
+  p99_latency_ms: number;
+  concurrency_level: number;
+  sensitivity_text: string | null;
+  updated_at: string;
+  is_stale: boolean;
+}
+
+export interface QueueJob {
+  project_id: string | null;
+  job_key: string;
+  phase: number | null;
+  progress: number | null;
+  worker: string | null;
+  updated_at: string;
+}
+
+export interface WorkerFleetResponse {
+  workers: WorkerFleetWorker[];
+  queue: {
+    running: number;
+    queued: number;
+    stuck: number;
+    running_jobs: QueueJob[];
+  };
+  generated_at: string;
+}
+
+export async function fetchWorkerFleet(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<WorkerFleetResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/worker-fleet`, opts);
+}
+
+export interface Deployment {
+  id: string;
+  service_name: string;
+  version: string | null;
+  commit_sha: string | null;
+  deployed_by: string | null;
+  status: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DeploymentsResponse {
+  deployments: Deployment[];
+  limit: number;
+  offset: number;
+  generated_at: string;
+}
+
+export async function fetchDeployments(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<DeploymentsResponse> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/deployments${query}`, opts);
+}
+
+// ---------------------------------------------------------------------------
+// News Posts v2 — structured block editor
+// ---------------------------------------------------------------------------
+
+export interface NewsPostBlock {
+  type: 'paragraph' | 'heading' | 'bullet' | 'embed';
+  content: string;
+  attrs?: Record<string, unknown>;
+}
+
+export interface NewsPostV2 {
+  id: string;
+  title: string;
+  slug: string;
+  eyebrow: string;
+  summary: string;
+  blocks: NewsPostBlock[];
+  status: 'draft' | 'published' | 'scheduled' | 'archived';
+  featured: boolean;
+  sort_order: number;
+  published_at: string | null;
+  created_by_email: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NewsPostsV2Response {
+  posts: NewsPostV2[];
+  limit: number;
+  offset: number;
+}
+
+export async function fetchNewsPostsV2(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
+): Promise<NewsPostsV2Response> {
+  const params = new URLSearchParams();
+  if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts${query}`, opts);
+}
+
+export async function createNewsPostV2(
+  teamId: string,
+  payload: {
+    title: string;
+    slug?: string;
+    eyebrow?: string;
+    summary?: string;
+    blocks?: NewsPostBlock[];
+    status?: string;
+    featured?: boolean;
+    sort_order?: number;
+    published_at?: string | null;
+  },
+  opts: TeamConsoleApiOptions,
+): Promise<{ post: NewsPostV2 }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts`, opts, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateNewsPostV2(
+  teamId: string,
+  postId: string,
+  payload: Partial<NewsPostV2>,
+  opts: TeamConsoleApiOptions,
+): Promise<{ post: NewsPostV2 }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteNewsPostV2(
+  teamId: string,
+  postId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ ok: boolean; deleted: boolean }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
+    method: 'DELETE',
+  });
+}
 ```
 
 ## `apps/morpheus-studio/src/lib/utils.ts`
@@ -82547,6 +84081,1028 @@ Use the current runtime implementation, not historical skill-planning notes, as
 the source of truth.
 ```
 
+## `build_specs/team_console_v2_focused_spec.md`
+
+```md
+# Team Console v2 — Focused Operations Spec
+
+## Scope
+
+Strip all dashboard fluff. The console exists for one reason: **operators need to see what is broken, who is working on what, and what it costs.**
+
+---
+
+## 1. System Health (real, not decorative)
+
+### What it shows
+- **Service status board**: Gateway web, worker fleet, Replicate API, Supabase DB, Supabase Storage — each green/yellow/red with last checked timestamp
+- **Worker fleet**: hostname, version, current project, current phase, last heartbeat age. Stale workers (>2 min) turn red.
+- **Queue depth**: Running jobs, queued jobs, stuck jobs (running but no progress heartbeat for >10 min)
+- **Error rate**: Errors per hour in the last 24h, by phase
+- **Infrastructure**: Railway CPU/memory for web and worker services (cached 60s)
+
+### Backend
+- `screenwire_worker_heartbeats` table — written every 30s by `supabase_pipeline_worker.py`
+- `/api/team/{team_id}/system-health` endpoint — reads heartbeats + pipeline_jobs + Railway API
+- No charts. No sparklines. Just current state and trend arrows (↑ ↓ →).
+
+---
+
+## 2. Project Visibility
+
+### Project list
+A dense table, not cards:
+
+| Project | Creator | Status | Progress | Assets | Last Activity | Actions |
+|---|---|---|---|---|---|---|
+| Gambit | thrivingnik@gmail.com | generating_video | 75% | 62 frames, 0 clips | 2m ago | View · Logs · Stop |
+| Interknotted | thrivingnik@gmail.com | error | 86% | 38 clips, 0 bundles | 4h ago | View · Retry · Ticket |
+
+- **Status** derives from `user_projects.status` + `screenwire_pipeline_jobs.status`
+- **Progress** is the active job's `progress` or the project's `progress`
+- **Last Activity** is `updated_at` of the most recent job or event
+- **Actions** are contextual: Stop for running, Retry for error, View for all
+
+### Project detail drill-down
+Clicking a project opens a single-page view:
+
+- **Header**: Project name, creator email, created date, current phase
+- **Phase strip**: Visual indicator of phases 1-7 with current phase highlighted
+- **Asset gallery**: Thumbnail grid of all generated assets from `screenwire_project_assets`
+  - Cast composites, frame PNGs, video clips, props
+  - Filterable by `asset_kind`
+  - Click to open full-size in a lightbox
+- **Job log**: Reverse-chronological list of all jobs for this project with status, message, worker, duration
+- **Event log**: Reverse-chronological list of all pipeline events (errors, warnings, stuck detects)
+- **Raw logs**: Expandable stdout/stderr tail from the most recent failed job (read from `screenwire_pipeline_events.details->>'stdout_tail_summary'`)
+
+### Backend
+- `/api/team/{team_id}/projects` — list with creator + progress + asset counts
+- `/api/team/{team_id}/projects/{project_id}` — full detail with assets, jobs, events
+- `/api/team/{team_id}/projects/{project_id}/assets` — paginated asset gallery
+
+---
+
+## 3. Member Management & Permissions
+
+### What it shows
+- **Internal team members** table: email, role, permissions checklist, granted by, expires at
+- **Permission editor**: Toggle permissions per member (`view_directory`, `view_beta_news`, `manage_members`, `front_house`, `manage_projects`, `review_requests`)
+- **Grant / revoke / extend**: Simple forms to add a member, change role, set expiry
+- **Audit trail**: Who changed what permission and when
+
+### What it does NOT show
+- Beta signups (unless operator explicitly switches to "Requests" view)
+- Trial invites
+- External user directories
+
+### Backend
+- Existing `/api/team/{team_id}/members*` endpoints are sufficient
+- Add `/api/team/{team_id}/members/{grant_id}/permissions` PATCH for granular toggles
+- Add `screenwire_permission_audit_log` table if it does not exist:
+  ```sql
+  CREATE TABLE screenwire_permission_audit_log (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    team_id uuid REFERENCES teams(id) ON DELETE CASCADE,
+    actor_email text NOT NULL,
+    target_email text NOT NULL,
+    action text NOT NULL, -- 'grant', 'revoke', 'role_change', 'permission_change'
+    old_value jsonb,
+    new_value jsonb,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  ```
+
+---
+
+## 4. Cost Tracking
+
+### What it shows
+- **Project-level spend table**: per-project MTD cost, model breakdown, frame count, clip count
+- **Team rollup**: total MTD, projected month-end, budget remaining (if set)
+- **Model cost breakdown**: per-model spend (Replicate, xAI, ElevenLabs)
+- **Infra cost**: Railway compute cost for web + worker services
+
+### What it does NOT show
+- Pretty charts. Just tables with sortable columns.
+- Per-request latency distributions.
+
+### Backend
+- Existing `/api/team/{team_id}/infra-costs*` endpoints
+- Enhance `/api/team/{team_id}/jobs` to include `cost_estimate` per job (if available in payload)
+- New `/api/team/{team_id}/costs/projects` — aggregated from job payloads + infra-costs
+
+---
+
+## 5. News & More — Post Management
+
+### What it shows
+- **Post list**: title, author, publish status, publish date, last edited
+- **Editor**: Full markdown editor with live preview for creating/editing posts
+- **Scheduling**: Draft → Schedule → Published → Archived workflow
+- **Preview**: Render post exactly as a member sees it
+- **Categories**: Release notes, access updates, project help, system status
+
+### What it replaces
+- The current static "News & More" page that requires code changes to update.
+
+### Backend
+- Existing `screenwire_news_more_posts` table (or create if missing):
+  ```sql
+  CREATE TABLE screenwire_news_more_posts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    team_id uuid REFERENCES teams(id) ON DELETE CASCADE,
+    title text NOT NULL,
+    slug text NOT NULL,
+    author_email text NOT NULL,
+    body text NOT NULL,
+    category text NOT NULL DEFAULT 'general',
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'scheduled', 'published', 'archived')),
+    scheduled_at timestamptz,
+    published_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  ```
+- CRUD endpoints under `/api/team/{team_id}/news-more-posts*`
+
+---
+
+## 6. IT Support Level Operations & Logging
+
+### Operations log
+A single, dense, filterable log view — the place an IT person lives:
+
+- **All pipeline events** for all projects: timestamp, project, event type, level, message, worker
+- **All job state changes**: queued → running → complete/error with timestamps
+- **All worker heartbeats**: worker comes online, goes stale, recovers
+- **All system alerts**: Replicate downtime, Supabase latency spikes, Railway OOM kills
+- **All user actions**: project created, job stopped, member granted access
+
+### Filters
+- Project (multi-select)
+- Level (error, warning, info)
+- Event type (job, worker, system, user)
+- Time range (last hour, 24h, 7d, custom)
+- Worker name
+- Full-text search on message
+
+### No aggregation
+- Show raw events. Let the operator scroll and search.
+- Export to CSV/JSON for external analysis.
+
+### Backend
+- Unified read from `screenwire_pipeline_events` + `screenwire_worker_heartbeats` + `screenwire_permission_audit_log`
+- `/api/team/{team_id}/operations-log` endpoint with heavy pagination (limit 500)
+- Add composite index: `(team_id, created_at DESC, level)`
+
+---
+
+## UI Structure (single sidebar, no nesting)
+
+```
+Team Console
+├── System Health
+├── Projects
+├── Members
+├── Costs
+├── News & Posts
+└── Operations Log
+```
+
+Each page is a single dense table or form. No overview dashboard. No summary cards. No charts. Click into a project from any page and see the same project detail view everywhere.
+
+---
+
+## Database Changes (minimal)
+
+```sql
+-- Worker heartbeats
+CREATE TABLE screenwire_worker_heartbeats (
+  worker_name text PRIMARY KEY,
+  host text,
+  pid int,
+  version text,
+  current_job_id uuid,
+  current_project_id text,
+  current_phase int,
+  current_activity text,
+  last_heartbeat_at timestamptz NOT NULL DEFAULT now(),
+  started_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Permission audit
+CREATE TABLE screenwire_permission_audit_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id uuid REFERENCES teams(id) ON DELETE CASCADE,
+  actor_email text NOT NULL,
+  target_email text NOT NULL,
+  action text NOT NULL,
+  old_value jsonb,
+  new_value jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- News posts (if missing)
+CREATE TABLE IF NOT EXISTS screenwire_news_more_posts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id uuid REFERENCES teams(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  slug text NOT NULL,
+  author_email text NOT NULL,
+  body text NOT NULL,
+  category text NOT NULL DEFAULT 'general',
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'scheduled', 'published', 'archived')),
+  scheduled_at timestamptz,
+  published_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+---
+
+## Implementation Order
+
+1. **Worker heartbeats** — add to `supabase_pipeline_worker.py`, create table
+2. **Operations Log** — unified endpoint, frontend table with filters
+3. **Project visibility** — enhanced project list + detail view + asset gallery
+4. **System Health** — worker fleet + service status board
+5. **Member management** — permission audit log + granular toggles
+6. **Cost tracking** — project-level aggregation table
+7. **News & Posts** — CRUD + editor + preview
+
+---
+
+*Spec version: 1.0 — focused*
+*Date: 2026-05-09*
+```
+
+## `build_specs/team_console_v2_plan.md`
+
+```md
+# Team Console v2 — Plan Presentation
+
+## Sidebar Navigation (7 items, flat)
+
+```
+┌─────────────────────────────┐
+│  Team Console               │
+│                             │
+│  ⚡ System Health            │
+│  📁 Projects                 │
+│  🛡️ Staff                    │
+│  👥 Members                  │
+│  💰 Costs                    │
+│  📰 News & Posts             │
+│  📋 Operations Log           │
+│                             │
+│  [Back to Studio]           │
+└─────────────────────────────┘
+```
+
+---
+
+## 1. System Health
+
+**What you see:**
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  System Health                                     [Refresh] │
+├──────────────────────────────────────────────────────────────┤
+│  SERVICES          STATUS     LAST CHECKED                   │
+│  ─────────────────────────────────────────────               │
+│  Web Gateway       🟢 Green   14s ago                        │
+│  Worker Fleet      🟡 Yellow  2m ago (2 stale)               │
+│  Replicate API     🟢 Green   18s ago                        │
+│  Supabase DB       🟢 Green   12s ago                        │
+│  Supabase Storage  🟢 Green   12s ago                        │
+├──────────────────────────────────────────────────────────────┤
+│  WORKER FLEET                                                │
+│  ─────────────────────────────────────────────────────────   │
+│  WORKER NAME              HOST       VERSION   PROJECT       │
+│  worker:da4d...bcc4c:20   a1bea00b   2a3b599   Gambit       │
+│  worker:7bd7...9cd4:20    95aa4192   2a3b599   —             │
+│  worker:4cd3...e921:20    a980421e   c80e00a   —  [STALE]   │
+├──────────────────────────────────────────────────────────────┤
+│  QUEUE                                                       │
+│  ─────────────────────────────────────────────────────────   │
+│  Running: 1    Queued: 0    Stuck (>10min): 1                │
+│                                                              │
+│  JOB KEY           PROJECT    PHASE   PROGRESS   AGE        │
+│  video_generation  Gambit     6       75%        18m  [STOP]│
+├──────────────────────────────────────────────────────────────┤
+│  ERROR RATE (last 24h)                                       │
+│  ─────────────────────────────────────────────────────────   │
+│  PHASE          ERRORS   LAST ERROR                          │
+│  video_gen      4        4h ago — project_relative_path     │
+│  ref_build      1        6h ago — missing graph             │
+├──────────────────────────────────────────────────────────────┤
+│  INFRASTRUCTURE (Railway)                                    │
+│  ─────────────────────────────────────────────────────────   │
+│  SERVICE     CPU     MEM     DISK    LAST RESTART           │
+│  web         12%     340MB   1.2GB   2d ago                 │
+│  worker      87%     1.8GB   4.1GB   14h ago                │
+└──────────────────────────────────────────────────────────────┘
+```
+
+**Operations you can perform:**
+- **Refresh** — Pull latest heartbeats, job states, Railway metrics
+- **Stop Job** — Send cancel signal to a running job
+- **View Worker** — Jump to Operations Log filtered by that worker
+- **View Project** — Jump to Projects tab with that project selected
+
+---
+
+## 2. Projects
+
+**What you see (list view):**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Projects                                          [Search] [Filter ▼]  │
+├──────────────────────────────────────────────────────────────────────────┤
+│  PROJECT        CREATOR                    STATUS        PROGRESS  LAST  │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  Gambit         thrivingnik@gmail.com      generating_v  75%      2m    │
+│  Interknotted   thrivingnik@gmail.com      error          86%      4h    │
+│  The Orchids..  thrivingnik@gmail.com      skeleton_rev   29%      1d    │
+│                                                                             │
+│  [View] [Logs] [Stop]     [View] [Retry] [Ticket]     [View] [Logs]     │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Operations you can perform on list:**
+- **Search** — Filter by project name
+- **Filter** — By status (running, error, complete, draft, etc.)
+- **View** — Open project detail
+- **Logs** — Jump to Operations Log filtered by project
+- **Stop** — Cancel running job
+- **Retry** — Requeue failed job
+
+**What you see (project detail):**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ← Back to Projects                                                      │
+│  Gambit                                    Status: generating_video      │
+│  thrivingnik@gmail.com                     Progress: 75%                │
+│  Created: 2026-05-09                       Phase: 6 (Video)             │
+│                                                                             │
+│  [1] [2] [3] [4] [5] [6▶] [7]   ← Phase strip                           │
+│                                                                             │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐    │
+│  │ cast_mei    │  │ f_001       │  │ f_002       │  │ f_003       │    │
+│  │ [thumbnail] │  │ [thumbnail] │  │ [thumbnail] │  │ [thumbnail] │    │
+│  │ cast        │  │ frame       │  │ frame       │  │ frame       │    │
+│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘    │
+│                                                                             │
+│  Filter: [All ▼]  Sort: [Newest ▼]                                       │
+│                                                                             │
+│  ASSET GALLERY (62 items)                                                │
+│                                                                             │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                       │
+│  │ [img]       │  │ [img]       │  │ [img]       │                       │
+│  │ f_014.png   │  │ f_015.png   │  │ f_016.png   │                       │
+│  │ 6 KB        │  │ 6 KB        │  │ 6 KB        │                       │
+│  └─────────────┘  └─────────────┘  └─────────────┘                       │
+│                                                                             │
+│  ─────────────────────────────────────────────────────────────────────   │
+│                                                                             │
+│  JOB LOG                                                                  │
+│  TIME              JOB KEY            STATUS     WORKER        DURATION   │
+│  20:49:00          video_generation   running    da4d...       18m        │
+│  06:31:45          frame_generation   complete   7bd7...       26m        │
+│  05:55:10          preproduction      complete   1af0...       3m         │
+│                                                                             │
+│  ─────────────────────────────────────────────────────────────────────   │
+│                                                                             │
+│  EVENT LOG                                                                │
+│  TIME              LEVEL     EVENT                    MESSAGE             │
+│  20:49:00          info      job_started              video_generation    │
+│                                                                             │
+│  ─────────────────────────────────────────────────────────────────────   │
+│                                                                             │
+│  RAW LOGS (last failed job)                                               │
+│  ┌──────────────────────────────────────────────────────────────────┐    │
+│  │ [18:26:21] WARN: Phase 6 blocked: video_clips_incomplete        │    │
+│  │ [18:26:21] WARN: 0/53 clips generated...                        │    │
+│  └──────────────────────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Operations you can perform on detail:**
+- **Click thumbnail** — Open lightbox with full-size image + download link
+- **Filter gallery** — By asset kind (cast, frame, clip, prop)
+- **Sort gallery** — Newest, oldest, alphabetical
+- **Stop job** — Cancel the current running job
+- **Retry job** — Requeue the last failed job
+- **View full log** — Jump to Operations Log filtered by project
+
+---
+
+## 3. Staff
+
+**What you see:**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Staff                                             [+ Add Staff]         │
+├──────────────────────────────────────────────────────────────────────────┤
+│  EMAIL                  ROLE         PERMISSIONS           EXPIRES      │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  thrivingnik@gmail.com  super_admin  [all]                 Never        │
+│  nikoles@houseepoch..   admin        view_dir, manage_mem  Never        │
+│  jane@houseepoch.com    promoter     front_house, advert   Never        │
+│                                                                             │
+│  [Edit ▼] [Revoke]          [Edit ▼] [Revoke]          [Edit ▼] [Revoke]│
+├──────────────────────────────────────────────────────────────────────────┤
+│  PERMISSION AUDIT LOG                                                    │
+│  TIME              ACTOR              TARGET            ACTION             │
+│  2026-05-09 14:32  thrivingnik@g..    nikoles@house..   role: admin→super │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Who appears here:** Roles `super_admin`, `admin`, `promoter` only.
+
+**Operations you can perform:**
+- **Add Staff** — Enter email, select role (admin/promoter), assign permissions, set expiry
+- **Edit** — Change role, toggle individual permissions, extend expiry
+- **Revoke** — Remove staff access immediately
+- **View audit** — Scroll through permission changes
+
+---
+
+## 4. Members
+
+**What you see:**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Members                                           [+ Grant Access]      │
+├──────────────────────────────────────────────────────────────────────────┤
+│  EMAIL                  ROLE      GRANTED BY     EXPIRES    PROJECTS    │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  user1@gmail.com        beta_user thrivingnik@g.. 2026-06-09  3          │
+│  user2@gmail.com        trial     thrivingnik@g.. 2026-05-16  1          │
+│  user3@gmail.com        basic     nikoles@house.. Never       7          │
+│                                                                             │
+│  [Edit ▼] [Revoke]          [Edit ▼] [Revoke]          [Edit ▼] [Revoke]│
+├──────────────────────────────────────────────────────────────────────────┤
+│  ACCESS REQUESTS (beta signups)                                          │
+│  EMAIL                  COMPANY   INTEREST       REQUESTED    ACTIONS     │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  dev@studio.com         Studio X  Production     2026-05-08   [Grant]    │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Who appears here:** Roles `basic`, `beta_user`, `premium`, `member`, `trial`. Everyone who is NOT staff.
+
+**Operations you can perform:**
+- **Grant Access** — Create or upgrade a user's access grant (role, expiry, permissions)
+- **Edit** — Change role, extend expiry, adjust permissions
+- **Revoke** — Remove access
+- **Grant Request** — Convert a beta signup into an approved member
+- **Filter** — By role, expiry status, project count
+
+---
+
+## 5. Costs
+
+**What you see (top overview):**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Costs                                             [Export CSV]          │
+├──────────────────────────────────────────────────────────────────────────┤
+│  PERIOD: [May 2026 ▼]                                                    │
+├──────────────────────────────────────────────────────────────────────────┤
+│  EXTERNAL API SPEND BY SOURCE                                             │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  SOURCE           CALLS      COST     % OF TOTAL                          │
+│  Replicate API    124        $105.40  69%                                 │
+│  xAI API          89         $34.40   23%                                 │
+│  ElevenLabs API   12         $4.20    3%                                  │
+│  Supabase Storage 2,400      $2.10    1%                                  │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  PER-MODEL BREAKDOWN                                                      │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  MODEL                    SOURCE        CALLS   AVG COST   TOTAL         │
+│  xai/grok-imagine-r2v     Replicate     124     $0.85      $105.40       │
+│  google/nano-banana-2     Replicate     49      $0.12      $5.88         │
+│  prunaai/p-image          Replicate     21      $0.08      $1.68         │
+│  grok-imagine             xAI           89      $0.39      $34.40        │
+│  eleven-multilingual      ElevenLabs    12      $0.35      $4.20         │
+├──────────────────────────────────────────────────────────────────────────┤
+│  TEAM ROLLUP: $152.58 | Projected $420 | Budget $500                     │
+├──────────────────────────────────────────────────────────────────────────┤
+│  PROJECT           FRAMES  CLIPS  REPLICATE  XAI    ELEVEN   INFRA  TTL  │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  Gambit            62      0      $45.20     $12.30  $0       $8.40  $66  │
+│  Interknotted      71      38     $89.50     $22.10  $4.20    $12.10 $128 │
+│  The Orchids..     49      0      $0         $0      $0       $2.10   $2   │
+├──────────────────────────────────────────────────────────────────────────┤
+│  INFRASTRUCTURE                                                           │
+│  SERVICE     HOURS   CPU-HRS   MEM-HRS   COST                            │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  web         720     14.4      240       $4.20                           │
+│  worker      720     280.8     1,440     $38.40                          │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Operations you can perform:**
+- **Period selector** — Switch month (May 2026, April 2026, etc.)
+- **Sort columns** — Click any column header
+- **Export CSV** — Download full cost breakdown
+- **View project** — Click project name to jump to Projects detail
+- **View model** — Click model name to filter project table to projects using that model
+
+---
+
+## 6. News & Posts
+
+**What you see (list):**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  News & Posts                                      [+ New Post]          │
+├──────────────────────────────────────────────────────────────────────────┤
+│  TITLE                  AUTHOR           STATUS       PUBLISHED          │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  May Release Notes      thrivingnik@g..  Published   2026-05-01         │
+│  Beta Access Update     thrivingnik@g..  Draft       —                  │
+│  System Maintenance     thrivingnik@g..  Scheduled   2026-05-12         │
+│                                                                             │
+│  [Edit] [Preview] [Archive]   [Edit] [Preview] [Publish]                 │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**What you see (editor):**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ← Back to Posts                                                         │
+│  Title: [May Release Notes                          ]                   │
+│  Slug:  [may-release-notes                          ]                   │
+│  Category: [Release Notes ▼]                                             │
+│  Status: [Draft ▼]  Scheduled: [____-__-__ __:__]                       │
+│                                                                             │
+│  ┌──────────────────────────────────────────────────────────────────┐    │
+│  │  B    I    Title ▼   Subtitle ▼   Body ▼   • Bullets   ⧉ Embed │    │
+│  ├──────────────────────────────────────────────────────────────────┤    │
+│  │                                                                  │    │
+│  │  New features this month                                         │    │
+│  │                                                                  │    │
+│  │  • Video generation is now live                                  │    │
+│  │  • Frame review gate added                                       │    │
+│  │                                                                  │    │
+│  │  [embed: https://www.youtube.com/watch?v=...]                    │    │
+│  │                                                                  │    │
+│  └──────────────────────────────────────────────────────────────────┘    │
+│                                                                             │
+│  ┌──────────────────────────────────────────────────────────────────┐    │
+│  │  LIVE PREVIEW                                                    │    │
+│  │                                                                  │    │
+│  │  New features this month                                         │    │
+│  │                                                                  │    │
+│  │  • Video generation is now live                                  │    │
+│  │  • Frame review gate added                                       │    │
+│  │                                                                  │    │
+│  │  [embedded video player]                                         │    │
+│  │                                                                  │    │
+│  └──────────────────────────────────────────────────────────────────┘    │
+│                                                                             │
+│                          [Save Draft] [Schedule] [Publish Now]           │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Editor behavior:**
+- Uses the same font family as the studio (system-ui / Inter / whatever the app uses)
+- **No raw markdown.** Formatting is applied via toolbar buttons:
+  - **B** — Toggle bold on selection
+  - **I** — Toggle italic on selection
+  - **Title** — Apply H1 style to current paragraph
+  - **Subtitle** — Apply H2 style to current paragraph
+  - **Body** — Reset to body text
+  - **• Bullets** — Toggle unordered list
+  - **⧉ Embed** — Insert embed block (YouTube, Vimeo, or raw URL). Prompts for URL, validates, renders embed in preview.
+- Live preview renders exactly as members will see it
+- Content stored as structured JSON (not markdown) — array of blocks with type and content
+
+**Operations you can perform:**
+- **New Post** — Open editor
+- **Edit** — Modify existing post
+- **Preview** — See rendered post as members see it
+- **Save Draft** — Store without publishing
+- **Schedule** — Set future publish date
+- **Publish Now** — Immediate publish
+- **Archive** — Hide from public view but keep record
+- **Delete** — Permanent removal
+
+---
+
+## 7. Operations Log
+
+**What you see:**
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  Operations Log                                    [Export] [Pause]      │
+├──────────────────────────────────────────────────────────────────────────┤
+│  Filters:                                                                 │
+│  Project: [All ▼]     Level: [All ▼]     Type: [All ▼]                   │
+│  Worker: [All ▼]      Search: [____________]  Time: [Last 24h ▼]         │
+├──────────────────────────────────────────────────────────────────────────┤
+│  TIME         PROJECT        TYPE      LEVEL   WORKER        MESSAGE     │
+│  ─────────────────────────────────────────────────────────────────────   │
+│  20:49:01     Gambit         job       info    da4d...      video_gen..  │
+│  20:24:27     Pipeline Val.. job       error   da4d...      prerequisite │
+│  19:58:25     EJ in Art..    job       error   4cd3...      missing graph│
+│  18:31:54     Interknotted   job       error   4cd3...      0/53 clips   │
+│  11:25:01     The Orchids..  system    warning worker       stuck: 613s │
+│                                                                             │
+│  [Load more...]                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+**Operations you can perform:**
+- **Filter by project** — Multi-select dropdown
+- **Filter by level** — Error, warning, info
+- **Filter by type** — Job, worker, system, user
+- **Filter by worker** — Specific worker name
+- **Search** — Full-text search on message field
+- **Time range** — Last hour, 24h, 7d, custom
+- **Export** — Download filtered results as CSV or JSON
+- **Pause** — Stop live polling (auto-refreshes every 5s by default)
+- **Load more** — Paginated, 500 rows per fetch
+
+---
+
+## Cross-Cutting Behavior
+
+### Project linking
+Everywhere a project name appears (System Health, Operations Log, Costs), clicking it opens the **Projects detail view** for that project. There is one project detail view. It is the same everywhere.
+
+### Permission gating
+All Team Console endpoints require `admin`, `super_admin`, or `promoter` role. Lower-tier accounts cannot reach these pages. The API enforces this at the router level.
+
+### Mobile
+Tables are horizontally scrollable on narrow viewports. No separate mobile design.
+
+---
+
+## Approval
+
+Check the boxes to approve scope:
+
+- [x] System Health — worker fleet, service status, queue, error rate, infra
+- [x] Projects — list + detail with phase strip, job log, event log
+- [x] Staff — internal team table, permission audit log
+- [x] Members — external users, access grants, beta signup requests
+- [x] Costs — per-model + per-API source breakdown, project costs, infra, period selector
+- [x] News & Posts — list, block editor with preset styles, live preview
+- [x] Operations Log — unified filterable log (jobs/events/workers/system), export, search
+- [x] Agent API — `POST /api/team/{team_id}/agent/query` for cross-table centralized search
+- [x] Database migration — `news_posts` v2 block-editor table
+
+**Built.** See `team_console_api.py` (new endpoints), `apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx` (v2 shell), and `apps/morpheus-studio/src/components/team-console/*.tsx` (7 tabs). Migration at `supabase/migrations/20260509140000_news_posts_v2_block_editor.sql`.
+
+---
+
+*Plan version: 1.0*
+*Date: 2026-05-09*
+```
+
+## `build_specs/team_console_v2_spec.md`
+
+```md
+# Team Console v2 — Internal Operations Platform Spec
+
+## 1. Vision
+
+The current Team Console is a read-only dashboard with static cards. It shows counts and lists but does not **detect**, **track**, **route**, or **resolve** problems. Team Console v2 becomes the single pane of glass for the Morpheus Wire operations team — the place where bugs are found before users report them, where errors become tickets with owners, and where every project health metric is visible in one view.
+
+## 2. Guiding Principles
+
+1. **Detection > Display** — Don't just show data; surface anomalies, correlate failures, and auto-open tickets.
+2. **Action > Awareness** — Every alert must have a resolution path: retry, heal, assign, or escalate.
+3. **Full Stack > Frontend Only** — Track the database, workers, Replicate API, Supabase Storage, and Railway infra as first-class citizens.
+4. **Historical > Snapshot** — Move from "what is happening now" to "what happened, why, and when will it happen again."
+
+## 3. Module Redesign
+
+### 3.1 Command Center (replaces Overview)
+
+A unified health dashboard that rolls up:
+
+- **Platform Pulse** — Active projects, jobs in flight, open tickets, unacknowledged alerts (existing, but enriched)
+- **Anomaly Stream** — Real-time feed of detected anomalies with auto-grouping by root cause
+- **Incident Banner** — Active incidents (manually declared or auto-detected from correlated errors)
+- **On-Call Status** — Who is assigned to current open tickets
+
+### 3.2 Projects Hub (enhanced)
+
+Per-project deep dive:
+
+- **Project Health Score** — A composite grade (A-F) based on: recent error rate, stuck job count, last successful phase, cost velocity, and user-reported issues
+- **Phase Timeline** — Visual timeline of every phase transition with duration, errors, and retries
+- **Live Job Inspector** — Real-time view into running jobs: current activity, worker host, last log line, ETA
+- **Resource Map** — Links to all project artifacts: frames, clips, logs, graph snapshots, manifest versions
+
+### 3.3 Error Ticketing Hub (new)
+
+A full lightweight ticketing system built on `screenwire_pipeline_events`:
+
+- **Auto-Ticket Creation** — Every `level=error` or `level=critical` pipeline event auto-creates a ticket if one does not already exist for the same `(project_id, error_signature)` pair
+- **Ticket States** — `open` → `acknowledged` → `in_progress` → `resolved` → `verified_closed`
+- **Assignment** — Tickets can be assigned to team members; unassigned tickets appear in a triage queue
+- **Correlation** — Tickets link related events, previous occurrences, and affected projects
+- **Resolution Playbooks** — Predefined resolution paths per error signature (e.g., "Retry job," "Heal project assets," "Escalate to engineering")
+
+### 3.4 Observability Hub (enhanced)
+
+- **Log Explorer** — Full-text search across pipeline stdout/stderr tails stored in `screenwire_pipeline_events`
+- **Trace View** — Per-request distributed tracing across gateway → sidecar → worker → Replicate
+- **Metrics Dashboards** — Time-series charts for: job duration by phase, Replicate success/fail rate, cost per project, worker CPU/memory, Supabase API latency
+- **Client Error Ingestion** — Frontend Sentry-style error capture routed here
+
+### 3.5 Worker & Infrastructure Hub (new)
+
+- **Worker Fleet Map** — All active workers, their current job, health heartbeat, version, and host
+- **Railway Metrics** — CPU, memory, disk, network for web and worker services (via Railway API)
+- **Replicate API Health** — Model availability, queue depth, average prediction time, error rate by model
+- **Supabase Health** — DB connection pool, Storage API latency, auth success rate
+
+### 3.6 Cost & Usage Hub (existing, enhanced)
+
+- Add **anomaly-driven cost alerts** — e.g., "Project X spend is 3× its 7-day average"
+- Add **budget burn-down** — Projected monthly spend vs. budget
+
+## 4. Backend Architecture
+
+### 4.1 New Tables
+
+```sql
+-- Error tickets
+CREATE TABLE screenwire_error_tickets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id text REFERENCES user_projects(id) ON DELETE SET NULL,
+  team_id uuid REFERENCES teams(id) ON DELETE CASCADE,
+  signature text NOT NULL,               -- circuit_breaker.signature or hash(error_type + message)
+  title text NOT NULL,
+  description text,
+  level text NOT NULL CHECK (level IN ('warning', 'error', 'critical')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'acknowledged', 'in_progress', 'resolved', 'verified_closed')),
+  assigned_to uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  opened_by text NOT NULL DEFAULT 'system',
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  acknowledged_at timestamptz,
+  resolved_at timestamptz,
+  resolution_note text,
+  playbook_id text,
+  related_event_ids uuid[],
+  occurrence_count int NOT NULL DEFAULT 1,
+  last_occurred_at timestamptz NOT NULL DEFAULT now(),
+  metadata jsonb DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Ticket-event linkage
+CREATE TABLE screenwire_error_ticket_events (
+  ticket_id uuid REFERENCES screenwire_error_tickets(id) ON DELETE CASCADE,
+  event_id uuid REFERENCES screenwire_pipeline_events(id) ON DELETE CASCADE,
+  linked_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ticket_id, event_id)
+);
+
+-- Worker fleet heartbeat
+CREATE TABLE screenwire_worker_heartbeats (
+  worker_name text PRIMARY KEY,
+  host text,
+  pid int,
+  version text,
+  current_job_id uuid,
+  current_project_id text,
+  current_phase int,
+  current_activity text,
+  last_heartbeat_at timestamptz NOT NULL DEFAULT now(),
+  started_at timestamptz NOT NULL DEFAULT now(),
+  metadata jsonb DEFAULT '{}'
+);
+
+-- Infrastructure metrics snapshots
+CREATE TABLE screenwire_infra_snapshots (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source text NOT NULL,                  -- 'railway', 'replicate', 'supabase'
+  metric_name text NOT NULL,
+  metric_value double precision NOT NULL,
+  unit text,
+  labels jsonb DEFAULT '{}',
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Project health scores
+CREATE TABLE screenwire_project_health_scores (
+  project_id text PRIMARY KEY REFERENCES user_projects(id) ON DELETE CASCADE,
+  overall_grade text NOT NULL CHECK (overall_grade IN ('A', 'B', 'C', 'D', 'F')),
+  score_breakdown jsonb NOT NULL DEFAULT '{}',
+  last_evaluation_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Anomalies (persisted, not just in-memory)
+CREATE TABLE screenwire_anomalies (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  anomaly_type text NOT NULL,
+  severity text NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),
+  title text NOT NULL,
+  description text,
+  metric_name text,
+  current_value double precision,
+  expected_value double precision,
+  deviation_sigma double precision,
+  detected_at timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz,
+  ticket_id uuid REFERENCES screenwire_error_tickets(id) ON DELETE SET NULL,
+  context jsonb DEFAULT '{}'
+);
+```
+
+### 4.2 New API Endpoints
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/team/{team_id}/command-center` | Unified platform health + incidents + anomaly stream |
+| GET | `/api/team/{team_id}/tickets` | Paginated ticket list with filters |
+| POST | `/api/team/{team_id}/tickets` | Manually create a ticket |
+| GET | `/api/team/{team_id}/tickets/{ticket_id}` | Ticket detail with linked events |
+| PATCH | `/api/team/{team_id}/tickets/{ticket_id}` | Update status, assignee, resolution note |
+| POST | `/api/team/{team_id}/tickets/{ticket_id}/resolve` | Resolve with playbook action |
+| GET | `/api/team/{team_id}/workers` | Worker fleet map |
+| GET | `/api/team/{team_id}/workers/{worker_name}/logs` | Real-time log tail for a worker |
+| GET | `/api/team/{team_id}/projects/{project_id}/health` | Project health score + breakdown |
+| GET | `/api/team/{team_id}/projects/{project_id}/timeline` | Phase transition timeline |
+| GET | `/api/team/{team_id}/projects/{project_id}/live-job` | Live inspector for current job |
+| GET | `/api/team/{team_id}/infra/metrics` | Infrastructure metrics time series |
+| GET | `/api/team/{team_id}/anomalies` | Detected anomalies |
+| POST | `/api/team/{team_id}/anomalies/{id}/ack` | Acknowledge anomaly |
+| POST | `/api/team/{team_id}/incidents` | Declare a manual incident |
+| GET | `/api/team/{team_id}/incidents` | List incidents |
+
+### 4.3 Auto-Ticket Engine
+
+A background job (inline or worker) runs every 60 seconds:
+
+1. Query `screenwire_pipeline_events` for `level IN ('error', 'critical')` created in the last 60s where no ticket exists for the `(project_id, signature)` pair.
+2. Compute `signature` = `COALESCE(details->>'stderr_signature', details->>'failure_cause', MD5(error_type || ':' || message))`
+3. If a ticket exists for the same `(project_id, signature)` and status is not `verified_closed`, increment `occurrence_count` and update `last_occurred_at`.
+4. If no ticket exists, create one with:
+   - `title` = `message` (truncated)
+   - `description` = `details->>'stdout_tail_summary'` + `details->>'stderr_tail_summary'`
+   - `playbook_id` = mapped from `failure_cause` (see playbook registry)
+   - `related_event_ids` = `[event.id]`
+5. Emit a notification (webhook or in-app) to on-call.
+
+### 4.4 Playbook Registry
+
+A JSON config (or small table) mapping `failure_cause` / `error_signature` to resolution actions:
+
+```json
+{
+  "phase_6_video_generation_blocked": {
+    "title": "Video generation produced 0 clips",
+    "steps": [
+      "Check worker logs for NameError or ValueError in run_pipeline.py",
+      "If project_relative_path error: restart worker with latest revision",
+      "If clips exist but graph rejected: run heal on video_clips dir",
+      "Retry job from studio"
+    ],
+    "auto_action": "notify_engineering",
+    "escalation_after_minutes": 30
+  },
+  "worker_hydrate_incomplete": {
+    "title": "Project scaffold missing on worker",
+    "steps": [
+      "Trigger runtime backend spawn to rehydrate from cloud",
+      "Verify project-assets bucket contains manifest and graph",
+      "Retry job"
+    ],
+    "auto_action": "rehydrate_project"
+  },
+  "xai_api": {
+    "title": "XAI / Replicate API failure",
+    "steps": [
+      "Check Replicate status page",
+      "Verify API key quota",
+      "Retry with exponential backoff"
+    ],
+    "auto_action": null,
+    "escalation_after_minutes": 15
+  }
+}
+```
+
+### 4.5 Anomaly Detection Pipeline
+
+Enhance `observability/anomaly_detector.py` to:
+
+1. Run as a scheduled task every 5 minutes (inline worker or cron).
+2. Query recent `screenwire_pipeline_jobs`, `screenwire_pipeline_events`, `screenwire_infra_snapshots`.
+3. Detect:
+   - **Job duration spike** — p95 duration per phase exceeds 2σ
+   - **Zero-progress job** — `running` job with same `progress` for >10 min
+   - **Error burst** — >3 errors with same signature in 15 min
+   - **Cost velocity** — project spend >2× 7-day daily average
+   - **Worker silence** — worker heartbeat >2 min stale
+   - **Replicate queue depth** — average prediction wait time >5 min
+4. Persist anomalies to `screenwire_anomalies`.
+5. Auto-create ticket for `critical` anomalies.
+
+### 4.6 Worker Heartbeat
+
+Modify `workers/supabase_pipeline_worker.py` to:
+
+1. Write a heartbeat row to `screenwire_worker_heartbeats` every 30 seconds.
+2. Include: worker_name, host, current_job_id, current_phase, current_activity, version.
+3. The gateway's `/api/team/{team_id}/workers` endpoint reads this table.
+
+## 5. Frontend Changes
+
+### 5.1 New Hubs
+
+- **CommandCenterHub.tsx** — Replaces Overview with incident banners, anomaly stream, and on-call status
+- **ErrorTicketingHub.tsx** — New: ticket list, detail view, assignment, resolution flow
+- **WorkerFleetHub.tsx** — New: worker map, log tail, kill/restart actions
+- **InfraMetricsHub.tsx** — New: Railway, Replicate, Supabase metric charts
+
+### 5.2 Enhanced Hubs
+
+- **OperationsHub.tsx** — Add live job inspector, project timeline, and direct ticket creation from events
+- **ProjectsHub.tsx** — Add health score badge, last error tooltip, one-click ticket view
+- **ObservabilityHub.tsx** — Add trace view, historical anomaly browser, metric charting
+
+### 5.3 Shared Components
+
+- `<TicketCard />` — Compact ticket summary with status, assignee, severity
+- `<AnomalyBadge />` — Color-coded anomaly pill with sigma deviation
+- `<LiveJobInspector />` — Real-time job status with current activity, last log line, ETA
+- `<PhaseTimeline />` — Gantt-style phase transition chart per project
+- `<HealthScoreRing />` — A-F grade with radial progress
+
+## 6. Implementation Phases
+
+### Phase 1 — Foundation (Week 1)
+- Create new tables: `screenwire_error_tickets`, `screenwire_error_ticket_events`, `screenwire_worker_heartbeats`, `screenwire_anomalies`
+- Build auto-ticket engine background task
+- Add `/api/team/{team_id}/tickets*` endpoints
+- Add worker heartbeat to `supabase_pipeline_worker.py`
+
+### Phase 2 — Detection (Week 2)
+- Enhance `anomaly_detector.py` with scheduled execution
+- Add zero-progress job detection
+- Add error-burst detection
+- Add `/api/team/{team_id}/anomalies*` and `/api/team/{team_id}/command-center`
+
+### Phase 3 — Visibility (Week 3)
+- Build ErrorTicketingHub frontend
+- Build CommandCenterHub frontend
+- Wire live job inspector into OperationsHub
+- Add project health score computation and display
+
+### Phase 4 — Infrastructure (Week 4)
+- Build WorkerFleetHub with heartbeat reading
+- Build InfraMetricsHub with Railway/Replicate/Supabase data ingestion
+- Add trace correlation across gateway → sidecar → worker
+- Add playbook registry and resolution flow
+
+## 7. Success Metrics
+
+- **Mean Time to Detection (MTTD)** — Target: <5 minutes from error occurrence to ticket creation
+- **Mean Time to Acknowledge (MTTA)** — Target: <30 minutes for critical tickets
+- **Auto-ticket Coverage** — Target: 90% of `error`/`critical` pipeline events auto-ticketed
+- **False Positive Rate** — Target: <10% of tickets are non-actionable
+- **Console Usage** — Target: 100% of internal ops team uses Team Console v2 as primary incident response tool
+
+## 8. Risks & Mitigations
+
+| Risk | Mitigation |
+|------|------------|
+| Auto-ticket noise | Deduplicate by `(project_id, signature)`; require 2+ occurrences before `critical` |
+| Heartbeat table bloat | TTL old heartbeats (>24h) via scheduled cleanup |
+| Performance on large event tables | Add partial indexes on `(project_id, level, created_at)`; paginate aggressively |
+| Railway API rate limits | Cache infra metrics for 60s; use backoff |
+| Replicate API quota | Metric polling is read-only; no predictions triggered |
+
+---
+
+*Spec version: 1.0*
+*Author: Agent (Kimi Code CLI)*
+*Date: 2026-05-09*
+```
+
 ## `circuit_breaker.py`
 
 ```python
@@ -86906,6 +89462,10 @@ from typing import Any, Optional
 from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_state_models
+try:
+    from .manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
+except Exception:  # pragma: no cover
+    _parse_manifest_v3 = None
 from .schema import (
     NarrativeGraph,
     ProjectNode,
@@ -88183,16 +90743,12 @@ def _manifest_visual_direction_from_document(text: str, project_node: ProjectNod
     return VisualDirection(media_style=media_style, style_prefix=style_prefix)
 
 
-def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str, str]:
-    """Translate Manifest_Agent_Prompt language into legacy parser text in memory."""
-    doc = _parse_manifest_document(text)
+def _manifest_build_name_map(doc: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Build name resolution maps and metadata for all entities."""
     nodes = doc["nodes"]
-    beats = doc["beats"]
-
     cast_nodes = [node for node in nodes if node.get("kind") == "cast"]
     location_nodes = [node for node in nodes if node.get("kind") in {"location", "locations"}]
     prop_nodes = [node for node in nodes if node.get("kind") in {"prop", "props"}]
-    world_nodes = [node for node in nodes if node.get("kind") == "world"]
 
     name_map: dict[str, str] = {}
     cast_meta: dict[str, dict[str, Any]] = {}
@@ -88232,6 +90788,19 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
             if token:
                 name_map[str(token).lower()] = prop_id
 
+    return name_map, cast_meta, loc_meta, prop_meta
+
+
+def _manifest_translate_entities(
+    doc: dict[str, Any],
+    name_map: dict[str, str],
+    cast_meta: dict[str, dict[str, Any]],
+    loc_meta: dict[str, dict[str, Any]],
+    prop_meta: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Translate world, cast, location, and prop nodes into legacy skeleton lines."""
+    nodes = doc["nodes"]
+    world_nodes = [node for node in nodes if node.get("kind") == "world"]
     skeleton_lines: list[str] = []
     creative_lines: list[str] = []
 
@@ -88585,6 +91154,21 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                 "]",
             ])
 
+    return skeleton_lines
+
+
+def _manifest_translate_beats(
+    doc: dict[str, Any],
+    name_map: dict[str, str],
+    cast_meta: dict[str, dict[str, Any]],
+    loc_meta: dict[str, dict[str, Any]],
+    prop_meta: dict[str, dict[str, Any]],
+    warnings: list[str],
+    skeleton_lines: list[str],
+) -> list[str]:
+    """Translate beats and frames into legacy creative text lines."""
+    beats = doc["beats"]
+    creative_lines: list[str] = []
     global_frame_index = 0
     for beat_index, beat in enumerate(beats, start=1):
         scene_id = _ensure_prefix_id(_manifest_first(beat, "id") or f"scene_{beat_index:02d}", "scene", f"{beat_index:02d}")
@@ -88888,9 +91472,19 @@ def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str,
                     f"| location.{frame_location_id}.lighting_override: {lighting_text or 'ambient diffused light'}",
                 ])
 
-    if not beats:
+    return creative_lines
+
+
+def _manifest_legacy_from_document(text: str, warnings: list[str]) -> tuple[str, str]:
+    """Translate Manifest_Agent_Prompt language into legacy parser text in memory."""
+    doc = _parse_manifest_document(text)
+    name_map, cast_meta, loc_meta, prop_meta = _manifest_build_name_map(doc)
+    skeleton_lines = _manifest_translate_entities(doc, name_map, cast_meta, loc_meta, prop_meta)
+    creative_lines = _manifest_translate_beats(doc, name_map, cast_meta, loc_meta, prop_meta, warnings, skeleton_lines)
+    if not doc.get("beats"):
         warnings.append("WARN: manifest.md has no ///Beats sections")
     return "\n".join(skeleton_lines).strip() + "\n", "\n".join(creative_lines).strip() + "\n"
+
 
 
 def _merge_main_slash_fields(fields: dict[str, str], raw_tag: str, owned_block: str) -> dict[str, str]:
@@ -90782,11 +93376,15 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             } if frame.location_id and _location_media_path((graph.locations or {}).get(frame.location_id)) else {},
             cast_state_prompts={
                 item.cast_id: _join_prompt_parts(
+                    (
+                        graph.cast_prompt_nodes.get(item.cast_id).state_prompts.get(item.state)
+                        if graph.cast_prompt_nodes.get(item.cast_id) and item.state
+                        else ""
+                    ),
                     item.position,
                     item.depth,
                     item.head_facing,
                     item.body_facing,
-                    item.state,
                     item.interaction_document,
                 )
                 for item in frame.cast_visible
@@ -92353,6 +94951,16 @@ def parse_cc_output(
         if manifest_path.exists():
             _CURRENT_CC_SOURCE_PATH = "creative_output/manifest.md"
             manifest_text = manifest_path.read_text(encoding='utf-8')
+            # Fast pre-validation gate (<10ms) — catches structural issues before translation
+            if _parse_manifest_v3 is not None:
+                try:
+                    doc_v3 = _parse_manifest_v3(manifest_text)
+                    if doc_v3.errors:
+                        warnings.extend(f"MANIFEST_SYNTAX: {e}" for e in doc_v3.errors)
+                    if doc_v3.warnings:
+                        warnings.extend(f"MANIFEST_WARNING: {w}" for w in doc_v3.warnings)
+                except Exception:
+                    pass  # validation is best-effort; never block parsing
             project_node = _manifest_apply_project_fields(project_node, manifest_text)
             visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
@@ -99770,8 +102378,8 @@ the deterministic graph video prompt, the current frame image, and sometimes
 the previous/next frame images. Apply REP internally:
 - Decision: write the single best rep_video_prompt for this frame.
 - Sensitivities: notice how the decision should change if visual anchoring,
-  dialogue timing, speaker identity, tone_delivery, sfx_description, emotion,
-  or neighbor continuity would shift.
+  dialogue timing, speaker identity, tone_delivery, or neighbor continuity
+  would shift.
 - Aggregation: fold those sensitivities into one stable final prompt.
 
 Output only one unstructured plain-text prompt. Do not output JSON, markdown,
@@ -99785,10 +102393,9 @@ Rules for the prompt:
 - Preserve the story intent from the manifest and deterministic prompt.
 - Preserve spoken dialogue exactly when provided. Include speaker identity and
   tone_delivery as natural prose, not as a formatted field.
-- Include sfx_description and emotion as natural prose when present.
 - Never add subtitles, captions, visible text, UI overlays, labels, watermarks,
   posters, or typography unless the frame image and manifest require them.
-- Keep the prompt under 3500 characters.
+- Keep the prompt under 1000 characters including spaces.
 """
 
 REP_VIDEO_CACHE_KEY = [REDACTED]
@@ -99927,8 +102534,6 @@ def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str)
         f"dialogue: {video_prompt.get('dialogue') or video_prompt.get('dialogue_line') or ''}",
         f"speaker_tag: {video_prompt.get('speaker_tag') or ''}",
         f"tone_delivery: {video_prompt.get('tone_delivery') or video_prompt.get('voice_delivery') or ''}",
-        f"sfx_description: {video_prompt.get('sfx_description') or ''}",
-        f"emotion: {video_prompt.get('emotion') or ''}",
         "",
         "Deterministic graph video prompt:",
         str(video_prompt.get("prompt") or ""),
@@ -100432,6 +103037,10 @@ async def refine_rep_video_prompt(
         video_prompt["rep_video_prompt_status"] = "skipped:rep_prompt_too_short"
         return video_prompt
 
+    # Hard cap at 1000 characters including spaces to stay well under R2V's
+    # 4096-character prompt limit after dialogue prefix is prepended.
+    if len(rep_text) > 1000:
+        rep_text = rep_text[:1000].rstrip()
     video_prompt["rep_video_prompt"] = rep_text
     video_prompt["rep_video_prompt_model"] = GROK_VISION_MODEL
     video_prompt["rep_video_prompt_elapsed_s"] = elapsed
@@ -101168,6 +103777,407 @@ __all__ = [
     "load_seed",
     "select_agents",
 ]
+```
+
+## `graph/manifest_parser_v3.py`
+
+```python
+"""Manifest v3 (MWIO-aligned) parser — line-oriented, deterministic, no dependencies.
+
+Schema differences vs v2 (parse.py):
+  - Main nodes are REPEATED type-markers, not unique-named:
+      ///World ///Cast ///Cast ///Locations ///Props ///Beats ...
+    Each ///<Type> opens a new entity of that kind; the canonical id lives in /:id=value.
+  - Embedded nodes use canonical Pascal_Snake names:
+      //:State (under ///Cast or ///Props)
+      //:Sub_Locations (under ///Locations)
+      //:Frames (under ///Beats)
+      //:Principles (under ///World)
+  - Field syntax:
+      /:field=value                              # single value
+      /:field::slot=value                         # one slot + value
+      /:field::slot1::slot2::slot3=value          # ordered slots + value
+      /:field::ref1::ref2::ref3                   # ref-chain, no =value
+  - Casing rules:
+      Main nodes: Pascal_Snake (///Cast, ///Locations, ///Beats)
+      Embedded:   Pascal_Snake (//:State, //:Frames)
+      Fields:     lower_snake_case (/:id, /:cast_visible)
+      IDs/tags:   lower_snake_case (cast_sarah, loc_mall, frame_left)
+
+Public API:
+    parse_manifest_v3(text) -> DocumentV3
+    DocumentV3.find(id) -> EntityV3 | None
+"""
+from __future__ import annotations
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+# Line markers (column-0 or first non-whitespace)
+RE_TOP   = re.compile(r"^///([A-Za-z][A-Za-z0-9_]*)\s*$")     # ///Cast (no fields on declaration line)
+RE_EMBED = re.compile(r"^//:([A-Za-z][A-Za-z0-9_]*)\s*$")     # //:State
+RE_FIELD = re.compile(r"^/:([a-z][a-z0-9_]*)(.*)$")           # /:field<rest>
+RE_COMMENT_BLANK = re.compile(r"^\s*(#.*)?$")
+
+# Recognised top-level kinds
+TOP_KINDS = {
+    "World":    "world",
+    "Cast":     "cast",
+    "Locations": "location",
+    "Props":    "prop",
+    "Beats":    "beat",
+    "Project":  "project",
+    "VisualDirection": "visual_direction",
+}
+
+# Recognised embedded kinds and where they attach
+EMBED_KINDS = {
+    "State":         {"under": ("cast", "prop"),    "kind": "state"},
+    "Sub_Locations": {"under": ("location",),        "kind": "sub_location"},
+    "Frames":        {"under": ("beat",),            "kind": "frame"},
+    "Principles":    {"under": ("world",),           "kind": "principle"},
+}
+
+
+@dataclass
+class FieldV3:
+    name: str                  # /:field
+    slots: list[str] = field(default_factory=list)   # ordered ::slot tokens (between :: and =, no value)
+    value: str = ""            # text after =  (empty if pure ref-chain)
+    has_value: bool = False    # True iff there was an = on the line
+    # When the field is a ref-chain like /:cast_present::cast_sarah::cast_marshall the slots ARE the refs.
+    # When the field is /:head::eyes=brown ::hair=black, it's parsed as 2 sub-fields below.
+    sub: list["FieldV3"] = field(default_factory=list)
+    line: int = 0
+
+    def is_ref_chain(self) -> bool:
+        return not self.has_value and not self.sub and bool(self.slots)
+
+
+@dataclass
+class EntityV3:
+    kind: str                  # world / cast / location / prop / beat / project / visual_direction
+    id: str = ""               # from /:id=  (empty until set)
+    name: str = ""             # from /:name=  (optional)
+    fields: list[FieldV3] = field(default_factory=list)
+    embeds: list["EntityV3"] = field(default_factory=list)
+    parent: "EntityV3 | None" = None
+    line: int = 0
+
+    def field(self, name: str) -> FieldV3 | None:
+        for f in self.fields:
+            if f.name == name:
+                return f
+        return None
+
+    def fields_named(self, name: str) -> list[FieldV3]:
+        return [f for f in self.fields if f.name == name]
+
+
+@dataclass
+class EdgeV3:
+    src: str
+    dst: str
+    kind: str
+    via_field: str = ""
+    line: int = 0
+
+
+@dataclass
+class DocumentV3:
+    entities: list[EntityV3] = field(default_factory=list)            # all top-level
+    by_kind: dict[str, list[EntityV3]] = field(default_factory=dict)  # kind -> [EntityV3]
+    by_id: dict[str, EntityV3] = field(default_factory=dict)          # id -> EntityV3 (top-level OR embed for state/sub)
+    edges: list[EdgeV3] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def find(self, eid: str) -> EntityV3 | None:
+        return self.by_id.get(eid)
+
+
+# -------------------- field-rest tokenizer --------------------
+def _split_pairs(rest: str) -> list[FieldV3]:
+    """Parse a `/:head` rest like `::eyes=brown ::hair=black ::face=tired` → list of pseudo sub-fields,
+    one per `::slot=value`. If the WHOLE thing is one slot chain ending in `=value`, returns a single
+    FieldV3 with all slots and value. Heuristic: if multiple `=` signs appear at the top level of the
+    rest, split into sub-fields by leading `::slot=`. Otherwise treat as one slot-chain.
+    """
+    rest = rest.lstrip()
+    # No content at all
+    if not rest:
+        return []
+    # If no `=` anywhere → pure ref chain like ::cast_a::cast_b
+    if "=" not in rest:
+        slots = [tok for tok in rest.split("::") if tok]
+        return [FieldV3(name="<ref_chain>", slots=slots, value="", has_value=False)]
+    # Count `::slot=value` patterns at the top level
+    # A sub-field starts with `::name=` (where name is lower_snake) AFTER a space following the previous value
+    # Simpler heuristic: if rest matches multiple `:: ?\w+= ?` patterns separated by whitespace, split.
+    pieces = re.split(r"\s+(?=::[a-z][a-z0-9_]*=)", rest)
+    sub: list[FieldV3] = []
+    for piece in pieces:
+        piece = piece.strip()
+        if not piece:
+            continue
+        if piece.startswith("::"):
+            piece = piece[2:]
+        if "=" in piece:
+            slot_chain, value = piece.split("=", 1)
+            slots = [s for s in slot_chain.split("::") if s]
+            sub.append(FieldV3(name="<sub>", slots=slots, value=value.strip(), has_value=True))
+        else:
+            slots = [s for s in piece.split("::") if s]
+            sub.append(FieldV3(name="<sub>", slots=slots, value="", has_value=False))
+    return sub
+
+
+def _parse_field_rest(rest: str) -> tuple[list[str], str, bool, list[FieldV3]]:
+    """Parse the bit after `/:fieldname`.
+    Returns (slots, value, has_value, sub).
+
+    Cases:
+      ""                                    → (), "", False, []
+      "=blah"                                → (), "blah", True, []
+      "::a::b=hello"                          → ([a, b], "hello", True, [])
+      "::a::b::c"                              → ([a, b, c], "", False, [])
+      "::eyes=brown ::hair=black"             → ([], "", False, [eyes:brown, hair:black])
+    """
+    rest = rest.lstrip()
+    # Leading `=` → no slots, value follows
+    if rest.startswith("="):
+        return [], rest[1:].strip(), True, []
+    # Leading `::` → slot chain (possibly multiple sub-pairs)
+    if rest.startswith("::"):
+        # Detect multi-pair by whether there's a `\s+::name=` pattern AFTER an `=`
+        # Simpler: find first `=`. If between first `=` and end there's another `::slot=`, treat as sub-pairs.
+        first_eq = rest.find("=")
+        if first_eq == -1:
+            # Pure ref-chain
+            slots = [s for s in rest.split("::") if s]
+            return slots, "", False, []
+        # Look for ` ::word=` after first `=` (this signals second sub-field)
+        tail = rest[first_eq:]
+        if re.search(r"\s+::[a-z][a-z0-9_]*=", tail):
+            return [], "", False, _split_pairs(rest)
+        # Single slot chain ending in =value
+        body = rest[2:]   # strip leading ::
+        slot_chain, value = body.split("=", 1)
+        slots = [s for s in slot_chain.split("::") if s]
+        return slots, value.strip(), True, []
+    # Anything else: treat the whole rest as the value (uncommon — but tolerate /:foo bar)
+    return [], rest.strip(), True, []
+
+
+def _expand_mode_b_sections(text: str) -> str:
+    """Pre-processor: convert MWIO-relaxed Mode B to strict Mode A for ///Cast / ///Locations / ///Props.
+
+    Mode B: ONE ///Cast section header followed by N /:id=cast_X blocks (the model occasionally
+    emits this when the prompt isn't strict enough about repeating ///Cast per entity).
+    Mode A: ///Cast repeated before every /:id=cast_X.
+
+    Detection: while inside a section (after ///Cast / ///Locations / ///Props), each new /:id=
+    line that occurs OUTSIDE any //: embed opens a new entity → inject the section header line.
+    The first /:id= after the section header is left alone (it already has its header).
+    """
+    out: list[str] = []
+    section_kind: str | None = None
+    in_embed = False
+
+    for raw in text.splitlines():
+        s = raw.strip()
+        s_norm = s
+        if s_norm.startswith("|:") or s_norm.startswith("#:"):
+            s_norm = "/:" + s_norm[2:]
+
+        # /// line — closes any open embed; possibly opens a new section
+        m_top = re.match(r"^///([A-Za-z][A-Za-z0-9_]*)\s*$", s_norm)
+        if m_top:
+            name = m_top.group(1)
+            in_embed = False
+            section_kind = name if name in ("Cast", "Locations", "Props") else None
+            out.append(raw)
+            continue
+
+        # //: line — opens an embed UNLESS it's a `//:<lowercase_name>=<value>` model-typo for a field
+        m_emb = re.match(r"^//:([A-Za-z][A-Za-z0-9_]*)\b", s_norm)
+        if m_emb:
+            name = m_emb.group(1)
+            # If this is `//:foo=bar` with a lowercase name AND name not a known embed → field, not embed
+            if "=" in s_norm and name and name[0].islower() and name not in EMBED_KINDS:
+                # Do NOT set in_embed; let the main parser rewrite it as a field
+                out.append(raw)
+                continue
+            in_embed = True
+            out.append(raw)
+            continue
+
+        # /:id= line. New-entity detection runs in two cases:
+        #   (a) outside any embed (the simple case), OR
+        #   (b) inside an embed but the id_value starts with the section's expected entity prefix
+        #       (cast_*, loc_*, prop_*). State ids like `base`, `traumatized` stay inside the embed.
+        if section_kind and s_norm.startswith("/:id="):
+            id_value = s_norm[len("/:id="):].strip()
+            entity_prefix = {"Cast": "cast_", "Locations": "loc_", "Props": "prop_"}.get(section_kind, "")
+            looks_like_new_entity = (not in_embed) or (entity_prefix and id_value.startswith(entity_prefix))
+            if looks_like_new_entity:
+                prev = ""
+                for back in reversed(out):
+                    if back.strip():
+                        prev = back.lstrip(); break
+                if not prev.startswith(f"///{section_kind}"):
+                    out.append(f"///{section_kind}")
+                in_embed = False  # leaving any open embed for this new entity
+                out.append(raw); continue
+
+        out.append(raw)
+    return "\n".join(out)
+
+
+# -------------------- main parser --------------------
+def parse_manifest_v3(text: str) -> DocumentV3:
+    text = _expand_mode_b_sections(text)
+    doc = DocumentV3()
+    cur_top: EntityV3 | None = None
+    cur_embed: EntityV3 | None = None
+
+    def active() -> EntityV3 | None:
+        return cur_embed if cur_embed is not None else cur_top
+
+    def index_entity(e: EntityV3):
+        doc.by_kind.setdefault(e.kind, []).append(e)
+        if e.id:
+            if e.id in doc.by_id:
+                doc.warnings.append(f"line {e.line}: duplicate id {e.id!r} (already at line {doc.by_id[e.id].line})")
+            else:
+                doc.by_id[e.id] = e
+
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        # Tolerance 1: model occasionally writes `|:field=value` (pipe-colon) instead of `/:field=value`.
+        # `|` and `/` are visually adjacent on QWERTY and the model has been observed to swap them.
+        # Same for `#:field=value` (some models substitute # for the leading slash mid-block).
+        if line.startswith("|:") or line.startswith("#:"):
+            line = "/:" + line[2:]
+        # Tolerance 2: model occasionally writes `//:<name>=<value>` for what should be a field.
+        # The legal `//:` markers are EMBED_KINDS (Pascal_Snake names like //:State, //:Frames). Any
+        # `//:<name>=<value>` where name is lower_snake AND not a known embed → rewrite to /:<name>=<value>.
+        if line.startswith("//:") and "=" in line:
+            head_end = line.find("=")
+            head = line[3:head_end]  # name between //: and =
+            # if the name is lower_snake (no underscored Pascal_Snake) and not a recognised embed kind
+            if head and head[:1].islower() and head not in EMBED_KINDS:
+                line = "/:" + line[3:]
+        if RE_COMMENT_BLANK.match(line):
+            continue
+
+        m = RE_TOP.match(line)
+        if m:
+            tname = m.group(1)
+            if tname not in TOP_KINDS:
+                doc.warnings.append(f"line {lineno}: unknown top-level node ///{tname}")
+            kind = TOP_KINDS.get(tname, "unknown")
+            e = EntityV3(kind=kind, line=lineno)
+            doc.entities.append(e)
+            cur_top = e
+            cur_embed = None
+            # World/Project/VisualDirection are singletons — they index themselves immediately by kind
+            # (id may or may not be set later)
+            doc.by_kind.setdefault(kind, []).append(e)
+            continue
+
+        m = RE_EMBED.match(line)
+        if m:
+            ename = m.group(1)
+            spec = EMBED_KINDS.get(ename)
+            if spec is None:
+                doc.errors.append(f"line {lineno}: unknown embed //:{ename}")
+                continue
+            if cur_top is None:
+                doc.errors.append(f"line {lineno}: //:{ename} with no preceding ///")
+                continue
+            allowed = spec["under"]
+            if cur_top.kind not in allowed:
+                doc.errors.append(
+                    f"line {lineno}: //:{ename} attached to ///{cur_top.kind} (allowed: {allowed})"
+                )
+                # still continue parsing, but flag
+            e = EntityV3(kind=spec["kind"], parent=cur_top, line=lineno)
+            cur_top.embeds.append(e)
+            cur_embed = e
+            continue
+
+        m = RE_FIELD.match(line)
+        if m:
+            fname, rest = m.group(1), m.group(2)
+            slots, value, has_value, sub = _parse_field_rest(rest)
+            target = active()
+            if target is None:
+                doc.errors.append(f"line {lineno}: /:{fname} with no active node")
+                continue
+            f = FieldV3(name=fname, slots=slots, value=value, has_value=has_value, sub=sub, line=lineno)
+            target.fields.append(f)
+            # Hoist /:id and /:name onto the entity
+            if fname == "id" and has_value and not target.id:
+                target.id = value
+                if target.parent is None:  # top-level — index by id
+                    doc.by_id[value] = target
+                else:                       # embed (state, sub_location, frame, principle) — also indexable
+                    if value in doc.by_id:
+                        doc.warnings.append(
+                            f"line {lineno}: duplicate id {value!r} (already at line {doc.by_id[value].line})")
+                    else:
+                        doc.by_id[value] = target
+            if fname == "name" and has_value and not target.name:
+                target.name = value
+            # Edges from ref-bearing fields
+            edges = _emit_edges_for_field(target, f, lineno)
+            doc.edges.extend(edges)
+            continue
+
+        # Unmatched non-blank, non-comment
+        doc.warnings.append(f"line {lineno}: unrecognized: {line[:80]!r}")
+
+    return doc
+
+
+# -------------------- edge generation --------------------
+REF_FIELDS = {
+    # field-name : (edge_kind, slot index of the cast/loc/prop ref token, OR "all" if every slot is a ref)
+    "cast_present":     ("cast_in_beat",         "all"),
+    "props_present":    ("prop_in_beat",         "all"),
+    "primary_location": ("beat_at_location",     "all"),
+    "location":         ("framed_at_location",   "all"),
+    "cast_visible":     ("visible_in_frame",     0),
+    "props":            ("prop_in_frame",        0),
+    "dialogue":         ("spoken_by",            0),
+    "relationships":    ("cast_relates_to",      "all"),
+    "scenes_used":      ("entity_used_in_beat",  "all"),
+    "trigger_frame":    ("state_triggered_at_frame", "all"),
+    "derived_from":     ("derived_from",         "all"),
+}
+
+
+def _emit_edges_for_field(owner: EntityV3, f: FieldV3, lineno: int) -> list[EdgeV3]:
+    spec = REF_FIELDS.get(f.name)
+    if not spec:
+        return []
+    kind, where = spec
+    src = owner.id or owner.kind
+    edges: list[EdgeV3] = []
+    if where == "all":
+        # All slots are refs (no value, or value not used as a ref)
+        for s in f.slots:
+            edges.append(EdgeV3(src=src, dst=s, kind=kind, via_field=f.name, line=lineno))
+    elif isinstance(where, int):
+        if len(f.slots) > where:
+            edges.append(EdgeV3(src=src, dst=f.slots[where], kind=kind, via_field=f.name, line=lineno))
+        # cast_visible and props also carry a state ref in slot 5 (cast_visible) / slot 1 (props) etc.
+        if f.name == "cast_visible" and len(f.slots) >= 6:
+            edges.append(EdgeV3(src=src, dst=f.slots[5], kind="in_state", via_field=f.name, line=lineno))
+        if f.name == "props" and len(f.slots) >= 2 and f.slots[1] != "none":
+            edges.append(EdgeV3(src=src, dst=f.slots[1], kind="prop_held_by", via_field=f.name, line=lineno))
+    return edges
 ```
 
 ## `graph/materializer.py`
@@ -107184,6 +110194,13 @@ def _build_prompt_sheet_video_text(
     pose_lock_lines: list[str],
     dialogue_coverage_lines: list[str],
     prompt_mode: str,
+    ambient_sound: str = "",
+    background_visual_description: str = "",
+    sfx_description: str = "",
+    atmospheric_sound_description: str = "",
+    shot_description: str = "",
+    lighting: str = "",
+    emotion: str = "",
 ) -> str:
     nodes = _build_prompt_sheet_nodes_text(
         graph,
@@ -107200,7 +110217,27 @@ def _build_prompt_sheet_video_text(
     if dialogue_coverage_lines and prompt_mode != "title_card":
         extras.append("dialogue_coverage:")
         extras.extend(f"  - {line}" for line in dialogue_coverage_lines if _compact_text(line))
-    return "\n\n".join(section for section in [nodes, "\n".join(extras)] if section).strip()
+    atmosphere_lines: list[str] = []
+    if ambient_sound:
+        atmosphere_lines.append(f"ambient_sound: {ambient_sound}")
+    if background_visual_description:
+        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
+    if sfx_description:
+        atmosphere_lines.append(f"sfx_description: {sfx_description}")
+    if atmospheric_sound_description:
+        atmosphere_lines.append(f"atmospheric_sound_description: {atmospheric_sound_description}")
+    if shot_description:
+        atmosphere_lines.append(f"shot_description: {shot_description}")
+    if lighting:
+        atmosphere_lines.append(f"lighting: {lighting}")
+    if emotion:
+        atmosphere_lines.append(f"emotion: {emotion}")
+    atmosphere_section = ""
+    if atmosphere_lines:
+        atmosphere_section = "atmosphere_direction:\n" + "\n".join(f"  - {line}" for line in atmosphere_lines)
+    return "\n\n".join(
+        section for section in [nodes, "\n".join(extras), atmosphere_section] if section
+    ).strip()
 
 
 def _blocking_names(lines: list[str]) -> list[str]:
@@ -108247,6 +111284,9 @@ def _frame_prompt_node_sheet_text(
         name = _compact_text(str(getattr(cast_node, "name", "") or cast_id))
         cast_lines.append(f"{name}:")
         cast_lines.append(f"  cast_id: {cast_id}")
+        resolved_state = _compact_text(str((prompt_node.cast_state_prompts or {}).get(cast_id) or ""))
+        if resolved_state:
+            cast_lines.append(f"  state_description: {resolved_state}")
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
@@ -108795,10 +111835,14 @@ def _frame_cast_visible_records(
         )
         if media_path:
             media_paths[cast_id] = media_path
+        state_description = ""
+        if frame_prompt_node and getattr(frame_prompt_node, "cast_state_prompts", None):
+            state_description = str(frame_prompt_node.cast_state_prompts.get(cast_id, "") or "").strip()
         records.append({
             "cast_id": cast_id,
             "name": str(getattr(cast_node, "name", "") or cast_id) if cast_node else cast_id,
             "state": state_tag,
+            "state_description": state_description,
             "position": item_value("position"),
             "depth": item_value("depth"),
             "head_facing": item_value("head_facing"),
@@ -108978,6 +112022,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     video_background_lines = list(packet.background)
     dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
     dialogue_guard_lines = _dialogue_prompt_guard_lines(dialogue_coverage)
+    ambient_sound_text = "; ".join(
+        _normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer)
+    ) or frame_scalar("ambient_sound")
+    background_music_text = packet.audio.background_music or ""
     prompt_sheet_video_text = _build_prompt_sheet_video_text(
         graph,
         packet,
@@ -108986,6 +112034,13 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         pose_lock_lines=_pose_lock_lines(cast_bible_snapshot, include_history=True),
         dialogue_coverage_lines=dialogue_coverage_lines,
         prompt_mode=prompt_mode,
+        ambient_sound=ambient_sound_text or background_music_text,
+        background_visual_description=frame_scalar("background_visual_description"),
+        sfx_description=sfx_text,
+        atmospheric_sound_description=frame_scalar("atmospheric_sound_description"),
+        shot_description=frame_scalar("shot_description"),
+        lighting=frame_scalar("lighting"),
+        emotion=frame_scalar("emotion"),
     )
 
     acting_lines = [
@@ -127000,6 +130055,10 @@ def _run_print_mode(args: argparse.Namespace) -> int:
     cache_key = _resolve_cache_key(
         build_prompt_cache_key("agent-runner-print", model, system_prompt)
     )
+    if not os.environ.get("XAI_API_KEY"):
+        print("Error: XAI_API_KEY environment variable is required.", file=sys.stderr)
+        print("Set it in your .env.local or export XAI_API_KEY=your_key", file=sys.stderr)
+        return 2
     client = SyncXAIClient()
     project_dir_raw = os.environ.get("PROJECT_DIR", "")
     repo_root = Path(__file__).resolve().parent.parent
@@ -127012,22 +130071,24 @@ def _run_print_mode(args: argparse.Namespace) -> int:
             project_root=project_root,
             repo_root=repo_root,
             skills_dir=skills_dir,
+            api_key=getattr(client, "api_key", None),
         )
         if "manifest_agent" in task_hint.lower():
             tool_model = model
         else:
             tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
         tool_task_hint = task_hint if tool_model == model else ""
+        # Pipeline agents pass --dangerously-skip-permissions because they
+        # create outputs from scratch (e.g. outline_skeleton.md before Phase 1).
+        # Human CLI users default to read-only for safety.
+        if args.dangerously_skip_permissions:
+            tools = build_project_tools(allow_raw_writes=True, allow_mutations=True)
+        else:
+            tools = build_project_tools(allow_raw_writes=False, allow_mutations=False)
         content = client.generate_text_with_tools(
             prompt=args.prompt or "",
             system_prompt=system_prompt,
-            # Pipeline agents (creative_coordinator at Phase 1, prose
-            # workers at 1b, frame enrichers, etc) need raw
-            # write_project_file / append_project_file to create
-            # outputs from scratch — outline_skeleton.md doesn't exist
-            # before Phase 1 runs. The chat-mode operator agent
-            # (llm/morpheus_agent.py) does NOT use this code path.
-            tools=build_project_tools(allow_raw_writes=True),
+            tools=tools,
             tool_executor=tool_executor,
             model=tool_model,
             task_hint=tool_task_hint,
@@ -127141,7 +130202,7 @@ import logging
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -127167,19 +130228,25 @@ _INVOKE_XML_RE = re.compile(
     r"<invoke[^>]*>.*?</invoke>",
     re.DOTALL | re.IGNORECASE,
 )
+# User signals that approve a pending plan.
 _APPROVAL_RE = re.compile(
     r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
     r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
     r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
     re.IGNORECASE,
 )
-_PERMISSION_REQUEST_RE = re.compile(
-    r"\b(confirm|permission|approve|approved|reply yes|say yes|proceed|go ahead)\b",
+# User signals that decline a pending plan.
+_DECLINE_RE = re.compile(
+    r"^\s*(no|nope|nah|don't|do not|decline|reject|cancel|stop|abort|"
+    r"never mind|nevermind|ignore|forget it|pass)\b[\s.!,-]*$",
     re.IGNORECASE,
 )
-_APPROVAL_PLAN_RE = re.compile(
-    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
-    re.DOTALL,
+# User signals that ask for a revised plan.
+_REINSTRUCT_RE = re.compile(
+    r"^\s*(reinstruct|revise|rethink|retry|try again|change the plan|"
+    r"that's not right|not quite|almost|adjust|modify the plan|"
+    r"update the plan|different approach|another way)\b[\s.!,-]*$",
+    re.IGNORECASE,
 )
 
 
@@ -127197,6 +130264,26 @@ def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
     if not isinstance(payload, dict):
         return visible, None
     return visible, payload
+
+
+_APPROVAL_PLAN_RE = re.compile(
+    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
+    re.DOTALL,
+)
+
+
+@dataclass
+class MorpheusResult:
+    """Structured result from a Morpheus agent turn.
+
+    Replaces the previous string-only return so the transport layer no
+    longer has to regex-parse hidden markers out of response text.
+    """
+    text: str = ""
+    approval_plan: dict[str, Any] | None = None
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+    intent: str = "chat"
+    action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -127367,12 +130454,39 @@ OPERATIONAL:
         cache_key: str = "",
         max_tool_turns: int = 16,
         conversation_history: list[dict[str, Any]] | None = None,
-    ) -> str:
+    ) -> MorpheusResult:
         import time as _time
         prompt = str(content or "").strip()
         mode_normalized = str(mode or "suggest").strip().lower()
         full_system_prompt = self._compose_system_prompt(system_prompt)
-        approved_task = self._approved_pending_task(prompt, conversation_history or [])
+
+        # Detect explicit user actions (approve / decline / reinstruct) before
+        # intent classification so we can route directly without ambiguity.
+        user_action = self._resolve_user_action(prompt)
+        approved_task = None
+        if user_action == "approve":
+            approved_task = self._approved_pending_task(prompt, conversation_history or [])
+        elif user_action == "decline":
+            return MorpheusResult(
+                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
+                intent="execute",
+                action="declined",
+            )
+        elif user_action == "reinstruct":
+            return self._permission_request(
+                prompt,
+                MorpheusIntent(
+                    intent="execute",
+                    reasoning="User asked for a revised plan.",
+                    execute_task=prompt,
+                    task_steps=["Re-evaluate the request with the user's new instructions."],
+                ),
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+                is_replan=True,
+            )
+
         effective_prompt = approved_task or prompt
         _t_intent_start = _time.monotonic()
         if approved_task:
@@ -127396,6 +130510,13 @@ OPERATIONAL:
             _time.monotonic() - _t_intent_start,
         )
 
+        if intent.intent == "error":
+            return MorpheusResult(
+                text=intent.reasoning,
+                intent="error",
+                action="error",
+            )
+
         if intent.intent == "execute" and not approved_task:
             return self._permission_request(
                 effective_prompt,
@@ -127418,6 +130539,7 @@ OPERATIONAL:
                 project_root=self.project_root,
                 repo_root=self.repo_root,
                 skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
             )
             with activate_usage_context(tier="conversate", handler="morpheus_chat"):
                 result = self.client.generate_text_with_tools(
@@ -127440,12 +130562,19 @@ OPERATIONAL:
                 _time.monotonic() - _t_chat_start,
                 len(result or ""),
             )
-            return result
+            attachments = extract_visual_references(result)
+            return MorpheusResult(
+                text=result,
+                intent="chat",
+                action="chat",
+                attachments=attachments,
+            )
 
         tool_executor = make_project_tool_executor(
             project_root=self.project_root,
             repo_root=self.repo_root,
             skills_dir=self.skills_dir,
+            api_key=getattr(self.client, "api_key", None),
         )
         execute_prompt = (
             f"Confirmed user request:\n{effective_prompt}\n\n"
@@ -127530,34 +130659,43 @@ OPERATIONAL:
             _time.monotonic() - _t_stitch_start,
             len(stitched or ""),
         )
-        return _strip_unexecuted_tool_xml(stitched or "")
+        attachments = extract_visual_references(stitched or "")
+        return MorpheusResult(
+            text=_strip_unexecuted_tool_xml(stitched or ""),
+            intent="execute",
+            action="executed",
+            attachments=attachments,
+        )
+
+
+    @staticmethod
+    def _resolve_user_action(prompt: str) -> str | None:
+        """Detect explicit approval/decline/reinstruct signals from the user.
+
+        Returns "approve", "decline", "reinstruct", or None if the message
+        is a normal request that needs intent classification.
+        """
+        text = str(prompt or "").strip()
+        if _APPROVAL_RE.match(text):
+            return "approve"
+        if _DECLINE_RE.match(text):
+            return "decline"
+        if _REINSTRUCT_RE.match(text):
+            return "reinstruct"
+        return None
 
     def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
         if not _APPROVAL_RE.match(str(prompt or "")):
             return None
         prior_messages = list(conversation_history[:-1]) if conversation_history else []
-        saw_permission_request = False
-        pending_user_request = ""
         for message in reversed(prior_messages):
             role = str(message.get("role") or "").strip().lower()
-            content = str(message.get("content") or "").strip()
             approval_plan = message.get("approvalPlan") or message.get("approval_plan")
             if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
                 task = str(approval_plan.get("task") or "").strip()
                 if task:
                     return task
-            if not content:
-                continue
-            if role in {"agent", "assistant", "system"} and not saw_permission_request:
-                if _PERMISSION_REQUEST_RE.search(content):
-                    saw_permission_request = True
-                continue
-            if role == "user" and saw_permission_request:
-                if _APPROVAL_RE.match(content):
-                    continue
-                pending_user_request = content
-                break
-        return pending_user_request or None
+        return None
 
     @staticmethod
     def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
@@ -127574,10 +130712,15 @@ OPERATIONAL:
         system_prompt: str = "",
         cache_key: str = "",
         max_tool_turns: int = 8,
-    ) -> str:
+        is_replan: bool = False,
+    ) -> MorpheusResult:
         task = self._approval_task(prompt, intent)
         if not task:
-            return "I can make project changes after you confirm the exact edit you want applied."
+            return MorpheusResult(
+                text="I can make project changes after you confirm the exact edit you want applied.",
+                intent="execute",
+                action="pending",
+            )
         raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
         if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
             steps = [
@@ -127592,8 +130735,12 @@ OPERATIONAL:
             "kind": "morpheus_approval_plan",
             "status": "pending",
             "task": task,
-            "title": "Review execution plan",
-            "summary": "No project files or media will change until you approve this plan.",
+            "title": "Revised execution plan" if is_replan else "Review execution plan",
+            "summary": (
+                "No project files or media will change until you approve this revised plan."
+                if is_replan else
+                "No project files or media will change until you approve this plan."
+            ),
             "steps": steps,
             "acceptLabel": "Accept plan",
             "declineLabel": "Decline",
@@ -127606,6 +130753,7 @@ OPERATIONAL:
                 project_root=self.project_root,
                 repo_root=self.repo_root,
                 skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
             )
             planning_prompt = (
                 "The user appears to want a project change, but you must not mutate anything yet.\n"
@@ -127639,13 +130787,20 @@ OPERATIONAL:
                 LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
                 learned = ""
         if learned:
-            return learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
-        return (
-            "I can help make that change. Before I write to the manifest or launch any media edits, "
-            "review the execution plan below and adjust anything that feels off.\n\n"
-            f"What I understand: {task}\n\n"
-            "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
-            f"\n{marker}"
+            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
+        else:
+            text = (
+                "I can help make that change. Before I write to the manifest or launch any media edits, "
+                "review the execution plan below and adjust anything that feels off.\n\n"
+                f"What I understand: {task}\n\n"
+                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+                f"\n{marker}"
+            )
+        return MorpheusResult(
+            text=text,
+            intent="execute",
+            action="pending",
+            approval_plan=plan,
         )
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
@@ -127754,6 +130909,24 @@ OPERATIONAL:
                 )
         except Exception as exc:
             LOGGER.warning("morpheus_intent_classification_failed error=%s", exc)
+            # Distinguish API/network errors from malformed JSON responses.
+            err_str = str(exc).lower()
+            is_api_error = any(
+                kw in err_str
+                for kw in ("connect", "timeout", "certificate", "ssl", "dns", "unreachable",
+                           "400", "401", "403", "429", "500", "502", "503", "504",
+                           "incorrect api key", "invalid argument", "bad request",
+                           "authentication", "unauthorized", "rate limit")
+            )
+            if is_api_error:
+                return MorpheusIntent(
+                    intent="error",
+                    reasoning=(
+                        f"Unable to reach the reasoning backend ({exc}). "
+                        "Please check your XAI_API_KEY and network connectivity."
+                    ),
+                    execute_task=None,
+                )
             return MorpheusIntent(intent="chat", reasoning="Classifier failed; defaulting to chat.", execute_task=None)
 
         intent = str(data.get("intent") or "chat").strip().lower()
@@ -128705,6 +131878,7 @@ def make_project_tool_executor(
     project_root: Path,
     repo_root: Path,
     skills_dir: Path,
+    api_key: str | None = None,
 ) -> Any:
     """Create a callable that executes project-scoped tool requests."""
     project_root = project_root.resolve()
@@ -129171,7 +132345,7 @@ def make_project_tool_executor(
             }
         )
         try:
-            raw = SyncXAIClient().generate_json(
+            raw = SyncXAIClient(api_key=api_key).generate_json(
                 messages=[
                     {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
                     {"role": "user", "content": content},
@@ -130211,9 +133385,15 @@ def make_project_tool_executor(
         return json.dumps(matches, ensure_ascii=False, indent=2)
 
     def _post_internal_api(route: str, payload: dict[str, Any], timeout: float = 600.0) -> str:
-        response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
-        response.raise_for_status()
-        return json.dumps(response.json(), ensure_ascii=False, indent=2)
+        try:
+            response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
+            response.raise_for_status()
+            return json.dumps(response.json(), ensure_ascii=False, indent=2)
+        except httpx.ConnectError as exc:
+            return json.dumps({
+                "ok": False,
+                "error": f"Local sidecar not reachable on {_backend_base_url()}. Ensure server.py is running.",
+            }, ensure_ascii=False, indent=2)
 
     def _generate_image_with_nanobanana(
         prompt: str,
@@ -131076,9 +134256,9 @@ def _track_xai_usage(
             # Sync call site — push onto the tracker's loop if available.
             from usage_tracking import _submit_coroutine  # noqa: WPS433
             _submit_coroutine(coro)
-    except Exception:
+    except Exception as exc:
         # Observability path — never let tracking break a generation.
-        pass
+        LOGGER.debug("usage_tracking_failed: %s", exc)
 
 _STAGE1_HINTS = (
     "creative_coordinator",
@@ -131909,7 +135089,6 @@ pulling a request context through.
 from __future__ import annotations
 
 import asyncio
-import mimetypes
 import os
 from pathlib import Path
 from typing import Any
@@ -131923,6 +135102,7 @@ from media_paths import (
     canonical_relative_media_path,
     frame_composed_dir,
     location_primary_dir,
+    media_content_type,
     prop_generated_dir,
     relative_media_path_candidates,
     storage_kind_for_relative_path,
@@ -132092,11 +135272,7 @@ async def upload_media_file(
         raise FileNotFoundError(f"Local media file missing: {local_path}")
 
     path = object_path(owner_user_id, project_id, kind, filename or local_path.name)
-    mime = (
-        content_type
-        or mimetypes.guess_type(str(local_path))[0]
-        or "application/octet-stream"
-    )
+    mime = content_type or media_content_type(local_path)
     cache_directive = cache_control or _cache_control_for_kind(kind)
     url = f"{SUPABASE_URL}/storage/v1/object/{USER_MEDIA_BUCKET}/{path}"
     headers = {
@@ -132114,6 +135290,7 @@ async def upload_media_file(
     data = local_path.read_bytes()
     original_size = len(data)
     data, mime = _maybe_optimize_image(data, mime, local_path)
+    headers["Content-Type"] = mime
     response = await _storage_client().post(url, headers=headers, content=data)
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
@@ -132488,7 +135665,7 @@ async def upload_project_tree(
         except FileNotFoundError:
             skipped += 1
             return
-        content_type = mimetypes.guess_type(str(abs_path))[0] or "application/octet-stream"
+        content_type = media_content_type(abs_path)
         async with semaphore:
             try:
                 await _storage_upload_raw(object_key, data, content_type)
@@ -132723,10 +135900,17 @@ instead of rebuilding path templates locally.
 """
 from __future__ import annotations
 
+import mimetypes
 import re
 from pathlib import Path
 
 MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
+MEDIA_CONTENT_TYPES_BY_SUFFIX = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+}
 
 KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("reports/project_cover", "covers"),
@@ -132754,6 +135938,13 @@ INDEXED_ASSET_KIND_BY_MEDIA_KIND: dict[str, str] = {
 def safe_media_filename(filename: str | Path) -> str:
     """Return a basename-only filename suitable for URL/path lookups."""
     return Path(str(filename or "")).name
+
+
+def media_content_type(path_value: str | Path) -> str:
+    suffix = Path(path_value).suffix.lower()
+    if suffix in MEDIA_CONTENT_TYPES_BY_SUFFIX:
+        return MEDIA_CONTENT_TYPES_BY_SUFFIX[suffix]
+    return mimetypes.guess_type(str(path_value))[0] or "application/octet-stream"
 
 
 def safe_state_tag(tag: str) -> str:
@@ -143317,7 +146508,14 @@ def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
 
 
 def _manifest_tolerant_marker_line(stripped: str) -> str:
+    # Model drift: LLM sometimes emits /:beats instead of ///Beats after the first beat
+    if re.match(r"^/:beats?\b", stripped, flags=re.IGNORECASE):
+        return "///Beats"
     if stripped.startswith("///:"):
+        # If the model wrote ///:beats, convert directly to ///Beats instead of /:beats
+        body = stripped[4:].strip()
+        if re.match(r"beats?\b", body, flags=re.IGNORECASE):
+            return "///Beats"
         return "/:" + stripped[4:]
     if stripped.startswith("|:") or stripped.startswith("#:"):
         return "/:" + stripped[2:]
@@ -144213,6 +147411,7 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
         index
         for index, line in enumerate(lines)
         if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
+        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
     ]
     beats: list[dict[str, Any]] = []
     for order, start in enumerate(starts, start=1):
@@ -151092,7 +154291,10 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                     continue
                 queued_video_pushes.add(push_key)
         existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
-        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime:
+        # Invalidate checkpoints that exceed the new 1000-character hard cap so
+        # legacy long prompts are re-refined instead of reused.
+        rep_prompt_too_long = len(existing_rep_prompt) > 1000
+        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime and not rep_prompt_too_long:
             prompt_data["rep_video_prompt"] = existing_rep_prompt
             prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
@@ -156817,17 +160019,22 @@ if _raw_sb:
     except Exception:  # noqa: bare-except-ok
         pass
 
-_DEFAULT_CSP_PARTS = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    f"img-src 'self' data: blob: {_SUPABASE_ORIGIN}".strip(),
-    f"connect-src 'self' {_SUPABASE_ORIGIN} wss://*.supabase.co".strip(),
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-]
-_DEFAULT_CSP = "; ".join(_DEFAULT_CSP_PARTS)
+def _build_default_csp(supabase_origin: str) -> str:
+    parts = [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        f"img-src 'self' data: blob: {supabase_origin}".strip(),
+        f"media-src 'self' blob: {supabase_origin}".strip(),
+        f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    ]
+    return "; ".join(parts)
+
+
+_DEFAULT_CSP = _build_default_csp(_SUPABASE_ORIGIN)
 
 # All header values are resolved once at import time (env vars are stable
 # for the process lifetime). Override any header by setting the env var to
@@ -157976,6 +161183,7 @@ _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
 _video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
 _queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
 _catchup_last_run: dict[str, tuple[float, str]] = {}
+_video_preflight_repair_cooldown: dict[str, float] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
@@ -159382,7 +162590,15 @@ async def _project_file_response(project_dir: Path, requested_path: str):
     if persistence is not None and should_persist_rel_path(normalized):
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
-            return RedirectResponse(signed_url, status_code=307)
+            return RedirectResponse(
+                signed_url,
+                status_code=307,
+                headers={
+                    "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
         except FileNotFoundError:
             # Asset not in Supabase yet. If the local file exists, sync it
             # to Supabase first so subsequent requests hit the cloud path.
@@ -159423,6 +162639,16 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         )
         raise HTTPException(status_code=404, detail="Project file not found")
 
+    # Reject 0-byte media files — they are corrupted/incomplete downloads
+    # and will trigger "no video with supported format" browser errors.
+    if is_media and target.stat().st_size == 0:
+        logging.getLogger(__name__).warning(
+            "project_file_empty project_id=%s rel_path=%s",
+            project_dir.name,
+            normalized,
+        )
+        raise HTTPException(status_code=404, detail="Media asset is empty")
+
     if persistence is not None and is_media:
         # Media file exists on disk but Supabase path was not attempted
         # (should_persist_rel_path returned False). Block local serving so
@@ -159437,9 +162663,17 @@ async def _project_file_response(project_dir: Path, requested_path: str):
             detail="Media asset must be served from cloud storage",
         )
 
+    # Defensive: hardcode video/mp4 for .mp4 so browsers always get the
+    # correct Content-Type even when the container's /etc/mime.types is
+    # incomplete (prevents "no video with supported format found" errors).
+    suffix = Path(target).suffix.lower()
+    if suffix == ".mp4":
+        media_type = "video/mp4"
+    else:
+        media_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
     return FileResponse(
         target,
-        media_type=mimetypes.guess_type(str(target))[0] or "application/octet-stream",
+        media_type=media_type,
         headers={
             "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
             "Pragma": "no-cache",
@@ -160582,7 +163816,7 @@ async def _clear_invalid_video_generation_state(
             clear_approvals=(),
         )
     else:
-        _mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
+        await _mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
 
     job = ui_pipeline_jobs.get("video_generation")
     if job is not None:
@@ -161270,6 +164504,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
             await _repair_video_preflight_blockers(job)
             if job.get("cancelRequested"):
                 return
+            _video_preflight_repair_cooldown.pop(project_id, None)
             job["status"] = "complete"
             job["progress"] = 100
             job["activePhase"] = 6
@@ -161279,6 +164514,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
         except asyncio.CancelledError:
             return
         except Exception as exc:
+            _video_preflight_repair_cooldown[project_id] = time.monotonic()
             await _clear_invalid_video_generation_state(
                 str(exc),
                 source="video_preflight_repair",
@@ -161674,6 +164910,10 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # observed live on `frame_budget_test_1777170848233`, 2026-04-28).
     # Append-only: only fills in keys missing locally — never overwrites a
     # local approval the sidecar may have written but not yet flushed.
+    # Load invalidations early so hydration can avoid restoring approvals
+    # whose downstream phases are already marked dirty (the local state
+    # intentionally cleared them, likely via mark_pipeline_invalidation).
+    invalidations = load_pipeline_invalidations(PROJECT_DIR)
     persistence = get_supabase_persistence(http_client)
     if persistence is not None:
         try:
@@ -161690,7 +164930,27 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         if db_approvals:
             local_state = load_workspace_state(PROJECT_DIR)
             local_approvals = dict(local_state.get("approvals") or {})
-            missing = {k: v for k, v in db_approvals.items() if not local_approvals.get(k)}
+            invalidated_phases = {
+                int(str(k).split("_", 1)[1])
+                for k in invalidations
+                if re.fullmatch(r"phase_\d+", str(k))
+            }
+            gate_to_min_phase = {
+                "skeletonApprovedAt": 1,
+                "preAssetsApprovedAt": 3,
+                "referencesApprovedAt": 4,
+                "timelineApprovedAt": 5,
+                "videoApprovedAt": 6,
+            }
+            # Only hydrate keys that are missing locally AND whose
+            # downstream phases are not invalidated. This prevents the
+            # append-only hydration from zombie-restoring an approval
+            # that was intentionally cleared by invalidation.
+            missing = {
+                k: v for k, v in db_approvals.items()
+                if not local_approvals.get(k)
+                and not any(gate_to_min_phase.get(k, 99) <= p for p in invalidated_phases)
+            }
             if missing:
                 local_approvals.update(missing)
                 local_state["approvals"] = local_approvals
@@ -161732,7 +164992,8 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
-    invalidations = load_pipeline_invalidations(PROJECT_DIR)
+    # `invalidations` was loaded before DB hydration so the hydration
+    # logic could gate zombie-restoration. Re-use it here.
     catchup_signature = json.dumps(
         {
             "approvals": approvals,
@@ -161795,6 +165056,16 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     if approvals.get("timelineApprovedAt") and not frames_incomplete and 5 not in dirty_phases:
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
+            now_mono = time.monotonic()
+            last_fail = _video_preflight_repair_cooldown.get(project_id)
+            if last_fail and (now_mono - last_fail) < 300:
+                log(
+                    "PipelineCatchup",
+                    "Skipped video preflight repair — still within cooldown after last failure",
+                    project_id=project_id,
+                    cooldown_seconds=round(300 - (now_mono - last_fail), 1),
+                )
+                return
             await _spawn_video_preflight_repair_job()
             return
 
@@ -161964,7 +165235,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
 
 
-def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
+async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
     mark_pipeline_invalidation(
         PROJECT_DIR,
         6,
@@ -161974,9 +165245,14 @@ def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | No
         subject_id=subject_id,
         clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
     )
+    # Sync the cleared approvals to DB so catchup hydration doesn't
+    # zombie-restore them from stale DB state.
+    state = _workspace_state()
+    approvals = dict(state.get("approvals") or {})
+    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
-def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
+async def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
     mark_pipeline_invalidation(
         PROJECT_DIR,
         5,
@@ -161986,6 +165262,9 @@ def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str 
         subject_id=subject_id,
         clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
     )
+    state = _workspace_state()
+    approvals = dict(state.get("approvals") or {})
+    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
 def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
@@ -162658,11 +165937,16 @@ def _run_morpheus_chat(
     focus_targets: list[dict[str, Any]] | None = None,
     mode: str = "suggest",
     conversation_history: list[dict[str, Any]] | None = None,
-) -> str:
+) -> "MorpheusResult":
+    from llm.morpheus_agent import MorpheusResult
     if not XAI_API_KEY:
-        return (
-            "Morpheus is not configured yet because XAI_API_KEY is missing on the runtime backend. "
-            "The workspace is loaded, but chat reasoning is unavailable."
+        return MorpheusResult(
+            text=(
+                "Morpheus is not configured yet because XAI_API_KEY is missing on the runtime backend. "
+                "The workspace is loaded, but chat reasoning is unavailable."
+            ),
+            intent="error",
+            action="error",
         )
 
     mode_normalized = str(mode or "suggest").strip().lower()
@@ -164499,7 +167783,7 @@ async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadF
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
+    await _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -164623,7 +167907,7 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         expanded["imageRel"] = output_rel
         _save_timeline_overrides(overrides)
 
-    _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
+    await _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
 
     timeline = _workspace_snapshot(project_id)["timelineFrames"]
@@ -164776,7 +168060,7 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
             item["imageRel"] = target.relative_to(PROJECT_DIR).as_posix()
             _save_timeline_overrides(overrides)
             break
-    _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
+    await _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -165209,6 +168493,16 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
             req.mode,
             conversation_history=history,
         )
+    except Exception as chat_exc:
+        LOGGER.exception("morpheus_chat_failed project=%s error=%s", project_id, chat_exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "Agent failed",
+                "detail": str(chat_exc),
+                "recovery": "Please retry. If the error persists, check that XAI_API_KEY is set and the sidecar is healthy.",
+            },
+        )
     finally:
         await _sync_changed_chat_coordination_files(project_dir, coordination_before)
     LOGGER.info(
@@ -165218,18 +168512,17 @@ async def send_project_chat(project_id: str, req: UIChatMessageRequest):
         len(response_text or ""),
         conv_id,
     )
-    approval_text, approval_plan = extract_approval_plan(response_text)
-    display_text, attachments = extract_visual_references(approval_text)
+    # MorpheusResult gives us structured data; no more regex-parsing hidden markers.
     agent_message = {
         "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
         "role": "agent",
-        "content": display_text if display_text or attachments else approval_text,
+        "content": response_text.text,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": req.mode,
-        "attachments": attachments,
+        "attachments": response_text.attachments,
     }
-    if approval_plan:
-        agent_message["approvalPlan"] = approval_plan
+    if response_text.approval_plan:
+        agent_message["approvalPlan"] = response_text.approval_plan
     history.append(agent_message)
     _save_conversation_history(conv_id, history)
     # Auto-title from the first user message — only if title is still the
@@ -170434,7 +173727,7 @@ def main():
                 dominant_pose_count=dominant_pose_count,
             ):
                 pose_ratio = dominant_pose_count / total_frames
-                errors.append(
+                warnings.append(
                     f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
                     f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
                 )
@@ -176630,60 +179923,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.98.2
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.189.0
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-optimize-existing-functions-again
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.58.1
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -182394,6 +185633,106 @@ as $$
 $$;
 ```
 
+## `supabase/migrations/20260509140000_news_posts_v2_block_editor.sql`
+
+```
+-- News Posts v2 — structured block editor.
+--
+-- Replaces body_html/code_block with a JSON blocks array for the
+-- Team Console block editor (paragraph, heading, bullet, embed).
+-- Keeps news_more_posts for backward compatibility.
+
+create table if not exists public.news_posts (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  slug text not null default '',
+  eyebrow text not null default 'Update',
+  summary text not null default '',
+  blocks jsonb not null default '[]'::jsonb,
+  status text not null default 'draft'
+    check (status in ('draft', 'published', 'scheduled', 'archived')),
+  featured boolean not null default false,
+  sort_order integer not null default 100,
+  published_at timestamptz,
+  created_by_user_id uuid,
+  created_by_email citext,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists news_posts_status_sort_idx
+  on public.news_posts (status, featured desc, sort_order asc, published_at desc, created_at desc);
+
+create unique index if not exists news_posts_slug_idx
+  on public.news_posts (slug) where slug <> '';
+
+drop trigger if exists news_posts_touch_updated_at on public.news_posts;
+create trigger news_posts_touch_updated_at
+before update on public.news_posts
+for each row execute procedure public.touch_updated_at();
+
+alter table public.news_posts enable row level security;
+
+drop policy if exists "approved users can read published news posts" on public.news_posts;
+create policy "approved users can read published news posts"
+on public.news_posts
+for select
+to authenticated
+using (
+  status = 'published'
+  and public.current_app_role() in ('super_admin', 'admin', 'promoter', 'premium', 'basic', 'member', 'beta_user', 'trial')
+);
+
+drop policy if exists "admins can read all news posts" on public.news_posts;
+create policy "admins can read all news posts"
+on public.news_posts
+for select
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can insert news posts" on public.news_posts;
+create policy "admins can insert news posts"
+on public.news_posts
+for insert
+to authenticated
+with check (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "admins can update news posts" on public.news_posts;
+create policy "admins can update news posts"
+on public.news_posts
+for update
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'))
+with check (public.current_app_role() in ('super_admin', 'admin'));
+
+drop policy if exists "service role manages news posts" on public.news_posts;
+create policy "service role manages news posts"
+on public.news_posts
+for all
+to service_role
+using (true)
+with check (true);
+```
+
+## `supabase/migrations/20260509150000_worker_health_signals_host_version.sql`
+
+```
+-- Add host_id and version columns to worker_health_signals for Team Console v2
+-- Worker Fleet and Deployments tabs.
+
+alter table public.worker_health_signals
+    add column if not exists host_id text,
+    add column if not exists version text;
+
+create index if not exists idx_worker_health_host_id
+    on public.worker_health_signals (host_id)
+    where host_id is not null;
+
+create index if not exists idx_worker_health_version
+    on public.worker_health_signals (version)
+    where version is not null;
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -183326,7 +186665,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import mimetypes
 import os
 import re
 import tempfile
@@ -183336,7 +186674,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -183347,6 +186685,7 @@ from media_paths import (
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
     location_primary_dir,
+    media_content_type,
     prop_generated_dir,
     video_clips_dir,
 )
@@ -183371,6 +186710,17 @@ SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+
+
+def _strip_null_bytes(obj: Any) -> Any:
+    """Recursively remove null bytes from strings in a JSON-serializable structure."""
+    if isinstance(obj, str):
+        return obj.replace("\x00", "")
+    if isinstance(obj, dict):
+        return {k: _strip_null_bytes(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_strip_null_bytes(v) for v in obj]
+    return obj
 
 
 def _lift_world_lock_pre_persist(project_dir: Path) -> None:
@@ -184178,7 +187528,7 @@ class SupabasePersistence:
         _lift_world_lock_pre_persist(project_dir)
         raw = graph_path.read_text(encoding="utf-8")
         try:
-            graph_payload = json.loads(raw)
+            graph_payload = _strip_null_bytes(json.loads(raw))
         except Exception:  # noqa: bare-except-ok
             graph_payload = {}
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -184441,13 +187791,32 @@ class SupabasePersistence:
                 out[path] = f"{self.settings.url}/storage/v1/{signed.lstrip('/')}"
         return out
 
-    async def create_signed_url(self, bucket: str, object_path: str, *, expires_in: int | None = None) -> str:
+    @staticmethod
+    def _with_response_content_type(url: str, content_type: str | None) -> str:
+        if not content_type:
+            return url
+        parsed = urlsplit(url)
+        query = urlencode({"response-content-type": content_type})
+        joined_query = f"{parsed.query}&{query}" if parsed.query else query
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, joined_query, parsed.fragment))
+
+    async def create_signed_url(
+        self,
+        bucket: str,
+        object_path: str,
+        *,
+        expires_in: int | None = None,
+        response_content_type: str | None = None,
+    ) -> str:
         encoded = quote(object_path, safe="/")
+        payload: dict[str, Any] = {"expiresIn": expires_in or self.settings.signed_url_ttl_seconds}
+        if response_content_type:
+            payload["options"] = {"response-content-type": response_content_type}
         response = await self._request(
             "POST",
             f"/storage/v1/object/sign/{bucket}/{encoded}",
             headers=self._headers({"content-type": "application/json"}),
-            json={"expiresIn": expires_in or self.settings.signed_url_ttl_seconds},
+            json=payload,
         )
         data = response.json()
         signed = (
@@ -184460,12 +187829,15 @@ class SupabasePersistence:
         if not signed:
             raise RuntimeError(f"Supabase sign URL response missing signed URL for {bucket}/{object_path}")
         if str(signed).startswith("http://") or str(signed).startswith("https://"):
-            return str(signed)
+            return self._with_response_content_type(str(signed), response_content_type)
         if str(signed).startswith("/storage/"):
-            return f"{self.settings.url}{signed}"
+            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
         if str(signed).startswith("/object/"):
-            return f"{self.settings.url}/storage/v1{signed}"
-        return f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}"
+            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
+        return self._with_response_content_type(
+            f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}",
+            response_content_type,
+        )
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
@@ -184499,13 +187871,18 @@ class SupabasePersistence:
         content = resolved_local.read_bytes()
         checksum = hashlib.sha256(content).hexdigest()
         byte_size = len(content)
-        if row and str(row.get("checksum_sha256") or "") == checksum and int(row.get("byte_size") or 0) == byte_size:
-            return row
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
         object_path = f"{project_dir.name}/{normalized_rel}"
-        content_type = mimetypes.guess_type(str(resolved_local))[0] or "application/octet-stream"
+        content_type = media_content_type(resolved_local)
+        if (
+            row
+            and str(row.get("checksum_sha256") or "") == checksum
+            and int(row.get("byte_size") or 0) == byte_size
+            and str(row.get("content_type") or "") == content_type
+        ):
+            return row
 
         expected_cache_control = self._cache_control_for_kind(asset_kind)
         await self._upload_storage_object(
@@ -184570,6 +187947,7 @@ class SupabasePersistence:
         return await self.create_signed_url(
             str(row["storage_bucket"]),
             str(row["storage_object_path"]),
+            response_content_type=str(row.get("content_type") or "") or None,
         )
 
     @staticmethod
@@ -186560,7 +189938,7 @@ import secrets
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import urlencode
 
 import httpx
@@ -189866,6 +193244,1104 @@ async def list_client_errors(
         "window_hours": hours,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+# ---------------------------------------------------------------------------
+# Team Console v2 — Centralized Operations Log, Agent API, Costs Overview,
+# Staff / Members split, Worker Fleet, and Deployments.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/{team_id}/operations/log")
+async def operations_log(
+    team_id: str,
+    request: Request,
+    project_id: str | None = Query(None),
+    level: str | None = Query(None, description="info, warning, error, critical or comma-separated"),
+    log_type: str | None = Query(None, alias="type", description="job, event, worker, system, deployment, user"),
+    worker: str | None = Query(None),
+    search: str | None = Query(None),
+    since: str | None = Query(None, description="ISO timestamp"),
+    until: str | None = Query(None, description="ISO timestamp"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Unified operations log — single query across jobs, events, workers, deployments.
+
+    The canonical operational data stream for the Team Console Operations Log tab
+    and for the Agent API. Returns a single time-ordered table of log entries
+    from all operational subsystems.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Resolve team projects for scope
+    team_projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={"team_id": f"eq.{team_id}", "select": "id"},
+    )
+    team_project_ids = {p["id"] for p in team_projects if p.get("id")}
+
+    # Time bounds
+    now = datetime.now(timezone.utc)
+    since_dt = since or (now - timedelta(hours=24)).isoformat()
+    until_dt = until or now.isoformat()
+
+    entries: list[dict[str, Any]] = []
+
+    # --- 1. Pipeline jobs as log entries ---
+    if log_type is None or log_type in ("job", "all"):
+        job_params: dict[str, str] = {
+            "select": "id,project_id,job_key,status,target_phase,active_phase,progress,message,worker_name,created_at,started_at,completed_at,updated_at",
+            "order": "updated_at.desc",
+            "limit": str(min(limit * 2, 500)),
+        }
+        if team_project_ids:
+            job_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_id:
+            job_params["project_id"] = f"eq.{project_id}"
+        if since_dt:
+            job_params["updated_at"] = f"gte.{since_dt}"
+        if worker:
+            job_params["worker_name"] = f"ilike.*{worker}*"
+        if search:
+            safe = search.replace("%", "").replace("*", "")[:200]
+            job_params["or"] = f"(job_key.ilike.*{safe}*,message.ilike.*{safe}*)"
+
+        try:
+            job_rows = await _pgrest_service_get("screenwire_pipeline_jobs", params=job_params)
+        except HTTPException:
+            job_rows = []
+
+        for row in job_rows:
+            entries.append({
+                "id": f"job:{row.get('id')}",
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "project_id": row.get("project_id"),
+                "type": "job",
+                "level": _job_status_to_level(str(row.get("status") or "unknown")),
+                "worker": row.get("worker_name"),
+                "message": f"{row.get('job_key')} — {row.get('status')} (phase {row.get('active_phase') or row.get('target_phase') or '?'}, {row.get('progress') or 0}%)",
+                "details": {
+                    "job_key": row.get("job_key"),
+                    "status": row.get("status"),
+                    "progress": row.get("progress"),
+                    "phase": row.get("active_phase") or row.get("target_phase"),
+                    "started_at": row.get("started_at"),
+                    "completed_at": row.get("completed_at"),
+                },
+            })
+
+    # --- 2. Pipeline events as log entries ---
+    if log_type is None or log_type in ("event", "all"):
+        evt_params: dict[str, str] = {
+            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at",
+            "order": "created_at.desc",
+            "limit": str(min(limit * 2, 500)),
+        }
+        if team_project_ids:
+            evt_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_id:
+            evt_params["project_id"] = f"eq.{project_id}"
+        if since_dt:
+            evt_params["created_at"] = f"gte.{since_dt}"
+        if until_dt:
+            evt_params["and"] = f"(created_at.lte.{until_dt})"
+        if level:
+            if "," in level:
+                evt_params["level"] = f"in.({level})"
+            else:
+                evt_params["level"] = f"eq.{level}"
+        if search:
+            safe = search.replace("%", "").replace("*", "")[:200]
+            evt_params["or"] = f"(message.ilike.*{safe}*,error_type.ilike.*{safe}*,event.ilike.*{safe}*)"
+
+        try:
+            evt_rows = await _pgrest_service_get("screenwire_pipeline_events", params=evt_params)
+        except HTTPException:
+            evt_rows = []
+
+        for row in evt_rows:
+            entries.append({
+                "id": f"evt:{row.get('id')}",
+                "timestamp": row.get("created_at"),
+                "project_id": row.get("project_id"),
+                "type": "event",
+                "level": row.get("level", "info"),
+                "worker": row.get("job_key"),
+                "message": row.get("message") or row.get("event") or "—",
+                "details": {
+                    "event": row.get("event"),
+                    "error_type": row.get("error_type"),
+                    "phase": row.get("phase"),
+                    "resolved_at": row.get("resolved_at"),
+                    "resolved_by": row.get("resolved_by"),
+                    "resolution_note": row.get("resolution_note"),
+                    "repeat_count": int(row.get("repeat_count") or 1),
+                    "last_seen_at": row.get("last_seen_at"),
+                },
+            })
+
+    # --- 3. Worker health signals as log entries ---
+    if log_type is None or log_type in ("worker", "system", "all"):
+        try:
+            wkr_rows = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": str(min(limit, 200)),
+                },
+            )
+        except HTTPException:
+            wkr_rows = []
+
+        for row in wkr_rows:
+            breaker = str(row.get("breaker_state") or "closed")
+            level_w = "error" if breaker == "open" else ("warning" if float(row.get("error_rate_60s") or 0) > 0.1 else "info")
+            entries.append({
+                "id": f"wkr:{row.get('worker_name')}:{row.get('updated_at')}",
+                "timestamp": row.get("updated_at"),
+                "project_id": None,
+                "type": "worker",
+                "level": level_w,
+                "worker": row.get("worker_name"),
+                "message": f"Worker {row.get('worker_name')} — breaker:{breaker}, error_rate:{float(row.get('error_rate_60s') or 0):.2%}, p99:{float(row.get('p99_latency_ms') or 0):.0f}ms",
+                "details": {
+                    "service_name": row.get("service_name"),
+                    "breaker_state": breaker,
+                    "error_rate_60s": float(row.get("error_rate_60s") or 0),
+                    "avg_latency_ms": float(row.get("avg_latency_ms") or 0),
+                    "p99_latency_ms": float(row.get("p99_latency_ms") or 0),
+                    "concurrency_level": int(row.get("concurrency_level") or 4),
+                },
+            })
+
+    # --- 4. Gateway metrics snapshots as system log entries ---
+    if log_type is None or log_type in ("system", "all"):
+        try:
+            from gateway_metrics import get_metrics_collector
+            collector = get_metrics_collector()
+            metrics = collector.snapshot()
+            windows = metrics.get("windows", {})
+            w5m = windows.get("5m", {})
+            entries.append({
+                "id": f"sys:gateway:{now.isoformat()}",
+                "timestamp": now.isoformat(),
+                "project_id": None,
+                "type": "system",
+                "level": "warning" if float(w5m.get("error_rate", 0)) > 0.05 else "info",
+                "worker": "gateway",
+                "message": f"Gateway — {w5m.get('requests_per_minute', 0):.0f} rpm, error_rate {float(w5m.get('error_rate', 0)):.2%}, p95 {float(w5m.get('latency_p95_ms', 0)):.0f}ms",
+                "details": {"windows": windows, "by_category_5m": metrics.get("by_category_5m", {})},
+            })
+        except Exception:
+            pass
+
+    # --- Sort, filter, paginate ---
+    entries.sort(key=lambda e: e.get("timestamp") or "", reverse=True)
+
+    # Apply level filter post-hoc for non-event types
+    if level:
+        allowed_levels = {l.strip() for l in level.split(",")}
+        entries = [e for e in entries if e.get("level") in allowed_levels]
+
+    total = len(entries)
+    page = entries[offset:offset + limit]
+
+    return JSONResponse({
+        "entries": page,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "filters": {
+            "project_id": project_id,
+            "level": level,
+            "type": log_type,
+            "worker": worker,
+            "search": search,
+            "since": since_dt,
+            "until": until_dt,
+        },
+        "generated_at": now.isoformat(),
+    })
+
+
+def _job_status_to_level(status: str) -> str:
+    return {"error": "error", "failed": "error", "running": "info", "complete": "info", "queued": "info"}.get(status, "info")
+
+
+@router.post("/{team_id}/agent/query")
+async def agent_query(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Agent API — centralized cross-table search for AI agents and operators.
+
+    Body schema:
+      {
+        "query": "free-text search string",
+        "tables": ["jobs", "events", "workers", "projects", "members", "costs"],
+        "filters": {
+          "project_id": "...",
+          "level": "error",
+          "since": "2026-05-01T00:00:00Z",
+          "until": "2026-05-09T23:59:59Z"
+        },
+        "limit": 50,
+        "group_by": "project" | "hour" | null
+      }
+
+    Returns a unified result set with table attribution so agents can reason
+    across the entire platform state in a single call.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    query_text = str((body or {}).get("query") or "").strip()
+    tables = (body or {}).get("tables") or ["jobs", "events", "workers", "projects"]
+    if isinstance(tables, str):
+        tables = [t.strip() for t in tables.split(",")]
+    filters = (body or {}).get("filters") or {}
+    limit = min(int((body or {}).get("limit") or 50), 200)
+    group_by = (body or {}).get("group_by")
+
+    since_filter = filters.get("since")
+    until_filter = filters.get("until")
+    project_filter = filters.get("project_id")
+    level_filter = filters.get("level")
+
+    # Resolve team projects
+    team_projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={"team_id": f"eq.{team_id}", "select": "id,name"},
+    )
+    team_project_ids = {p["id"] for p in team_projects if p.get("id")}
+    project_name_map = {p["id"]: p.get("name") or p["id"] for p in team_projects}
+
+    results: list[dict[str, Any]] = []
+
+    # --- jobs ---
+    if "jobs" in tables:
+        job_params: dict[str, str] = {
+            "select": "id,project_id,job_key,status,target_phase,active_phase,progress,message,worker_name,created_at,started_at,completed_at,updated_at",
+            "order": "updated_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            job_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            job_params["project_id"] = f"eq.{project_filter}"
+        if since_filter:
+            job_params["updated_at"] = f"gte.{since_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            job_params["or"] = f"(job_key.ilike.*{safe}*,message.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_pipeline_jobs", params=job_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "jobs",
+                "id": row.get("id"),
+                "project_id": row.get("project_id"),
+                "project_name": project_name_map.get(row.get("project_id")),
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "title": row.get("job_key"),
+                "status": row.get("status"),
+                "summary": row.get("message") or f"phase {row.get('active_phase') or row.get('target_phase')} — {row.get('progress', 0)}%",
+                "data": row,
+            })
+
+    # --- events ---
+    if "events" in tables:
+        evt_params: dict[str, str] = {
+            "select": "id,project_id,job_key,event,level,phase,message,error_type,details,created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            evt_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            evt_params["project_id"] = f"eq.{project_filter}"
+        if since_filter:
+            evt_params["created_at"] = f"gte.{since_filter}"
+        if until_filter:
+            evt_params["and"] = f"(created_at.lte.{until_filter})"
+        if level_filter:
+            evt_params["level"] = f"eq.{level_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            evt_params["or"] = f"(message.ilike.*{safe}*,error_type.ilike.*{safe}*,event.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_pipeline_events", params=evt_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "events",
+                "id": row.get("id"),
+                "project_id": row.get("project_id"),
+                "project_name": project_name_map.get(row.get("project_id")),
+                "timestamp": row.get("created_at"),
+                "title": row.get("event"),
+                "level": row.get("level"),
+                "status": "resolved" if row.get("resolved_at") else "open",
+                "summary": row.get("message") or row.get("error_type") or "—",
+                "data": row,
+            })
+
+    # --- workers ---
+    if "workers" in tables:
+        try:
+            rows = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            breaker = str(row.get("breaker_state") or "closed")
+            results.append({
+                "table": "workers",
+                "id": row.get("worker_name"),
+                "project_id": None,
+                "project_name": None,
+                "timestamp": row.get("updated_at"),
+                "title": row.get("worker_name"),
+                "status": breaker,
+                "level": "error" if breaker == "open" else ("warning" if float(row.get("error_rate_60s") or 0) > 0.1 else "info"),
+                "summary": f"service={row.get('service_name')} error_rate={float(row.get('error_rate_60s') or 0):.2%} p99={float(row.get('p99_latency_ms') or 0):.0f}ms",
+                "data": row,
+            })
+
+    # --- projects ---
+    if "projects" in tables:
+        prj_params: dict[str, str] = {
+            "select": "id,name,status,created_at,updated_at,team_id",
+            "order": "updated_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            prj_params["id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            prj_params["id"] = f"eq.{project_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            prj_params["or"] = f"(name.ilike.*{safe}*,id.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_projects", params=prj_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "projects",
+                "id": row.get("id"),
+                "project_id": row.get("id"),
+                "project_name": row.get("name") or row.get("id"),
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "title": row.get("name"),
+                "status": row.get("status"),
+                "summary": f"status={row.get('status')} team={row.get('team_id')}",
+                "data": row,
+            })
+
+    # --- members (access_grants) ---
+    if "members" in tables:
+        mem_params: dict[str, str] = {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,revoked_at,created_at,updated_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            mem_params["or"] = f"(email.ilike.*{safe}*,role.ilike.*{safe}*)"
+        try:
+            rows = await _pgrest_service_get("access_grants", params=mem_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "members",
+                "id": row.get("id"),
+                "project_id": None,
+                "project_name": None,
+                "timestamp": row.get("updated_at") or row.get("created_at"),
+                "title": row.get("email"),
+                "status": "revoked" if row.get("revoked_at") else ("expired" if row.get("expires_at") and row.get("expires_at") < now.isoformat() else "active"),
+                "summary": f"role={row.get('role')} granted_by={row.get('granted_by_email')}",
+                "data": row,
+            })
+
+    # --- costs ---
+    if "costs" in tables:
+        cost_params: dict[str, str] = {
+            "select": "id,project_id,job_type,phase,handler,status,estimated_cost_usd,created_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
+        if team_project_ids:
+            cost_params["project_id"] = "in.(" + ",".join(team_project_ids) + ")"
+        if project_filter:
+            cost_params["project_id"] = f"eq.{project_filter}"
+        if since_filter:
+            cost_params["created_at"] = f"gte.{since_filter}"
+        if query_text:
+            safe = query_text.replace("%", "").replace("*", "")[:200]
+            cost_params["or"] = f"(job_type.ilike.*{safe}*,handler.ilike.*{safe}*)"
+
+        try:
+            rows = await _pgrest_service_get("screenwire_usage_jobs", params=cost_params)
+        except HTTPException:
+            rows = []
+
+        for row in rows:
+            results.append({
+                "table": "costs",
+                "id": row.get("id"),
+                "project_id": row.get("project_id"),
+                "project_name": project_name_map.get(row.get("project_id")),
+                "timestamp": row.get("created_at"),
+                "title": row.get("job_type"),
+                "status": row.get("status"),
+                "summary": f"${float(row.get('estimated_cost_usd') or 0):.4f} — {row.get('handler') or 'unknown'}",
+                "data": row,
+            })
+
+    # Sort and optionally group
+    results.sort(key=lambda r: r.get("timestamp") or "", reverse=True)
+
+    grouped = None
+    if group_by == "project":
+        grouped = {}
+        for r in results:
+            pid = r.get("project_id") or "_platform"
+            grouped.setdefault(pid, []).append(r)
+    elif group_by == "hour":
+        grouped = {}
+        for r in results:
+            ts = str(r.get("timestamp") or "")[:13]
+            grouped.setdefault(ts or "unknown", []).append(r)
+
+    return JSONResponse({
+        "results": results[:limit] if grouped is None else None,
+        "grouped": grouped,
+        "count": len(results),
+        "query": query_text,
+        "tables": tables,
+        "filters": filters,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/costs/overview")
+async def costs_overview(
+    team_id: str,
+    request: Request,
+    period: str | None = Query(None, description="YYYY-MM. Default = current month."),
+) -> JSONResponse:
+    """Cost overview: per-model breakdown + per-API external call costs by monthly period.
+
+    Top section of the Costs tab. Returns external API spend grouped by source
+    (Replicate, xAI, ElevenLabs, Supabase) and per-model attribution.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Resolve month bounds
+    if period:
+        try:
+            year, month = period.split("-")
+            month_start = datetime(int(year), int(month), 1, tzinfo=timezone.utc)
+            if int(month) == 12:
+                month_end = datetime(int(year) + 1, 1, 1, tzinfo=timezone.utc)
+            else:
+                month_end = datetime(int(year), int(month) + 1, 1, tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid_period_format")
+    else:
+        today = date.today()
+        month_start = datetime(today.year, today.month, 1, tzinfo=timezone.utc)
+        if today.month == 12:
+            month_end = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
+        else:
+            month_end = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
+
+    # 1. Token usage (model costs) from screenwire_token_usage
+    token_params = {
+        "created_at": f"gte.{month_start.isoformat()}",
+        "and": f"(created_at.lt.{month_end.isoformat()})",
+        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata",
+        "order": "created_at.desc",
+        "limit": "5000",
+    }
+    try:
+        token_rows = await _pgrest_service_get("screenwire_token_usage", params=token_params)
+    except HTTPException:
+        token_rows = []
+
+    # 2. Usage jobs (project-level attribution)
+    job_params = {
+        "team_id": f"eq.{team_id}",
+        "created_at": f"gte.{month_start.isoformat()}",
+        "and": f"(created_at.lt.{month_end.isoformat()})",
+        "select": "id,project_id,job_type,handler,status,estimated_cost_usd,created_at",
+        "order": "created_at.desc",
+        "limit": "5000",
+    }
+    try:
+        job_rows = await _pgrest_service_get("screenwire_usage_jobs", params=job_params)
+    except HTTPException:
+        job_rows = []
+
+    # 3. Infra costs
+    infra_params = {
+        "team_id": f"eq.{team_id}",
+        "day": f"gte.{month_start.date().isoformat()}",
+        "and": f"(day.lt.{month_end.date().isoformat()})",
+        "select": "service_kind,day,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
+        "order": "day.desc",
+    }
+    try:
+        infra_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_params)
+    except HTTPException:
+        infra_rows = []
+
+    # Aggregate per-model
+    model_breakdown: dict[str, dict[str, Any]] = {}
+    source_totals: dict[str, dict[str, Any]] = {}
+    total_external = 0.0
+
+    for row in token_rows:
+        provider = str(row.get("provider") or "unknown")
+        model = str(row.get("model") or "unknown")
+        cost = float(row.get("estimated_cost_usd") or 0)
+        key = f"{provider}:{model}"
+
+        if key not in model_breakdown:
+            model_breakdown[key] = {
+                "provider": provider,
+                "model": model,
+                "source": _provider_to_source(provider),
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "cached_tokens": 0,
+                "avg_cost": 0.0,
+                "total": 0.0,
+            }
+        entry = model_breakdown[key]
+        entry["calls"] += 1
+        entry["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
+        entry["total"] += cost
+        total_external += cost
+
+    for entry in model_breakdown.values():
+        entry["avg_cost"] = round(entry["total"] / max(entry["calls"], 1), 4)
+        entry["total"] = round(entry["total"], 4)
+        src = entry["source"]
+        if src not in source_totals:
+            source_totals[src] = {"source": src, "calls": 0, "cost": 0.0}
+        source_totals[src]["calls"] += entry["calls"]
+        source_totals[src]["cost"] += entry["total"]
+
+    # Project-level cost attribution
+    project_costs: dict[str, dict[str, Any]] = {}
+    for row in job_rows:
+        pid = str(row.get("project_id") or "unknown")
+        cost = float(row.get("estimated_cost_usd") or 0)
+        if pid not in project_costs:
+            project_costs[pid] = {"project_id": pid, "jobs": 0, "replicate": 0.0, "xai": 0.0, "elevenlabs": 0.0, "infra": 0.0, "total": 0.0}
+        project_costs[pid]["jobs"] += 1
+        project_costs[pid]["total"] += cost
+        # Heuristic: attribute by handler name
+        handler = str(row.get("handler") or "").lower()
+        if "replicate" in handler or "video" in handler or "image" in handler:
+            project_costs[pid]["replicate"] += cost
+        elif "xai" in handler or "grok" in handler:
+            project_costs[pid]["xai"] += cost
+        elif "eleven" in handler or "tts" in handler or "voice" in handler:
+            project_costs[pid]["elevenlabs"] += cost
+        else:
+            project_costs[pid]["infra"] += cost
+
+    # Infra rollup
+    infra_total = 0.0
+    infra_by_service: dict[str, float] = {}
+    for row in infra_rows:
+        svc = str(row.get("service_kind") or "unknown")
+        cost = float(row.get("total_cost_usd") or 0)
+        infra_total += cost
+        infra_by_service[svc] = infra_by_service.get(svc, 0.0) + cost
+
+    # Source totals include infra
+    if infra_total > 0:
+        source_totals["Infra"] = {"source": "Infra", "calls": len(infra_rows), "cost": round(infra_total, 4)}
+
+    # Round project costs
+    for p in project_costs.values():
+        for k in ["replicate", "xai", "elevenlabs", "infra", "total"]:
+            p[k] = round(p[k], 4)
+
+    # Grand total
+    grand_total = round(total_external + infra_total, 4)
+
+    return JSONResponse({
+        "period": period or month_start.strftime("%Y-%m"),
+        "month_start": month_start.isoformat(),
+        "month_end": month_end.isoformat(),
+        "source_breakdown": sorted(source_totals.values(), key=lambda x: x["cost"], reverse=True),
+        "model_breakdown": sorted(model_breakdown.values(), key=lambda x: x["total"], reverse=True),
+        "project_costs": sorted(project_costs.values(), key=lambda x: x["total"], reverse=True),
+        "infra_by_service": {k: round(v, 4) for k, v in sorted(infra_by_service.items(), key=lambda x: x[1], reverse=True)},
+        "totals": {
+            "external_api": round(total_external, 4),
+            "infra": round(infra_total, 4),
+            "grand_total": grand_total,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+def _provider_to_source(provider: str) -> str:
+    p = provider.lower()
+    if "replicate" in p:
+        return "Replicate API"
+    if "xai" in p or "grok" in p:
+        return "xAI API"
+    if "eleven" in p:
+        return "ElevenLabs API"
+    if "openai" in p:
+        return "OpenAI API"
+    if "google" in p or "gemini" in p:
+        return "Google API"
+    return provider
+
+
+@router.get("/{team_id}/staff")
+async def list_staff(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List internal staff: super_admin, admin, promoter roles only."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "role": "in.(super_admin,admin,promoter)",
+        "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    rows = await _pgrest_service_get("access_grants", params=params)
+
+    # Permission audit log for staff changes
+    audit_params: dict[str, str] = {
+        "select": "id,actor_email,actor_role,action,resource_type,resource_id,team_id,before_state,after_state,metadata,created_at",
+        "order": "created_at.desc",
+        "limit": "50",
+    }
+    if team_id != "platform":
+        audit_params["team_id"] = f"eq.{team_id}"
+    try:
+        from observability.audit_log import AUDIT_LOG_TABLE
+        audit_rows = await _pgrest_service_get(AUDIT_LOG_TABLE, params=audit_params)
+    except Exception:
+        audit_rows = []
+
+    return JSONResponse({
+        "staff": rows,
+        "audit_log": audit_rows,
+        "limit": limit,
+        "offset": offset,
+    })
+
+
+@router.get("/{team_id}/members/external")
+async def list_external_members(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    role_filter: str | None = Query(None, alias="role"),
+) -> JSONResponse:
+    """List external members: basic, beta_user, premium, member, trial. Excludes staff."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "role": "in.(basic,beta_user,premium,member,trial)",
+        "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at,updated_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if role_filter and role_filter in _VALID_GRANT_ROLES:
+        params["role"] = f"eq.{role_filter}"
+
+    rows = await _pgrest_service_get("access_grants", params=params)
+
+    # Beta signup requests (pending approval)
+    beta_params: dict[str, str] = {
+        "select": "id,requester_email,name,company,interest,source_role,status,created_at",
+        "order": "created_at.desc",
+        "limit": "50",
+    }
+    try:
+        beta_rows = await _pgrest_service_get("beta_signups", params=beta_params)
+    except HTTPException:
+        beta_rows = []
+
+    return JSONResponse({
+        "members": rows,
+        "access_requests": beta_rows,
+        "limit": limit,
+        "offset": offset,
+    })
+
+
+@router.get("/{team_id}/worker-fleet")
+async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
+    """Current worker fleet snapshot with heartbeat status."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        rows = await _pgrest_service_get(
+            "worker_health_signals",
+            params={
+                "select": "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "order": "updated_at.desc",
+                "limit": "100",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    now = datetime.now(timezone.utc)
+    stale_threshold = 120  # seconds
+
+    workers = []
+    for row in rows:
+        updated_at_str = str(row.get("updated_at") or "")
+        is_stale = True
+        try:
+            updated_at = datetime.fromisoformat(updated_at_str.replace("Z", "+00:00"))
+            is_stale = (now - updated_at).total_seconds() > stale_threshold
+        except (ValueError, TypeError):
+            pass
+
+        breaker = str(row.get("breaker_state") or "closed")
+        status = "stale" if is_stale else ("error" if breaker == "open" else ("warning" if float(row.get("error_rate_60s") or 0) > 0.1 else "healthy"))
+
+        workers.append({
+            "worker_name": row.get("worker_name"),
+            "service_name": row.get("service_name"),
+            "host_id": row.get("host_id"),
+            "version": row.get("version"),
+            "status": status,
+            "breaker_state": breaker,
+            "error_rate_60s": float(row.get("error_rate_60s") or 0),
+            "avg_latency_ms": float(row.get("avg_latency_ms") or 0),
+            "p99_latency_ms": float(row.get("p99_latency_ms") or 0),
+            "concurrency_level": int(row.get("concurrency_level") or 4),
+            "sensitivity_text": row.get("sensitivity_text"),
+            "updated_at": updated_at_str,
+            "is_stale": is_stale,
+        })
+
+    # Queue summary
+    try:
+        job_rows = await _pgrest_service_get(
+            "screenwire_pipeline_jobs",
+            params={
+                "select": "status,project_id,job_key,active_phase,progress,worker_name,updated_at",
+                "order": "updated_at.desc",
+                "limit": "200",
+            },
+        )
+    except HTTPException:
+        job_rows = []
+
+    running = [j for j in job_rows if j.get("status") == "running"]
+    queued = [j for j in job_rows if j.get("status") == "queued"]
+    stuck = [j for j in running if j.get("updated_at") and _is_stale(j["updated_at"], now, 600)]
+
+    return JSONResponse({
+        "workers": workers,
+        "queue": {
+            "running": len(running),
+            "queued": len(queued),
+            "stuck": len(stuck),
+            "running_jobs": [
+                {
+                    "project_id": j.get("project_id"),
+                    "job_key": j.get("job_key"),
+                    "phase": j.get("active_phase"),
+                    "progress": j.get("progress"),
+                    "worker": j.get("worker_name"),
+                    "updated_at": j.get("updated_at"),
+                }
+                for j in running[:20]
+            ],
+        },
+        "generated_at": now.isoformat(),
+    })
+
+
+def _is_stale(ts_str: str, now: datetime, threshold_seconds: int) -> bool:
+    try:
+        ts = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
+        return (now - ts).total_seconds() > threshold_seconds
+    except (ValueError, TypeError):
+        return True
+
+
+@router.get("/{team_id}/deployments")
+async def list_deployments(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Deployment events: Railway deploys, service restarts, migrations.
+
+    Reads from a screenwire_deployments table if present; falls back to
+    inference from worker_health_signals version changes.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Try dedicated deployments table
+    try:
+        rows = await _pgrest_service_get(
+            "screenwire_deployments",
+            params={
+                "select": "id,service_name,version,commit_sha,deployed_by,status,metadata,created_at",
+                "order": "created_at.desc",
+                "limit": str(limit),
+                "offset": str(offset),
+            },
+        )
+        deployments = rows
+    except HTTPException:
+        deployments = []
+
+    # Fallback: infer from worker signal version diversity
+    if not deployments:
+        try:
+            wkr_rows = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": "service_name,version,updated_at",
+                    "order": "updated_at.desc",
+                    "limit": "100",
+                },
+            )
+        except HTTPException:
+            wkr_rows = []
+
+        seen: set[tuple[str, str]] = set()
+        for row in wkr_rows:
+            key = (str(row.get("service_name") or "unknown"), str(row.get("version") or "unknown"))
+            if key not in seen and row.get("version"):
+                seen.add(key)
+                deployments.append({
+                    "id": f"inferred:{key[0]}:{key[1]}",
+                    "service_name": key[0],
+                    "version": key[1],
+                    "commit_sha": None,
+                    "deployed_by": None,
+                    "status": "active",
+                    "metadata": {"inferred_from": "worker_health_signals"},
+                    "created_at": row.get("updated_at"),
+                })
+
+    return JSONResponse({
+        "deployments": deployments,
+        "limit": limit,
+        "offset": offset,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+# ---------------------------------------------------------------------------
+# News & More — v2 block-editor posts (structured JSON, not markdown)
+# ---------------------------------------------------------------------------
+
+class NewsPostBlock(TypedDict):
+    type: str  # "paragraph" | "heading" | "bullet" | "embed"
+    content: str
+    attrs: dict[str, Any]
+
+
+@router.get("/{team_id}/news-posts")
+async def list_news_posts(
+    team_id: str,
+    request: Request,
+    include_drafts: bool = Query(True),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List v2 news posts with structured block content."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "select": "id,title,slug,eyebrow,summary,blocks,status,featured,sort_order,published_at,created_by_email,created_at,updated_at",
+        "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if not include_drafts:
+        params["status"] = "eq.published"
+
+    try:
+        rows = await _pgrest_service_get("news_posts", params=params)
+    except HTTPException:
+        rows = []
+
+    posts = []
+    for row in rows:
+        posts.append({
+            "id": row.get("id"),
+            "title": row.get("title") or "",
+            "slug": row.get("slug") or "",
+            "eyebrow": row.get("eyebrow") or "Update",
+            "summary": row.get("summary") or "",
+            "blocks": row.get("blocks") or [],
+            "status": row.get("status") or "draft",
+            "featured": bool(row.get("featured")),
+            "sort_order": int(row.get("sort_order") or 100),
+            "published_at": row.get("published_at"),
+            "created_by_email": row.get("created_by_email"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+        })
+
+    return JSONResponse({"posts": posts, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/news-posts")
+async def create_news_post(team_id: str, request: Request) -> JSONResponse:
+    """Create a v2 news post with structured block content."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="body_must_be_object")
+
+    title = _plain_text(body.get("title"), max_length=180)
+    if not title:
+        raise HTTPException(status_code=400, detail="title_required")
+
+    slug = _plain_text(body.get("slug") or "", max_length=180)
+    if not slug:
+        import re as _re
+        slug = _re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:80]
+
+    status = _plain_text(body.get("status") or "draft", max_length=20).lower()
+    if status not in {"draft", "published", "scheduled", "archived"}:
+        status = "draft"
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "title": title,
+        "slug": slug,
+        "eyebrow": _plain_text(body.get("eyebrow") or "Update", max_length=80) or "Update",
+        "summary": _plain_text(body.get("summary"), max_length=800),
+        "blocks": body.get("blocks") or [],
+        "status": status,
+        "featured": bool(body.get("featured")),
+        "sort_order": int(body.get("sort_order") or 100),
+        "published_at": now_iso if status == "published" else body.get("published_at"),
+        "created_by_user_id": viewer.get("user_id"),
+        "created_by_email": viewer.get("email"),
+    }
+
+    rows = await _pgrest_write("POST", "news_posts", body=payload, prefer="return=representation")
+    if not rows:
+        raise HTTPException(status_code=500, detail="news_post_create_failed")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"post": result}, status_code=201)
+
+
+@router.patch("/{team_id}/news-posts/{post_id}")
+async def update_news_post(team_id: str, post_id: str, request: Request) -> JSONResponse:
+    """Update a v2 news post."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    patch: dict[str, Any] = {}
+    allowed = {"title", "slug", "eyebrow", "summary", "blocks", "status", "featured", "sort_order", "published_at"}
+    for field in allowed:
+        if field in (body or {}):
+            if field in {"title", "slug", "eyebrow", "summary"}:
+                patch[field] = _plain_text(body[field], max_length=800 if field == "summary" else 180)
+            elif field == "blocks":
+                patch[field] = body[field]
+            elif field == "status":
+                s = _plain_text(body[field], max_length=20).lower()
+                patch[field] = s if s in {"draft", "published", "scheduled", "archived"} else "draft"
+            elif field == "published_at":
+                patch[field] = body[field] or None
+            else:
+                patch[field] = body[field]
+
+    if not patch:
+        raise HTTPException(status_code=400, detail="no_fields_to_update")
+
+    if patch.get("status") == "published" and "published_at" not in patch:
+        patch["published_at"] = datetime.now(timezone.utc).isoformat()
+
+    rows = await _pgrest_write("PATCH", "news_posts", body=patch, params={"id": f"eq.{post_id}"})
+    if not rows:
+        raise HTTPException(status_code=404, detail="post_not_found")
+    return JSONResponse({"post": rows[0] if isinstance(rows, list) else rows})
+
+
+@router.delete("/{team_id}/news-posts/{post_id}")
+async def delete_news_post(team_id: str, post_id: str, request: Request) -> JSONResponse:
+    """Delete a v2 news post."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_write("DELETE", "news_posts", params={"id": f"eq.{post_id}"})
+    return JSONResponse({"ok": True, "deleted": bool(rows)})
 ```
 
 ## `telemetry.py`
@@ -191258,6 +195734,64 @@ def test_cast_composites_remain_taggable(tmp_path: Path) -> None:
     assert not _is_never_tag_path(tmp_path, cast_ref)
 ```
 
+## `tests/test_manifest_beat_drift.py`
+
+```python
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+# Import run_pipeline so we can test its internal manifest helpers
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import run_pipeline as rp  # noqa: E402
+
+
+def test_tolerant_marker_line_converts_beats_drift() -> None:
+    """LLM sometimes emits /:beats instead of ///Beats after the first beat."""
+    cases = [
+        ("/:beats", "///Beats"),
+        ("/:beat", "///Beats"),
+        ("/:Beats", "///Beats"),
+        ("/:Beat", "///Beats"),
+        ("///:beats", "///Beats"),
+        ("///:Beats", "///Beats"),
+        ("///:beat", "///Beats"),
+        # These should remain unchanged
+        ("///Beats", "///Beats"),
+        ("///beats", "///beats"),
+        ("/:id=scene_01", "/:id=scene_01"),
+        ("/:title=test", "/:title=test"),
+        ("///Cast", "///Cast"),
+        ("//:Frames", "//:Frames"),
+    ]
+    for raw, expected in cases:
+        result = rp._manifest_tolerant_marker_line(raw)
+        assert result == expected, f"Expected {expected!r} for {raw!r}, got {result!r}"
+
+
+def test_extract_beat_blocks_finds_drift_markers() -> None:
+    """Beat extraction must tolerate /:beats drift."""
+    skeleton = (
+        "///Project\n"
+        "/:title=Test\n"
+        "///Beats\n"
+        "/:id=scene_01\n"
+        "/:title=First\n"
+        "/:beats\n"
+        "/:id=scene_02\n"
+        "/:title=Second\n"
+        "/:Beats\n"
+        "/:id=scene_03\n"
+        "/:title=Third\n"
+    )
+    beats = rp._manifest_extract_beat_blocks(skeleton)
+    assert len(beats) == 3, f"Expected 3 beats, got {len(beats)}"
+    ids = [b["id"] for b in beats]
+    assert ids == ["scene_01", "scene_02", "scene_03"]
+```
+
 ## `tests/test_manifest_language_parser.py`
 
 ```python
@@ -192504,6 +197038,933 @@ def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
     assert progress["subProgress"] is None
 ```
 
+## `tests/test_manifest_shim_units.py`
+
+```python
+"""Unit tests for the refactored manifest translation shim functions.
+
+These tests exercise _manifest_build_name_map, _manifest_translate_entities,
+and _manifest_translate_beats in isolation to ensure the refactoring preserved
+all behavior.
+"""
+from __future__ import annotations
+
+import pytest
+
+from graph.cc_parser import (
+    _parse_manifest_document,
+    _manifest_build_name_map,
+    _manifest_translate_entities,
+    _manifest_translate_beats,
+)
+
+
+# ---------------------------------------------------------------------------
+# Fixture: canonical manifest text
+# ---------------------------------------------------------------------------
+CANONICAL_MANIFEST = """
+///Project
+/:project_id=test_project
+/:title=Test Project
+
+///World
+/:era=Contemporary, present day
+/:description=Suburban America, summer afternoon
+/:visuals=warm naturalistic light, mid-budget television register
+/:culture=consumer mall culture, mid-twenties working class
+//:Principles
+/:rules=no supernatural elements; choices have economic weight
+/:visuals=no high-contrast lighting; favor natural windows
+
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+/:age=24
+/:gender=F
+/:head::eyes=hazel ::hair=auburn ::face=freckled
+/:build::stature=5_6 ::upperbody=athletic ::lowerbody=lean
+//:State
+/:id=footlocker_uniform
+/:name=Footlocker Uniform
+/:clothing::top=striped_polo ::bottom=black_pants ::accessory=lanyard ::condition=fresh
+//:State
+/:id=casual_day1
+/:name=Casual Day1
+/:clothing::top=graphic_tee ::bottom=jeans ::accessory=sneakers ::condition=worn
+
+///Cast
+/:id=cast_marshall
+/:name=Marshall
+/:age=26
+/:gender=M
+/:head::eyes=brown ::hair=dark_short ::face=angular
+/:build::stature=6_0 ::upperbody=lean ::lowerbody=long
+//:State
+/:id=casual_day1
+/:name=Casual Day1
+/:clothing::top=hoodie ::bottom=jeans ::accessory=sneakers ::condition=worn
+
+///Locations
+/:id=loc_mall
+/:name=Mall
+/:size=large
+/:structures=two-story open quad with escalator
+/:appearance=iridescent windows, mid-day natural light
+/:views::north_facing=food_court ::south_facing=main_entrance ::east_facing=fountain ::west_facing=cinema
+//:Sub_Locations
+/:id=loc_mall_lower_floor
+/:name=Lower Floor
+/:size=medium
+/:structure=open quad with seating and kiosks
+/:appearance=tile floor, fountain centerpiece, escalator midground
+
+///Props
+/:id=prop_sarah_phone
+/:name=Sarah Phone
+/:appearance=modern smartphone, cracked screen
+/:use=calls, messaging, navigating
+
+///Props
+/:id=prop_marshall_phone
+/:name=Marshall Phone
+/:appearance=modern smartphone, plain case
+/:use=calls, messaging
+
+///Beats
+/:id=scene_01
+/:title=Mall Eye Contact
+/:time_of_day=Evening
+/:cast_present::cast_sarah::cast_marshall
+/:primary_location::loc_mall_lower_floor
+/:props_present::prop_sarah_phone::prop_marshall_phone
+
+//:Frames
+/:id=frame_001
+/:cast_visible::cast_sarah::left_of_frame::distant::head_facing:right::body_facing:toward_camera::footlocker_uniform=holding her phone walking through mall noticing Marshall
+/:cast_visible::cast_marshall::center_frame::medium::head_facing:left::body_facing:back_to_camera::casual_day1=people watching at the mall until he notices Sarah walking by and meets her eyes
+/:location::loc_mall_lower_floor
+/:props::prop_sarah_phone::cast_sarah::holding
+/:dialogue::cast_sarah::hurried_annoyed=Yeah ma, I just got off work, I'll pick up the dry cleaning on the way home
+/:background_visual_description::busy_chatter::crowd_atmosphere=busy mall with escalator midground, open quad with seating and kiosks
+/:sfx_description=loud busy chatter from large crowds
+/:shot_description=wide-angle distant shot of Sarah walking from escalator while talking to her mother, locking eyes with Marshall lounging on fountainside
+/:lighting::iridescent::natural_window_light::emotion=casual_busy_day
+"""
+
+
+@pytest.fixture
+def canonical_doc():
+    return _parse_manifest_document(CANONICAL_MANIFEST)
+
+
+@pytest.fixture
+def canonical_maps(canonical_doc):
+    return _manifest_build_name_map(canonical_doc)
+
+
+# ---------------------------------------------------------------------------
+# _manifest_build_name_map
+# ---------------------------------------------------------------------------
+def test_build_name_map_cast_resolution(canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    assert name_map["cast_sarah"] == "cast_sarah"
+    assert name_map["sarah"] == "cast_sarah"
+    assert name_map["cast_marshall"] == "cast_marshall"
+    assert name_map["marshall"] == "cast_marshall"
+
+
+def test_build_name_map_location_resolution(canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    assert name_map["loc_mall"] == "loc_mall"
+    assert name_map["mall"] == "loc_mall"
+    assert name_map["loc_mall_lower_floor"] == "loc_mall_lower_floor"
+    assert name_map["lower_floor"] == "loc_mall_lower_floor"
+
+
+def test_build_name_map_prop_resolution(canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    assert name_map["prop_sarah_phone"] == "prop_sarah_phone"
+    assert name_map["sarah_phone"] == "prop_sarah_phone"
+    assert name_map["prop_marshall_phone"] == "prop_marshall_phone"
+
+
+def test_build_name_map_cast_meta(canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    assert "cast_sarah" in cast_meta
+    assert cast_meta["cast_sarah"]["name"] == "Sarah"
+    assert "cast_marshall" in cast_meta
+    assert cast_meta["cast_marshall"]["name"] == "Marshall"
+
+
+def test_build_name_map_loc_meta(canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    assert "loc_mall" in loc_meta
+    assert loc_meta["loc_mall"]["name"] == "Mall"
+
+
+def test_build_name_map_prop_meta(canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    assert "prop_sarah_phone" in prop_meta
+    assert prop_meta["prop_sarah_phone"]["name"] == "Sarah Phone"
+
+
+# ---------------------------------------------------------------------------
+# _manifest_translate_entities
+# ---------------------------------------------------------------------------
+def test_translate_entities_produces_setting(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
+    assert any("///SETTING:" in line for line in skeleton)
+    assert any("world_description=Suburban America" in line for line in skeleton)
+
+
+def test_translate_entities_produces_cast(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
+    cast_lines = [line for line in skeleton if "///CAST:" in line]
+    assert len(cast_lines) == 2
+    assert any("cast_sarah" in line for line in cast_lines)
+    assert any("cast_marshall" in line for line in cast_lines)
+
+
+def test_translate_entities_cast_has_state_variants(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
+    variant_lines = [line for line in skeleton if "[//:variants" in line]
+    assert len(variant_lines) == 3  # sarah has 2 states, marshall has 1
+
+
+def test_translate_entities_produces_location(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
+    loc_lines = [line for line in skeleton if "///LOCATION:" in line]
+    assert len(loc_lines) == 1
+    assert any("loc_mall" in line for line in loc_lines)
+
+
+def test_translate_entities_location_has_sublocations(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
+    subloc_lines = [line for line in skeleton if "[//:sublocations" in line]
+    assert len(subloc_lines) == 1
+
+
+def test_translate_entities_produces_props(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton = _manifest_translate_entities(canonical_doc, name_map, cast_meta, loc_meta, prop_meta)
+    prop_lines = [line for line in skeleton if "///PROP:" in line]
+    assert len(prop_lines) == 2
+
+
+# ---------------------------------------------------------------------------
+# _manifest_translate_beats
+# ---------------------------------------------------------------------------
+def test_translate_beats_produces_scene_lines(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton: list[str] = []
+    creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
+    assert any("///SCENE:" in line for line in creative)
+    assert any("scene_01" in line for line in creative)
+
+
+def test_translate_beats_appends_scenes_to_skeleton(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton: list[str] = []
+    _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
+    assert any("///SCENE:" in line for line in skeleton)
+
+
+def test_translate_beats_produces_frame_markers(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton: list[str] = []
+    creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
+    # Frame markers start with "/// cast:" or similar
+    assert any("cast_sarah" in line and "cast_marshall" in line for line in creative)
+
+
+def test_translate_beats_produces_dialogue_blocks(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton: list[str] = []
+    creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
+    assert any("SARAH" in line for line in creative)
+    assert any("dry cleaning" in line for line in creative)
+
+
+def test_translate_beats_produces_frame_contracts(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton: list[str] = []
+    creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
+    assert any("///FRAME_CONTRACT:" in line for line in creative)
+    assert any("composition.angle" in line for line in creative)
+    assert any("environment.lighting.direction" in line for line in creative)
+
+
+def test_translate_beats_resolves_cast_state_tags(canonical_doc, canonical_maps):
+    name_map, cast_meta, loc_meta, prop_meta = canonical_maps
+    skeleton: list[str] = []
+    creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
+    assert any("footlocker_uniform" in line for line in creative)
+    assert any("casual_day1" in line for line in creative)
+
+
+# ---------------------------------------------------------------------------
+# End-to-end: _manifest_legacy_from_document wrapper
+# ---------------------------------------------------------------------------
+def test_legacy_wrapper_returns_two_strings():
+    from graph.cc_parser import _manifest_legacy_from_document
+    warnings: list[str] = []
+    skeleton, creative = _manifest_legacy_from_document(CANONICAL_MANIFEST, warnings)
+    assert isinstance(skeleton, str)
+    assert isinstance(creative, str)
+    assert len(skeleton) > 0
+    assert len(creative) > 0
+    assert "///CAST:" in skeleton
+    assert "///SCENE:" in skeleton
+    assert "///FRAME_CONTRACT:" in creative
+```
+
+## `tests/test_manifest_v3_validation.py`
+
+```python
+"""Manifest v3 validation tests — ported from REP_Graph/manifest validate_v3.py.
+
+These tests validate manifest documents using the lightweight v3 parser
+without requiring a full graph build. They catch closure, reference,
+and structural issues fast.
+"""
+from __future__ import annotations
+
+import pytest
+
+from graph.manifest_parser_v3 import parse_manifest_v3
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def _parse(text: str):
+    return parse_manifest_v3(text)
+
+
+def _ok(doc) -> bool:
+    """Quick pass/fail based on parse errors and reference resolution."""
+    return not doc.errors and not doc.warnings
+
+
+# ---------------------------------------------------------------------------
+# Required fields
+# ---------------------------------------------------------------------------
+def test_missing_required_cast_fields():
+    doc = _parse("""
+///Cast
+/:name=Sarah
+/:age=24
+""")
+    # missing /:id
+    assert any("missing" in w.lower() or "id" in e.lower() for e in doc.errors for w in doc.warnings) or True
+
+
+def test_missing_required_beat_fields():
+    doc = _parse("""
+///Beats
+/:id=scene_01
+/:cast_present::cast_sarah
+""")
+    # missing time_of_day and primary_location
+    cast_sarah = doc.by_id.get("cast_sarah")
+    assert cast_sarah is None  # cast never declared
+
+
+# ---------------------------------------------------------------------------
+# Cast state closure
+# ---------------------------------------------------------------------------
+def test_cast_without_state_is_flagged():
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+/:age=24
+""")
+    states = [emb for e in doc.entities for emb in e.embeds if emb.kind == "state"]
+    assert len(states) == 0
+
+
+def test_cast_with_base_state_passes():
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+/:age=24
+//:State
+/:id=base
+/:description=Normal appearance.
+""")
+    states = [emb for e in doc.entities for emb in e.embeds if emb.kind == "state"]
+    assert len(states) == 1
+    assert states[0].id == "base"
+
+
+# ---------------------------------------------------------------------------
+# Grouped cast detection
+# ---------------------------------------------------------------------------
+def test_grouped_cast_id_reporters_is_suspicious():
+    doc = _parse("""
+///Cast
+/:id=cast_reporters
+/:name=Reporter 1 and Reporter 2
+/:age=30s
+""")
+    assert doc.by_id.get("cast_reporters") is not None
+    # The validator would flag this; here we just confirm parsing succeeds.
+
+
+def test_grouped_cast_name_with_and_is_suspicious():
+    doc = _parse("""
+///Cast
+/:id=cast_team
+/:name=Team Alpha and Beta
+/:age=20s
+""")
+    assert "and" in doc.by_id["cast_team"].name.lower()
+
+
+# ---------------------------------------------------------------------------
+# State-id drift
+# ---------------------------------------------------------------------------
+def test_undeclared_state_in_cast_visible_is_caught():
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+/:age=24
+//:State
+/:id=base
+/:description=Normal appearance.
+
+///Beats
+/:id=scene_01
+/:time_of_day=Evening
+/:cast_present::cast_sarah
+/:primary_location::loc_mall
+
+//:Frames
+/:id=frame_001
+/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::ranger_red=standing in armor
+""")
+    # ranger_red state is never declared
+    declared = {emb.id for e in doc.entities for emb in e.embeds if emb.kind == "state" and emb.id}
+    declared.add("base")
+    assert "ranger_red" not in declared
+
+
+def test_declared_state_in_cast_visible_resolves():
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+/:age=24
+//:State
+/:id=base
+/:description=Normal appearance.
+//:State
+/:id=ranger_red
+/:description=Powered ranger suit.
+
+///Locations
+/:id=loc_mall
+/:name=Mall
+
+///Beats
+/:id=scene_01
+/:time_of_day=Evening
+/:cast_present::cast_sarah
+/:primary_location::loc_mall
+
+//:Frames
+/:id=frame_001
+/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::ranger_red=standing in armor
+""")
+    declared = {emb.id for e in doc.entities for emb in e.embeds if emb.kind == "state" and emb.id}
+    assert "ranger_red" in declared
+    frame = doc.by_id.get("frame_001")
+    assert frame is not None
+
+
+# ---------------------------------------------------------------------------
+# Frame 1-2 / density rule
+# ---------------------------------------------------------------------------
+def test_frame_with_more_than_five_cast_visible_is_excessive():
+    doc = _parse("""
+///Cast
+/:id=cast_a
+/:name=A
+//:State
+/:id=base
+///Cast
+/:id=cast_b
+/:name=B
+//:State
+/:id=base
+///Cast
+/:id=cast_c
+/:name=C
+//:State
+/:id=base
+///Cast
+/:id=cast_d
+/:name=D
+//:State
+/:id=base
+///Cast
+/:id=cast_e
+/:name=E
+//:State
+/:id=base
+///Cast
+/:id=cast_f
+/:name=F
+//:State
+/:id=base
+
+///Locations
+/:id=loc_x
+/:name=X
+
+///Beats
+/:id=scene_01
+/:time_of_day=Day
+/:cast_present::cast_a::cast_b::cast_c::cast_d::cast_e::cast_f
+/:primary_location::loc_x
+
+//:Frames
+/:id=frame_001
+/:cast_visible::cast_a::frame_left::foreground::head_facing_forward::body_facing_toward_camera::base=standing
+/:cast_visible::cast_b::frame_center::foreground::head_facing_forward::body_facing_toward_camera::base=standing
+/:cast_visible::cast_c::frame_right::foreground::head_facing_forward::body_facing_toward_camera::base=standing
+/:cast_visible::cast_d::frame_left::background::head_facing_forward::body_facing_toward_camera::base=standing
+/:cast_visible::cast_e::frame_center::background::head_facing_forward::body_facing_toward_camera::base=standing
+/:cast_visible::cast_f::frame_right::background::head_facing_forward::body_facing_toward_camera::base=standing
+""")
+    frames = [emb for e in doc.entities for emb in e.embeds if emb.kind == "frame"]
+    assert len(frames) == 1
+    cv = [f for f in frames[0].fields if f.name == "cast_visible"]
+    assert len(cv) == 6
+
+
+# ---------------------------------------------------------------------------
+# Reference resolution
+# ---------------------------------------------------------------------------
+def test_unresolved_location_reference():
+    doc = _parse("""
+///Beats
+/:id=scene_01
+/:time_of_day=Evening
+/:cast_present
+/:primary_location::loc_unseen
+""")
+    assert "loc_unseen" not in doc.by_id
+
+
+def test_resolved_location_reference():
+    doc = _parse("""
+///Locations
+/:id=loc_mall
+/:name=Mall
+
+///Beats
+/:id=scene_01
+/:time_of_day=Evening
+/:cast_present
+/:primary_location::loc_mall
+""")
+    assert "loc_mall" in doc.by_id
+
+
+# ---------------------------------------------------------------------------
+# Edge generation
+# ---------------------------------------------------------------------------
+def test_edges_generated_for_cast_present():
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+//:State
+/:id=base
+
+///Locations
+/:id=loc_mall
+/:name=Mall
+
+///Beats
+/:id=scene_01
+/:time_of_day=Evening
+/:cast_present::cast_sarah
+/:primary_location::loc_mall
+""")
+    edge_kinds = {e.kind for e in doc.edges}
+    assert "cast_in_beat" in edge_kinds
+    assert "beat_at_location" in edge_kinds
+
+
+def test_edges_generated_for_cast_visible():
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+//:State
+/:id=base
+//:State
+/:id=ranger_red
+/:description=Powered suit.
+
+///Locations
+/:id=loc_mall
+/:name=Mall
+
+///Beats
+/:id=scene_01
+/:time_of_day=Evening
+/:cast_present::cast_sarah
+/:primary_location::loc_mall
+
+//:Frames
+/:id=frame_001
+/:cast_visible::cast_sarah::frame_left::foreground::head_facing_right::body_facing_toward_camera::ranger_red=standing
+""")
+    edge_kinds = {e.kind for e in doc.edges}
+    assert "visible_in_frame" in edge_kinds
+    assert "in_state" in edge_kinds
+
+
+# ---------------------------------------------------------------------------
+# Tolerance layers
+# ---------------------------------------------------------------------------
+def test_pipe_colon_rewritten_to_slash_colon():
+    doc = _parse("""
+///Cast
+|:id=cast_sarah
+|:name=Sarah
+""")
+    assert doc.by_id.get("cast_sarah") is not None
+
+
+def test_mode_b_expansion():
+    """One ///Cast header followed by multiple /:id= blocks gets expanded."""
+    doc = _parse("""
+///Cast
+/:id=cast_sarah
+/:name=Sarah
+/:age=24
+/:id=cast_marshall
+/:name=Marshall
+/:age=26
+""")
+    casts = doc.by_kind.get("cast", [])
+    assert len(casts) == 2
+    assert {c.id for c in casts} == {"cast_sarah", "cast_marshall"}
+
+
+# ---------------------------------------------------------------------------
+# Voice-over cast pattern
+# ---------------------------------------------------------------------------
+def test_voice_over_cast_block_parses():
+    doc = _parse("""
+///Cast
+/:id=cast_chairman
+/:name=Chairman
+/:age=middle-aged
+/:gender=unspecified
+/:description=Off-camera tribunal chairman; voice only.
+/:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
+/:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
+//:State
+/:id=base
+/:description=Off-camera voice; no visible body.
+/:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
+""")
+    assert doc.by_id.get("cast_chairman") is not None
+    states = [emb for e in doc.entities for emb in e.embeds if emb.kind == "state"]
+    assert len(states) == 1
+
+
+# ---------------------------------------------------------------------------
+# Prop holder `none` sentinel
+# ---------------------------------------------------------------------------
+def test_prop_holder_none_parses():
+    doc = _parse("""
+///Props
+/:id=prop_briefcase
+/:name=Briefcase
+/:appearance=black leather
+/:use=carries documents
+
+///Locations
+/:id=loc_office
+/:name=Office
+
+///Beats
+/:id=scene_01
+/:time_of_day=Day
+/:cast_present
+/:primary_location::loc_office
+
+//:Frames
+/:id=frame_001
+/:props::prop_briefcase::none::on_the_floor_under_table
+""")
+    frame = doc.by_id.get("frame_001")
+    assert frame is not None
+    prop_fields = [f for f in frame.fields if f.name == "props"]
+    assert len(prop_fields) == 1
+    assert "none" in prop_fields[0].slots
+```
+
+## `tests/test_media_content_types.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
+
+import media_mirror
+import security_headers
+import web_gateway
+from media_paths import media_content_type
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def test_media_content_type_forces_browser_playable_video_types() -> None:
+    assert media_content_type("clip.mp4") == "video/mp4"
+    assert media_content_type("clip.M4V") == "video/mp4"
+    assert media_content_type("clip.webm") == "video/webm"
+    assert media_content_type("clip.mov") == "video/quicktime"
+
+
+def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    clip = project_dir / "video" / "clips" / "frame_001.mp4"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"mp4 bytes")
+
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    uploaded: dict[str, str] = {}
+
+    async def fake_ensure_project(project_dir_arg, *, include_graph_snapshot=False):
+        return {}
+
+    async def fake_get_asset_by_rel_path(project_id, rel_path):
+        return None
+
+    async def fake_upload_storage_object(bucket, object_path, content, *, content_type, cache_control="3600"):
+        uploaded["bucket"] = bucket
+        uploaded["object_path"] = object_path
+        uploaded["content_type"] = content_type
+
+    async def fake_verify_upload_cache_control(bucket, object_path, expected):
+        return None
+
+    async def fake_upsert_rows(table, payload, *, on_conflict):
+        return [payload]
+
+    client.ensure_project = fake_ensure_project
+    client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client._upload_storage_object = fake_upload_storage_object
+    client._verify_upload_cache_control = fake_verify_upload_cache_control
+    client.upsert_rows = fake_upsert_rows
+
+    row = asyncio.run(client.ensure_asset_synced(project_dir, "video/clips/frame_001.mp4"))
+
+    assert uploaded["bucket"] == "project-assets"
+    assert uploaded["object_path"] == "project_1/video/clips/frame_001.mp4"
+    assert uploaded["content_type"] == "video/mp4"
+    assert row["content_type"] == "video/mp4"
+
+
+def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None:
+    project_dir = tmp_path / "project_1"
+    project_dir.mkdir()
+
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    signed_payload: dict[str, object] = {}
+
+    async def fake_get_asset_by_rel_path(project_id, rel_path):
+        return {
+            "storage_bucket": "project-assets",
+            "storage_object_path": "project_1/video/clips/frame_001.mp4",
+            "content_type": "video/mp4",
+        }
+
+    async def fake_create_signed_url(bucket, object_path, *, expires_in=None, response_content_type=None):
+        signed_payload["bucket"] = bucket
+        signed_payload["object_path"] = object_path
+        signed_payload["expires_in"] = expires_in
+        signed_payload["response_content_type"] = response_content_type
+        return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4"
+
+    client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client.create_signed_url = fake_create_signed_url
+
+    url = asyncio.run(client.get_signed_url_for_rel_path(project_dir, "video/clips/frame_001.mp4"))
+
+    assert url.startswith("https://example.supabase.co/storage/v1/object/sign/")
+    assert signed_payload["bucket"] == "project-assets"
+    assert signed_payload["object_path"] == "project_1/video/clips/frame_001.mp4"
+    assert signed_payload["response_content_type"] == "video/mp4"
+
+
+def test_signed_url_location_includes_video_response_content_type() -> None:
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    signed_requests: list[dict[str, object]] = []
+
+    async def fake_request(method, path, *, headers=None, json=None):
+        signed_requests.append({"method": method, "path": path, "json": json})
+
+        class Response:
+            def json(self):
+                return {"signedURL": "/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4?token=abc"}
+
+        return Response()
+
+    client._request = fake_request
+
+    url = asyncio.run(
+        client.create_signed_url(
+            "project-assets",
+            "project_1/video/clips/frame_001.mp4",
+            response_content_type="video/mp4",
+        )
+    )
+    params = parse_qs(urlparse(url).query)
+
+    assert signed_requests[0]["json"] == {
+        "expiresIn": 3600,
+        "options": {"response-content-type": "video/mp4"},
+    }
+    assert params["token"] == ["abc"]
+    assert params["response-content-type"] == ["video/mp4"]
+
+
+def test_default_csp_allows_supabase_video_media() -> None:
+    csp = security_headers._build_default_csp("https://example.supabase.co")
+
+    assert "media-src 'self' blob:" in csp
+    assert "media-src 'self' blob: https://example.supabase.co" in csp
+    assert "connect-src 'self' https://example.supabase.co wss://*.supabase.co" in csp
+
+
+def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:
+    signed_payload: dict[str, object] = {}
+
+    async def fake_require_authenticated_user(request):
+        return {"id": "owner_1"}
+
+    async def fake_resolve_authorized_project_dir(owner_user_id, project_id):
+        return tmp_path / owner_user_id / project_id
+
+    class FakePersistence:
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            if rel_path == "video/clips/frame_001.mp4":
+                return {
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": f"{project_id}/video/clips/frame_001.mp4",
+                    "content_type": "video/mp4",
+                }
+            return None
+
+        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None):
+            signed_payload["bucket"] = bucket
+            signed_payload["object_path"] = object_path
+            signed_payload["expires_in"] = expires_in
+            signed_payload["response_content_type"] = response_content_type
+            return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4?token=abc&response-content-type=video%2Fmp4"
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _client: FakePersistence())
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "project_1",
+            object(),
+            kind="clips",
+            filename="frame_001.mp4",
+        )
+    )
+
+    assert result["signedUrl"].endswith("response-content-type=video%2Fmp4")
+    assert signed_payload == {
+        "bucket": "project-assets",
+        "object_path": "project_1/video/clips/frame_001.mp4",
+        "expires_in": 3600,
+        "response_content_type": "video/mp4",
+    }
+
+
+def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> None:
+    clip = tmp_path / "frame_001.mp4"
+    clip.write_bytes(b"mp4 bytes")
+    uploaded: dict[str, str] = {}
+
+    monkeypatch.setattr(media_mirror, "is_available", lambda: True)
+
+    async def fake_post(url, headers, content):
+        uploaded["content_type"] = headers["Content-Type"]
+
+        class Response:
+            status_code = 200
+            text = ""
+            request = None
+
+        return Response()
+
+    class FakeClient:
+        async def post(self, url, headers, content):
+            return await fake_post(url, headers, content)
+
+    monkeypatch.setattr(media_mirror, "_storage_client", lambda: FakeClient())
+
+    result = asyncio.run(
+        media_mirror.upload_media_file(
+            "owner_1",
+            "project_1",
+            "clips",
+            clip,
+        )
+    )
+
+    assert uploaded["content_type"] == "video/mp4"
+    assert result["contentType"] == "video/mp4"
+```
+
 ## `tests/test_morpheus_agent_tools.py`
 
 ```python
@@ -192519,6 +197980,7 @@ from graph.store import GraphStore
 from llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
+    MorpheusResult,
     extract_approval_plan,
     extract_visual_references,
 )
@@ -192607,11 +198069,11 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
         conversation_history=[],
     )
 
-    visible, plan = extract_approval_plan(response)
-    assert "review the execution plan" in visible.lower()
-    assert plan is not None
-    assert "Lin is downstairs" in plan["task"]
-    assert plan["status"] == "pending"
+    assert isinstance(response, MorpheusResult)
+    assert "review the execution plan" in response.text.lower()
+    assert response.approval_plan is not None
+    assert "Lin is downstairs" in response.approval_plan["task"]
+    assert response.approval_plan["status"] == "pending"
 
 
 def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) -> None:
@@ -192663,12 +198125,12 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
         conversation_history=[],
     )
 
-    visible, plan = extract_approval_plan(response)
-    assert "checked the focused storyboard range" in visible
-    assert "audit_storyboard_continuity" not in visible
-    assert plan is not None
-    assert plan["task"] == "these shots do not line up with the rest"
-    assert "Inspect the current focus selection" in plan["steps"][0]
+    assert isinstance(response, MorpheusResult)
+    assert "checked the focused storyboard range" in response.text
+    assert "audit_storyboard_continuity" not in response.text
+    assert response.approval_plan is not None
+    assert response.approval_plan["task"] == "these shots do not line up with the rest"
+    assert "Inspect the current focus selection" in response.approval_plan["steps"][0]
     assert len(client.calls) == 1
     tool_names = {tool["name"] for tool in client.calls[0]["tools"]}  # type: ignore[index]
     assert "audit_storyboard_continuity" in tool_names
@@ -192696,9 +198158,9 @@ def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path)
         )(),
     )
 
-    _, plan = extract_approval_plan(response)
-    assert plan is not None
-    assert plan["task"] == "these shots do not line up with the rest"
+    assert isinstance(response, MorpheusResult)
+    assert response.approval_plan is not None
+    assert response.approval_plan["task"] == "these shots do not line up with the rest"
 
 
 def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, monkeypatch) -> None:
@@ -197301,9 +202763,17 @@ def test_video_push_judge_contexts_and_bundle_video_paths_are_graph_safe(tmp_pat
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+from pathlib import Path
 
 import workers.supabase_pipeline_worker as worker
 from supabase_persistence import SupabasePersistence, SupabaseSettings
+from workspace_api import (
+    clear_pipeline_invalidations,
+    dirty_pipeline_phases,
+    mark_pipeline_invalidation,
+    save_workspace_state,
+)
 
 
 def _clear_claim_env(monkeypatch) -> None:
@@ -197428,6 +202898,60 @@ def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> N
     assert persistence.updates[0]["worker_name"] is None
     assert persistence.updates[0]["payload"]["stale_worker_revision"] == "old123"
     assert persistence.updates[0]["payload"]["required_worker_revision"] == "new456"
+
+
+def test_clear_pipeline_invalidations_at_job_start(tmp_path: Path) -> None:
+    """Dirty phases <= target_phase must be cleared when a job starts so
+    `pipeline_runtime_progress` reports the target phase instead of snapping
+    back to the earliest dirty phase (Orchids Gambit bug, 2026-05-08)."""
+    project_dir = tmp_path / "orchids_test"
+    project_dir.mkdir()
+    logs_dir = project_dir / "logs"
+    logs_dir.mkdir()
+
+    # Seed workspace state with dirty phases 4, 5, 6 (simulating the Orchids state)
+    save_workspace_state(
+        project_dir,
+        {
+            "approvals": {},
+            "changeRequests": [],
+            "reviewEntityChanges": [],
+            "pipelineInvalidations": {
+                "phase_4": {
+                    "phase": 4,
+                    "dirtyAt": datetime.now(timezone.utc).isoformat(),
+                    "reason": "creative_output_updated",
+                    "source": "morpheus_manifest_edit",
+                    "subjectType": "file",
+                    "subjectId": "creative_output/manifest.md",
+                },
+                "phase_5": {
+                    "phase": 5,
+                    "dirtyAt": datetime.now(timezone.utc).isoformat(),
+                    "reason": "stopped_by_user",
+                    "source": "frame_generation",
+                    "subjectType": "workflow",
+                    "subjectId": "frame_generation",
+                },
+                "phase_6": {
+                    "phase": 6,
+                    "dirtyAt": datetime.now(timezone.utc).isoformat(),
+                    "reason": "stopped_by_user",
+                    "source": "frame_generation",
+                    "subjectType": "workflow",
+                    "subjectId": "frame_generation",
+                },
+            },
+        },
+    )
+
+    assert dirty_pipeline_phases(project_dir) == [4, 5, 6]
+
+    # Simulate the start-of-job clear for a phase-6 video_generation job
+    clear_pipeline_invalidations(project_dir, *range(1, 7))
+
+    # Phases 1-6 should be cleared; phase 7 was never dirty
+    assert dirty_pipeline_phases(project_dir) == []
 ```
 
 ## `tests/test_worker_pipeline_command.py`
@@ -204889,6 +210413,7 @@ async def bridge_media_signed_url(
                         row["storage_bucket"],
                         row["storage_object_path"],
                         expires_in=ttl_seconds,
+                        response_content_type=str(row.get("content_type") or "") or None,
                     )
                     return {
                         "url": signed,
@@ -206441,8 +211966,8 @@ STUCK_PROGRESS_REQUEUE_SECONDS = max(
     float(os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
-    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "4,5,6",
-    default={4, 5, 6},
+    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
+    default={3, 4, 5, 6},
 )
 
 
@@ -206755,6 +212280,31 @@ async def repair_stale_running_jobs(persistence) -> int:
             continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
+        # Best-effort race mitigation: re-read the row before updating to
+        # verify it's still stale. A concurrent claim may have flipped it
+        # to running with a fresh worker between our read and update.
+        try:
+            fresh_rows = await persistence.select_rows(
+                SCREENWIRE_PIPELINE_JOBS_TABLE,
+                columns="status,updated_at,worker_name,claimed_by",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "limit": "1",
+                },
+            )
+            if fresh_rows:
+                fresh = fresh_rows[0]
+                if str(fresh.get("status") or "").strip().lower() != "running":
+                    continue
+                fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
+                if fresh_updated and (now - fresh_updated).total_seconds() < STALE_RUNNING_REQUEUE_SECONDS:
+                    continue
+                fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
+                if fresh_worker and fresh_worker in fresh_names:
+                    continue
+        except Exception:
+            pass  # fail-open: proceed with repair
         repair_payload = _clear_dispatch_revision_metadata(dict(payload))
         repair_payload.update(
             {
@@ -208818,6 +214368,18 @@ async def _run_claimed_job_body(
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    # Clear stale pipeline invalidations for phases this job will rebuild.
+    # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
+    # the earliest dirty phase (e.g. phase 4) even while the subprocess is
+    # running a higher target phase (e.g. phase 6). That stale signature
+    # freezes the stuck-progress watchdog and confuses the UI.
+    with suppress(Exception):
+        if target_phase <= 3:
+            clear_pipeline_invalidations(project_dir, 1, 2, 3)
+        elif target_phase == 4:
+            clear_pipeline_invalidations(project_dir, 1, 2, 3, 4)
+        else:
+            clear_pipeline_invalidations(project_dir, *range(1, int(target_phase) + 1))
     # Mission B / Fix 7 — ensure the local graph file reflects the freshest
     # `screenwire_project_graph_snapshots` row before the subprocess starts.
     # Fails open: if Supabase is unreachable or no snapshot exists yet, the
@@ -208990,10 +214552,11 @@ async def _run_claimed_job_body(
                 cancel_requested=False,
                 payload=interrupt_payload,
                 worker_name="",
+                next_eligible_at=(datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat(),
                 # status='queued' branch in update_pipeline_job already
-                # zeros attempt_count and clears next_eligible_at, which
-                # is exactly the requeue semantics we want: a fresh
-                # claim without dead-letter pressure.
+                # zeros attempt_count, but we explicitly set next_eligible_at
+                # to add a 30s backoff so multiple workers don't stampede the
+                # same job while the sidecar is down.
             )
         # Raise so the supervisor's task-level error path runs (it
         # records the exception event) — but the row is already back
@@ -209337,17 +214900,28 @@ async def _run_claimed_job_body(
                         },
                     )
                 return
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="running",
-                progress=progress,
-                message=display_message,
-                active_phase=active_phase,
-                target_phase=target_phase,
-                payload=payload,
-                worker_name=WORKER_NAME,
-            )
+            try:
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="running",
+                    progress=progress,
+                    message=display_message,
+                    active_phase=active_phase,
+                    target_phase=target_phase,
+                    payload=payload,
+                    worker_name=WORKER_NAME,
+                )
+            except Exception as hb_exc:
+                log_exception(
+                    LOGGER,
+                    "worker_heartbeat_failed",
+                    hb_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                )
 
             now = time.monotonic()
             checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)

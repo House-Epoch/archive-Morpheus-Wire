@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import mimetypes
 import os
 import re
 import tempfile
@@ -14,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -25,6 +24,7 @@ from media_paths import (
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
     location_primary_dir,
+    media_content_type,
     prop_generated_dir,
     video_clips_dir,
 )
@@ -1130,13 +1130,32 @@ class SupabasePersistence:
                 out[path] = f"{self.settings.url}/storage/v1/{signed.lstrip('/')}"
         return out
 
-    async def create_signed_url(self, bucket: str, object_path: str, *, expires_in: int | None = None) -> str:
+    @staticmethod
+    def _with_response_content_type(url: str, content_type: str | None) -> str:
+        if not content_type:
+            return url
+        parsed = urlsplit(url)
+        query = urlencode({"response-content-type": content_type})
+        joined_query = f"{parsed.query}&{query}" if parsed.query else query
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, joined_query, parsed.fragment))
+
+    async def create_signed_url(
+        self,
+        bucket: str,
+        object_path: str,
+        *,
+        expires_in: int | None = None,
+        response_content_type: str | None = None,
+    ) -> str:
         encoded = quote(object_path, safe="/")
+        payload: dict[str, Any] = {"expiresIn": expires_in or self.settings.signed_url_ttl_seconds}
+        if response_content_type:
+            payload["options"] = {"response-content-type": response_content_type}
         response = await self._request(
             "POST",
             f"/storage/v1/object/sign/{bucket}/{encoded}",
             headers=self._headers({"content-type": "application/json"}),
-            json={"expiresIn": expires_in or self.settings.signed_url_ttl_seconds},
+            json=payload,
         )
         data = response.json()
         signed = (
@@ -1149,12 +1168,15 @@ class SupabasePersistence:
         if not signed:
             raise RuntimeError(f"Supabase sign URL response missing signed URL for {bucket}/{object_path}")
         if str(signed).startswith("http://") or str(signed).startswith("https://"):
-            return str(signed)
+            return self._with_response_content_type(str(signed), response_content_type)
         if str(signed).startswith("/storage/"):
-            return f"{self.settings.url}{signed}"
+            return self._with_response_content_type(f"{self.settings.url}{signed}", response_content_type)
         if str(signed).startswith("/object/"):
-            return f"{self.settings.url}/storage/v1{signed}"
-        return f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}"
+            return self._with_response_content_type(f"{self.settings.url}/storage/v1{signed}", response_content_type)
+        return self._with_response_content_type(
+            f"{self.settings.url}/storage/v1/{str(signed).lstrip('/')}",
+            response_content_type,
+        )
 
     async def download_storage_object(self, bucket: str, object_path: str) -> bytes:
         encoded = quote(object_path, safe="/")
@@ -1188,13 +1210,18 @@ class SupabasePersistence:
         content = resolved_local.read_bytes()
         checksum = hashlib.sha256(content).hexdigest()
         byte_size = len(content)
-        if row and str(row.get("checksum_sha256") or "") == checksum and int(row.get("byte_size") or 0) == byte_size:
-            return row
 
         asset_kind = guess_asset_kind(normalized_rel)
         bucket = self.settings.export_bucket if asset_kind == "video_export" else self.settings.asset_bucket
         object_path = f"{project_dir.name}/{normalized_rel}"
-        content_type = mimetypes.guess_type(str(resolved_local))[0] or "application/octet-stream"
+        content_type = media_content_type(resolved_local)
+        if (
+            row
+            and str(row.get("checksum_sha256") or "") == checksum
+            and int(row.get("byte_size") or 0) == byte_size
+            and str(row.get("content_type") or "") == content_type
+        ):
+            return row
 
         expected_cache_control = self._cache_control_for_kind(asset_kind)
         await self._upload_storage_object(
@@ -1259,6 +1286,7 @@ class SupabasePersistence:
         return await self.create_signed_url(
             str(row["storage_bucket"]),
             str(row["storage_object_path"]),
+            response_content_type=str(row.get("content_type") or "") or None,
         )
 
     @staticmethod
