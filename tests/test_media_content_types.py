@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
 import media_mirror
+import web_gateway
 from media_paths import media_content_type
 from supabase_persistence import SupabasePersistence, SupabaseSettings
 
@@ -145,6 +146,54 @@ def test_signed_url_location_includes_video_response_content_type() -> None:
     }
     assert params["token"] == ["abc"]
     assert params["response-content-type"] == ["video/mp4"]
+
+
+def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:
+    signed_payload: dict[str, object] = {}
+
+    async def fake_require_authenticated_user(request):
+        return {"id": "owner_1"}
+
+    async def fake_resolve_authorized_project_dir(owner_user_id, project_id):
+        return tmp_path / owner_user_id / project_id
+
+    class FakePersistence:
+        async def get_asset_by_rel_path(self, project_id, rel_path):
+            if rel_path == "video/clips/frame_001.mp4":
+                return {
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": f"{project_id}/video/clips/frame_001.mp4",
+                    "content_type": "video/mp4",
+                }
+            return None
+
+        async def create_signed_url(self, bucket, object_path, *, expires_in=None, response_content_type=None):
+            signed_payload["bucket"] = bucket
+            signed_payload["object_path"] = object_path
+            signed_payload["expires_in"] = expires_in
+            signed_payload["response_content_type"] = response_content_type
+            return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4?token=abc&response-content-type=video%2Fmp4"
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _client: FakePersistence())
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "project_1",
+            object(),
+            kind="clips",
+            filename="frame_001.mp4",
+        )
+    )
+
+    assert result["signedUrl"].endswith("response-content-type=video%2Fmp4")
+    assert signed_payload == {
+        "bucket": "project-assets",
+        "object_path": "project_1/video/clips/frame_001.mp4",
+        "expires_in": 3600,
+        "response_content_type": "video/mp4",
+    }
 
 
 def test_user_media_upload_uses_video_content_type(tmp_path, monkeypatch) -> None:
