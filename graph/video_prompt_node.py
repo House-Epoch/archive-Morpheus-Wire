@@ -9,15 +9,9 @@ from graph.schema import VideoPromptDialogueTurn, VideoPromptNode
 
 VIDEO_PROMPT_SOURCE_ORDER = [
     "dialogue",
-    "tone_delivery",
     "speaker_id",
+    "tone_delivery",
     "video_bundle_prompt",
-    "background_visual_description",
-    "sfx_description",
-    "atmospheric_sound_description",
-    "shot_description",
-    "lighting",
-    "emotion",
 ]
 
 
@@ -142,7 +136,11 @@ def _dedupe_dialogue_text(turns: list[VideoPromptDialogueTurn]) -> str:
             continue
         seen.add(key)
         prefix = _compact_text(turn.speaker_tag or turn.speaker_id)
-        lines.append(f'{prefix}: "{text}"' if prefix else f'"{text}"')
+        tone = _compact_text(turn.tone_delivery)
+        line = f'{prefix}: "{text}"' if prefix else f'"{text}"'
+        if tone:
+            line += f" | delivery: {tone}"
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -328,63 +326,22 @@ def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> V
     bundle_id = _compact_text(prompt_state.get("video_bundle_id"))
     turns = _dialogue_turns_from_frames(frames, prompt_state)
 
-    dialogue_audit = _dialogue_audit_block(turns)
-    dialogue_motion = _format_section("DIALOGUE PERFORMANCE METADATA", _dialogue_motion_block(turns))
     video_bundle_prompt = _sanitize_video_bundle_prompt(
         str(prompt_state.get("video_bundle_prompt") or ""),
         turns,
     )
-    background_visual_description = _aggregate_frame_field(frames, "background_visual_description")
-    sfx_description = _aggregate_frame_field(frames, "sfx_description")
-    atmospheric_sound_description = _aggregate_frame_field(frames, "atmospheric_sound_description")
-    shot_description = _aggregate_frame_field(frames, "shot_description")
-    lighting = _aggregate_frame_field(frames, "lighting")
-    emotion = _aggregate_frame_field(frames, "emotion")
-    actor_motion = _frame_actor_motion_block(frames)
 
-    reference_frame_use = [
-        "Use the supplied frame image as visual truth for faces, wardrobe, props, blocking, lighting, and location.",
-        "Animate between frame anchors with natural gaze, hands, posture, breath, body weight, and camera motion.",
-        "Keep continuity across all listed frame ids; avoid abrupt resets unless the video_bundle_prompt explicitly calls for /cut or /fade.",
-    ]
-    sound_direction = [
-        "Use only the prefixed dialogue text, tone_delivery metadata, sfx_description, and atmospheric_sound_description.",
-        "If dialogue is present, speak each authored line once with native audio, then hold non-dialogue ambience.",
-        "If no dialogue is present, forbid voice and lip articulation; use ambience and action sound only.",
-    ]
-    guardrails = [
-        "No subtitles, captions, speech bubbles, lyric text, labels, watermarks, UI overlays, or invented dialogue.",
-        "Do not invent new plot events, extra speakers, modern objects, or identity/wardrobe changes.",
-    ]
+    # Part A: dialogue + speaker + delivery (direct from FrameNode)
+    part_a = _dedupe_dialogue_text(turns)
 
-    motion_prompt = _join_prompt_parts([
-        dialogue_motion,
-        _format_section("VIDEO BUNDLE PROMPT", video_bundle_prompt),
-        _format_section("BACKGROUND_VISUAL_DESCRIPTION", background_visual_description),
-        _format_section("SFX_DESCRIPTION", sfx_description),
-        _format_section("ATMOSPHERIC_SOUND_DESCRIPTION", atmospheric_sound_description),
-        _format_section("SHOT_DESCRIPTION", shot_description),
-        _format_section("LIGHTING", lighting),
-        _format_section("EMOTION", emotion),
-        _format_section("REFERENCE FRAME USE", reference_frame_use),
-        _format_section("ACTING AND MOTION DIRECTION", actor_motion),
-        _format_section("SOUND DIRECTION", sound_direction),
-        _format_section("OUTPUT GUARDRAILS", guardrails),
-    ])
-    prompt_text = _join_prompt_parts([
-        _format_section("DIALOGUE AUDIT", dialogue_audit),
-        _format_section("VIDEO BUNDLE PROMPT", video_bundle_prompt),
-        _format_section("BACKGROUND_VISUAL_DESCRIPTION", background_visual_description),
-        _format_section("SFX_DESCRIPTION", sfx_description),
-        _format_section("ATMOSPHERIC_SOUND_DESCRIPTION", atmospheric_sound_description),
-        _format_section("SHOT_DESCRIPTION", shot_description),
-        _format_section("LIGHTING", lighting),
-        _format_section("EMOTION", emotion),
-        _format_section("REFERENCE FRAME USE", reference_frame_use),
-        _format_section("ACTING AND MOTION DIRECTION", actor_motion),
-        _format_section("SOUND DIRECTION", sound_direction),
-        _format_section("OUTPUT GUARDRAILS", guardrails),
-    ])
+    # Part B: cinematic direction from REP bundle agent
+    part_b = video_bundle_prompt
+
+    # Final prompt = Part A + Part B
+    prompt_text = _join_prompt_parts([part_a, part_b])
+
+    # motion_prompt is Part B only (the cinematic direction)
+    motion_prompt = part_b
 
     return VideoPromptNode(
         video_prompt_id=bundle_id or anchor_frame_id,
@@ -393,15 +350,15 @@ def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> V
         bundle_id=bundle_id,
         bundle_type=_compact_text(prompt_state.get("video_bundle_type")),
         dialogue_turns=turns,
-        dialogue_text=_dedupe_dialogue_text(turns),
-        dialogue_performance_prompt=dialogue_motion,
+        dialogue_text=part_a,
+        dialogue_performance_prompt="",
         video_bundle_prompt=video_bundle_prompt,
-        background_visual_description=background_visual_description,
-        sfx_description=sfx_description,
-        atmospheric_sound_description=atmospheric_sound_description,
-        shot_description=shot_description,
-        lighting=lighting,
-        emotion=emotion,
+        background_visual_description="",
+        sfx_description="",
+        atmospheric_sound_description="",
+        shot_description="",
+        lighting="",
+        emotion="",
         source_order=list(VIDEO_PROMPT_SOURCE_ORDER),
         motion_prompt=motion_prompt,
         prompt_text=prompt_text,
