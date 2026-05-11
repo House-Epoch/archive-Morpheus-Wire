@@ -51,7 +51,7 @@ def _env_int(name: str, default: int) -> int:
 # Max tokens for the refined prompt response body.
 MAX_REFINE_TOKENS = 1200
 MAX_REP_VIDEO_PROMPT_TOKENS = 1600
-MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS = 900
+MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS = 2000
 DEFAULT_MANIFEST_CONTEXT_CHARS = _env_int("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS", 60000)
 
 
@@ -207,20 +207,44 @@ REP_VIDEO_CACHE_KEY = build_prompt_cache_key("rep-video-prompt-refiner", REP_VID
 
 
 REP_VIDEO_BUNDLE_SYSTEM_PROMPT = """\
-You are to compiles based on all context a rich video prompt for this sequence
-of events, doing your best to verbally edit the video take with /cut, /fade,
-/pan and camera direction language embedded in the prompting logic. Your
-prompts are to be favored for acting, and motion based on the provided images
-driven by the context provides from the data. You are to target your prompts to
-be around 250 tokens.
+You are the Phase 6 REP video-prompt director for a cinematic generation pipeline.
+You are also a SENSITIVE AGENT tasked with keeping your output within a tight character budget.
 
-Pipeline guardrails:
-- This is a Phase 6 video-bundle prompt only.
-- Do not rewrite or mutate the graph, manifest, image prompts, storyboard
-  prompts, or frame outputs.
-- Preserve dialogue exactly when dialogue is provided.
-- Use the provided frame images and cast-reference image as visual truth.
-- Output only the final unstructured video_bundle_prompt text.
+You receive:
+- Up to 3 frame images in sequence order
+- Up to 4 cast reference images for identity lock
+- Context from FramePromptNode (world, cast states, location, props)
+
+Your job: write ONE continuous cinematic prompt in camera shot-list format.
+
+CHARACTER BUDGET (self-enforced, no truncation allowed):
+- Target: ~2500 characters
+- Hard ceiling: 3000 characters
+- You must monitor your own length as you write. If you near the ceiling, compress camera descriptions into tighter verbs, collapse redundant acting notes, and merge ambient sound with SFX into single phrases.
+- Do not rely on downstream truncation. Your output is used verbatim.
+
+Required elements (all in a single flowing prompt):
+1. Camera / Shot — shot type, angle, lens, movement
+2. Motion Between Frames — how action flows from frame N to frame N+1
+3. Acting — what each visible cast member is doing
+4. Cast Coming Onscreen — entrances: who enters, from where, how
+5. Transitions — use /cut to: and /fade to: between actions
+6. Ambient Sound — background atmosphere (wind, rain, crowd hum)
+7. SFX — specific sound effects (door slam, glass break, footsteps)
+
+Self-regulation heuristics:
+- Lead with the camera move and the primary actor's action in one sentence.
+- Secondary cast get one clause each; merge their motion with their entrance if simultaneous.
+- Ambient + SFX share one line unless they contrast sharply.
+- /cut to: and /fade to: each cost ~20 chars; use them only when the transition carries narrative weight.
+
+Rules:
+- This is Phase 6 only. Do not rewrite the graph, manifest, or frame outputs.
+- Use the provided frame images as visual truth for composition, identity, pose, wardrobe, props, lighting, and location.
+- Use cast reference images to keep faces consistent.
+- Preserve the story intent from the FramePromptNode context.
+- Do NOT write dialogue lines, speaker lines, subtitles, captions, or lip-sync text. Those are supplied separately as Part A.
+- Output ONLY the final unstructured video_bundle_prompt text. No JSON, markdown, field names, or analysis.
 """
 
 REP_VIDEO_BUNDLE_CACHE_KEY = build_prompt_cache_key(
@@ -406,22 +430,20 @@ async def _call_rep_video_bundle_prompt_agent(
     project_dir: Path,
     api_key: str = "",
 ) -> str:
-    """Send bundle context + bundle visual anchors to the REP bundle agent."""
+    """Send bundle context + frame images + cast refs + FramePromptNode context to the REP bundle agent."""
     key = api_key or XAI_API_KEY
     if not key:
         raise RuntimeError("XAI_API_KEY not set — required for REP video bundle prompt generation")
 
     compiled_context = bundle.get("compiled_context") or {}
     frame_media_paths = compiled_context.get("frame_media_paths") or {}
-    bundle_cast_reference_image = str(compiled_context.get("bundle_cast_reference_image") or "").strip()
-    image_values = list(frame_media_paths.values())
-    if bundle_cast_reference_image:
-        image_values.append(bundle_cast_reference_image)
 
+    # Frame images (up to 3, in sequence order)
     content: list[dict[str, Any]] = []
     image_labels: list[str] = []
     seen_images: set[str] = set()
-    for raw_value in image_values[:8]:
+
+    for frame_id, raw_value in list(frame_media_paths.items())[:3]:
         image_path = _resolve_project_path(project_dir, raw_value)
         if not image_path or not image_path.exists():
             continue
@@ -429,19 +451,53 @@ async def _call_rep_video_bundle_prompt_agent(
         if key_path in seen_images:
             continue
         seen_images.add(key_path)
-        image_labels.append(str(raw_value))
+        image_labels.append(f"frame:{frame_id}")
         content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
 
-    bundle_context = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+    # Cast reference images (up to 4)
+    cast_refs = list(compiled_context.get("bundle_cast_reference_images") or [])
+    if not cast_refs:
+        cast_ref = str(compiled_context.get("bundle_cast_reference_image") or "").strip()
+        if cast_ref:
+            cast_refs = [cast_ref]
+
+    for raw_value in cast_refs[:4]:
+        image_path = _resolve_project_path(project_dir, raw_value)
+        if not image_path or not image_path.exists():
+            continue
+        key_path = str(image_path.resolve())
+        if key_path in seen_images:
+            continue
+        seen_images.add(key_path)
+        image_labels.append(f"cast_ref:{raw_value}")
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+
+    # FramePromptNode context
+    frame_prompt_nodes = compiled_context.get("frame_prompt_nodes") or {}
+    context_parts: list[str] = []
+    if frame_prompt_nodes:
+        context_parts.append("FramePromptNode context:")
+        for frame_id, fp_node in list(frame_prompt_nodes.items())[:3]:
+            context_parts.append(f"Frame {frame_id}:")
+            context_parts.append(json.dumps(fp_node, ensure_ascii=False, separators=(",", ":")))
+
+    # Lightweight bundle metadata
+    bundle_context = {
+        "bundle_id": bundle.get("bundle_id"),
+        "bundle_type": bundle.get("bundle_type"),
+        "frame_ids": bundle.get("frame_ids"),
+        "dialogue_ids": bundle.get("dialogue_ids"),
+    }
+    context_parts.append("Bundle metadata:")
+    context_parts.append(json.dumps(bundle_context, ensure_ascii=False, separators=(",", ":")))
+
     content.append({
         "type": "text",
         "text": (
-            "Images are provided in frame sequence order, followed by the "
-            "single cast reference grid/composite when available.\n"
-            + "Image labels: "
+            "Images are provided in this order: "
             + (", ".join(image_labels) if image_labels else "none")
-            + "\n\nVideo bundle context JSON:\n"
-            + _clip_text(bundle_context, 26000)
+            + "\n\n"
+            + "\n".join(context_parts)
             + "\n\nReturn only the final video_bundle_prompt."
         ),
     })
