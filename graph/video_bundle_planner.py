@@ -24,22 +24,16 @@ from media_paths import cast_composite_path, frame_image_path
 
 
 VIDEO_BUNDLE_AGENT_PROMPT = (
-    "You compile only the visual and motion middle direction for this video "
-    "bundle. Use the supplied frame order, frame images, cast_visible motion "
-    "cues, shot_description, background_visual_description, lighting, and "
-    "emotion to write a time-aware continuous take: camera movement, /cut, "
-    "/fade, /pan, shot transitions, actor blocking, gaze, hands, posture, "
-    "background continuity, lighting progression, and ending hold. Favor the "
-    "same strengths as the orchids architecture test: concrete seconds or beat "
-    "ranges, frame-to-frame transitions, live-action camera verbs, and detailed "
-    "actor motion anchored to the reference images. Do not author dialogue, "
-    "speaker lines, subtitles, captions, lip-sync text, sound effects, ambience, "
-    "or music; those are appended programmatically from FrameNode dialogue and "
-    "audio fields. Target about 250 tokens."
+    "You are a cinematic video director. Write a single continuous camera-shot-list "
+    "prompt for this video clip (at most 3 frames). Use /cut to: and /fade to: "
+    "transitions between actions. Include: camera shot and movement, motion between "
+    "frames, acting for all visible cast, cast members entering the frame, ambient "
+    "sounds, and SFX. All in one flowing prompt. Target ~2500 characters. Do not "
+    "write dialogue lines, subtitles, or captions; those are supplied separately."
 )
 
 DEFAULT_FALLBACK_BUNDLE_SIZE = 3
-DEFAULT_SHARED_DIALOGUE_MAX_FRAMES = 6
+DEFAULT_SHARED_DIALOGUE_MAX_FRAMES = 3
 _CAST_GRID_CELL = (512, 768)
 _CAST_GRID_GAP = 24
 
@@ -421,6 +415,25 @@ def _compiled_context(
         dry_run=dry_run,
     )
 
+    # Up to 4 individual cast reference images for the REP bundle agent
+    bundle_cast_reference_images: list[str] = []
+    seen_cast_paths: set[str] = set()
+    for _cast_id, path in cast_inputs:
+        if path.exists():
+            rel = _project_relative(project_dir, path)
+            if rel and rel not in seen_cast_paths:
+                seen_cast_paths.add(rel)
+                bundle_cast_reference_images.append(rel)
+        if len(bundle_cast_reference_images) >= 4:
+            break
+
+    # FramePromptNode context for each frame in the bundle
+    frame_prompt_nodes: dict[str, dict[str, Any]] = {}
+    for frame_id in frame_ids:
+        fp_node = graph.frame_prompt_nodes.get(frame_id)
+        if fp_node is not None:
+            frame_prompt_nodes[frame_id] = fp_node.model_dump(mode="json", exclude_none=True)
+
     return {
         "bundle_id": bundle_id,
         "bundle_type": bundle_type,
@@ -429,11 +442,13 @@ def _compiled_context(
         "dialogue_turns": _dialogue_payload(graph, dialogue_ids),
         "video_reference_images_by_frame": video_refs_by_frame,
         "bundle_cast_reference_image": bundle_cast_reference_image,
+        "bundle_cast_reference_images": bundle_cast_reference_images,
         "bundle_cast_reference_policy": (
-            "Send the current frame image as the primary video input and send "
-            "this single cast grid/composite through reference_images."
+            "Send frame images as primary video inputs and send cast reference "
+            "images through reference_images (up to 4)."
         ),
         "agent_prompt": VIDEO_BUNDLE_AGENT_PROMPT,
+        "frame_prompt_nodes": frame_prompt_nodes,
     }
 
 
@@ -821,6 +836,9 @@ def apply_video_bundle_to_prompt(prompt_state: dict[str, Any], bundle: dict[str,
         "video_bundle_compiled_context": compiled_context,
         "video_bundle_content_fingerprint": bundle.get("content_fingerprint") or "",
         "reference_images": _dedupe_refs(reference_images),
+        # Part B (video_bundle_prompt) now carries all cinematic direction;
+        # prompt_sheet_video.png is redundant and consumes a reference slot.
+        "prompt_sheet_video_text": "",
     })
     updated["video_prompt_node"] = dump_video_prompt_node(updated)
     return updated

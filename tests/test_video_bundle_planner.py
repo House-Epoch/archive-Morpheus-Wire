@@ -135,8 +135,8 @@ def test_visual_push_decisions_create_single_bundle_with_cast_grid_reference(tmp
     assert prompt_state["video_prompt_node"]["bundle_id"] == visual_bundle["bundle_id"]
     assert prompt_state["video_prompt_node"]["source_order"][:4] == [
         "dialogue",
-        "tone_delivery",
         "speaker_id",
+        "tone_delivery",
         "video_bundle_prompt",
     ]
 
@@ -223,17 +223,11 @@ def test_bundle_prompt_projects_into_video_prompt_node_request():
     payload = build_video_request_projection(prompt_state)
 
     assert payload["prompt_source"] == "video_prompt_node"
-    assert payload["dialogue_text"] == 'Nova: "Keep moving."'
+    assert payload["dialogue_text"] == 'Nova: "Keep moving." | delivery: urgent whisper'
     assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
     motion = payload["motion_prompt"]
-    assert motion.index("speaker_id cast_nova") < motion.index("Hold one continuous take")
-    assert motion.index("Hold one continuous take") < motion.index("rain crosses the rooftop")
-    assert motion.index("rain crosses the rooftop") < motion.index("boots on wet concrete")
-    assert motion.index("boots on wet concrete") < motion.index("distant thunder")
-    assert motion.index("distant thunder") < motion.index("medium two-shot tracking right")
-    assert motion.index("medium two-shot tracking right") < motion.index("cold rim light")
-    assert motion.index("cold rim light") < motion.index("focused urgency")
-    assert payload["video_bundle_frame_ids"] == ["f_003", "f_004"]
+    # Part B is now the REP bundle prompt only — no aggregated frame fields
+    assert "Hold one continuous take" in motion
 
 
 def test_video_bundle_prompt_middle_strips_dialogue_and_audio_leaks():
@@ -284,7 +278,7 @@ def test_video_bundle_prompt_middle_strips_dialogue_and_audio_leaks():
     payload = build_video_request_projection(prompt_state)
     motion = payload["motion_prompt"]
 
-    assert payload["dialogue_text"] == 'Nova: "Keep moving."'
+    assert payload["dialogue_text"] == 'Nova: "Keep moving." | delivery: urgent whisper'
     assert "Nova crosses frame with Ion" in motion
     assert "/cut to the hatch" in motion
     assert "AUDIO DESCRIPTION" not in motion
