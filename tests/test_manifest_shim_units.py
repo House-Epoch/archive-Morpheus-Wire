@@ -216,19 +216,19 @@ def test_translate_entities_produces_props(canonical_doc, canonical_maps):
 # ---------------------------------------------------------------------------
 # _manifest_translate_beats
 # ---------------------------------------------------------------------------
-def test_translate_beats_produces_scene_lines(canonical_doc, canonical_maps):
+def test_translate_beats_produces_beat_lines(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton: list[str] = []
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
-    assert any("///SCENE:" in line for line in creative)
+    assert any("///BEAT:" in line for line in creative)
     assert any("scene_01" in line for line in creative)
 
 
-def test_translate_beats_appends_scenes_to_skeleton(canonical_doc, canonical_maps):
+def test_translate_beats_appends_beats_to_skeleton(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton: list[str] = []
     _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
-    assert any("///SCENE:" in line for line in skeleton)
+    assert any("///BEAT:" in line for line in skeleton)
 
 
 def test_translate_beats_produces_frame_markers(canonical_doc, canonical_maps):
@@ -276,5 +276,5 @@ def test_legacy_wrapper_returns_two_strings():
     assert len(skeleton) > 0
     assert len(creative) > 0
     assert "///CAST:" in skeleton
-    assert "///SCENE:" in skeleton
+    assert "///BEAT:" in skeleton
     assert "///FRAME_CONTRACT:" in creative

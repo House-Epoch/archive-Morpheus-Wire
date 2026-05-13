@@ -1162,7 +1162,7 @@ def _parse_slash_field_pairs(text: str) -> dict[str, str]:
 
 def _block_after_tag(source_text: str, start_index: int) -> str:
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|BEAT|BEAT_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -1172,7 +1172,7 @@ def _block_after_tag(source_text: str, start_index: int) -> str:
 
 def _frame_child_block_after_tag(source_text: str, start_index: int) -> str:
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|BEAT|BEAT_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -1453,6 +1453,8 @@ def _legacy_beat_lines(scene_block: str) -> list[str]:
             re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
             or stripped.startswith("///SCENE:")
             or stripped.startswith("///SCENE_STAGING:")
+            or stripped.startswith("///BEAT:")
+            or stripped.startswith("///BEAT_STAGING:")
         ):
             break
         if active and re.match(r"^\d+\.\s+", stripped):
@@ -1587,7 +1589,7 @@ def _parse_scene_blocks(
     """Extract per-scene metadata + frame budget allocation."""
     scenes: list[dict[str, Any]] = []
 
-    scene_tags = list(re.finditer(r"^///SCENE:\s*(.*)$", skeleton, re.M))
+    scene_tags = list(re.finditer(r"^///(?:SCENE|BEAT):\s*(.*)$", skeleton, re.M))
     n_scenes = len(scene_tags)
     if n_scenes == 0:
         return scenes
@@ -3518,7 +3520,7 @@ def _scene_tag_line(scene: dict[str, Any]) -> str:
     if scene.get("prop_in_scene"):
         pieces.append("props=" + ",".join(scene["prop_in_scene"]))
     pieces.append("provenance=phase2_node_rep")
-    return f"///SCENE: {' | '.join(pieces)}\n"
+    return f"///BEAT: {' | '.join(pieces)}\n"
 
 
 def _marker_assignment_csv(mapping: dict[str, Any]) -> str:
@@ -3672,7 +3674,7 @@ def _frame_id_for(scene_id: str, local_frame: int) -> str:
 def _write_scene_drafts(project_dir: Path, assembled: str) -> int:
     scenes_dir = project_dir / "creative_output" / "scenes"
     scenes_dir.mkdir(parents=True, exist_ok=True)
-    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", assembled, flags=re.MULTILINE))
+    matches = list(re.finditer(r"^///(?:SCENE|BEAT):\s*(.+)$", assembled, flags=re.MULTILINE))
     written = 0
     for index, match in enumerate(matches):
         fields = _parse_tag_fields(match.group(1))

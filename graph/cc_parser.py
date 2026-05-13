@@ -92,12 +92,12 @@ RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.*)$', re.MULTILINE)
 RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
 RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
 RE_SETTING_TAG   = re.compile(r'^///SETTING:\s*(.*)$', re.MULTILINE)
-RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.*)$', re.MULTILINE)
+RE_SCENE_TAG     = re.compile(r'^///(?:SCENE|BEAT):\s*(.*)$', re.MULTILINE)
 RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
-    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SETTING:|SCENE:|SCENE_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
+    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SETTING:|SCENE:|SCENE_STAGING:|BEAT:|BEAT_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     re.MULTILINE,
 )
 
@@ -372,7 +372,7 @@ def _block_after_tag(source_text: str, start_index: int) -> str:
     until the next parser tag.
     """
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SETTING|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SETTING|SCENE|SCENE_STAGING|BEAT|BEAT_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -1793,7 +1793,7 @@ def _manifest_translate_beats(
         if not location_id and loc_meta:
             location_id = next(iter(loc_meta.keys()))
         scene_line = (
-            f"///SCENE: id={scene_id} | title={title} | location={location_id} | "
+            f"///BEAT: id={scene_id} | title={title} | location={location_id} | "
             f"time_of_day={time_of_day} | int_ext=INT | cast={','.join(dict.fromkeys(cast_ids))} | "
             f"props={','.join(dict.fromkeys(prop_ids))}"
         )
@@ -2784,7 +2784,7 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
 # ── Scene extraction ─────────────────────────────────────────────────────────
 
 def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneNode], list[str]]:
-    """Extract SceneNode dict + ordered scene_id list from ///SCENE tags."""
+    """Extract the compatibility scene map from ///BEAT or ///SCENE tags."""
     scenes: dict[str, SceneNode] = {}
     scene_order: list[str] = []
 
@@ -2794,13 +2794,13 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneN
 
         scene_id = fields.get('id', '').strip()
         if not scene_id:
-            warnings.append(f"WARN: SCENE tag missing id: {raw[:100]}")
+            warnings.append(f"WARN: BEAT/SCENE tag missing id: {raw[:100]}")
             continue
 
         if scene_id in scenes:
             continue  # deduplicate; first occurrence wins
 
-        num_m = re.search(r'scene_0*(\d+)', scene_id)
+        num_m = re.search(r'(?:scene|beat)_0*(\d+)', scene_id)
         scene_number = int(num_m.group(1)) if num_m else 0
 
         location_id = fields.get('location', '').strip()
@@ -2842,7 +2842,7 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneN
 # ── Staging extraction ────────────────────────────────────────────────────────
 
 def _extract_staging_blocks(text: str) -> list[str]:
-    """Collect full ///SCENE_STAGING blocks including multiline | continuations.
+    """Collect full ///BEAT_STAGING/SCENE_STAGING blocks including continuations.
 
     The CC may format staging on one long line or across several lines
     where each beat starts with '| beat: ...'. Both forms are collapsed
@@ -2854,8 +2854,8 @@ def _extract_staging_blocks(text: str) -> list[str]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        if stripped.startswith('///SCENE_STAGING:'):
-            first_content = stripped[len('///SCENE_STAGING:'):].strip()
+        if stripped.startswith(('///BEAT_STAGING:', '///SCENE_STAGING:')):
+            first_content = stripped.split(':', 1)[1].strip()
             parts = [first_content]
             i += 1
             while i < len(lines):
@@ -2879,10 +2879,10 @@ def _parse_staging_block(
     block_content: str,
     warnings: list[str],
 ) -> tuple[str, dict[str, StagingBeat]]:
-    """Parse a collapsed SCENE_STAGING block into (scene_id, staging_plan dict)."""
-    id_match = re.search(r'id=(scene_\w+)', block_content)
+    """Parse a collapsed BEAT_STAGING/SCENE_STAGING block."""
+    id_match = re.search(r'\bid=((?:scene|beat)_\w+)', block_content)
     if not id_match:
-        warnings.append(f"WARN: SCENE_STAGING missing id: {block_content[:100]}")
+        warnings.append(f"WARN: BEAT_STAGING missing id: {block_content[:100]}")
         return '', {}
 
     scene_id = id_match.group(1)
@@ -2946,7 +2946,7 @@ def _attach_staging_plans(
     scenes: dict[str, SceneNode],
     warnings: list[str],
 ) -> None:
-    """Parse all ///SCENE_STAGING blocks and attach them to their SceneNodes."""
+    """Parse all staging blocks and attach them to compatibility SceneNodes."""
     manifest_frame_language = bool(
         re.search(r"^(?:--Beat\b|///\s*Beats?\b)", skeleton_text, flags=re.MULTILINE)
         and re.search(r"^(?:---Frame\b|//:\s*Frames?\b)", skeleton_text, flags=re.MULTILINE)
@@ -2956,7 +2956,7 @@ def _attach_staging_plans(
         if scene_id and scene_id in scenes:
             scenes[scene_id].staging_plan = staging_plan
         elif scene_id:
-            warnings.append(f"WARN: SCENE_STAGING references unknown scene '{scene_id}'")
+            warnings.append(f"WARN: BEAT_STAGING references unknown beat '{scene_id}'")
 
     if manifest_frame_language:
         return
@@ -2965,7 +2965,7 @@ def _attach_staging_plans(
         if not scene.staging_plan and scene.cast_present:
             warnings.append(
                 f"WARN: scene {scene_id} has {len(scene.cast_present)} cast but no "
-                "///SCENE_STAGING — enricher will have no positional guidance for this scene"
+                "///BEAT_STAGING — enricher will have no positional guidance for this beat"
             )
 
 
@@ -3004,7 +3004,7 @@ def extract_frame_markers(
 ) -> tuple[list[FrameNode], list[FrameCastVisible]]:
     """Walk creative_output.md line by line, extracting /// frame markers.
 
-    Tracks current scene context (updated on ///SCENE lines).
+    Tracks current beat context (updated on ///BEAT or ///SCENE lines).
     For each frame marker:
       1. Parse marker fields (cast, cam, dlg, cast_states).
       2. Capture paragraph text until next /// or EOF.
@@ -3025,10 +3025,10 @@ def extract_frame_markers(
     # cast_id → active_state_tag default for current scene
     scene_cast_defaults: dict[str, str] = {}
 
-    re_scene_inline = re.compile(r'^///SCENE:\s*(.+)$')
-    re_staging_inline = re.compile(r'^///SCENE_STAGING:')
+    re_scene_inline = re.compile(r'^///(?:SCENE|BEAT):\s*(.+)$')
+    re_staging_inline = re.compile(r'^///(?:SCENE_STAGING|BEAT_STAGING):')
     re_frame_inline = re.compile(
-        r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
+        r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|BEAT:|BEAT_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     )
 
     i = 0
@@ -3064,7 +3064,7 @@ def extract_frame_markers(
             i += 1
             continue
 
-        # Skip SCENE_STAGING lines (handled separately via _attach_staging_plans)
+        # Skip BEAT_STAGING/SCENE_STAGING lines (handled separately via _attach_staging_plans)
         if re_staging_inline.match(line.strip()):
             # Consume continuation lines
             i += 1

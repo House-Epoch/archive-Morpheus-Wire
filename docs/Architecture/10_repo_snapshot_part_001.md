@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T03:16:30.605376+00:00`
+- Generated at: `2026-05-13T03:32:34.333011+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12389953`
+- Total bytes scanned: `12391630`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6730,9 +6730,9 @@ CMD ["/app/bin/start-service.sh"]
 
 ### Cluster 4 — Scene/Beat Overlay
 - [ ] **3.13** Delete `SceneNode`, `StagingBeat`
-- [ ] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
-- [ ] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
-- [ ] **3.16** Update parser regex/handlers
+- [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
+- [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
+- [x] **3.16** Update parser regex/handlers
 - [ ] **3.17** Update all `scene_id` → `beat_id` callsites
 
 ### Cluster 3 Part A — Dialogue Collapse
@@ -7693,8 +7693,8 @@ The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 sc
 
 **Binding rules (violations make the output invalid):**
 
-- Every budgeted effective scene in `scene_map.scenes` MUST have a corresponding `///SCENE:` block in your `creative_output.md` with a matching `title` and `location_hint`.
-- If `scene_map.budget_guidance.maxEffectiveScenes` is numeric, your `///SCENE` count must not exceed it. If you need more coverage, merge adjacent beats inside the existing mapped scenes instead of creating extra scenes.
+- Every budgeted effective scene in `scene_map.scenes` MUST have a corresponding `///BEAT:` block in your `creative_output.md` with a matching `title` and `location_hint`.
+- If `scene_map.budget_guidance.maxEffectiveScenes` is numeric, your `///BEAT` count must not exceed it. If you need more coverage, merge adjacent beats inside the existing mapped scenes instead of creating extra scenes.
 - The last `///` frame marker in your `creative_output.md` MUST describe the same moment as the final scene in the map (use its `summary` as the anchor).
 - If the scene map lists 6 scenes and you produce 3, the output is **broken** — re-run your allocation.
 
@@ -7746,7 +7746,7 @@ The warning goes at the very top of `outline_skeleton.md`, above the Identified 
 | Tier | Cast invention | Location invention | Scene invention | Sub-area variant invention |
 |---|---|---|---|---|
 | `strict` | NONE. Every `///CAST` must have a verbatim source phrase that names or directly addresses them. If the source has 1 character, you have 1 cast tag. | NONE. Every `///LOCATION` must be source-named. No sub-area variants unless the source explicitly frames a sub-space. | Scene count = source-named beats. If source has 3 distinct beats, you produce 3 scenes — never 5 to fill a frame budget. Refuse the budget; it is wrong for the source. | NONE. Sub-area variants only when source explicitly names them. |
-| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (e.g. transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene `///SCENE: ... | provenance=source\|connective\|expansion` — `source` for fully source-derived, `connective` for source-anchored linkage, `expansion` for elaborated detail of a source-named beat. NO `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces, e.g. "they retreated to the kitchen". Do NOT invent sub-spaces just because they would generate more references. |
+| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (e.g. transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene `///BEAT: ... | provenance=source\|connective\|expansion` — `source` for fully source-derived, `connective` for source-anchored linkage, `expansion` for elaborated detail of a source-named beat. NO `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces, e.g. "they retreated to the kitchen". Do NOT invent sub-spaces just because they would generate more references. |
 | `creative` | Source-named characters required; supporting characters allowed if they fill a need the source's named cast can't (e.g. a witness for a beat the source narrates from outside). Mark new cast `provenance=expansion`. | Source-named locations required. Supporting locations allowed if a source beat happens off-page in a clearly implied space. Mark `provenance=expansion`. | Up to +30% scene count over source-named beats, all marked `provenance=connective` or `provenance=expansion`. | Allowed; mark `provenance=expansion` when a sub-area is a creative read of an unnamed sub-space. |
 | `unbounded` | Free; locked anchors are the protagonist's name and arc, the antagonist's role, and the ending. | Free; the primary location envelope must remain. | Free; budget is the constraint. | Free. |
 
@@ -7858,7 +7858,7 @@ Read all source files. If `logs/director/project_brief.md` exists, use it as sup
 
 **CRITICAL: The skeleton uses structured `///TAG` blocks for all entity rosters, scene headers, and dialogue pointers.** These tags are machine-parsed by a deterministic Python parser downstream. Follow the exact formats below — any deviation breaks the parser.
 
-**No phantom scenes.** If you claim a scene count, you must emit that many explicit `///SCENE` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
+**No phantom scenes.** If you claim a scene count, you must emit that many explicit `///BEAT` blocks with full specs. Never write notes such as “remaining scenes continue similarly,” “full scenes exist in the actual file,” or any other summary in place of actual scene sections.
 
 **Renderable outline sections.** The review UI reads the same data the graph parser reads. Use visible `**Summary`, `**Beats`, `**Cast`, `**Location`, `**Props`, and `**Setting` separators where applicable, and keep the canonical `///` tags inside those sections. Do not create a pretty outline that disagrees with the parser tags.
 
@@ -8026,7 +8026,7 @@ One tag per character. All fields are pipe-separated `key=value` pairs on a sing
 - Pure-mood variants invented to label an arc point
 - Per-scene variants when the wardrobe and physical condition are unchanged
 
-**Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///SCENE` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
+**Default to `state_tags=base`** unless the story explicitly narrates a clothing change or accumulated physical condition. Every additional state_tag costs one Replicate generation in Phase 4 and one continuity surface to maintain across the timeline. The `cast_states` field on each `///BEAT` references which state_tag is active for each character in that scene; characters not listed default to `base`. Mood and emotional arc-points are EXPRESSED per-frame via `cast.<id>.emotion` and `cast.<id>.posture`, not via separate references.
 
 **Embedded cast variant block.** For every non-base `state_tags` entry, add one bracketed embedded `//:variants` block immediately under the owning `///CAST`. The embedded record must carry its own `/:name`, `/:description`, `/:age`, `/:appearance`, `/:hair`, `/:eye`, and `/:build` fields. The `/:name` value must match the state tag or be slug-equivalent to it.
 
@@ -8156,15 +8156,15 @@ One tag per significant prop.
 
 **Embedded prop variant block.** Use `[//:variants ...]` under a `///PROP` only when the prop has a visually distinct state that matters to continuity: opened/closed, broken/intact, powered/unpowered, transformed, bloodied, burned, assembled/disassembled, held with a visible attachment, etc. Every variant must include `/:name`, `/:description`, `/:appearance`, and `/:operation`. Do not create variants for ordinary position changes; frame-level prop states handle holding, placement, and interaction.
 
-#### E. Per-Scene Construction Specs — `///SCENE`, `///SCENE_STAGING`, `///DLG` Tags
+#### E. Per-Scene Construction Specs — `///BEAT`, `///BEAT_STAGING`, `///DLG` Tags
 
 For EACH scene, write a dispatchable spec using structured tags plus free-text beats.
 
-##### Scene Header — `///SCENE` Tag
+##### Scene Header — `///BEAT` Tag
 
 **Format:**
 ```
-///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...} | provenance={source|connective|expansion}
+///BEAT: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...} | provenance={source|connective|expansion}
 ```
 
 **Field reference:**
@@ -8185,10 +8185,10 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 **Example:**
 ```
-///SCENE: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
+///BEAT: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
 ```
 
-##### Scene Staging — `///SCENE_STAGING` Tag
+##### Scene Staging — `///BEAT_STAGING` Tag
 
 Declares the **positional totality** of every character across the scene via three boundary poses: where each character STARTS the scene, where they are at the TURN of the scene, where they END the scene. These three beats are not fixed positions for three specific frames — they are **guardrails** that the frame enricher (downstream prose writer) uses to author fluid, continuous motion between boundaries. A character whose start and end positions differ will be interpolated across intermediate frames by the enricher, with the frame enricher honoring motivated moves in the beat action text.
 
@@ -8200,7 +8200,7 @@ Four-field model:
 
 **Authoring contract — read before writing:**
 
-1. **Every character in `///SCENE.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same quadruplet across beats. Every character in every beat MUST have all four values: `screen_position`, `looking_at`, `facing_towards`, and `eye_direction`. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
+1. **Every character in `///BEAT.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same quadruplet across beats. Every character in every beat MUST have all four values: `screen_position`, `looking_at`, `facing_towards`, and `eye_direction`. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
 2. **Reason across the scene, not one beat at a time.** Before writing start, imagine where each character will be at end and work backwards. The three beats are ONE choreographed trajectory per character, not three unrelated snapshots.
 3. **Screen positions must form a coherent path.** `start → mid → end` for any single cast should either hold (no movement) or walk the ladder `frame_left ↔ frame_left_third ↔ frame_center ↔ frame_right_third ↔ frame_right`. Jumps of more than two ladder steps across consecutive beats must be justified by a motivated move in the free-text beats below (e.g. beat #4 says "Mei crosses to the window").
 4. **Prop-driven blocking:** when two characters share a prop (table, object, vehicle), anchor their eyelines on it and stage them on opposite sides so the prop reads as a composition element.
@@ -8208,7 +8208,7 @@ Four-field model:
 
 **Format:**
 ```
-///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+///BEAT_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
 | mid:   {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
 | end:   {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_towards},{eye_direction}
@@ -8222,7 +8222,7 @@ Four-field model:
 
 **Template — fill one block per scene, one row per beat, one cell per cast:**
 ```
-///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+///BEAT_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {castA}={posA_start},{lookA_start},{faceA_start},{eyesA_start} | {castB}={posB_start},{lookB_start},{faceB_start},{eyesB_start}
 | mid:   {castA}={posA_mid},  {lookA_mid},  {faceA_mid},  {eyesA_mid}   | {castB}={posB_mid},  {lookB_mid},  {faceB_mid},  {eyesB_mid}
 | end:   {castA}={posA_end},  {lookA_end},  {faceA_end},  {eyesA_end}   | {castB}={posB_end},  {lookB_end},  {faceB_end},  {eyesB_end}
@@ -8237,7 +8237,7 @@ Before writing the block, fill out this mental checklist per character:
 
 **Worked example — two characters, one motivated move at mid:**
 ```
-///SCENE_STAGING: id=scene_01 | location=loc_tea_house
+///BEAT_STAGING: id=scene_01 | location=loc_tea_house
 | start: cast_mei_lin=frame_right,cast_min_zhu,profile_left,forward | cast_min_zhu=frame_left,prop_go_board,three_quarter_right,downward
 | mid:   cast_mei_lin=frame_left,cast_min_zhu,toward_camera,glancing_left | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left,forward
 | end:   cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right,downward | cast_min_zhu=frame_left,loc_tea_house,profile_right,glancing_right
@@ -8246,7 +8246,7 @@ Before writing the block, fill out this mental checklist per character:
 
 **Worked example — static conversation, emotional turn only:**
 ```
-///SCENE_STAGING: id=scene_07 | location=loc_porch
+///BEAT_STAGING: id=scene_07 | location=loc_porch
 | start: cast_mei_lin=frame_right,cast_liu,profile_left,forward | cast_liu=frame_left,cast_mei_lin,profile_right,forward
 | mid:   cast_mei_lin=frame_right,distance,three_quarter_left,upward | cast_liu=frame_left,cast_mei_lin,toward_camera,glancing_right
 | end:   cast_mei_lin=frame_right,cast_liu,toward_camera,glancing_left | cast_liu=frame_left,cast_mei_lin,three_quarter_right,forward
@@ -8255,7 +8255,7 @@ Before writing the block, fill out this mental checklist per character:
 
 ##### Entry Conditions
 
-After the `///SCENE` and `///SCENE_STAGING` tags, write free-text entry conditions — what state each character is in when this scene begins:
+After the `///BEAT` and `///BEAT_STAGING` tags, write free-text entry conditions — what state each character is in when this scene begins:
 - Physical state (injured? carrying something? wearing what?)
 - Emotional state (resolved? anxious? unaware?)
 - Knowledge state (what do they know/not know?)
@@ -8511,14 +8511,14 @@ Cut to the alley behind the tea house. Mei glances back toward the lantern glow,
 3. **Frame count must respect `frameBudget` without truncating chronology.** Count your `///` markers. If `frameBudget` is numeric and you are over it, merge or cut non-dialogue visual frames across the whole story first. Never solve an over-budget draft by dropping later scenes or the ending. At `strict`/`balanced`, source-supported dialogue is protected; at `creative`/`unbounded`, shape dialogue to the budget within the tier policy.
 4. **Scene openers need an establishing frame.** First frame of every scene shows the environment before characters act.
 5. **Camera direction is mandatory.** Every `///` must have `cam:{direction}`. This drives which background reference image is used.
-6. **Per-frame `loc:` is optional, always canonical.** Omit it when the frame stays in the scene's primary location. When you use it, the `loc_id` must exist in the `///LOCATION` roster (same IDs you used in the scene header). A frame that leaves the scene's primary location does not need a new `///SCENE:` block — use `loc:` and keep the scene intact.
+6. **Per-frame `loc:` is optional, always canonical.** Omit it when the frame stays in the scene's primary location. When you use it, the `loc_id` must exist in the `///LOCATION` roster (same IDs you used in the scene header). A frame that leaves the scene's primary location does not need a new `///BEAT:` block — use `loc:` and keep the scene intact.
 
 #### Scene Headers in Prose
 
-Each scene in `creative_output.md` must begin with a `///SCENE` tag (same format as in the skeleton) followed by the scene header text:
+Each scene in `creative_output.md` must begin with a `///BEAT` tag (same format as in the skeleton) followed by the scene header text:
 
 ```
-///SCENE: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
+///BEAT: id=scene_01 | title=The Wager | location=loc_tea_house | time_of_day=dusk | int_ext=INT | cast=cast_mei_lin,cast_min_zhu | mood=tense,calculating,quiet | pacing=slow-burn | cast_states=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board
 
 SCENE 1 — THE WAGER
 INT. THE TEA HOUSE — DUSK
@@ -8579,7 +8579,7 @@ Read all scene drafts in sequence. This is a READ + VERIFY + CONCATENATE + LIGHT
 
 Write the final assembled document: `creative_output/creative_output.md`
 
-This is THE narrative document — the single authoritative creative work. All scenes in order, fully written, each scene preceded by its `///SCENE` tag.
+This is THE narrative document — the single authoritative creative work. All scenes in order, fully written, each scene preceded by its `///BEAT` tag.
 
 **Token efficiency note:** Do not regenerate prose that is already good. Only fix continuity breaks, smooth transitions, and fill gaps. If all scenes read well in sequence, concatenation with minimal edits is acceptable.
 
@@ -8621,16 +8621,16 @@ Before writing final state and exiting, you MUST evaluate your own output. This 
 
 **Tag validation checks (NEW — run these first):**
 - Does every character in the skeleton have a `///CAST` tag with all REQUIRED fields (`id`, `name`, `description`, `role`, `gender`, `age`, `build`, `hair`, `eye`, `skin`, `clothing`, `personality`, `wardrobe`)?
-- Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///SCENE` or `///SCENE_STAGING`; they need a roster entry.
+- Does every named, addressed, speaking, or staged individual have their own `///CAST` tag? Named characters such as Zane must not appear only in `///BEAT` or `///BEAT_STAGING`; they need a roster entry.
 - Are all `///CAST`, scene `cast=`, and `cast_states=` references atomic individuals? Fail and rewrite any aggregate/plural cast ID such as `cast_reporters`, `cast_team`, `cast_all`, `cast_all_rangers`, `cast_crowd`, `cast_students`, or `cast_guards`.
 - Does every location have a `///LOCATION` tag with all REQUIRED fields (`id`, `name`, `type`, `atmosphere`, `description`)?
 - Does every embedded `//:variants` and `//:sublocations` record have its own `/:description` field?
 - Does every location have at least one `///LOCATION_DIR` tag? Does every direction referenced in a beat have a `///LOCATION_DIR` tag?
-- Does every scene have a `///SCENE` tag with all REQUIRED fields, especially `time_of_day`?
-- Does every scene have a `///SCENE_STAGING` tag with start/mid/end beats for every cast member?
+- Does every scene have a `///BEAT` tag with all REQUIRED fields, especially `time_of_day`?
+- Does every scene have a `///BEAT_STAGING` tag with start/mid/end beats for every cast member?
 - Does every cast-visible `///` frame marker include `looking_at:{...}`, `facing_towards:{...}`, and `eye_direction:{...}` fields? Frames without these fields generate with no character blocking guidance. This is a CRITICAL quality failure.
 - Do all `///DLG` tags have valid `src_lines` that reference real line numbers in `creative_output.md`?
-- Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///SCENE` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
+- Do all entity IDs cross-reference correctly? (e.g. `cast` field in `///BEAT` references IDs from `///CAST` tags, `location` references a `///LOCATION` id)
 - Do any scene or staging fields reference a cast ID not declared by a `///CAST` tag? If yes, either add the missing individual cast declaration or remove the reference as background-only. Never solve this by replacing a missing person with a group ID.
 
 **Prose and structural checks:**
@@ -8715,15 +8715,15 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Your `///` frame markers are the frame manifest.** A deterministic Python parser reads your tags — the `///` count is the frame count. The cast lists, camera directions, dialogue flags, and cast state overrides you embed are pre-populated into the narrative graph. Downstream enrichment fills in composition, lighting, directing, and spatial detail — not decomposition.
 
-**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///SCENE`, `///SCENE_STAGING`, `///FRAME`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
+**Your `///TAG` blocks in the skeleton are the entity manifest.** The parser extracts `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP`, `///BEAT`, `///BEAT_STAGING`, `///FRAME`, and `///DLG` tags to build the complete entity graph. Any missing or malformed tag means a missing entity downstream.
 
 **For this to work, your output must:**
 - Have a `///CAST` tag for every character with all required fields
 - Keep every cast ID atomic: one persona per ID, no plural/team/crowd cast IDs, and no missing named characters referenced only in scenes
 - Have a `///LOCATION` tag for every location with `///LOCATION_DIR` tags for every direction used
 - Have a `///PROP` tag for every significant prop
-- Have a `///SCENE` tag at the start of every scene in both skeleton and `creative_output.md`
-- Have a `///SCENE_STAGING` tag for every scene with start/mid/end positioning
+- Have a `///BEAT` tag at the start of every scene in both skeleton and `creative_output.md`
+- Have a `///BEAT_STAGING` tag for every scene with start/mid/end positioning
 - Have `///DLG` excerpt pointer tags for every dialogue block (added post-assembly)
 - Have exactly one `///` frame marker per visual paragraph — no unmarked paragraphs, no double-marked ones
 - Include `cam:{direction}` on every frame marker — this drives which background reference image is used
@@ -8734,7 +8734,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 - Describe locations with enough sensory detail for image generation
 - Describe characters' physical appearances, wardrobe, and emotional states
 - Include cinematic direction woven into prose
-- Use `///SCENE` tags and location/time headers consistently
+- Use `///BEAT` tags and location/time headers consistently
 
 ---
 
@@ -8742,7 +8742,7 @@ Your `creative_output.md` is the single authoritative creative work. Everything 
 
 **Scene headers:**
 ```
-///SCENE: id=scene_01 | title=The Garden at Dawn | location=loc_greenhouse | time_of_day=morning | int_ext=INT | cast=cast_watanabe | mood=quiet,isolated | pacing=slow-burn
+///BEAT: id=scene_01 | title=The Garden at Dawn | location=loc_greenhouse | time_of_day=morning | int_ext=INT | cast=cast_watanabe | mood=quiet,isolated | pacing=slow-burn
 
 SCENE 1 — THE GARDEN AT DAWN
 INT. ABANDONED GREENHOUSE — EARLY MORNING
@@ -8823,7 +8823,7 @@ Rules:
 - Do not write other scene drafts.
 - Do not write `creative_output/creative_output.md`.
 - Do not update graph files, manifest files, state files, or reports.
-- The first non-empty line of the draft MUST be the exact `///SCENE:` tag for
+- The first non-empty line of the draft MUST be the exact `///BEAT:` tag for
   the assigned scene copied from `creative_output/outline_skeleton.md`.
 - Write plain Markdown text with real newline characters. Do not write escaped
   newline entities such as `&#10;`, literal `\n`, HTML `<br>` separators, JSON
@@ -8865,7 +8865,7 @@ SPEAKER NAME
   turn. If two speakers talk in sequence, split the exchange into adjacent
   `| dlg` frame chunks, each with its own visual paragraph and
   `///FRAME_CONTRACT`.
-- Preserve all required `///SCENE` tags needed by the deterministic parser.
+- Preserve all required `///BEAT` tags needed by the deterministic parser.
 - After every frame paragraph, emit a `///FRAME_CONTRACT` block. This block is
   the graph enrichment source of truth. Phase 3 will parse it deterministically
   and will not ask another LLM to infer missing frame meaning.
@@ -8951,7 +8951,7 @@ SPEAKER NAME
 - The context begins with a `SCHEMA-KEEPER SENSITIVITIES` block listing
   deterministic schema invariants owned by stateless keeper agents
   (controlled vocabularies, dialogue.coverage_anchor resolution, required
-  FrameContract keys, the `///SCENE` header, the `cast.<id>.*` completeness
+  FrameContract keys, the `///BEAT` header, the `cast.<id>.*` completeness
   rule). Treat each rule as authoritative — these are not suggestions, they
   are hard constraints enforced by the post-prose validator. If a
   schema-keeper rule conflicts with a neighbor sensitivity, the keeper rule
@@ -10656,8 +10656,8 @@ Each family has a granularity suffix:
 - `det` = "detail" modifier (close-up scale)
 - `wide` = "wide" modifier (establishing scale)
 
-Audit finding: distribution should follow the scene's `mood`/`pacing`
-declaration on `///SCENE`. An "epic, climactic" scene with mostly
+Audit finding: distribution should follow the beat's `mood`/`pacing`
+declaration on `///BEAT`. An "epic, climactic" scene with mostly
 `D01.det` (drama-detail) tags is a craft failure. Bias toward
 `A01.*` for action scenes, `R01.*` for reveal beats, `E01.*` for
 establishing.
@@ -91027,12 +91027,12 @@ RE_LOCATION_TAG  = re.compile(r'^///LOCATION:\s*(.*)$', re.MULTILINE)
 RE_LOCATION_DIR  = re.compile(r'^///LOCATION_DIR:\s*(.*)$', re.MULTILINE)
 RE_PROP_TAG      = re.compile(r'^///PROP:\s*(.*)$', re.MULTILINE)
 RE_SETTING_TAG   = re.compile(r'^///SETTING:\s*(.*)$', re.MULTILINE)
-RE_SCENE_TAG     = re.compile(r'^///SCENE:\s*(.*)$', re.MULTILINE)
+RE_SCENE_TAG     = re.compile(r'^///(?:SCENE|BEAT):\s*(.*)$', re.MULTILINE)
 RE_DIALOGUE_TAG  = re.compile(r'^///DLG:\s*(.*)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT entity/meta tag keywords
 RE_FRAME_MARKER  = re.compile(
-    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SETTING:|SCENE:|SCENE_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
+    r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SETTING:|SCENE:|SCENE_STAGING:|BEAT:|BEAT_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     re.MULTILINE,
 )
 
@@ -91307,7 +91307,7 @@ def _block_after_tag(source_text: str, start_index: int) -> str:
     until the next parser tag.
     """
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SETTING|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SETTING|SCENE|SCENE_STAGING|BEAT|BEAT_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -92728,7 +92728,7 @@ def _manifest_translate_beats(
         if not location_id and loc_meta:
             location_id = next(iter(loc_meta.keys()))
         scene_line = (
-            f"///SCENE: id={scene_id} | title={title} | location={location_id} | "
+            f"///BEAT: id={scene_id} | title={title} | location={location_id} | "
             f"time_of_day={time_of_day} | int_ext=INT | cast={','.join(dict.fromkeys(cast_ids))} | "
             f"props={','.join(dict.fromkeys(prop_ids))}"
         )
@@ -93719,7 +93719,7 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
 # ── Scene extraction ─────────────────────────────────────────────────────────
 
 def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneNode], list[str]]:
-    """Extract SceneNode dict + ordered scene_id list from ///SCENE tags."""
+    """Extract the compatibility scene map from ///BEAT or ///SCENE tags."""
     scenes: dict[str, SceneNode] = {}
     scene_order: list[str] = []
 
@@ -93729,13 +93729,13 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneN
 
         scene_id = fields.get('id', '').strip()
         if not scene_id:
-            warnings.append(f"WARN: SCENE tag missing id: {raw[:100]}")
+            warnings.append(f"WARN: BEAT/SCENE tag missing id: {raw[:100]}")
             continue
 
         if scene_id in scenes:
             continue  # deduplicate; first occurrence wins
 
-        num_m = re.search(r'scene_0*(\d+)', scene_id)
+        num_m = re.search(r'(?:scene|beat)_0*(\d+)', scene_id)
         scene_number = int(num_m.group(1)) if num_m else 0
 
         location_id = fields.get('location', '').strip()
@@ -93777,7 +93777,7 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneN
 # ── Staging extraction ────────────────────────────────────────────────────────
 
 def _extract_staging_blocks(text: str) -> list[str]:
-    """Collect full ///SCENE_STAGING blocks including multiline | continuations.
+    """Collect full ///BEAT_STAGING/SCENE_STAGING blocks including continuations.
 
     The CC may format staging on one long line or across several lines
     where each beat starts with '| beat: ...'. Both forms are collapsed
@@ -93789,8 +93789,8 @@ def _extract_staging_blocks(text: str) -> list[str]:
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        if stripped.startswith('///SCENE_STAGING:'):
-            first_content = stripped[len('///SCENE_STAGING:'):].strip()
+        if stripped.startswith(('///BEAT_STAGING:', '///SCENE_STAGING:')):
+            first_content = stripped.split(':', 1)[1].strip()
             parts = [first_content]
             i += 1
             while i < len(lines):
@@ -93814,10 +93814,10 @@ def _parse_staging_block(
     block_content: str,
     warnings: list[str],
 ) -> tuple[str, dict[str, StagingBeat]]:
-    """Parse a collapsed SCENE_STAGING block into (scene_id, staging_plan dict)."""
-    id_match = re.search(r'id=(scene_\w+)', block_content)
+    """Parse a collapsed BEAT_STAGING/SCENE_STAGING block."""
+    id_match = re.search(r'\bid=((?:scene|beat)_\w+)', block_content)
     if not id_match:
-        warnings.append(f"WARN: SCENE_STAGING missing id: {block_content[:100]}")
+        warnings.append(f"WARN: BEAT_STAGING missing id: {block_content[:100]}")
         return '', {}
 
     scene_id = id_match.group(1)
@@ -93881,7 +93881,7 @@ def _attach_staging_plans(
     scenes: dict[str, SceneNode],
     warnings: list[str],
 ) -> None:
-    """Parse all ///SCENE_STAGING blocks and attach them to their SceneNodes."""
+    """Parse all staging blocks and attach them to compatibility SceneNodes."""
     manifest_frame_language = bool(
         re.search(r"^(?:--Beat\b|///\s*Beats?\b)", skeleton_text, flags=re.MULTILINE)
         and re.search(r"^(?:---Frame\b|//:\s*Frames?\b)", skeleton_text, flags=re.MULTILINE)
@@ -93891,7 +93891,7 @@ def _attach_staging_plans(
         if scene_id and scene_id in scenes:
             scenes[scene_id].staging_plan = staging_plan
         elif scene_id:
-            warnings.append(f"WARN: SCENE_STAGING references unknown scene '{scene_id}'")
+            warnings.append(f"WARN: BEAT_STAGING references unknown beat '{scene_id}'")
 
     if manifest_frame_language:
         return
@@ -93900,7 +93900,7 @@ def _attach_staging_plans(
         if not scene.staging_plan and scene.cast_present:
             warnings.append(
                 f"WARN: scene {scene_id} has {len(scene.cast_present)} cast but no "
-                "///SCENE_STAGING — enricher will have no positional guidance for this scene"
+                "///BEAT_STAGING — enricher will have no positional guidance for this beat"
             )
 
 
@@ -93939,7 +93939,7 @@ def extract_frame_markers(
 ) -> tuple[list[FrameNode], list[FrameCastVisible]]:
     """Walk creative_output.md line by line, extracting /// frame markers.
 
-    Tracks current scene context (updated on ///SCENE lines).
+    Tracks current beat context (updated on ///BEAT or ///SCENE lines).
     For each frame marker:
       1. Parse marker fields (cast, cam, dlg, cast_states).
       2. Capture paragraph text until next /// or EOF.
@@ -93960,10 +93960,10 @@ def extract_frame_markers(
     # cast_id → active_state_tag default for current scene
     scene_cast_defaults: dict[str, str] = {}
 
-    re_scene_inline = re.compile(r'^///SCENE:\s*(.+)$')
-    re_staging_inline = re.compile(r'^///SCENE_STAGING:')
+    re_scene_inline = re.compile(r'^///(?:SCENE|BEAT):\s*(.+)$')
+    re_staging_inline = re.compile(r'^///(?:SCENE_STAGING|BEAT_STAGING):')
     re_frame_inline = re.compile(
-        r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
+        r'^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|BEAT:|BEAT_STAGING:|FRAME_CONTRACT:|DIALOGUE:|DIALGOUE:|DLG:|ADDITION_JUSTIFICATION:)(.+)$',
     )
 
     i = 0
@@ -93999,7 +93999,7 @@ def extract_frame_markers(
             i += 1
             continue
 
-        # Skip SCENE_STAGING lines (handled separately via _attach_staging_plans)
+        # Skip BEAT_STAGING/SCENE_STAGING lines (handled separately via _attach_staging_plans)
         if re_staging_inline.match(line.strip()):
             # Consume continuation lines
             i += 1
@@ -105000,7 +105000,7 @@ def _parse_slash_field_pairs(text: str) -> dict[str, str]:
 
 def _block_after_tag(source_text: str, start_index: int) -> str:
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|BEAT|BEAT_STAGING|FRAME|FRAME_CONTRACT|DIALOGUE|DIALGOUE|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -105010,7 +105010,7 @@ def _block_after_tag(source_text: str, start_index: int) -> str:
 
 def _frame_child_block_after_tag(source_text: str, start_index: int) -> str:
     next_tag = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|BEAT|BEAT_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
         source_text[start_index:],
         re.MULTILINE | re.IGNORECASE,
     )
@@ -105291,6 +105291,8 @@ def _legacy_beat_lines(scene_block: str) -> list[str]:
             re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
             or stripped.startswith("///SCENE:")
             or stripped.startswith("///SCENE_STAGING:")
+            or stripped.startswith("///BEAT:")
+            or stripped.startswith("///BEAT_STAGING:")
         ):
             break
         if active and re.match(r"^\d+\.\s+", stripped):
@@ -105425,7 +105427,7 @@ def _parse_scene_blocks(
     """Extract per-scene metadata + frame budget allocation."""
     scenes: list[dict[str, Any]] = []
 
-    scene_tags = list(re.finditer(r"^///SCENE:\s*(.*)$", skeleton, re.M))
+    scene_tags = list(re.finditer(r"^///(?:SCENE|BEAT):\s*(.*)$", skeleton, re.M))
     n_scenes = len(scene_tags)
     if n_scenes == 0:
         return scenes
@@ -107356,7 +107358,7 @@ def _scene_tag_line(scene: dict[str, Any]) -> str:
     if scene.get("prop_in_scene"):
         pieces.append("props=" + ",".join(scene["prop_in_scene"]))
     pieces.append("provenance=phase2_node_rep")
-    return f"///SCENE: {' | '.join(pieces)}\n"
+    return f"///BEAT: {' | '.join(pieces)}\n"
 
 
 def _marker_assignment_csv(mapping: dict[str, Any]) -> str:
@@ -107510,7 +107512,7 @@ def _frame_id_for(scene_id: str, local_frame: int) -> str:
 def _write_scene_drafts(project_dir: Path, assembled: str) -> int:
     scenes_dir = project_dir / "creative_output" / "scenes"
     scenes_dir.mkdir(parents=True, exist_ok=True)
-    matches = list(re.finditer(r"^///SCENE:\s*(.+)$", assembled, flags=re.MULTILINE))
+    matches = list(re.finditer(r"^///(?:SCENE|BEAT):\s*(.+)$", assembled, flags=re.MULTILINE))
     written = 0
     for index, match in enumerate(matches):
         fields = _parse_tag_fields(match.group(1))
@@ -193750,19 +193752,19 @@ def test_translate_entities_produces_props(canonical_doc, canonical_maps):
 # ---------------------------------------------------------------------------
 # _manifest_translate_beats
 # ---------------------------------------------------------------------------
-def test_translate_beats_produces_scene_lines(canonical_doc, canonical_maps):
+def test_translate_beats_produces_beat_lines(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton: list[str] = []
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
-    assert any("///SCENE:" in line for line in creative)
+    assert any("///BEAT:" in line for line in creative)
     assert any("scene_01" in line for line in creative)
 
 
-def test_translate_beats_appends_scenes_to_skeleton(canonical_doc, canonical_maps):
+def test_translate_beats_appends_beats_to_skeleton(canonical_doc, canonical_maps):
     name_map, cast_meta, loc_meta, prop_meta = canonical_maps
     skeleton: list[str] = []
     _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
-    assert any("///SCENE:" in line for line in skeleton)
+    assert any("///BEAT:" in line for line in skeleton)
 
 
 def test_translate_beats_produces_frame_markers(canonical_doc, canonical_maps):
@@ -193810,7 +193812,7 @@ def test_legacy_wrapper_returns_two_strings():
     assert len(skeleton) > 0
     assert len(creative) > 0
     assert "///CAST:" in skeleton
-    assert "///SCENE:" in skeleton
+    assert "///BEAT:" in skeleton
     assert "///FRAME_CONTRACT:" in creative
 ```
 
@@ -195288,7 +195290,17 @@ def test_parse_scene_tag_basic(tmp_path: Path):
     assert graph.scenes["scene_1"].title == "Opening"
 
 
-# ─── ///SCENE_STAGING (becomes ///BEAT_STAGING in Phase 3) ──────────────────
+def test_parse_beat_tag_basic(tmp_path: Path):
+    graph = _parse_skeleton(
+        tmp_path,
+        "///BEAT:\n/:id=beat_1 | /:title=Opening | /:location=loc_base | /:time_of_day=night\n",
+    )
+    assert "beat_1" in graph.scenes
+    assert "beat_1" in graph.beats
+    assert graph.beats["beat_1"].primary_location == "loc_base"
+
+
+# ─── ///SCENE_STAGING / ///BEAT_STAGING ─────────────────────────────────────
 
 
 def test_parse_scene_staging_block(tmp_path: Path):
@@ -195303,6 +195315,19 @@ def test_parse_scene_staging_block(tmp_path: Path):
     )
     # Staging data is attached to SceneNode or parsed into FrameNodes
     assert "scene_1" in graph.scenes
+
+
+def test_parse_beat_staging_block(tmp_path: Path):
+    graph = _parse_skeleton(
+        tmp_path,
+        (
+            "///BEAT:\n/:id=beat_1 | /:title=Confrontation | /:cast=cast_zane\n"
+            "///BEAT_STAGING: id=beat_1 | location=loc_base\n"
+            "| start: cast_zane=frame_center,camera,toward_camera,forward\n"
+        ),
+    )
+    assert "beat_1" in graph.scenes
+    assert graph.scenes["beat_1"].staging_plan["start"].cast_positions["cast_zane"] == "frame_center"
 
 
 # ─── ///DLG ─────────────────────────────────────────────────────────────────
@@ -196456,6 +196481,25 @@ def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:
         scene_map={},
     )
 
+    assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
+def test_parse_scene_blocks_accepts_beat_tags() -> None:
+    skeleton = "\n".join(
+        [
+            "///BEAT: id=beat_01 | title=One | location=loc_one | cast=cast_a | props=prop_a",
+            "///BEAT: id=beat_02 | title=Two | location=loc_two | cast=cast_b | props=",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": "auto"},
+        scene_map={},
+    )
+
+    assert [scene["scene_id"] for scene in scenes] == ["beat_01", "beat_02"]
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
 
 
@@ -199040,7 +199084,7 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     (creative_dir / "creative_output.md").write_text(
         "\n".join(
             [
-                "///SCENE: id=scene_01 | title=Signal | location=loc_command_center | cast=cast_zane | mood=tense | pacing=quick",
+                "///BEAT: id=scene_01 | title=Signal | location=loc_command_center | cast=cast_zane | mood=tense | pacing=quick",
                 "/// cast:Zane | cam:north | loc:loc_command_center_viewing_alcove | cast_states:Zane=transformed | screen_position:Zane=frame_center | looking_at:Zane=prop_morpher | facing_towards:Zane=forward | eye_direction:Zane=glancing_down | frame_role:Zane=subject | posture:Zane=standing | emotion:Zane=focused | emotion_intensity:Zane=0.7 | action:Zane=raises the morpher | movement:Zane=steps into the alcove | acting_cue:Zane=commit to the choice | voice_quality:Zane=silent | background_sound:command room hum | background_action:displays pulse | ambient_motion:red light sweeps",
                 "Zane raises the morpher beneath the viewing alcove display.",
                 "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",

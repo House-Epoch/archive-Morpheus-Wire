@@ -147,9 +147,9 @@
 
 ### Cluster 4 — Scene/Beat Overlay
 - [ ] **3.13** Delete `SceneNode`, `StagingBeat`
-- [ ] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
-- [ ] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
-- [ ] **3.16** Update parser regex/handlers
+- [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
+- [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
+- [x] **3.16** Update parser regex/handlers
 - [ ] **3.17** Update all `scene_id` → `beat_id` callsites
 
 ### Cluster 3 Part A — Dialogue Collapse

@@ -605,6 +605,25 @@ def test_parse_scene_blocks_accepts_auto_frame_budget() -> None:
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
 
 
+def test_parse_scene_blocks_accepts_beat_tags() -> None:
+    skeleton = "\n".join(
+        [
+            "///BEAT: id=beat_01 | title=One | location=loc_one | cast=cast_a | props=prop_a",
+            "///BEAT: id=beat_02 | title=Two | location=loc_two | cast=cast_b | props=",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": "auto"},
+        scene_map={},
+    )
+
+    assert [scene["scene_id"] for scene in scenes] == ["beat_01", "beat_02"]
+    assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
 def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> None:
     skeleton = "\n".join(
         [

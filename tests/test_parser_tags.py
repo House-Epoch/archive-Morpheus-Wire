@@ -99,7 +99,17 @@ def test_parse_scene_tag_basic(tmp_path: Path):
     assert graph.scenes["scene_1"].title == "Opening"
 
 
-# ─── ///SCENE_STAGING (becomes ///BEAT_STAGING in Phase 3) ──────────────────
+def test_parse_beat_tag_basic(tmp_path: Path):
+    graph = _parse_skeleton(
+        tmp_path,
+        "///BEAT:\n/:id=beat_1 | /:title=Opening | /:location=loc_base | /:time_of_day=night\n",
+    )
+    assert "beat_1" in graph.scenes
+    assert "beat_1" in graph.beats
+    assert graph.beats["beat_1"].primary_location == "loc_base"
+
+
+# ─── ///SCENE_STAGING / ///BEAT_STAGING ─────────────────────────────────────
 
 
 def test_parse_scene_staging_block(tmp_path: Path):
@@ -114,6 +124,19 @@ def test_parse_scene_staging_block(tmp_path: Path):
     )
     # Staging data is attached to SceneNode or parsed into FrameNodes
     assert "scene_1" in graph.scenes
+
+
+def test_parse_beat_staging_block(tmp_path: Path):
+    graph = _parse_skeleton(
+        tmp_path,
+        (
+            "///BEAT:\n/:id=beat_1 | /:title=Confrontation | /:cast=cast_zane\n"
+            "///BEAT_STAGING: id=beat_1 | location=loc_base\n"
+            "| start: cast_zane=frame_center,camera,toward_camera,forward\n"
+        ),
+    )
+    assert "beat_1" in graph.scenes
+    assert graph.scenes["beat_1"].staging_plan["start"].cast_positions["cast_zane"] == "frame_center"
 
 
 # ─── ///DLG ─────────────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@ Rules:
 - Do not write other scene drafts.
 - Do not write `creative_output/creative_output.md`.
 - Do not update graph files, manifest files, state files, or reports.
-- The first non-empty line of the draft MUST be the exact `///SCENE:` tag for
+- The first non-empty line of the draft MUST be the exact `///BEAT:` tag for
   the assigned scene copied from `creative_output/outline_skeleton.md`.
 - Write plain Markdown text with real newline characters. Do not write escaped
   newline entities such as `&#10;`, literal `\n`, HTML `<br>` separators, JSON
@@ -55,7 +55,7 @@ SPEAKER NAME
   turn. If two speakers talk in sequence, split the exchange into adjacent
   `| dlg` frame chunks, each with its own visual paragraph and
   `///FRAME_CONTRACT`.
-- Preserve all required `///SCENE` tags needed by the deterministic parser.
+- Preserve all required `///BEAT` tags needed by the deterministic parser.
 - After every frame paragraph, emit a `///FRAME_CONTRACT` block. This block is
   the graph enrichment source of truth. Phase 3 will parse it deterministically
   and will not ask another LLM to infer missing frame meaning.
@@ -141,7 +141,7 @@ SPEAKER NAME
 - The context begins with a `SCHEMA-KEEPER SENSITIVITIES` block listing
   deterministic schema invariants owned by stateless keeper agents
   (controlled vocabularies, dialogue.coverage_anchor resolution, required
-  FrameContract keys, the `///SCENE` header, the `cast.<id>.*` completeness
+  FrameContract keys, the `///BEAT` header, the `cast.<id>.*` completeness
   rule). Treat each rule as authoritative — these are not suggestions, they
   are hard constraints enforced by the post-prose validator. If a
   schema-keeper rule conflicts with a neighbor sensitivity, the keeper rule
