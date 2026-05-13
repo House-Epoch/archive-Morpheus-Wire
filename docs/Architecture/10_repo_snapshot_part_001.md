@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T18:14:57.647805+00:00`
+- Generated at: `2026-05-13T18:18:47.562812+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `637`
-- Text files embedded: `603`
+- Included files: `638`
+- Text files embedded: `604`
 - Binary files summarized: `34`
-- Total bytes scanned: `12494401`
+- Total bytes scanned: `12495124`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -123191,6 +123191,214 @@ if __name__ == "__main__":
     main()
 ```
 
+## `pipeline/frame_continuity.py`
+
+```python
+"""Frame continuity ladder helpers for Phase 5 frame generation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+
+REUSABLE_FRAME_IMAGE_STATUSES = {
+    "image_composed",
+    "generated",
+    "complete",
+    "video_complete",
+}
+
+
+def frame_primary_location_id(graph: Any, frame_id: str) -> str:
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        return ""
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if location_id:
+        return location_id
+    beat_id = str(getattr(frame, "beat_id", "") or "").strip()
+    beat = graph.beats.get(beat_id) if beat_id else None
+    return str(getattr(beat, "location_id", "") or "").strip() if beat is not None else ""
+
+
+def frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
+    visible: set[str] = set()
+    frame = graph.frames.get(frame_id)
+    if frame is not None:
+        for state in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+        for cast_id in getattr(frame, "cast_ids", []) or []:
+            cast_id = str(cast_id or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    if not visible and frame is not None:
+        beat_id = str(getattr(frame, "beat_id", "") or "").strip()
+        beat = graph.beats.get(beat_id) if beat_id else None
+        for cast_id in getattr(beat, "cast_present", []) or []:
+            cast_id = str(cast_id or "").strip()
+            if cast_id:
+                visible.add(cast_id)
+    return visible
+
+
+def field_text(obj: Any, field: str) -> str:
+    return str(getattr(obj, field, "") or "").strip()
+
+
+def frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: int, *, lookback: int) -> int:
+    frame = graph.frames.get(frame_id)
+    candidate = graph.frames.get(candidate_id)
+    if frame is None or candidate is None:
+        return -10_000
+    score = 0
+    if field_text(frame, "previous_frame_id") == candidate_id:
+        score += 120
+    if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
+        score += 80
+    if field_text(frame, "beat_id") and field_text(frame, "beat_id") == field_text(candidate, "beat_id"):
+        score += 50
+    current_cast = frame_visible_cast_ids(graph, frame_id)
+    candidate_cast = frame_visible_cast_ids(graph, candidate_id)
+    if current_cast and candidate_cast:
+        overlap = current_cast.intersection(candidate_cast)
+        score += len(overlap) * 18
+        if current_cast == candidate_cast:
+            score += 14
+    if field_text(frame, "time_of_day") and field_text(frame, "time_of_day") == field_text(candidate, "time_of_day"):
+        score += 8
+
+    frame_comp = getattr(frame, "composition", None)
+    candidate_comp = getattr(candidate, "composition", None)
+    for field, weight in (("shot", 8), ("angle", 5), ("focus", 5), ("movement", 3)):
+        if field_text(frame_comp, field) and field_text(frame_comp, field) == field_text(candidate_comp, field):
+            score += weight
+
+    frame_bg = getattr(frame, "background", None)
+    candidate_bg = getattr(candidate, "background", None)
+    if field_text(frame_bg, "camera_facing") and field_text(frame_bg, "camera_facing") == field_text(
+        candidate_bg, "camera_facing"
+    ):
+        score += 10
+
+    score -= min(distance, lookback) * 2
+    return score
+
+
+def select_frame_ladder_reference(
+    graph: Any,
+    frame_id: str,
+    available_refs: dict[str, str],
+    *,
+    project_dir: Path,
+    lookback: int,
+) -> tuple[str, str] | None:
+    location_id = frame_primary_location_id(graph, frame_id)
+    if not location_id or not available_refs:
+        return None
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        current_idx = order.index(frame_id)
+    except ValueError:
+        return None
+    candidates: list[tuple[int, int, str, str]] = []
+    for distance, candidate_id in enumerate(reversed(order[:current_idx]), start=1):
+        if distance > lookback:
+            break
+        candidate_rel = available_refs.get(candidate_id)
+        if not candidate_rel:
+            continue
+        if frame_primary_location_id(graph, candidate_id) != location_id:
+            continue
+        candidate_path = project_dir / candidate_rel
+        if not candidate_path.exists() or candidate_path.stat().st_size <= 1000:
+            continue
+        score = frame_ladder_score(graph, frame_id, candidate_id, distance, lookback=lookback)
+        candidates.append((score, -distance, candidate_id, candidate_rel))
+    if not candidates:
+        return None
+    _score, _neg_distance, selected_id, selected_rel = max(candidates)
+    return selected_id, selected_rel
+
+
+def apply_frame_continuity_ladder(
+    prompt_data: dict,
+    *,
+    previous_frame_id: str,
+    previous_rel: str,
+) -> dict:
+    updated = dict(prompt_data)
+    refs: list[str] = []
+    seen: set[str] = set()
+
+    def add_ref(rel: str) -> None:
+        normalized = str(rel or "").strip()
+        if normalized and normalized not in seen:
+            refs.append(normalized)
+            seen.add(normalized)
+
+    add_ref(previous_rel)
+    for rel in list(updated.get("reference_images") or []):
+        add_ref(str(rel))
+
+    updated["reference_images"] = refs
+    updated["continuity_ladder_reference"] = {
+        "frame_id": previous_frame_id,
+        "path": previous_rel,
+    }
+    ladder_lines = [
+        "",
+        "CONTINUITY LADDER:",
+        f"Use the primary image input from {previous_frame_id} as the closest same-location continuity lock.",
+        "Preserve the established architecture, lighting direction, background geography, character identities, wardrobe, seating or standing positions, scale, and relative blocking unless this frame explicitly changes them.",
+        "Change only the action, expression, camera move, or framing required by the current frame packet.",
+    ]
+    updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
+    return updated
+
+
+def existing_frame_image_reuse_reason(
+    graph: Any,
+    frame_id: str,
+    out_rel: str,
+    out_path: Path,
+) -> str | None:
+    """Return the reason an existing frame image should be reused, or None."""
+    if not out_path.exists() or out_path.stat().st_size <= 1000:
+        return None
+
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return "missing frame node"
+
+    if bool(getattr(frame, "remake", False)):
+        return None
+
+    composed_image_path = str(getattr(frame, "composed_image_path", "") or "").strip()
+    if composed_image_path != out_rel:
+        return None
+
+    status = str(getattr(frame, "status", "") or "").strip().lower()
+    if status not in REUSABLE_FRAME_IMAGE_STATUSES:
+        return None
+
+    return f"status={status}, graph path matches"
+
+
+__all__ = [
+    "REUSABLE_FRAME_IMAGE_STATUSES",
+    "apply_frame_continuity_ladder",
+    "existing_frame_image_reuse_reason",
+    "field_text",
+    "frame_ladder_score",
+    "frame_primary_location_id",
+    "frame_visible_cast_ids",
+    "select_frame_ladder_reference",
+]
+```
+
 ## `pipeline/graph/__init__.py`
 
 ```python
@@ -140347,6 +140555,11 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline.frame_continuity import (
+    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
+    existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
+    select_frame_ladder_reference,
+)
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -151788,148 +152001,18 @@ def _run_final_frame_worker(
     }
 
 
-def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
-    frame = graph.frames.get(frame_id)
-    if frame is None:
-        return ""
-    location_id = str(getattr(frame, "location_id", "") or "").strip()
-    if location_id:
-        return location_id
-    beat_id = str(getattr(frame, "beat_id", "") or "").strip()
-    beat = graph.beats.get(beat_id) if beat_id else None
-    return str(getattr(beat, "location_id", "") or "").strip() if beat is not None else ""
-
-
-def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
-    visible: set[str] = set()
-    frame = graph.frames.get(frame_id)
-    if frame is not None:
-        for state in getattr(frame, "cast_visible", []) or []:
-            cast_id = str(getattr(state, "cast_id", "") or "").strip()
-            if cast_id:
-                visible.add(cast_id)
-        for cast_id in getattr(frame, "cast_ids", []) or []:
-            cast_id = str(cast_id or "").strip()
-            if cast_id:
-                visible.add(cast_id)
-    if not visible and frame is not None:
-        beat_id = str(getattr(frame, "beat_id", "") or "").strip()
-        beat = graph.beats.get(beat_id) if beat_id else None
-        for cast_id in getattr(beat, "cast_present", []) or []:
-            cast_id = str(cast_id or "").strip()
-            if cast_id:
-                visible.add(cast_id)
-    return visible
-
-
-def _field_text(obj: Any, field: str) -> str:
-    return str(getattr(obj, field, "") or "").strip()
-
-
-def _frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: int) -> int:
-    frame = graph.frames.get(frame_id)
-    candidate = graph.frames.get(candidate_id)
-    if frame is None or candidate is None:
-        return -10_000
-    score = 0
-    if _field_text(frame, "previous_frame_id") == candidate_id:
-        score += 120
-    if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
-        score += 80
-    if _field_text(frame, "beat_id") and _field_text(frame, "beat_id") == _field_text(candidate, "beat_id"):
-        score += 50
-    current_cast = _frame_visible_cast_ids(graph, frame_id)
-    candidate_cast = _frame_visible_cast_ids(graph, candidate_id)
-    if current_cast and candidate_cast:
-        overlap = current_cast.intersection(candidate_cast)
-        score += len(overlap) * 18
-        if current_cast == candidate_cast:
-            score += 14
-    if _field_text(frame, "time_of_day") and _field_text(frame, "time_of_day") == _field_text(candidate, "time_of_day"):
-        score += 8
-
-    frame_comp = getattr(frame, "composition", None)
-    candidate_comp = getattr(candidate, "composition", None)
-    for field, weight in (("shot", 8), ("angle", 5), ("focus", 5), ("movement", 3)):
-        if _field_text(frame_comp, field) and _field_text(frame_comp, field) == _field_text(candidate_comp, field):
-            score += weight
-
-    frame_bg = getattr(frame, "background", None)
-    candidate_bg = getattr(candidate, "background", None)
-    if _field_text(frame_bg, "camera_facing") and _field_text(frame_bg, "camera_facing") == _field_text(candidate_bg, "camera_facing"):
-        score += 10
-
-    score -= min(distance, FRAME_CONTINUITY_LOOKBACK) * 2
-    return score
-
-
 def _select_frame_ladder_reference(
     graph: Any,
     frame_id: str,
     available_refs: dict[str, str],
 ) -> tuple[str, str] | None:
-    location_id = _frame_primary_location_id(graph, frame_id)
-    if not location_id or not available_refs:
-        return None
-    order = list(getattr(graph, "frame_order", []) or [])
-    try:
-        current_idx = order.index(frame_id)
-    except ValueError:
-        return None
-    candidates: list[tuple[int, int, str, str]] = []
-    for distance, candidate_id in enumerate(reversed(order[:current_idx]), start=1):
-        if distance > FRAME_CONTINUITY_LOOKBACK:
-            break
-        candidate_rel = available_refs.get(candidate_id)
-        if not candidate_rel:
-            continue
-        if _frame_primary_location_id(graph, candidate_id) != location_id:
-            continue
-        candidate_path = PROJECT_DIR / candidate_rel
-        if not candidate_path.exists() or candidate_path.stat().st_size <= 1000:
-            continue
-        score = _frame_ladder_score(graph, frame_id, candidate_id, distance)
-        candidates.append((score, -distance, candidate_id, candidate_rel))
-    if not candidates:
-        return None
-    _score, _neg_distance, selected_id, selected_rel = max(candidates)
-    return selected_id, selected_rel
-
-
-def _apply_frame_continuity_ladder(
-    prompt_data: dict,
-    *,
-    previous_frame_id: str,
-    previous_rel: str,
-) -> dict:
-    updated = dict(prompt_data)
-    refs: list[str] = []
-    seen: set[str] = set()
-
-    def add_ref(rel: str) -> None:
-        normalized = str(rel or "").strip()
-        if normalized and normalized not in seen:
-            refs.append(normalized)
-            seen.add(normalized)
-
-    add_ref(previous_rel)
-    for rel in list(updated.get("reference_images") or []):
-        add_ref(str(rel))
-
-    updated["reference_images"] = refs
-    updated["continuity_ladder_reference"] = {
-        "frame_id": previous_frame_id,
-        "path": previous_rel,
-    }
-    ladder_lines = [
-        "",
-        "CONTINUITY LADDER:",
-        f"Use the primary image input from {previous_frame_id} as the closest same-location continuity lock.",
-        "Preserve the established architecture, lighting direction, background geography, character identities, wardrobe, seating or standing positions, scale, and relative blocking unless this frame explicitly changes them.",
-        "Change only the action, expression, camera move, or framing required by the current frame packet.",
-    ]
-    updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
-    return updated
+    return select_frame_ladder_reference(
+        graph,
+        frame_id,
+        available_refs,
+        project_dir=PROJECT_DIR,
+        lookback=FRAME_CONTINUITY_LOOKBACK,
+    )
 
 
 _SENSITIVE_FRAME_TOKENS = [REDACTED]
@@ -151945,48 +152028,6 @@ _SENSITIVE_FRAME_TOKENS = [REDACTED]
     "drugged",
     "intimate coercion",
 )
-
-
-_REUSABLE_FRAME_IMAGE_STATUSES = {
-    "image_composed",
-    "generated",
-    "complete",
-    "video_complete",
-}
-
-
-def _existing_frame_image_reuse_reason(
-    graph: Any,
-    frame_id: str,
-    out_rel: str,
-    out_path: Path,
-) -> str | None:
-    """Return the reason an existing frame image should be reused, or None.
-
-    A file on disk is not enough after direct graph edits. Edited frames clear
-    their composed_image_path/status, and deployed workers may still have a
-    stale convention-named PNG from an older run. Reuse only when graph state
-    says this exact output is current.
-    """
-    if not out_path.exists() or out_path.stat().st_size <= 1000:
-        return None
-
-    frame = getattr(graph, "frames", {}).get(frame_id)
-    if frame is None:
-        return "missing frame node"
-
-    if bool(getattr(frame, "remake", False)):
-        return None
-
-    composed_image_path = str(getattr(frame, "composed_image_path", "") or "").strip()
-    if composed_image_path != out_rel:
-        return None
-
-    status = str(getattr(frame, "status", "") or "").strip().lower()
-    if status not in _REUSABLE_FRAME_IMAGE_STATUSES:
-        return None
-
-    return f"status={status}, graph path matches"
 
 
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
@@ -193077,7 +193118,11 @@ from pathlib import Path
 
 from PIL import Image
 
-from pipeline import legacy_runner as run_pipeline
+from pipeline.frame_continuity import (
+    apply_frame_continuity_ladder,
+    existing_frame_image_reuse_reason,
+    select_frame_ladder_reference,
+)
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from workers.supabase_pipeline_worker import JobProgressState
 
@@ -193092,17 +193137,18 @@ def _write_frame(path: Path) -> None:
     image.save(path, format="PNG")
 
 
-def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path, monkeypatch) -> None:
+def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
-    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
 
     f001_rel = "frames/composed/f_001_gen.png"
     _write_frame(tmp_path / f001_rel)
 
-    selected = run_pipeline._select_frame_ladder_reference(
+    selected = select_frame_ladder_reference(
         graph,
         "f_002",
         {"f_001": f001_rel},
+        project_dir=tmp_path,
+        lookback=12,
     )
 
     assert selected == ("f_001", f001_rel)
@@ -193117,7 +193163,7 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
         ],
     }
 
-    updated = run_pipeline._apply_frame_continuity_ladder(
+    updated = apply_frame_continuity_ladder(
         prompt_data,
         previous_frame_id="f_001",
         previous_rel="frames/composed/f_001_gen.png",
@@ -193140,12 +193186,12 @@ def test_existing_frame_image_reuse_requires_graph_owned_current_path(tmp_path: 
     graph.frames["f_001"].status = "pending"
     graph.frames["f_001"].composed_image_path = None
 
-    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+    assert existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
 
     graph.frames["f_001"].status = "image_composed"
     graph.frames["f_001"].composed_image_path = out_rel
 
-    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path)
+    assert existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path)
 
 
 def test_existing_frame_image_reuse_rejects_remake_and_path_mismatch(tmp_path: Path) -> None:
@@ -193156,11 +193202,11 @@ def test_existing_frame_image_reuse_rejects_remake_and_path_mismatch(tmp_path: P
 
     graph.frames["f_001"].status = "image_composed"
     graph.frames["f_001"].composed_image_path = "frames/composed/old_f_001.png"
-    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+    assert existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
 
     graph.frames["f_001"].composed_image_path = out_rel
     graph.frames["f_001"].remake = True
-    assert run_pipeline._existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
+    assert existing_frame_image_reuse_reason(graph, "f_001", out_rel, out_path) is None
 
 
 def test_phase5_frame_checkpoint_requests_immediate_sync() -> None:

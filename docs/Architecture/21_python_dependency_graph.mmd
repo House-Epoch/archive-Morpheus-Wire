@@ -80,6 +80,7 @@ graph TD
     pipeline_agent["pipeline.agent"]
     pipeline_agent_runner["pipeline.agent.runner"]
     pipeline_agent_skills["pipeline.agent.skills"]
+    pipeline_frame_continuity["pipeline.frame_continuity"]
     pipeline_graph["pipeline.graph"]
     pipeline_graph_parser["pipeline.graph.parser"]
     pipeline_graph_parser_core["pipeline.graph.parser.core"]
@@ -445,6 +446,7 @@ graph TD
     pipeline_legacy_runner --> persistence
     pipeline_legacy_runner --> persistence_runtime
     pipeline_legacy_runner --> pipeline
+    pipeline_legacy_runner --> pipeline_frame_continuity
     pipeline_legacy_runner --> pipeline_graph_parser
     pipeline_legacy_runner --> pipeline_graph_prompt_assembler
     pipeline_legacy_runner --> pipeline_graph_prompt_assembler_refiner
@@ -535,8 +537,7 @@ graph TD
     tests_test_entity_media_canonicalization --> server
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
     tests_test_entity_media_canonicalization --> workspace_api
-    tests_test_frame_continuity_ladder --> pipeline
-    tests_test_frame_continuity_ladder --> pipeline_legacy_runner
+    tests_test_frame_continuity_ladder --> pipeline_frame_continuity
     tests_test_frame_continuity_ladder --> tests_test_pipeline_smoke_e2e
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
     tests_test_frame_owned_dialogue --> graph_api
