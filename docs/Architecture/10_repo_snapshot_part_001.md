@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:13:01.362902+00:00`
+- Generated at: `2026-05-13T23:17:57.074124+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `736`
-- Text files embedded: `702`
+- Included files: `738`
+- Text files embedded: `704`
 - Binary files summarized: `34`
-- Total bytes scanned: `12797831`
+- Total bytes scanned: `12798974`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140652,7 +140652,6 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from media_paths import (
     cast_composite_candidates,
-    frame_composed_dir,
     frame_image_path,
     frame_video_path,
     location_primary_path,
@@ -140675,6 +140674,7 @@ from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_fram
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import project_runtime_config as _project_runtime_config
+from pipeline import quality_gates as _quality_gates
 from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
@@ -143580,167 +143580,15 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
 
 def quality_gate_phase_4(base: Path) -> list[str]:
-    """Validate Phase 4 outputs (reference and environment images).
-
-    This is the authoritative validation logic. See agent_prompts/archived_intents/ for historical design references.
-    """
-    issues = []
-
-    manifest = json.loads((base / "project_manifest.json").read_text())
-    cast = manifest.get("cast", [])
-
-    # Cast composites
-    composites = list((base / "cast" / "composites").glob("*.png"))
-    expected_composites = sum(1 for c in cast if c.get("role") != "voice_only")
-    if len(composites) < expected_composites:
-        issues.append(f"{len(composites)} composites but {expected_composites} non-voice cast members")
-
-    # Check for tiny/corrupt images
-    for img in composites:
-        if img.stat().st_size < 10240:  # < 10KB is suspicious
-            issues.append(f"Composite {img.name} is only {img.stat().st_size} bytes — may be corrupt")
-
-    # Location images
-    loc_imgs = list((base / "locations" / "primary").glob("*.png"))
-    if len(loc_imgs) < 1:
-        issues.append("No location images generated")
-
-    cover_img = base / "reports" / "project_cover.png"
-    if not cover_img.exists():
-        issues.append("Project cover image not generated")
-    elif cover_img.stat().st_size < 10240:
-        issues.append(f"Project cover image is only {cover_img.stat().st_size} bytes - may be corrupt")
-
-    return issues
+    return _quality_gates.quality_gate_phase_4(base)
 
 
 def quality_gate_phase_5(base: Path) -> list[str]:
-    """Validate Phase 5 outputs (composed frames). No TTS checks.
-
-    This is the authoritative validation logic. See agent_prompts/archived_intents/ for historical design references.
-    """
-    issues = []
-
-    manifest = json.loads((base / "project_manifest.json").read_text())
-    frames = manifest.get("frames", [])
-
-    # Composed frames
-    composed_dir = base / frame_composed_dir()
-    composed = list(composed_dir.glob("*_gen.png")) if composed_dir.exists() else []
-    if len(composed) < len(frames) * 0.8:  # Allow 20% failure
-        issues.append(f"Only {len(composed)}/{len(frames)} frames composed")
-
-    # Check for tiny composed frames
-    for img in composed:
-        if img.stat().st_size < 10240:
-            issues.append(f"Composed frame {img.name} is only {img.stat().st_size} bytes — may be corrupt")
-
-    try:
-        from pipeline.graph.validators.prompt_pair import (
-            IssueSeverity,
-            PromptPairCategory,
-            validate_all_prompt_pairs,
-        )
-        from graph.store import GraphStore
-
-        store = GraphStore(str(base))
-        graph = store.load()
-        image_prompts: dict[str, dict] = {}
-        video_prompts: dict[str, dict] = {}
-        for frame_id in graph.frame_order:
-            image_path = base / "frames" / "prompts" / f"{frame_id}_image.json"
-            video_path = base / "video" / "prompts" / f"{frame_id}_video.json"
-            if image_path.exists():
-                image_prompts[frame_id] = json.loads(image_path.read_text())
-            if video_path.exists():
-                video_prompts[frame_id] = json.loads(video_path.read_text())
-
-        prompt_issues = [
-            issue
-            for issue in validate_all_prompt_pairs(graph, image_prompts, video_prompts)
-            if issue.severity == IssueSeverity.ERROR
-            and issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
-        ]
-        if prompt_issues:
-            issues.append(
-                f"{len(prompt_issues)} prompt subject-count contradiction(s) remain "
-                f"(sample: {'; '.join(issue.description for issue in prompt_issues[:3])})"
-            )
-    except Exception as e:
-        issues.append(f"phase 4 prompt consistency check failed: {e}")
-
-    return issues
+    return _quality_gates.quality_gate_phase_5(base)
 
 
 def quality_gate_phase_6(base: Path) -> list[str]:
-    """Validate Phase 6 outputs (video clips).
-
-    This is the authoritative validation logic. See agent_prompts/archived_intents/ for historical design references.
-    """
-    issues = []
-
-    manifest = json.loads((base / "project_manifest.json").read_text())
-    frames = manifest.get("frames", [])
-
-    clips_dir = base / "video" / "clips"
-    prompt_dir = base / "video" / "prompts"
-
-    def _existing_clip_for_frame(frame: dict[str, Any], frame_id: str) -> Path | None:
-        declared = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
-        if declared:
-            declared_path = Path(declared)
-            if not declared_path.is_absolute():
-                declared_path = base / declared_path
-            if declared_path.exists() and declared_path.is_file():
-                return declared_path
-        for candidate in (
-            clips_dir / f"{frame_id}.mp4",
-            clips_dir / f"{frame_id}.mov",
-            clips_dir / f"{frame_id}.webm",
-        ):
-            if candidate.exists() and candidate.is_file():
-                return candidate
-        return None
-
-    missing_prompts = []
-    missing_clips = []
-    frame_clip_paths: list[Path] = []
-    for frame in frames:
-        frame_id = frame.get("frameId")
-        if not frame_id:
-            continue
-        if not (prompt_dir / f"{frame_id}_video.json").exists():
-            missing_prompts.append(frame_id)
-        clip_path = _existing_clip_for_frame(frame, frame_id)
-        if clip_path is None:
-            missing_clips.append(frame_id)
-        else:
-            frame_clip_paths.append(clip_path)
-
-    if len(frame_clip_paths) < len(frames) * 0.8:
-        issues.append(f"Only {len(frame_clip_paths)}/{len(frames)} video clips generated")
-
-    if missing_prompts:
-        issues.append(
-            f"{len(missing_prompts)} frame(s) missing video prompt JSON "
-            f"(sample: {', '.join(missing_prompts[:5])})"
-        )
-    if missing_clips:
-        issues.append(
-            f"{len(missing_clips)} frame(s) missing expected clip output "
-            f"(sample: {', '.join(missing_clips[:5])})"
-        )
-
-    unique_clips = {
-        clip.resolve()
-        for clip in frame_clip_paths
-        if clip.exists() and clip.is_file()
-    }
-    for clip in sorted(unique_clips):
-        if clip.stat().st_size < 10240:
-            issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes — may be corrupt")
-
-    return issues
+    return _quality_gates.quality_gate_phase_6(base)
 
 
 QUALITY_GATES = {
@@ -161876,6 +161724,165 @@ def refine_status_kind(refined_by: str) -> str:
     if value.startswith("failed:"):
         return "failed"
     return "unknown"
+```
+
+## `pipeline/quality_gates.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from media_paths import frame_composed_dir
+
+
+def quality_gate_phase_4(base: Path) -> list[str]:
+    issues: list[str] = []
+
+    manifest = json.loads((base / "project_manifest.json").read_text())
+    cast = manifest.get("cast", [])
+
+    composites = list((base / "cast" / "composites").glob("*.png"))
+    expected_composites = sum(1 for c in cast if c.get("role") != "voice_only")
+    if len(composites) < expected_composites:
+        issues.append(f"{len(composites)} composites but {expected_composites} non-voice cast members")
+
+    for img in composites:
+        if img.stat().st_size < 10240:
+            issues.append(f"Composite {img.name} is only {img.stat().st_size} bytes \u2014 may be corrupt")
+
+    loc_imgs = list((base / "locations" / "primary").glob("*.png"))
+    if len(loc_imgs) < 1:
+        issues.append("No location images generated")
+
+    cover_img = base / "reports" / "project_cover.png"
+    if not cover_img.exists():
+        issues.append("Project cover image not generated")
+    elif cover_img.stat().st_size < 10240:
+        issues.append(f"Project cover image is only {cover_img.stat().st_size} bytes - may be corrupt")
+
+    return issues
+
+
+def quality_gate_phase_5(base: Path) -> list[str]:
+    issues: list[str] = []
+
+    manifest = json.loads((base / "project_manifest.json").read_text())
+    frames = manifest.get("frames", [])
+
+    composed_dir = base / frame_composed_dir()
+    composed = list(composed_dir.glob("*_gen.png")) if composed_dir.exists() else []
+    if len(composed) < len(frames) * 0.8:
+        issues.append(f"Only {len(composed)}/{len(frames)} frames composed")
+
+    for img in composed:
+        if img.stat().st_size < 10240:
+            issues.append(f"Composed frame {img.name} is only {img.stat().st_size} bytes \u2014 may be corrupt")
+
+    try:
+        from graph.store import GraphStore
+        from pipeline.graph.validators.prompt_pair import (
+            IssueSeverity,
+            PromptPairCategory,
+            validate_all_prompt_pairs,
+        )
+
+        store = GraphStore(str(base))
+        graph = store.load()
+        image_prompts: dict[str, dict[str, Any]] = {}
+        video_prompts: dict[str, dict[str, Any]] = {}
+        for frame_id in graph.frame_order:
+            image_path = base / "frames" / "prompts" / f"{frame_id}_image.json"
+            video_path = base / "video" / "prompts" / f"{frame_id}_video.json"
+            if image_path.exists():
+                image_prompts[frame_id] = json.loads(image_path.read_text())
+            if video_path.exists():
+                video_prompts[frame_id] = json.loads(video_path.read_text())
+
+        prompt_issues = [
+            issue
+            for issue in validate_all_prompt_pairs(graph, image_prompts, video_prompts)
+            if issue.severity == IssueSeverity.ERROR
+            and issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        ]
+        if prompt_issues:
+            issues.append(
+                f"{len(prompt_issues)} prompt subject-count contradiction(s) remain "
+                f"(sample: {'; '.join(issue.description for issue in prompt_issues[:3])})"
+            )
+    except Exception as e:
+        issues.append(f"phase 4 prompt consistency check failed: {e}")
+
+    return issues
+
+
+def quality_gate_phase_6(base: Path) -> list[str]:
+    issues: list[str] = []
+
+    manifest = json.loads((base / "project_manifest.json").read_text())
+    frames = manifest.get("frames", [])
+
+    clips_dir = base / "video" / "clips"
+    prompt_dir = base / "video" / "prompts"
+
+    def _existing_clip_for_frame(frame: dict[str, Any], frame_id: str) -> Path | None:
+        declared = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
+        if declared:
+            declared_path = Path(declared)
+            if not declared_path.is_absolute():
+                declared_path = base / declared_path
+            if declared_path.exists() and declared_path.is_file():
+                return declared_path
+        for candidate in (
+            clips_dir / f"{frame_id}.mp4",
+            clips_dir / f"{frame_id}.mov",
+            clips_dir / f"{frame_id}.webm",
+        ):
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        return None
+
+    missing_prompts: list[str] = []
+    missing_clips: list[str] = []
+    frame_clip_paths: list[Path] = []
+    for frame in frames:
+        frame_id = frame.get("frameId")
+        if not frame_id:
+            continue
+        if not (prompt_dir / f"{frame_id}_video.json").exists():
+            missing_prompts.append(frame_id)
+        clip_path = _existing_clip_for_frame(frame, frame_id)
+        if clip_path is None:
+            missing_clips.append(frame_id)
+        else:
+            frame_clip_paths.append(clip_path)
+
+    if len(frame_clip_paths) < len(frames) * 0.8:
+        issues.append(f"Only {len(frame_clip_paths)}/{len(frames)} video clips generated")
+
+    if missing_prompts:
+        issues.append(
+            f"{len(missing_prompts)} frame(s) missing video prompt JSON "
+            f"(sample: {', '.join(missing_prompts[:5])})"
+        )
+    if missing_clips:
+        issues.append(
+            f"{len(missing_clips)} frame(s) missing expected clip output "
+            f"(sample: {', '.join(missing_clips[:5])})"
+        )
+
+    unique_clips = {
+        clip.resolve()
+        for clip in frame_clip_paths
+        if clip.exists() and clip.is_file()
+    }
+    for clip in sorted(unique_clips):
+        if clip.stat().st_size < 10240:
+            issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes \u2014 may be corrupt")
+
+    return issues
 ```
 
 ## `pipeline/schema_rep_rounds.py`
@@ -204711,6 +204718,47 @@ def test_legacy_runner_runtime_config_wrappers_stay_compatible(tmp_path: Path) -
     assert legacy_runner._compact_identifier_token("Cast Nova!") == "castnova"
     assert legacy_runner._posture_from_pose_name("walking_fast") == "walking"
     assert legacy_runner._refine_status_kind("rep-video") == "refined"
+```
+
+## `tests/test_quality_gates.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pipeline import legacy_runner
+from pipeline.quality_gates import quality_gate_phase_4, quality_gate_phase_6
+
+
+def test_phase4_quality_gate_reports_missing_reference_artifacts(tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"cast": [{"id": "cast_a", "role": "protagonist"}]}),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_4(tmp_path)
+
+    assert "0 composites but 1 non-voice cast members" in issues
+    assert "No location images generated" in issues
+    assert "Project cover image not generated" in issues
+
+
+def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path) -> None:
+    clip_path = tmp_path / "clips" / "custom.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"0" * 12000)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"frames": [{"frameId": "f_001", "videoPath": str(clip_path)}]}),
+        encoding="utf-8",
+    )
+
+    assert quality_gate_phase_6(tmp_path) == []
+    assert legacy_runner.quality_gate_phase_6(tmp_path) == []
 ```
 
 ## `tests/test_queue_worker_origin.py`
