@@ -77,6 +77,7 @@ from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
+from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -10249,6 +10250,14 @@ def _file_to_data_uri(file_path: Path) -> str:
     return _phase6_video_media.file_to_data_uri(file_path)
 
 
+def _phase6_video_stitching_context() -> _phase6_video_stitching.VideoStitchingContext:
+    return _phase6_video_stitching.VideoStitchingContext(
+        run_ffmpeg=run_ffmpeg,
+        extract_video_tail=_extract_video_tail,
+        extend_video_clip=_extend_video_clip,
+    )
+
+
 def _transcript_text_from_model_output(output: Any) -> str:
     return _whisper_check.transcript_text_from_model_output(output)
 
@@ -10418,45 +10427,21 @@ def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
 def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
                                  tail_seconds: float = _VIDEO_EXTENSION_TAIL_SECONDS,
                                  *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    continuation_path.parent.mkdir(parents=True, exist_ok=True)
-    return run_ffmpeg(
-        [
-            "-y",
-            "-ss", f"{tail_seconds:.3f}",
-            "-i", str(extended_tail_path),
-            "-c", "copy",
-            "-avoid_negative_ts", "make_zero",
-            str(continuation_path),
-        ],
-        step_label="trim extension continuation",
-        timeout=120,
+    return _phase6_video_stitching.trim_extension_continuation(
+        extended_tail_path,
+        continuation_path,
+        context=_phase6_video_stitching_context(),
+        tail_seconds=tail_seconds,
         dry_run=dry_run,
     )
 
 
 def _concat_video_parts(part_paths: list[Path], out_path: Path,
                         *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    concat_list = out_path.with_suffix(".concat.txt")
-
-    def _concat_escape(path: Path) -> str:
-        return str(path).replace("'", "'\\''")
-
-    concat_list.write_text(
-        "".join(f"file '{_concat_escape(path)}'\n" for path in part_paths),
-        encoding="utf-8",
-    )
-    return run_ffmpeg(
-        [
-            "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", str(concat_list),
-            "-c", "copy",
-            str(out_path),
-        ],
-        step_label="concat original and extension continuation",
-        timeout=240,
+    return _phase6_video_stitching.concat_video_parts(
+        part_paths,
+        out_path,
+        context=_phase6_video_stitching_context(),
         dry_run=dry_run,
     )
 
@@ -10464,36 +10449,16 @@ def _concat_video_parts(part_paths: list[Path], out_path: Path,
 def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt: str,
                                  duration: int, out_path: Path,
                                  dry_run: bool) -> subprocess.CompletedProcess | None:
-    """Extend from the last 3 seconds, then stitch only the new continuation."""
-    stem = out_path.stem
-    tail_path = out_path.with_name(f"{stem}_tail3_source{out_path.suffix}")
-    raw_extended_tail_path = out_path.with_name(f"{stem}_tail3_extended_raw{out_path.suffix}")
-    continuation_path = out_path.with_name(f"{stem}_continuation_only{out_path.suffix}")
-
-    tail_result = _extract_video_tail(source_video_path, tail_path, dry_run=dry_run)
-    if tail_result.returncode != 0:
-        return tail_result
-
-    extend_result = _extend_video_clip(
+    return _phase6_video_stitching.extend_video_clip_from_tail(
         frame_id,
-        tail_path,
+        source_video_path,
         prompt,
         duration,
-        raw_extended_tail_path,
-        dry_run,
-    )
-    if extend_result is not None and extend_result.returncode != 0:
-        return extend_result
-
-    trim_result = _trim_extension_continuation(
-        raw_extended_tail_path,
-        continuation_path,
+        out_path,
+        context=_phase6_video_stitching_context(),
+        tail_seconds=_VIDEO_EXTENSION_TAIL_SECONDS,
         dry_run=dry_run,
     )
-    if trim_result.returncode != 0:
-        return trim_result
-
-    return _concat_video_parts([source_video_path, continuation_path], out_path, dry_run=dry_run)
 
 
 def _dialogue_extension_prompt(

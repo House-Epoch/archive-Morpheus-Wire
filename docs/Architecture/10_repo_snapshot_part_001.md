@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:29:39.528296+00:00`
+- Generated at: `2026-05-13T20:34:55.664050+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `663`
-- Text files embedded: `629`
+- Included files: `665`
+- Text files embedded: `631`
 - Binary files summarized: `34`
-- Total bytes scanned: `12557924`
+- Total bytes scanned: `12567341`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140558,6 +140558,7 @@ from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
+from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -150730,6 +150731,14 @@ def _file_to_data_uri(file_path: Path) -> str:
     return _phase6_video_media.file_to_data_uri(file_path)
 
 
+def _phase6_video_stitching_context() -> _phase6_video_stitching.VideoStitchingContext:
+    return _phase6_video_stitching.VideoStitchingContext(
+        run_ffmpeg=run_ffmpeg,
+        extract_video_tail=_extract_video_tail,
+        extend_video_clip=_extend_video_clip,
+    )
+
+
 def _transcript_text_from_model_output(output: Any) -> str:
     return _whisper_check.transcript_text_from_model_output(output)
 
@@ -150899,45 +150908,21 @@ def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
 def _trim_extension_continuation(extended_tail_path: Path, continuation_path: Path,
                                  tail_seconds: float = _VIDEO_EXTENSION_TAIL_SECONDS,
                                  *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    continuation_path.parent.mkdir(parents=True, exist_ok=True)
-    return run_ffmpeg(
-        [
-            "-y",
-            "-ss", f"{tail_seconds:.3f}",
-            "-i", str(extended_tail_path),
-            "-c", "copy",
-            "-avoid_negative_ts", "make_zero",
-            str(continuation_path),
-        ],
-        step_label="trim extension continuation",
-        timeout=120,
+    return _phase6_video_stitching.trim_extension_continuation(
+        extended_tail_path,
+        continuation_path,
+        context=_phase6_video_stitching_context(),
+        tail_seconds=tail_seconds,
         dry_run=dry_run,
     )
 
 
 def _concat_video_parts(part_paths: list[Path], out_path: Path,
                         *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    concat_list = out_path.with_suffix(".concat.txt")
-
-    def _concat_escape(path: Path) -> str:
-        return str(path).replace("'", "'\\''")
-
-    concat_list.write_text(
-        "".join(f"file '{_concat_escape(path)}'\n" for path in part_paths),
-        encoding="utf-8",
-    )
-    return run_ffmpeg(
-        [
-            "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", str(concat_list),
-            "-c", "copy",
-            str(out_path),
-        ],
-        step_label="concat original and extension continuation",
-        timeout=240,
+    return _phase6_video_stitching.concat_video_parts(
+        part_paths,
+        out_path,
+        context=_phase6_video_stitching_context(),
         dry_run=dry_run,
     )
 
@@ -150945,36 +150930,16 @@ def _concat_video_parts(part_paths: list[Path], out_path: Path,
 def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt: str,
                                  duration: int, out_path: Path,
                                  dry_run: bool) -> subprocess.CompletedProcess | None:
-    """Extend from the last 3 seconds, then stitch only the new continuation."""
-    stem = out_path.stem
-    tail_path = out_path.with_name(f"{stem}_tail3_source{out_path.suffix}")
-    raw_extended_tail_path = out_path.with_name(f"{stem}_tail3_extended_raw{out_path.suffix}")
-    continuation_path = out_path.with_name(f"{stem}_continuation_only{out_path.suffix}")
-
-    tail_result = _extract_video_tail(source_video_path, tail_path, dry_run=dry_run)
-    if tail_result.returncode != 0:
-        return tail_result
-
-    extend_result = _extend_video_clip(
+    return _phase6_video_stitching.extend_video_clip_from_tail(
         frame_id,
-        tail_path,
+        source_video_path,
         prompt,
         duration,
-        raw_extended_tail_path,
-        dry_run,
-    )
-    if extend_result is not None and extend_result.returncode != 0:
-        return extend_result
-
-    trim_result = _trim_extension_continuation(
-        raw_extended_tail_path,
-        continuation_path,
+        out_path,
+        context=_phase6_video_stitching_context(),
+        tail_seconds=_VIDEO_EXTENSION_TAIL_SECONDS,
         dry_run=dry_run,
     )
-    if trim_result.returncode != 0:
-        return trim_result
-
-    return _concat_video_parts([source_video_path, continuation_path], out_path, dry_run=dry_run)
 
 
 def _dialogue_extension_prompt(
@@ -159709,6 +159674,135 @@ def extract_video_audio(
 def file_to_data_uri(file_path: Path) -> str:
     mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
     return f"data:{mime_type};base64,{base64.b64encode(file_path.read_bytes()).decode()}"
+```
+
+## `pipeline/phase6_video_stitching.py`
+
+```python
+"""Phase 6 video tail-extension stitching helpers."""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class VideoStitchingContext:
+    run_ffmpeg: Callable[..., subprocess.CompletedProcess]
+    extract_video_tail: Callable[..., subprocess.CompletedProcess]
+    extend_video_clip: Callable[..., subprocess.CompletedProcess | None]
+
+
+def trim_extension_continuation(
+    extended_tail_path: Path,
+    continuation_path: Path,
+    *,
+    context: VideoStitchingContext,
+    tail_seconds: float,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    continuation_path.parent.mkdir(parents=True, exist_ok=True)
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-ss",
+            f"{tail_seconds:.3f}",
+            "-i",
+            str(extended_tail_path),
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            str(continuation_path),
+        ],
+        step_label="trim extension continuation",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
+def concat_video_parts(
+    part_paths: list[Path],
+    out_path: Path,
+    *,
+    context: VideoStitchingContext,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    concat_list = out_path.with_suffix(".concat.txt")
+
+    def _concat_escape(path: Path) -> str:
+        return str(path).replace("'", "'\\''")
+
+    concat_list.write_text(
+        "".join(f"file '{_concat_escape(path)}'\n" for path in part_paths),
+        encoding="utf-8",
+    )
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-c",
+            "copy",
+            str(out_path),
+        ],
+        step_label="concat original and extension continuation",
+        timeout=240,
+        dry_run=dry_run,
+    )
+
+
+def extend_video_clip_from_tail(
+    frame_id: str,
+    source_video_path: Path,
+    prompt: str,
+    duration: int,
+    out_path: Path,
+    *,
+    context: VideoStitchingContext,
+    tail_seconds: float,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend from the last tail segment, then stitch only the new continuation."""
+    stem = out_path.stem
+    tail_path = out_path.with_name(f"{stem}_tail3_source{out_path.suffix}")
+    raw_extended_tail_path = out_path.with_name(f"{stem}_tail3_extended_raw{out_path.suffix}")
+    continuation_path = out_path.with_name(f"{stem}_continuation_only{out_path.suffix}")
+
+    tail_result = context.extract_video_tail(source_video_path, tail_path, dry_run=dry_run)
+    if tail_result.returncode != 0:
+        return tail_result
+
+    extend_result = context.extend_video_clip(
+        frame_id,
+        tail_path,
+        prompt,
+        duration,
+        raw_extended_tail_path,
+        dry_run,
+    )
+    if extend_result is not None and extend_result.returncode != 0:
+        return extend_result
+
+    trim_result = trim_extension_continuation(
+        raw_extended_tail_path,
+        continuation_path,
+        context=context,
+        tail_seconds=tail_seconds,
+        dry_run=dry_run,
+    )
+    if trim_result.returncode != 0:
+        return trim_result
+
+    return concat_video_parts([source_video_path, continuation_path], out_path, context=context, dry_run=dry_run)
 ```
 
 ## `pipeline/phases/__init__.py`
@@ -201859,6 +201953,232 @@ def test_file_to_data_uri_uses_detected_mime_type(tmp_path) -> None:
     text_file.write_text("hi", encoding="utf-8")
 
     assert file_to_data_uri(text_file) == "data:text/plain;base64,aGk="
+```
+
+## `tests/test_phase6_video_stitching.py`
+
+```python
+from __future__ import annotations
+
+import subprocess
+
+from pipeline.phase6_video_stitching import (
+    VideoStitchingContext,
+    concat_video_parts,
+    extend_video_clip_from_tail,
+    trim_extension_continuation,
+)
+
+
+def _context(*, run_ffmpeg=None, extract_video_tail=None, extend_video_clip=None) -> VideoStitchingContext:
+    return VideoStitchingContext(
+        run_ffmpeg=run_ffmpeg or (lambda args, **kwargs: subprocess.CompletedProcess(args, 0, stdout="", stderr="")),
+        extract_video_tail=extract_video_tail
+        or (lambda source, tail, *, dry_run: subprocess.CompletedProcess([source, tail], 0, stdout="", stderr="")),
+        extend_video_clip=extend_video_clip
+        or (
+            lambda frame_id, video_path, prompt, duration, out_path, dry_run: subprocess.CompletedProcess(
+                [frame_id, video_path, prompt, duration, out_path, dry_run],
+                0,
+                stdout="",
+                stderr="",
+            )
+        ),
+    )
+
+
+def test_trim_extension_continuation_builds_ffmpeg_command_and_creates_parent(tmp_path) -> None:
+    extended = tmp_path / "extended.mp4"
+    continuation = tmp_path / "nested" / "continuation.mp4"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    trim_extension_continuation(
+        extended,
+        continuation,
+        context=_context(run_ffmpeg=run_ffmpeg),
+        tail_seconds=3.0,
+        dry_run=True,
+    )
+
+    assert continuation.parent.exists()
+    assert calls == [
+        {
+            "args": [
+                "-y",
+                "-ss",
+                "3.000",
+                "-i",
+                str(extended),
+                "-c",
+                "copy",
+                "-avoid_negative_ts",
+                "make_zero",
+                str(continuation),
+            ],
+            "step_label": "trim extension continuation",
+            "timeout": 120,
+            "dry_run": True,
+        }
+    ]
+
+
+def test_concat_video_parts_writes_escaped_concat_list_and_builds_ffmpeg_command(tmp_path) -> None:
+    part_with_quote = tmp_path / "a'b.mp4"
+    second_part = tmp_path / "c.mp4"
+    output = tmp_path / "out" / "stitched.mp4"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    concat_video_parts(
+        [part_with_quote, second_part],
+        output,
+        context=_context(run_ffmpeg=run_ffmpeg),
+        dry_run=True,
+    )
+
+    concat_list = output.with_suffix(".concat.txt")
+    escaped_quote_path = str(part_with_quote).replace("'", "'\\''")
+    assert output.parent.exists()
+    assert concat_list.read_text(encoding="utf-8") == (
+        f"file '{escaped_quote_path}'\n"
+        f"file '{second_part}'\n"
+    )
+    assert calls == [
+        {
+            "args": [
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_list),
+                "-c",
+                "copy",
+                str(output),
+            ],
+            "step_label": "concat original and extension continuation",
+            "timeout": 240,
+            "dry_run": True,
+        }
+    ]
+
+
+def test_extend_video_clip_from_tail_extracts_extends_trims_and_concats(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    output = tmp_path / "clips" / "final.mp4"
+    calls: list[tuple] = []
+
+    def extract_video_tail(source_path, tail_path, *, dry_run):
+        calls.append(("tail", source_path, tail_path, dry_run))
+        return subprocess.CompletedProcess([source_path, tail_path], 0, stdout="", stderr="")
+
+    def extend_video_clip(frame_id, video_path, prompt, duration, out_path, dry_run):
+        calls.append(("extend", frame_id, video_path, prompt, duration, out_path, dry_run))
+        return subprocess.CompletedProcess([frame_id, video_path, out_path], 0, stdout="", stderr="")
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append(("ffmpeg", step_label, args, timeout, dry_run))
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    result = extend_video_clip_from_tail(
+        "f_001",
+        source,
+        "continue this dialogue",
+        7,
+        output,
+        context=_context(
+            run_ffmpeg=run_ffmpeg,
+            extract_video_tail=extract_video_tail,
+            extend_video_clip=extend_video_clip,
+        ),
+        tail_seconds=3.0,
+        dry_run=True,
+    )
+
+    tail_path = output.with_name("final_tail3_source.mp4")
+    raw_extended_tail_path = output.with_name("final_tail3_extended_raw.mp4")
+    continuation_path = output.with_name("final_continuation_only.mp4")
+    concat_list = output.with_suffix(".concat.txt")
+
+    assert result is not None
+    assert result.returncode == 0
+    assert calls == [
+        ("tail", source, tail_path, True),
+        ("extend", "f_001", tail_path, "continue this dialogue", 7, raw_extended_tail_path, True),
+        (
+            "ffmpeg",
+            "trim extension continuation",
+            [
+                "-y",
+                "-ss",
+                "3.000",
+                "-i",
+                str(raw_extended_tail_path),
+                "-c",
+                "copy",
+                "-avoid_negative_ts",
+                "make_zero",
+                str(continuation_path),
+            ],
+            120,
+            True,
+        ),
+        (
+            "ffmpeg",
+            "concat original and extension continuation",
+            [
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_list),
+                "-c",
+                "copy",
+                str(output),
+            ],
+            240,
+            True,
+        ),
+    ]
+
+
+def test_extend_video_clip_from_tail_returns_tail_failure_without_extension(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    output = tmp_path / "final.mp4"
+    calls: list[str] = []
+    failure = subprocess.CompletedProcess(["tail"], 1, stdout="", stderr="failed")
+
+    def extract_video_tail(source_path, tail_path, *, dry_run):
+        calls.append("tail")
+        return failure
+
+    def extend_video_clip(*args):
+        calls.append("extend")
+        return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+    result = extend_video_clip_from_tail(
+        "f_002",
+        source,
+        "prompt",
+        7,
+        output,
+        context=_context(extract_video_tail=extract_video_tail, extend_video_clip=extend_video_clip),
+        tail_seconds=3.0,
+        dry_run=False,
+    )
+
+    assert result is failure
+    assert calls == ["tail"]
 ```
 
 ## `tests/test_phase_0_onboard.py`
