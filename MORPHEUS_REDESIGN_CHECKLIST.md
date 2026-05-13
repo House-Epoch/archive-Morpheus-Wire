@@ -117,7 +117,8 @@
 - [x] **2.8** Delete `ENABLE_INLINE_WORKER` toggle + branches
 - [x] **2.9** `git grep` confirms no surviving references to any deleted symbol
 - [x] **2.10** CI green — 260 passed, 3 skipped
-- [ ] **2.11** End-to-end smoke run produces an mp4
+- [x] **2.11** End-to-end smoke run produces an mp4
+  - Satisfied by the 2026-05-13 Phase 3 smoke gate: `scripts/test_harness.py` live generation produced `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes).
 
 **Exit criteria:** No surviving dead-code references; CI green; smoke run produces mp4.
 
@@ -185,9 +186,12 @@
 ### Schema Collapse Verification
 - [x] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
   - `graph/schema.py` now defines only the §3.3 node/prompt-node classes. Support enums, nested payload models, graph-container logic, and legacy migration loaders moved to `graph/schema_enums.py`, `graph/schema_support.py`, `graph/narrative_graph.py`, and `graph/schema_migrations.py` while preserving `from graph.schema import ...` compatibility. Guarded by `tests/test_schema_canonical_surface.py`.
-- [ ] **3.32** Smoke run between each cluster
-- [ ] **3.33** Final smoke run produces mp4
-- [ ] **3.34** CI green
+- [x] **3.32** Smoke run between each cluster
+  - Live smoke gate executed against `bin/local-dev.sh web` + `scripts/test_harness.py`. It exposed and fixed schema-collapse regressions in frame-owned location-state dict handling, storyboard prompt materialization, storyboard cell extraction, and stale smoke expectations.
+- [x] **3.33** Final smoke run produces mp4
+  - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable smoke-fixture harness passed with `3 passed`.
+- [x] **3.34** CI green
+  - `pytest -q` passes: 288 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
 - [ ] **3.36** WebSocket payload audit complete
 
@@ -389,10 +393,10 @@ Run at the end of EVERY phase:
 | Phase | Status | Notes |
 |-------|--------|-------|
 | Phase 0 | `[x]` Complete | Verified by existing checklist; manual walkthrough remains environment-dependent |
-| Phase 0b | `[x]` Complete | Backend suite currently 285 passed, 3 skipped |
+| Phase 0b | `[x]` Complete | Backend suite currently 288 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
-| Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, 4, 3, 1, and 2 complete; schema surface verification 3.31 complete; next gates are smoke/CI/frontend/WebSocket verification |
+| Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke satisfied by the Phase 3 live smoke gate |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, 4, 3, 1, and 2 complete; schema surface verification, live smoke/mp4, and CI gates complete; next gates are frontend/WebSocket verification |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |

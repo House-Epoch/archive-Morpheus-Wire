@@ -59,6 +59,7 @@ EXCLUDED_DIR_NAMES = {
     ".playwright-cli",
     ".pytest_cache",
     ".qodo",
+    ".test-artifacts",
     ".venv",
     "__pycache__",
     "dist",

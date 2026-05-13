@@ -245,6 +245,7 @@ class StoryboardHandler(BaseHandler):
         w, h = img.size
         cell_w = w // cols
         cell_h = h // rows
+        output_dir.mkdir(parents=True, exist_ok=True)
 
         paths: list[Path] = []
         idx = 0

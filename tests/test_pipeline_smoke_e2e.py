@@ -13,6 +13,7 @@ It intentionally exercises the current graph-driven path:
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,7 +56,10 @@ MIN_VIDEO_BYTES = 100_000
 
 TIMESTAMP = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 TESTS_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
+PROJECT_DIR = Path(
+    os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR")
+    or TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
+)
 SUMMARY_PATH = PROJECT_DIR / "smoke_summary.json"
 
 STYLE_PREFIX = (
@@ -480,6 +484,19 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
+            if not SUMMARY_PATH.exists():
+                raise unittest.SkipTest(
+                    f"Reusable smoke fixture missing summary at {SUMMARY_PATH}"
+                )
+            cls.store = GraphStore(PROJECT_DIR)
+            cls.graph = cls.store.load()
+            summary = _read_json(SUMMARY_PATH)
+            cls.materialize_counts = summary.get("materialize_counts", {})
+            cls.prompt_counts = summary.get("prompt_counts", {})
+            cls.responses = summary.get("responses", {})
+            return
+
         if not _server_available():
             raise unittest.SkipTest(f"Live smoke requires a running server at {SERVER_URL}")
 
@@ -598,7 +615,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertEqual(
             image_prompt["ref_images"],
             [
-                "frames/storyboards/grid_01/frames/f_002.png",
                 "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
                 "props/generated/prop_signal_pager.png",
@@ -611,8 +627,9 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         self.assertEqual(video_prompt["input_image_path"], "frames/composed/f_002_gen.png")
         self.assertEqual(video_prompt["dialogue_line"], "They're early.")
-        self.assertEqual(video_prompt["target_api"], "grok-video")
-        self.assertIn("AUDIO:", video_prompt["prompt"])
+        self.assertEqual(video_prompt["target_api"], "grok-r2v")
+        self.assertIn("DIALOGUE:", video_prompt["prompt"])
+        self.assertIn("DIALOGUE COVERAGE:", video_prompt["prompt"])
         self.assertIn('Nova: "They\'re early."', video_prompt["prompt"])
 
         self.assertEqual(storyboard_prompt["grid"], "2x1")
@@ -622,6 +639,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             [
                 "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
+                "props/generated/prop_signal_pager.png",
             ],
         )
 

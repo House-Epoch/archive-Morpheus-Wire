@@ -3504,6 +3504,17 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         except Exception as e:
             print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
 
+    # Storyboard grid prompts
+    for grid_id in graph.storyboard_grids:
+        try:
+            gp = assemble_grid_storyboard_prompt(graph, grid_id, project_dir=project_dir)
+            (storyboard_prompt_dir / f"{grid_id}_grid.json").write_text(
+                json.dumps(gp, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            counts["storyboard_prompts"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to assemble storyboard grid for {grid_id}: {e}")
+
     # Cast composite prompts
     for cast_id in graph.cast:
         try:

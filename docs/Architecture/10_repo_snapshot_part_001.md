@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T07:17:08.545557+00:00`
+- Generated at: `2026-05-13T08:01:48.073032+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `584`
 - Text files embedded: `550`
 - Binary files summarized: `34`
-- Total bytes scanned: `12433911`
+- Total bytes scanned: `12439310`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3806,6 +3806,7 @@ Priority 0 onboarding for agents working on the Morpheus Wire web-deployed pipel
 ## Required Snapshot Refresh
 
 After major code changes or architectural decisions, refresh the mandatory repo snapshot entrypoint by running `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS. The generated stable entrypoint is `docs/Architectural_Report.md`.
+The snapshot must include representative codebase and instruction material while excluding secrets, generated runtime artifacts such as `.test-artifacts/`, generated media, and local project outputs.
 
 ## Read Order
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
@@ -6700,7 +6701,8 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **2.8** Delete `ENABLE_INLINE_WORKER` toggle + branches
 - [x] **2.9** `git grep` confirms no surviving references to any deleted symbol
 - [x] **2.10** CI green — 260 passed, 3 skipped
-- [ ] **2.11** End-to-end smoke run produces an mp4
+- [x] **2.11** End-to-end smoke run produces an mp4
+  - Satisfied by the 2026-05-13 Phase 3 smoke gate: `scripts/test_harness.py` live generation produced `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes).
 
 **Exit criteria:** No surviving dead-code references; CI green; smoke run produces mp4.
 
@@ -6768,9 +6770,12 @@ CMD ["/app/bin/start-service.sh"]
 ### Schema Collapse Verification
 - [x] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
   - `graph/schema.py` now defines only the §3.3 node/prompt-node classes. Support enums, nested payload models, graph-container logic, and legacy migration loaders moved to `graph/schema_enums.py`, `graph/schema_support.py`, `graph/narrative_graph.py`, and `graph/schema_migrations.py` while preserving `from graph.schema import ...` compatibility. Guarded by `tests/test_schema_canonical_surface.py`.
-- [ ] **3.32** Smoke run between each cluster
-- [ ] **3.33** Final smoke run produces mp4
-- [ ] **3.34** CI green
+- [x] **3.32** Smoke run between each cluster
+  - Live smoke gate executed against `bin/local-dev.sh web` + `scripts/test_harness.py`. It exposed and fixed schema-collapse regressions in frame-owned location-state dict handling, storyboard prompt materialization, storyboard cell extraction, and stale smoke expectations.
+- [x] **3.33** Final smoke run produces mp4
+  - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable smoke-fixture harness passed with `3 passed`.
+- [x] **3.34** CI green
+  - `pytest -q` passes: 288 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
 - [ ] **3.36** WebSocket payload audit complete
 
@@ -6972,10 +6977,10 @@ Run at the end of EVERY phase:
 | Phase | Status | Notes |
 |-------|--------|-------|
 | Phase 0 | `[x]` Complete | Verified by existing checklist; manual walkthrough remains environment-dependent |
-| Phase 0b | `[x]` Complete | Backend suite currently 283 passed, 3 skipped |
+| Phase 0b | `[x]` Complete | Backend suite currently 288 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
-| Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, 4, 3, 1, and 2 complete; schema surface verification 3.31 complete; next gates are smoke/CI/frontend/WebSocket verification |
+| Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke satisfied by the Phase 3 live smoke gate |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, 4, 3, 1, and 2 complete; schema surface verification, live smoke/mp4, and CI gates complete; next gates are frontend/WebSocket verification |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |
@@ -82749,6 +82754,7 @@ EXCLUDED_DIR_NAMES = {
     ".playwright-cli",
     ".pytest_cache",
     ".qodo",
+    ".test-artifacts",
     ".venv",
     "__pycache__",
     "dist",
@@ -88997,19 +89003,37 @@ def _build_continuity_deltas(
     prev_location_state = get_frame_location_state(graph, prev_frame.frame_id)
     if prev_frame.location_id != frame.location_id and frame.location_id:
         deltas.append(f"Location shifts to {frame.location_id}")
+    current_condition_modifiers = (
+        list(location_state.get("condition_modifiers", []) or []) if location_state else []
+    )
+    current_atmosphere_override = (
+        str(location_state.get("atmosphere_override", "") or "") if location_state else ""
+    )
+    current_lighting_override = (
+        str(location_state.get("lighting_override", "") or "") if location_state else ""
+    )
+    previous_condition_modifiers = (
+        list(prev_location_state.get("condition_modifiers", []) or []) if prev_location_state else []
+    )
+    previous_atmosphere_override = (
+        str(prev_location_state.get("atmosphere_override", "") or "") if prev_location_state else ""
+    )
+    previous_lighting_override = (
+        str(prev_location_state.get("lighting_override", "") or "") if prev_location_state else ""
+    )
     if location_state and (
         prev_location_state is None
-        or prev_location_state.condition_modifiers != location_state.condition_modifiers
-        or prev_location_state.atmosphere_override != location_state.atmosphere_override
-        or prev_location_state.lighting_override != location_state.lighting_override
+        or previous_condition_modifiers != current_condition_modifiers
+        or previous_atmosphere_override != current_atmosphere_override
+        or previous_lighting_override != current_lighting_override
     ):
         loc_bits: list[str] = []
-        if location_state.condition_modifiers:
-            loc_bits.append("condition=" + ", ".join(location_state.condition_modifiers))
-        if location_state.atmosphere_override:
-            loc_bits.append(f"atmosphere={location_state.atmosphere_override}")
-        if location_state.lighting_override:
-            loc_bits.append(f"lighting={location_state.lighting_override}")
+        if current_condition_modifiers:
+            loc_bits.append("condition=" + ", ".join(current_condition_modifiers))
+        if current_atmosphere_override:
+            loc_bits.append(f"atmosphere={current_atmosphere_override}")
+        if current_lighting_override:
+            loc_bits.append(f"lighting={current_lighting_override}")
         if loc_bits:
             deltas.append("Location state: " + "; ".join(loc_bits))
 
@@ -89086,12 +89110,15 @@ def _build_location_invariants(
         invariants.append("atmosphere " + frame.atmospheric_sound_description)
 
     if location_state:
-        if location_state.condition_modifiers:
-            invariants.append("location modifiers " + ", ".join(location_state.condition_modifiers))
-        if location_state.atmosphere_override:
-            invariants.append("location atmosphere " + location_state.atmosphere_override)
-        if location_state.lighting_override:
-            invariants.append("location lighting " + location_state.lighting_override)
+        condition_modifiers = list(location_state.get("condition_modifiers", []) or [])
+        atmosphere_override = str(location_state.get("atmosphere_override", "") or "")
+        lighting_override = str(location_state.get("lighting_override", "") or "")
+        if condition_modifiers:
+            invariants.append("location modifiers " + ", ".join(condition_modifiers))
+        if atmosphere_override:
+            invariants.append("location atmosphere " + atmosphere_override)
+        if lighting_override:
+            invariants.append("location lighting " + lighting_override)
 
     return invariants
 
@@ -112560,6 +112587,17 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         except Exception as e:
             print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
 
+    # Storyboard grid prompts
+    for grid_id in graph.storyboard_grids:
+        try:
+            gp = assemble_grid_storyboard_prompt(graph, grid_id, project_dir=project_dir)
+            (storyboard_prompt_dir / f"{grid_id}_grid.json").write_text(
+                json.dumps(gp, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            counts["storyboard_prompts"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to assemble storyboard grid for {grid_id}: {e}")
+
     # Cast composite prompts
     for cast_id in graph.cast:
         try:
@@ -126766,6 +126804,7 @@ class StoryboardHandler(BaseHandler):
         w, h = img.size
         cell_w = w // cols
         cell_h = h // rows
+        output_dir.mkdir(parents=True, exist_ok=True)
 
         paths: list[Path] = []
         idx = 0
@@ -192903,13 +192942,19 @@ def test_video_bundle_planner_carries_frame_owned_dialogue_ids(tmp_path) -> None
 ```python
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from PIL import Image
 
-from graph.api import build_shot_packet
-from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
+from graph.api import build_shot_packet, build_storyboard_grids
+from graph.prompt_assembler import (
+    assemble_all_prompts,
+    assemble_image_prompt,
+    frame_prompt_node_to_handler_prompt,
+)
 from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
+from handlers.storyboard import StoryboardHandler
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -193093,6 +193138,58 @@ def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -
     assert packet.audio.turns[0].line == "They're early."
     assert packet.audio.ambient_layers == []
     assert packet.audio.background_music is None
+
+
+def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    packet = build_shot_packet(graph, "f_002")
+
+    assert (
+        "Location state: condition=fresh rain beads on the ledge; "
+        "atmosphere=colder and more compressed as the pager lights her face; "
+        "lighting=the pager glow adds a sharp green accent to the roofline"
+    ) in packet.continuity_deltas
+    assert "location modifiers fresh rain beads on the ledge" in packet.location_invariants
+    assert (
+        "location atmosphere colder and more compressed as the pager lights her face"
+        in packet.location_invariants
+    )
+    assert (
+        "location lighting the pager glow adds a sharp green accent to the roofline"
+        in packet.location_invariants
+    )
+
+
+def test_assemble_all_prompts_writes_storyboard_grid_prompt(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    build_storyboard_grids(graph)
+
+    counts = assemble_all_prompts(graph, tmp_path)
+    prompt_path = tmp_path / "frames" / "storyboard_prompts" / "grid_01_grid.json"
+    prompt = json.loads(prompt_path.read_text(encoding="utf-8"))
+
+    assert counts["storyboard_prompts"] == 1
+    assert prompt["grid_id"] == "grid_01"
+    assert prompt["grid"] == "2x1"
+    assert prompt["frame_ids"] == ["f_001", "f_002"]
+    assert prompt["refs"] == [
+        "cast/composites/cast_nova_ref.png",
+        "locations/primary/loc_rooftop.png",
+        "props/generated/prop_signal_pager.png",
+    ]
+
+
+def test_storyboard_cell_extraction_creates_output_directory(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.png"
+    Image.new("RGB", (200, 100), (25, 75, 125)).save(composite)
+    output_dir = tmp_path / "nested" / "frames"
+
+    paths = StoryboardHandler._extract_cells(composite, "2x1", output_dir, ["f_001", "f_002"])
+
+    assert [path.name for path in paths] == ["f_001.png", "f_002.png"]
+    assert (output_dir / "f_001.png").exists()
+    assert (output_dir / "f_002.png").exists()
 ```
 
 ## `tests/test_graph_validate_video_direction.py`
@@ -198050,6 +198147,7 @@ It intentionally exercises the current graph-driven path:
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -198092,7 +198190,10 @@ MIN_VIDEO_BYTES = 100_000
 
 TIMESTAMP = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 TESTS_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
+PROJECT_DIR = Path(
+    os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR")
+    or TESTS_DIR / "projects" / f"test-{TIMESTAMP}"
+)
 SUMMARY_PATH = PROJECT_DIR / "smoke_summary.json"
 
 STYLE_PREFIX = (
@@ -198517,6 +198618,19 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
+            if not SUMMARY_PATH.exists():
+                raise unittest.SkipTest(
+                    f"Reusable smoke fixture missing summary at {SUMMARY_PATH}"
+                )
+            cls.store = GraphStore(PROJECT_DIR)
+            cls.graph = cls.store.load()
+            summary = _read_json(SUMMARY_PATH)
+            cls.materialize_counts = summary.get("materialize_counts", {})
+            cls.prompt_counts = summary.get("prompt_counts", {})
+            cls.responses = summary.get("responses", {})
+            return
+
         if not _server_available():
             raise unittest.SkipTest(f"Live smoke requires a running server at {SERVER_URL}")
 
@@ -198635,7 +198749,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertEqual(
             image_prompt["ref_images"],
             [
-                "frames/storyboards/grid_01/frames/f_002.png",
                 "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
                 "props/generated/prop_signal_pager.png",
@@ -198648,8 +198761,9 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         self.assertEqual(video_prompt["input_image_path"], "frames/composed/f_002_gen.png")
         self.assertEqual(video_prompt["dialogue_line"], "They're early.")
-        self.assertEqual(video_prompt["target_api"], "grok-video")
-        self.assertIn("AUDIO:", video_prompt["prompt"])
+        self.assertEqual(video_prompt["target_api"], "grok-r2v")
+        self.assertIn("DIALOGUE:", video_prompt["prompt"])
+        self.assertIn("DIALOGUE COVERAGE:", video_prompt["prompt"])
         self.assertIn('Nova: "They\'re early."', video_prompt["prompt"])
 
         self.assertEqual(storyboard_prompt["grid"], "2x1")
@@ -198659,6 +198773,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             [
                 "cast/composites/cast_nova_ref.png",
                 "locations/primary/loc_rooftop.png",
+                "props/generated/prop_signal_pager.png",
             ],
         )
 

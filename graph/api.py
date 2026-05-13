@@ -1428,19 +1428,37 @@ def _build_continuity_deltas(
     prev_location_state = get_frame_location_state(graph, prev_frame.frame_id)
     if prev_frame.location_id != frame.location_id and frame.location_id:
         deltas.append(f"Location shifts to {frame.location_id}")
+    current_condition_modifiers = (
+        list(location_state.get("condition_modifiers", []) or []) if location_state else []
+    )
+    current_atmosphere_override = (
+        str(location_state.get("atmosphere_override", "") or "") if location_state else ""
+    )
+    current_lighting_override = (
+        str(location_state.get("lighting_override", "") or "") if location_state else ""
+    )
+    previous_condition_modifiers = (
+        list(prev_location_state.get("condition_modifiers", []) or []) if prev_location_state else []
+    )
+    previous_atmosphere_override = (
+        str(prev_location_state.get("atmosphere_override", "") or "") if prev_location_state else ""
+    )
+    previous_lighting_override = (
+        str(prev_location_state.get("lighting_override", "") or "") if prev_location_state else ""
+    )
     if location_state and (
         prev_location_state is None
-        or prev_location_state.condition_modifiers != location_state.condition_modifiers
-        or prev_location_state.atmosphere_override != location_state.atmosphere_override
-        or prev_location_state.lighting_override != location_state.lighting_override
+        or previous_condition_modifiers != current_condition_modifiers
+        or previous_atmosphere_override != current_atmosphere_override
+        or previous_lighting_override != current_lighting_override
     ):
         loc_bits: list[str] = []
-        if location_state.condition_modifiers:
-            loc_bits.append("condition=" + ", ".join(location_state.condition_modifiers))
-        if location_state.atmosphere_override:
-            loc_bits.append(f"atmosphere={location_state.atmosphere_override}")
-        if location_state.lighting_override:
-            loc_bits.append(f"lighting={location_state.lighting_override}")
+        if current_condition_modifiers:
+            loc_bits.append("condition=" + ", ".join(current_condition_modifiers))
+        if current_atmosphere_override:
+            loc_bits.append(f"atmosphere={current_atmosphere_override}")
+        if current_lighting_override:
+            loc_bits.append(f"lighting={current_lighting_override}")
         if loc_bits:
             deltas.append("Location state: " + "; ".join(loc_bits))
 
@@ -1517,12 +1535,15 @@ def _build_location_invariants(
         invariants.append("atmosphere " + frame.atmospheric_sound_description)
 
     if location_state:
-        if location_state.condition_modifiers:
-            invariants.append("location modifiers " + ", ".join(location_state.condition_modifiers))
-        if location_state.atmosphere_override:
-            invariants.append("location atmosphere " + location_state.atmosphere_override)
-        if location_state.lighting_override:
-            invariants.append("location lighting " + location_state.lighting_override)
+        condition_modifiers = list(location_state.get("condition_modifiers", []) or [])
+        atmosphere_override = str(location_state.get("atmosphere_override", "") or "")
+        lighting_override = str(location_state.get("lighting_override", "") or "")
+        if condition_modifiers:
+            invariants.append("location modifiers " + ", ".join(condition_modifiers))
+        if atmosphere_override:
+            invariants.append("location atmosphere " + atmosphere_override)
+        if lighting_override:
+            invariants.append("location lighting " + lighting_override)
 
     return invariants
 

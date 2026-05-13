@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from PIL import Image
 
-from graph.api import build_shot_packet
-from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
+from graph.api import build_shot_packet, build_storyboard_grids
+from graph.prompt_assembler import (
+    assemble_all_prompts,
+    assemble_image_prompt,
+    frame_prompt_node_to_handler_prompt,
+)
 from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
+from handlers.storyboard import StoryboardHandler
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -190,3 +196,55 @@ def test_shot_audio_beat_keeps_ambience_out_of_dialogue_packet(tmp_path: Path) -
     assert packet.audio.turns[0].line == "They're early."
     assert packet.audio.ambient_layers == []
     assert packet.audio.background_music is None
+
+
+def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+
+    packet = build_shot_packet(graph, "f_002")
+
+    assert (
+        "Location state: condition=fresh rain beads on the ledge; "
+        "atmosphere=colder and more compressed as the pager lights her face; "
+        "lighting=the pager glow adds a sharp green accent to the roofline"
+    ) in packet.continuity_deltas
+    assert "location modifiers fresh rain beads on the ledge" in packet.location_invariants
+    assert (
+        "location atmosphere colder and more compressed as the pager lights her face"
+        in packet.location_invariants
+    )
+    assert (
+        "location lighting the pager glow adds a sharp green accent to the roofline"
+        in packet.location_invariants
+    )
+
+
+def test_assemble_all_prompts_writes_storyboard_grid_prompt(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    build_storyboard_grids(graph)
+
+    counts = assemble_all_prompts(graph, tmp_path)
+    prompt_path = tmp_path / "frames" / "storyboard_prompts" / "grid_01_grid.json"
+    prompt = json.loads(prompt_path.read_text(encoding="utf-8"))
+
+    assert counts["storyboard_prompts"] == 1
+    assert prompt["grid_id"] == "grid_01"
+    assert prompt["grid"] == "2x1"
+    assert prompt["frame_ids"] == ["f_001", "f_002"]
+    assert prompt["refs"] == [
+        "cast/composites/cast_nova_ref.png",
+        "locations/primary/loc_rooftop.png",
+        "props/generated/prop_signal_pager.png",
+    ]
+
+
+def test_storyboard_cell_extraction_creates_output_directory(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.png"
+    Image.new("RGB", (200, 100), (25, 75, 125)).save(composite)
+    output_dir = tmp_path / "nested" / "frames"
+
+    paths = StoryboardHandler._extract_cells(composite, "2x1", output_dir, ["f_001", "f_002"])
+
+    assert [path.name for path in paths] == ["f_001.png", "f_002.png"]
+    assert (output_dir / "f_001.png").exists()
+    assert (output_dir / "f_002.png").exists()
