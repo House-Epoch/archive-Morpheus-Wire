@@ -1,6 +1,9 @@
 graph TD
     agent_prompts["agent_prompts"]
     alerts["alerts"]
+    alpha_gating["alpha_gating"]
+    alpha_gating_routes["alpha_gating.routes"]
+    alpha_gating_routes_access["alpha_gating.routes.access"]
     apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
     body_limit["body_limit"]
     build_api_reference["build_api_reference"]
@@ -171,6 +174,7 @@ graph TD
     telemetry["telemetry"]
     tests["tests"]
     tests_conftest["tests.conftest"]
+    tests_test_alpha_gating_access_routes["tests.test_alpha_gating_access_routes"]
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
@@ -702,6 +706,7 @@ graph TD
     team_console_api --> observability_health_score
     team_console_api --> persistence
     team_console_api --> web_gateway
+    tests_test_alpha_gating_access_routes --> alpha_gating_routes_access
     tests_test_cast_identity_quality --> pipeline
     tests_test_cast_identity_quality --> pipeline_cast_identity_quality
     tests_test_cast_identity_quality --> pipeline_legacy_runner
@@ -935,6 +940,8 @@ graph TD
     web_routes_gateway_health --> team_console_api
     web_sidecar --> server
     web_gateway --> alerts
+    web_gateway --> alpha_gating_routes
+    web_gateway --> alpha_gating_routes_access
     web_gateway --> body_limit
     web_gateway --> circuit_breaker
     web_gateway --> error_responses
