@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+from fastapi.testclient import TestClient
+
+from web.proxy import RuntimeProxyContext, register_runtime_proxy_routes
+
+
+class _FakeHttpClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        self.calls.append({"method": method, "url": url, **kwargs})
+        return httpx.Response(
+            201,
+            content=b"created",
+            headers={
+                "content-type": "text/plain",
+                "connection": "keep-alive",
+                "x-upstream": "yes",
+            },
+        )
+
+
+def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_path: Path) -> None:
+    app = FastAPI()
+    fake_client = _FakeHttpClient()
+    lease_calls: list[dict[str, Any]] = []
+
+    async def require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
+        assert owner_user_id == "user-a"
+        assert project_id == "project-a"
+        return tmp_path
+
+    async def ensure_runtime_backend(project_id: str, project_dir: Path, **kwargs: Any) -> int:
+        assert project_id == "project-a"
+        assert project_dir == tmp_path
+        assert kwargs == {"owner_user_id": "user-a"}
+        return 4321
+
+    def upsert_write_lease(*args: Any, **kwargs: Any) -> None:
+        lease_calls.append({"args": args, "kwargs": kwargs})
+        return None
+
+    context = RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=lambda request: request.headers.get("x-screenwire-session-id", ""),
+        implicit_session_id=lambda user_id: f"implicit-{user_id}",
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=lambda: fake_client,  # type: ignore[return-value]
+        current_correlation_id=lambda: "cid-1",
+        runtime_workspace_request=lambda _project_id, _target_path, _method: False,
+        runtime_mutation_request=lambda method: method in {"POST", "PATCH", "PUT", "DELETE"},
+        upsert_write_lease=upsert_write_lease,
+        writer_lease_conflict_response=lambda *_args: Response(status_code=409),
+        write_lease_headers=lambda _project_id, _user_id, _session_id: {"x-lease": "owned"},
+        gateway_log=lambda *_args, **_kwargs: None,
+        hop_by_hop_headers={"connection", "content-length", "host"},
+    )
+    register_runtime_proxy_routes(app, lambda: context)
+
+    response = TestClient(app).post(
+        "/runtime/project-a/api/projects/project-a/frames?mode=test",
+        content=b"payload",
+        headers={
+            "connection": "close",
+            "host": "client.example",
+            "x-screenwire-session-id": "session-a",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.content == b"created"
+    assert response.headers["x-upstream"] == "yes"
+    assert response.headers["x-lease"] == "owned"
+    assert "keep-alive" not in response.headers.get("connection", "")
+    assert fake_client.calls == [
+        {
+            "method": "POST",
+            "url": "http://127.0.0.1:4321/api/projects/project-a/frames?mode=test",
+            "headers": {
+                "accept": "*/*",
+                "accept-encoding": "gzip, deflate, br, zstd",
+                "user-agent": "testclient",
+                "x-screenwire-session-id": "session-a",
+                "X-Screenwire-User-Id": "user-a",
+                "X-Screenwire-User-Email": "user@example.com",
+                "X-Screenwire-Session-Id": "session-a",
+                "x-correlation-id": "cid-1",
+            },
+            "content": b"payload",
+            "timeout": None,
+        }
+    ]
+    assert lease_calls == [
+        {
+            "args": ("project-a", "user-a", "user@example.com", "session-a"),
+            "kwargs": {"claim_if_missing": True, "renew": True},
+        }
+    ]

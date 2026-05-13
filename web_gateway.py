@@ -18,7 +18,6 @@ from typing import Any
 
 import httpx
 import uvicorn
-import websockets
 
 # Load .env / .env.local BEFORE importing any local module that reads env vars
 # at module scope (media_mirror reads SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
@@ -38,7 +37,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 
 import media_mirror
 from media_paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
@@ -69,6 +68,8 @@ from workspace_api import (
     resolve_clean_phase_status,
     resolve_dirty_phase_status,
 )
+from web import proxy as _gateway_proxy
+from web import ws as _gateway_ws
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -5052,238 +5053,41 @@ async def bridge_project_cover(project_id: str, request: Request):
     )
 
 
-@app.api_route(
-    "/api/projects/{project_id}/{full_path:path}",
-    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-)
-async def proxy_bare_project_api(project_id: str, full_path: str, request: Request) -> Response:
-    # Some studio code paths fetch project-scoped APIs against the bare
-    # gateway origin (e.g. when bridge_backend_state hands out an
-    # apiBaseUrl without a /runtime/<id> prefix because no project is
-    # currently bound to this gateway worker). The gateway has no native
-    # /api/projects/... routes — those live on the sidecar — so without
-    # this rewrite the request falls through to the SPA static fallback
-    # and returns index.html with HTTP 200. The studio then JSON.parses
-    # HTML, the parse fails silently, and pipeline polling stalls
-    # ("phase tracking stuck"). Rewrite to the same authenticated runtime
-    # proxy used by /runtime/<id>/... so hydration, write-leases,
-    # correlation IDs, and the sidecar fan-out all behave identically.
-    return await proxy_runtime_http(
-        project_id,
-        f"api/projects/{project_id}/{full_path}",
-        request,
+def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
+    return _gateway_proxy.RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=session_id_from_request,
+        implicit_session_id=_implicit_session_id,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=get_http_client,
+        current_correlation_id=current_correlation_id,
+        runtime_workspace_request=_runtime_workspace_request,
+        runtime_mutation_request=_runtime_mutation_request,
+        upsert_write_lease=_upsert_write_lease,
+        writer_lease_conflict_response=_writer_lease_conflict_response,
+        write_lease_headers=_write_lease_headers,
+        gateway_log=gateway_log,
+        hop_by_hop_headers=HOP_BY_HOP_HEADERS,
     )
 
 
-@app.api_route(
-    "/runtime/{project_id}/{full_path:path}",
-    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-)
-async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    session_id = session_id_from_request(request) or _implicit_session_id(owner_user_id)
-    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-    port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
-    target_path = full_path.lstrip("/")
-    target_url = f"http://127.0.0.1:{port}/{target_path}"
-    if request.url.query:
-        target_url = f"{target_url}?{request.url.query}"
-
-    headers = {
-        key: value
-        for key, value in request.headers.items()
-        if key.lower() not in HOP_BY_HOP_HEADERS
-    }
-    # Forward the authenticated caller's identity so the sidecar (and
-    # downstream persistence writes) can stamp owner context onto every
-    # record. Before this, the sidecar only knew `owner_user_id` via an
-    # env var set once at spawn time — no email, and no awareness of
-    # which of potentially multiple simultaneous sessions on the same
-    # project is currently making the request. See
-    # AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (auth architecture)
-    # for the writeup; server.py:require_forwarded_user consumes these.
-    if owner_user_id:
-        headers["X-Screenwire-User-Id"] = owner_user_id
-    if owner_email:
-        headers["X-Screenwire-User-Email"] = owner_email
-    if session_id:
-        headers["X-Screenwire-Session-Id"] = session_id
-
-    # Pillar 1.3 — thread the current correlation_id (bound by
-    # correlation_middleware above) into the sidecar request so the
-    # sidecar's ui_route_audit_middleware can adopt the same trace and
-    # downstream logs/pipeline_events rows all stamp the same ID.
-    _cid = current_correlation_id()
-    if _cid:
-        headers["x-correlation-id"] = _cid
-
-    if _runtime_workspace_request(project_id, target_path, request.method):
-        _upsert_write_lease(
-            project_id,
-            owner_user_id,
-            owner_email,
-            session_id,
-            claim_if_missing=True,
-            renew=False,
-        )
-    elif _runtime_mutation_request(request.method):
-        current_lease = _upsert_write_lease(
-            project_id,
-            owner_user_id,
-            owner_email,
-            session_id,
-            claim_if_missing=True,
-            renew=True,
-        )
-        if current_lease is not None and not current_lease.is_owned_by(owner_user_id, session_id):
-            gateway_log(
-                logging.WARNING,
-                "writer_lease_conflict",
-                project_id=project_id,
-                owner_user_id=owner_user_id,
-                owner_email=owner_email,
-                holder_user_id=current_lease.owner_user_id,
-                holder_email=current_lease.owner_email,
-            )
-            return _writer_lease_conflict_response(project_id, owner_user_id, session_id, current_lease)
-
-    try:
-        client = get_http_client()
-        upstream = await client.request(
-            request.method,
-            target_url,
-            headers=headers,
-            content=await request.body(),
-            timeout=None,
-        )
-    except httpx.HTTPError as exc:
-        # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
-        # Log full exception server-side, return opaque detail + cid.
-        cid = current_correlation_id()
-        gateway_log(
-            logging.ERROR,
-            "proxy_runtime_http_upstream_failed",
-            project_id=project_id,
-            target_path=target_path,
-            error_type=type(exc).__name__,
-            error=str(exc)[:500],
-            correlation_id=cid,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail="Runtime request failed.",
-            headers={"x-correlation-id": cid},
-        ) from exc
-
-    response_headers = {
-        key: value
-        for key, value in upstream.headers.items()
-        if key.lower() not in HOP_BY_HOP_HEADERS
-    }
-    response_headers.update(_write_lease_headers(project_id, owner_user_id, session_id))
-    return Response(
-        content=upstream.content,
-        status_code=upstream.status_code,
-        headers=response_headers,
-        media_type=upstream.headers.get("content-type"),
+def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
+    return _gateway_ws.RuntimeWebSocketContext(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        bind_correlation_id=bind_correlation_id,
+        current_correlation_id=current_correlation_id,
+        new_correlation_id=new_correlation_id,
+        reset_correlation_id=reset_correlation_id,
+        gateway_log=gateway_log,
+        runtime_ws_max_size_bytes=RUNTIME_WS_MAX_SIZE_BYTES,
     )
 
 
-@app.websocket("/runtime/{project_id}/ws")
-@app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
-async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project_id: str | None = None) -> None:
-    # Pillar 1.3 — FastAPI's HTTP middleware chain does NOT run for
-    # websocket connections, so we bind the correlation_id manually
-    # here and reset in finally. Honour an inbound x-correlation-id
-    # header (browser forwarded from an earlier HTTP request) or mint
-    # a fresh ID. Forward the ID to the sidecar via additional_headers
-    # on the upstream websockets.connect so the sidecar ws handler
-    # adopts the same trace.
-    inbound_cid = (
-        websocket.headers.get("x-correlation-id")
-        or websocket.headers.get("x-screenwire-correlation-id")
-        or new_correlation_id()
-    )
-    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
-    try:
-        try:
-            user = await require_authenticated_user(websocket)
-            owner_user_id = str(user.get("id") or "")
-            project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-            port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
-            upstream_project_id = socket_project_id or project_id
-            upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
-
-            async with websockets.connect(
-                upstream_url,
-                ping_interval=20,
-                ping_timeout=20,
-                close_timeout=5,
-                open_timeout=10,
-                max_size=RUNTIME_WS_MAX_SIZE_BYTES,
-                additional_headers={"x-correlation-id": current_correlation_id()},
-            ) as upstream:
-                await websocket.accept()
-
-                async def client_to_upstream() -> None:
-                    while True:
-                        message = await websocket.receive()
-                        if message["type"] == "websocket.disconnect":
-                            break
-                        if message.get("text") is not None:
-                            await upstream.send(message["text"])
-                        elif message.get("bytes") is not None:
-                            await upstream.send(message["bytes"])
-
-                async def upstream_to_client() -> None:
-                    async for message in upstream:
-                        if isinstance(message, bytes):
-                            await websocket.send_bytes(message)
-                        else:
-                            await websocket.send_text(message)
-
-                await asyncio.gather(client_to_upstream(), upstream_to_client())
-        except HTTPException as exc:
-            # HTTPException.detail on auth/runtime failures is now a stable
-            # opaque string (see HIGH-1/HIGH-2 hardening) so forwarding it as
-            # the close-frame reason no longer leaks upstream text. We still
-            # cap at 120 chars to respect the RFC-6455 reason length limit and
-            # append the correlation_id so support can cross-reference the
-            # server-side log.
-            cid = current_correlation_id()
-            base_reason = str(exc.detail) if exc.detail else "Authentication required."
-            reason = f"{base_reason} cid={cid}" if cid else base_reason
-            code = 1008 if exc.status_code in {401, 403, 404} else 1011
-            await websocket.close(code=code, reason=reason[:120])
-            return
-        except WebSocketDisconnect:
-            return
-        except Exception as exc:
-            # HIGH-2 (inspection §4) — NEVER put str(exc) in the WS close-frame
-            # reason. Browsers expose CloseEvent.reason to JS and intermediate
-            # proxies log it; upstream httpx/websockets exceptions routinely
-            # include the 127.0.0.1:<port> sidecar URL which leaks process
-            # topology. Replace with a stable code + correlation_id; keep the
-            # full structured log server-side for operator correlation.
-            cid = current_correlation_id()
-            gateway_log(
-                logging.WARNING,
-                "proxy_runtime_ws_unhandled",
-                project_id=project_id,
-                error_type=type(exc).__name__,
-                error=str(exc)[:500],
-                correlation_id=cid,
-            )
-            reason = f"internal error cid={cid}" if cid else "internal error"
-            try:
-                await websocket.close(code=1011, reason=reason[:120])
-            except RuntimeError:
-                return
-    finally:
-        reset_correlation_id(correlation_tokens)
+_gateway_proxy.register_runtime_proxy_routes(app, _runtime_proxy_context)
+_gateway_ws.register_runtime_ws_routes(app, _runtime_ws_context)
 
 
 @app.get("/{full_path:path}")

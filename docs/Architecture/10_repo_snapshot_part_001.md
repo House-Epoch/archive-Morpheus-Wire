@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:21:46.625631+00:00`
+- Generated at: `2026-05-13T23:26:15.709956+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `740`
-- Text files embedded: `706`
+- Included files: `743`
+- Text files embedded: `709`
 - Binary files summarized: `34`
-- Total bytes scanned: `12803472`
+- Total bytes scanned: `12810074`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -193513,6 +193513,121 @@ def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -
     assert not (tmp_path / "frames" / "storyboard_prompts").exists()
 ```
 
+## `tests/test_gateway_proxy_split.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+from fastapi.testclient import TestClient
+
+from web.proxy import RuntimeProxyContext, register_runtime_proxy_routes
+
+
+class _FakeHttpClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        self.calls.append({"method": method, "url": url, **kwargs})
+        return httpx.Response(
+            201,
+            content=b"created",
+            headers={
+                "content-type": "text/plain",
+                "connection": "keep-alive",
+                "x-upstream": "yes",
+            },
+        )
+
+
+def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_path: Path) -> None:
+    app = FastAPI()
+    fake_client = _FakeHttpClient()
+    lease_calls: list[dict[str, Any]] = []
+
+    async def require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
+        assert owner_user_id == "user-a"
+        assert project_id == "project-a"
+        return tmp_path
+
+    async def ensure_runtime_backend(project_id: str, project_dir: Path, **kwargs: Any) -> int:
+        assert project_id == "project-a"
+        assert project_dir == tmp_path
+        assert kwargs == {"owner_user_id": "user-a"}
+        return 4321
+
+    def upsert_write_lease(*args: Any, **kwargs: Any) -> None:
+        lease_calls.append({"args": args, "kwargs": kwargs})
+        return None
+
+    context = RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=lambda request: request.headers.get("x-screenwire-session-id", ""),
+        implicit_session_id=lambda user_id: f"implicit-{user_id}",
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=lambda: fake_client,  # type: ignore[return-value]
+        current_correlation_id=lambda: "cid-1",
+        runtime_workspace_request=lambda _project_id, _target_path, _method: False,
+        runtime_mutation_request=lambda method: method in {"POST", "PATCH", "PUT", "DELETE"},
+        upsert_write_lease=upsert_write_lease,
+        writer_lease_conflict_response=lambda *_args: Response(status_code=409),
+        write_lease_headers=lambda _project_id, _user_id, _session_id: {"x-lease": "owned"},
+        gateway_log=lambda *_args, **_kwargs: None,
+        hop_by_hop_headers={"connection", "content-length", "host"},
+    )
+    register_runtime_proxy_routes(app, lambda: context)
+
+    response = TestClient(app).post(
+        "/runtime/project-a/api/projects/project-a/frames?mode=test",
+        content=b"payload",
+        headers={
+            "connection": "close",
+            "host": "client.example",
+            "x-screenwire-session-id": "session-a",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.content == b"created"
+    assert response.headers["x-upstream"] == "yes"
+    assert response.headers["x-lease"] == "owned"
+    assert "keep-alive" not in response.headers.get("connection", "")
+    assert fake_client.calls == [
+        {
+            "method": "POST",
+            "url": "http://127.0.0.1:4321/api/projects/project-a/frames?mode=test",
+            "headers": {
+                "accept": "*/*",
+                "accept-encoding": "gzip, deflate, br, zstd",
+                "user-agent": "testclient",
+                "x-screenwire-session-id": "session-a",
+                "X-Screenwire-User-Id": "user-a",
+                "X-Screenwire-User-Email": "user@example.com",
+                "X-Screenwire-Session-Id": "session-a",
+                "x-correlation-id": "cid-1",
+            },
+            "content": b"payload",
+            "timeout": None,
+        }
+    ]
+    assert lease_calls == [
+        {
+            "args": ("project-a", "user-a", "user@example.com", "session-a"),
+            "kwargs": {"claim_if_missing": True, "renew": True},
+        }
+    ]
+```
+
 ## `tests/test_gateway_sidecar_launch.py`
 
 ```python
@@ -213818,6 +213933,201 @@ if __name__ == "__main__":
 """Web runtime entrypoints and route modules."""
 ```
 
+## `web/proxy.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
+
+
+@dataclass(frozen=True)
+class RuntimeProxyContext:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    session_id_from_request: Callable[[Request], str]
+    implicit_session_id: Callable[[str], str]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
+    ensure_runtime_backend: Callable[..., Awaitable[int]]
+    get_http_client: Callable[[], httpx.AsyncClient]
+    current_correlation_id: Callable[[], str]
+    runtime_workspace_request: Callable[[str, str, str], bool]
+    runtime_mutation_request: Callable[[str], bool]
+    upsert_write_lease: Callable[..., Any]
+    writer_lease_conflict_response: Callable[[str, str, str, Any], Response]
+    write_lease_headers: Callable[[str, str, str], dict[str, str]]
+    gateway_log: Callable[..., None]
+    hop_by_hop_headers: set[str]
+
+
+async def proxy_bare_project_api(
+    project_id: str,
+    full_path: str,
+    request: Request,
+    *,
+    context: RuntimeProxyContext,
+) -> Response:
+    return await proxy_runtime_http(
+        project_id,
+        f"api/projects/{project_id}/{full_path}",
+        request,
+        context=context,
+    )
+
+
+async def proxy_runtime_http(
+    project_id: str,
+    full_path: str,
+    request: Request,
+    *,
+    context: RuntimeProxyContext,
+) -> Response:
+    user = await context.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
+    session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
+    project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+    target_path = full_path.lstrip("/")
+    target_url = f"http://127.0.0.1:{port}/{target_path}"
+    if request.url.query:
+        target_url = f"{target_url}?{request.url.query}"
+
+    headers = {
+        key: value
+        for key, value in request.headers.items()
+        if key.lower() not in context.hop_by_hop_headers
+    }
+    if owner_user_id:
+        headers["X-Screenwire-User-Id"] = owner_user_id
+    if owner_email:
+        headers["X-Screenwire-User-Email"] = owner_email
+    if session_id:
+        headers["X-Screenwire-Session-Id"] = session_id
+
+    correlation_id = context.current_correlation_id()
+    if correlation_id:
+        headers["x-correlation-id"] = correlation_id
+
+    if context.runtime_workspace_request(project_id, target_path, request.method):
+        context.upsert_write_lease(
+            project_id,
+            owner_user_id,
+            owner_email,
+            session_id,
+            claim_if_missing=True,
+            renew=False,
+        )
+    elif context.runtime_mutation_request(request.method):
+        current_lease = context.upsert_write_lease(
+            project_id,
+            owner_user_id,
+            owner_email,
+            session_id,
+            claim_if_missing=True,
+            renew=True,
+        )
+        if current_lease is not None and not current_lease.is_owned_by(owner_user_id, session_id):
+            context.gateway_log(
+                logging.WARNING,
+                "writer_lease_conflict",
+                project_id=project_id,
+                owner_user_id=owner_user_id,
+                owner_email=owner_email,
+                holder_user_id=current_lease.owner_user_id,
+                holder_email=current_lease.owner_email,
+            )
+            return context.writer_lease_conflict_response(
+                project_id,
+                owner_user_id,
+                session_id,
+                current_lease,
+            )
+
+    try:
+        client = context.get_http_client()
+        upstream = await client.request(
+            request.method,
+            target_url,
+            headers=headers,
+            content=await request.body(),
+            timeout=None,
+        )
+    except httpx.HTTPError as exc:
+        correlation_id = context.current_correlation_id()
+        context.gateway_log(
+            logging.ERROR,
+            "proxy_runtime_http_upstream_failed",
+            project_id=project_id,
+            target_path=target_path,
+            error_type=type(exc).__name__,
+            error=str(exc)[:500],
+            correlation_id=correlation_id,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Runtime request failed.",
+            headers={"x-correlation-id": correlation_id},
+        ) from exc
+
+    response_headers = {
+        key: value
+        for key, value in upstream.headers.items()
+        if key.lower() not in context.hop_by_hop_headers
+    }
+    response_headers.update(context.write_lease_headers(project_id, owner_user_id, session_id))
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        headers=response_headers,
+        media_type=upstream.headers.get("content-type"),
+    )
+
+
+def register_runtime_proxy_routes(
+    app: FastAPI,
+    context_factory: Callable[[], RuntimeProxyContext],
+) -> None:
+    @app.api_route(
+        "/api/projects/{project_id}/{full_path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    )
+    async def proxy_bare_project_api_route(
+        project_id: str,
+        full_path: str,
+        request: Request,
+    ) -> Response:
+        return await proxy_bare_project_api(
+            project_id,
+            full_path,
+            request,
+            context=context_factory(),
+        )
+
+    @app.api_route(
+        "/runtime/{project_id}/{full_path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    )
+    async def proxy_runtime_http_route(
+        project_id: str,
+        full_path: str,
+        request: Request,
+    ) -> Response:
+        return await proxy_runtime_http(
+            project_id,
+            full_path,
+            request,
+            context=context_factory(),
+        )
+```
+
 ## `web/routes/__init__.py`
 
 ```python
@@ -216926,6 +217236,132 @@ from server import app
 __all__ = ["app"]
 ```
 
+## `web/ws.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import websockets
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+
+
+@dataclass(frozen=True)
+class RuntimeWebSocketContext:
+    require_authenticated_user: Callable[[WebSocket], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
+    ensure_runtime_backend: Callable[..., Awaitable[int]]
+    bind_correlation_id: Callable[[str, str], Any]
+    current_correlation_id: Callable[[], str]
+    new_correlation_id: Callable[[], str]
+    reset_correlation_id: Callable[[Any], None]
+    gateway_log: Callable[..., None]
+    runtime_ws_max_size_bytes: int
+
+
+async def proxy_runtime_ws(
+    project_id: str,
+    websocket: WebSocket,
+    *,
+    context: RuntimeWebSocketContext,
+    socket_project_id: str | None = None,
+) -> None:
+    inbound_cid = (
+        websocket.headers.get("x-correlation-id")
+        or websocket.headers.get("x-screenwire-correlation-id")
+        or context.new_correlation_id()
+    )
+    correlation_tokens = context.bind_correlation_id(inbound_cid, "gateway")
+    try:
+        try:
+            user = await context.require_authenticated_user(websocket)
+            owner_user_id = str(user.get("id") or "")
+            project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
+            port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+            upstream_project_id = socket_project_id or project_id
+            upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
+
+            async with websockets.connect(
+                upstream_url,
+                ping_interval=20,
+                ping_timeout=20,
+                close_timeout=5,
+                open_timeout=10,
+                max_size=context.runtime_ws_max_size_bytes,
+                additional_headers={"x-correlation-id": context.current_correlation_id()},
+            ) as upstream:
+                await websocket.accept()
+
+                async def client_to_upstream() -> None:
+                    while True:
+                        message = await websocket.receive()
+                        if message["type"] == "websocket.disconnect":
+                            break
+                        if message.get("text") is not None:
+                            await upstream.send(message["text"])
+                        elif message.get("bytes") is not None:
+                            await upstream.send(message["bytes"])
+
+                async def upstream_to_client() -> None:
+                    async for message in upstream:
+                        if isinstance(message, bytes):
+                            await websocket.send_bytes(message)
+                        else:
+                            await websocket.send_text(message)
+
+                await asyncio.gather(client_to_upstream(), upstream_to_client())
+        except HTTPException as exc:
+            correlation_id = context.current_correlation_id()
+            base_reason = str(exc.detail) if exc.detail else "Authentication required."
+            reason = f"{base_reason} cid={correlation_id}" if correlation_id else base_reason
+            code = 1008 if exc.status_code in {401, 403, 404} else 1011
+            await websocket.close(code=code, reason=reason[:120])
+            return
+        except WebSocketDisconnect:
+            return
+        except Exception as exc:
+            correlation_id = context.current_correlation_id()
+            context.gateway_log(
+                logging.WARNING,
+                "proxy_runtime_ws_unhandled",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:500],
+                correlation_id=correlation_id,
+            )
+            reason = f"internal error cid={correlation_id}" if correlation_id else "internal error"
+            try:
+                await websocket.close(code=1011, reason=reason[:120])
+            except RuntimeError:
+                return
+    finally:
+        context.reset_correlation_id(correlation_tokens)
+
+
+def register_runtime_ws_routes(
+    app: FastAPI,
+    context_factory: Callable[[], RuntimeWebSocketContext],
+) -> None:
+    @app.websocket("/runtime/{project_id}/ws")
+    @app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
+    async def proxy_runtime_ws_route(
+        project_id: str,
+        websocket: WebSocket,
+        socket_project_id: str | None = None,
+    ) -> None:
+        await proxy_runtime_ws(
+            project_id,
+            websocket,
+            context=context_factory(),
+            socket_project_id=socket_project_id,
+        )
+```
+
 ## `web_gateway.py`
 
 ```python
@@ -216949,7 +217385,6 @@ from typing import Any
 
 import httpx
 import uvicorn
-import websockets
 
 # Load .env / .env.local BEFORE importing any local module that reads env vars
 # at module scope (media_mirror reads SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
@@ -216969,7 +217404,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 
 import media_mirror
 from media_paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
@@ -217000,6 +217435,8 @@ from workspace_api import (
     resolve_clean_phase_status,
     resolve_dirty_phase_status,
 )
+from web import proxy as _gateway_proxy
+from web import ws as _gateway_ws
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -221983,238 +222420,41 @@ async def bridge_project_cover(project_id: str, request: Request):
     )
 
 
-@app.api_route(
-    "/api/projects/{project_id}/{full_path:path}",
-    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-)
-async def proxy_bare_project_api(project_id: str, full_path: str, request: Request) -> Response:
-    # Some studio code paths fetch project-scoped APIs against the bare
-    # gateway origin (e.g. when bridge_backend_state hands out an
-    # apiBaseUrl without a /runtime/<id> prefix because no project is
-    # currently bound to this gateway worker). The gateway has no native
-    # /api/projects/... routes — those live on the sidecar — so without
-    # this rewrite the request falls through to the SPA static fallback
-    # and returns index.html with HTTP 200. The studio then JSON.parses
-    # HTML, the parse fails silently, and pipeline polling stalls
-    # ("phase tracking stuck"). Rewrite to the same authenticated runtime
-    # proxy used by /runtime/<id>/... so hydration, write-leases,
-    # correlation IDs, and the sidecar fan-out all behave identically.
-    return await proxy_runtime_http(
-        project_id,
-        f"api/projects/{project_id}/{full_path}",
-        request,
+def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
+    return _gateway_proxy.RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=session_id_from_request,
+        implicit_session_id=_implicit_session_id,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=get_http_client,
+        current_correlation_id=current_correlation_id,
+        runtime_workspace_request=_runtime_workspace_request,
+        runtime_mutation_request=_runtime_mutation_request,
+        upsert_write_lease=_upsert_write_lease,
+        writer_lease_conflict_response=_writer_lease_conflict_response,
+        write_lease_headers=_write_lease_headers,
+        gateway_log=gateway_log,
+        hop_by_hop_headers=HOP_BY_HOP_HEADERS,
     )
 
 
-@app.api_route(
-    "/runtime/{project_id}/{full_path:path}",
-    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-)
-async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    session_id = session_id_from_request(request) or _implicit_session_id(owner_user_id)
-    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-    port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
-    target_path = full_path.lstrip("/")
-    target_url = f"http://127.0.0.1:{port}/{target_path}"
-    if request.url.query:
-        target_url = f"{target_url}?{request.url.query}"
-
-    headers = {
-        key: value
-        for key, value in request.headers.items()
-        if key.lower() not in HOP_BY_HOP_HEADERS
-    }
-    # Forward the authenticated caller's identity so the sidecar (and
-    # downstream persistence writes) can stamp owner context onto every
-    # record. Before this, the sidecar only knew `owner_user_id` via an
-    # env var set once at spawn time — no email, and no awareness of
-    # which of potentially multiple simultaneous sessions on the same
-    # project is currently making the request. See
-    # AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (auth architecture)
-    # for the writeup; server.py:require_forwarded_user consumes these.
-    if owner_user_id:
-        headers["X-Screenwire-User-Id"] = owner_user_id
-    if owner_email:
-        headers["X-Screenwire-User-Email"] = owner_email
-    if session_id:
-        headers["X-Screenwire-Session-Id"] = session_id
-
-    # Pillar 1.3 — thread the current correlation_id (bound by
-    # correlation_middleware above) into the sidecar request so the
-    # sidecar's ui_route_audit_middleware can adopt the same trace and
-    # downstream logs/pipeline_events rows all stamp the same ID.
-    _cid = current_correlation_id()
-    if _cid:
-        headers["x-correlation-id"] = _cid
-
-    if _runtime_workspace_request(project_id, target_path, request.method):
-        _upsert_write_lease(
-            project_id,
-            owner_user_id,
-            owner_email,
-            session_id,
-            claim_if_missing=True,
-            renew=False,
-        )
-    elif _runtime_mutation_request(request.method):
-        current_lease = _upsert_write_lease(
-            project_id,
-            owner_user_id,
-            owner_email,
-            session_id,
-            claim_if_missing=True,
-            renew=True,
-        )
-        if current_lease is not None and not current_lease.is_owned_by(owner_user_id, session_id):
-            gateway_log(
-                logging.WARNING,
-                "writer_lease_conflict",
-                project_id=project_id,
-                owner_user_id=owner_user_id,
-                owner_email=owner_email,
-                holder_user_id=current_lease.owner_user_id,
-                holder_email=current_lease.owner_email,
-            )
-            return _writer_lease_conflict_response(project_id, owner_user_id, session_id, current_lease)
-
-    try:
-        client = get_http_client()
-        upstream = await client.request(
-            request.method,
-            target_url,
-            headers=headers,
-            content=await request.body(),
-            timeout=None,
-        )
-    except httpx.HTTPError as exc:
-        # Do NOT leak str(exc) — it embeds the 127.0.0.1:<port> sidecar URL.
-        # Log full exception server-side, return opaque detail + cid.
-        cid = current_correlation_id()
-        gateway_log(
-            logging.ERROR,
-            "proxy_runtime_http_upstream_failed",
-            project_id=project_id,
-            target_path=target_path,
-            error_type=type(exc).__name__,
-            error=str(exc)[:500],
-            correlation_id=cid,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail="Runtime request failed.",
-            headers={"x-correlation-id": cid},
-        ) from exc
-
-    response_headers = {
-        key: value
-        for key, value in upstream.headers.items()
-        if key.lower() not in HOP_BY_HOP_HEADERS
-    }
-    response_headers.update(_write_lease_headers(project_id, owner_user_id, session_id))
-    return Response(
-        content=upstream.content,
-        status_code=upstream.status_code,
-        headers=response_headers,
-        media_type=upstream.headers.get("content-type"),
+def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
+    return _gateway_ws.RuntimeWebSocketContext(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        bind_correlation_id=bind_correlation_id,
+        current_correlation_id=current_correlation_id,
+        new_correlation_id=new_correlation_id,
+        reset_correlation_id=reset_correlation_id,
+        gateway_log=gateway_log,
+        runtime_ws_max_size_bytes=RUNTIME_WS_MAX_SIZE_BYTES,
     )
 
 
-@app.websocket("/runtime/{project_id}/ws")
-@app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
-async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project_id: str | None = None) -> None:
-    # Pillar 1.3 — FastAPI's HTTP middleware chain does NOT run for
-    # websocket connections, so we bind the correlation_id manually
-    # here and reset in finally. Honour an inbound x-correlation-id
-    # header (browser forwarded from an earlier HTTP request) or mint
-    # a fresh ID. Forward the ID to the sidecar via additional_headers
-    # on the upstream websockets.connect so the sidecar ws handler
-    # adopts the same trace.
-    inbound_cid = (
-        websocket.headers.get("x-correlation-id")
-        or websocket.headers.get("x-screenwire-correlation-id")
-        or new_correlation_id()
-    )
-    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
-    try:
-        try:
-            user = await require_authenticated_user(websocket)
-            owner_user_id = str(user.get("id") or "")
-            project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-            port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
-            upstream_project_id = socket_project_id or project_id
-            upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
-
-            async with websockets.connect(
-                upstream_url,
-                ping_interval=20,
-                ping_timeout=20,
-                close_timeout=5,
-                open_timeout=10,
-                max_size=RUNTIME_WS_MAX_SIZE_BYTES,
-                additional_headers={"x-correlation-id": current_correlation_id()},
-            ) as upstream:
-                await websocket.accept()
-
-                async def client_to_upstream() -> None:
-                    while True:
-                        message = await websocket.receive()
-                        if message["type"] == "websocket.disconnect":
-                            break
-                        if message.get("text") is not None:
-                            await upstream.send(message["text"])
-                        elif message.get("bytes") is not None:
-                            await upstream.send(message["bytes"])
-
-                async def upstream_to_client() -> None:
-                    async for message in upstream:
-                        if isinstance(message, bytes):
-                            await websocket.send_bytes(message)
-                        else:
-                            await websocket.send_text(message)
-
-                await asyncio.gather(client_to_upstream(), upstream_to_client())
-        except HTTPException as exc:
-            # HTTPException.detail on auth/runtime failures is now a stable
-            # opaque string (see HIGH-1/HIGH-2 hardening) so forwarding it as
-            # the close-frame reason no longer leaks upstream text. We still
-            # cap at 120 chars to respect the RFC-6455 reason length limit and
-            # append the correlation_id so support can cross-reference the
-            # server-side log.
-            cid = current_correlation_id()
-            base_reason = str(exc.detail) if exc.detail else "Authentication required."
-            reason = f"{base_reason} cid={cid}" if cid else base_reason
-            code = 1008 if exc.status_code in {401, 403, 404} else 1011
-            await websocket.close(code=code, reason=reason[:120])
-            return
-        except WebSocketDisconnect:
-            return
-        except Exception as exc:
-            # HIGH-2 (inspection §4) — NEVER put str(exc) in the WS close-frame
-            # reason. Browsers expose CloseEvent.reason to JS and intermediate
-            # proxies log it; upstream httpx/websockets exceptions routinely
-            # include the 127.0.0.1:<port> sidecar URL which leaks process
-            # topology. Replace with a stable code + correlation_id; keep the
-            # full structured log server-side for operator correlation.
-            cid = current_correlation_id()
-            gateway_log(
-                logging.WARNING,
-                "proxy_runtime_ws_unhandled",
-                project_id=project_id,
-                error_type=type(exc).__name__,
-                error=str(exc)[:500],
-                correlation_id=cid,
-            )
-            reason = f"internal error cid={cid}" if cid else "internal error"
-            try:
-                await websocket.close(code=1011, reason=reason[:120])
-            except RuntimeError:
-                return
-    finally:
-        reset_correlation_id(correlation_tokens)
+_gateway_proxy.register_runtime_proxy_routes(app, _runtime_proxy_context)
+_gateway_ws.register_runtime_ws_routes(app, _runtime_ws_context)
 
 
 @app.get("/{full_path:path}")
