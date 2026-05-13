@@ -55,7 +55,6 @@ from .schema import (
     PropNode,
     BeatNode,
     SceneNode,
-    StagingBeat,
     FrameNode,
     FrameCastVisible,
     FramePropVisible,
@@ -2878,7 +2877,7 @@ def _extract_staging_blocks(text: str) -> list[str]:
 def _parse_staging_block(
     block_content: str,
     warnings: list[str],
-) -> tuple[str, dict[str, StagingBeat]]:
+) -> tuple[str, dict[str, dict[str, Any]]]:
     """Parse a collapsed BEAT_STAGING/SCENE_STAGING block."""
     id_match = re.search(r'\bid=((?:scene|beat)_\w+)', block_content)
     if not id_match:
@@ -2886,7 +2885,7 @@ def _parse_staging_block(
         return '', {}
 
     scene_id = id_match.group(1)
-    staging_plan: dict[str, StagingBeat] = {}
+    staging_plan: dict[str, dict[str, Any]] = {}
 
     for beat_name in ('start', 'mid', 'end'):
         pattern = re.compile(
@@ -2898,20 +2897,27 @@ def _parse_staging_block(
             continue
 
         beat_raw = bm.group(1).strip().strip('|').strip()
-        beat = StagingBeat()
+        beat = {
+            "cast_positions": {},
+            "cast_looking_at": {},
+            "cast_facing": {},
+            "cast_eye_direction": {},
+            "prop_positions": {},
+            "prop_cast_relations": {},
+        }
 
         # Each cast entry: cast_id=position,looking_at,facing,eye_direction
         for entry_m in re.finditer(r'(cast_\w+)=([^|]+)', beat_raw):
             c_id   = entry_m.group(1).strip()
             values = [v.strip() for v in entry_m.group(2).strip().split(',')]
             if len(values) >= 1:
-                beat.cast_positions[c_id]  = values[0]
+                beat["cast_positions"][c_id]  = values[0]
             if len(values) >= 2:
-                beat.cast_looking_at[c_id] = values[1]
+                beat["cast_looking_at"][c_id] = values[1]
             if len(values) >= 3:
-                beat.cast_facing[c_id]     = values[2]
+                beat["cast_facing"][c_id]     = values[2]
             if len(values) >= 4:
-                beat.cast_eye_direction[c_id] = values[3]
+                beat["cast_eye_direction"][c_id] = values[3]
 
         # Prop entries support either:
         #   prop_id=position
@@ -2924,7 +2930,7 @@ def _parse_staging_block(
             values = [v.strip() for v in entry_m.group(2).strip().split(',') if v.strip()]
             if not values:
                 continue
-            beat.prop_positions[p_id] = values[0]
+            beat["prop_positions"][p_id] = values[0]
             if len(values) >= 3:
                 first, second = values[1], values[2]
                 if first.startswith("cast_"):
@@ -2934,7 +2940,7 @@ def _parse_staging_block(
                 else:
                     cast_id, relation = "", ""
                 if cast_id and relation:
-                    beat.prop_cast_relations.setdefault(p_id, {})[cast_id] = relation
+                    beat["prop_cast_relations"].setdefault(p_id, {})[cast_id] = relation
 
         staging_plan[beat_name] = beat
 

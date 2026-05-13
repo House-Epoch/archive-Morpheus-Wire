@@ -717,31 +717,6 @@ class PropNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Scene Staging ───────────────────────────────────────────────────────────
-
-class StagingBeat(BaseModel):
-    """Spatial staging plan for a single beat (start/mid/end) within a scene.
-    Populated by the CC parser from ///SCENE_STAGING tags.
-    Haiku workers interpolate between beats based on frame position."""
-
-    cast_positions: dict[str, str] = {}     # cast_id -> screen_position
-    cast_looking_at: dict[str, str] = {}    # cast_id -> looking_at target
-    cast_facing: dict[str, str] = {}        # cast_id -> facing_direction
-    cast_eye_direction: dict[str, str] = {}  # cast_id -> eye_direction
-
-    # Prop staging — parallel to cast_positions/looking_at/facing but for
-    # the objects in the scene. Lets the CC author pin a needle at
-    # frame_center_right in the opening beat and a spool at frame_left,
-    # then shift them over the scene. Missing entries inherit from the
-    # previous beat. Downstream enrichers use these as seed hints when
-    # populating FrameNode.prop_visible screen_position.
-    prop_positions: dict[str, str] = {}     # prop_id -> screen_position
-    # Cast↔prop relations, keyed by prop_id → {cast_id → relation verb}.
-    # The parser writes this out of any ///PROP_RELATION directives so
-    # the graph enforces consistency from the B-author pass forward.
-    prop_cast_relations: dict[str, dict[str, str]] = Field(default_factory=dict)
-
-
 class BeatNode(BaseModel):
     """Simplified story beat authored by Manifest Agent.
 
@@ -795,8 +770,8 @@ class SceneNode(BaseModel):
     frame_ids: list[str] = Field(default_factory=list)
     frame_count: int = 0
 
-    # Scene staging (from CC ///SCENE_STAGING tags)
-    staging_plan: dict[str, StagingBeat] = Field(default_factory=dict)  # 'start' | 'mid' | 'end' -> StagingBeat
+    # Beat staging input is parsed as raw guidance until SceneNode is deleted.
+    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     provenance: Provenance = Field(default_factory=Provenance)
 

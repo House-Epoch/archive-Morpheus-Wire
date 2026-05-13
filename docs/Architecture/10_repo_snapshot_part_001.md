@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T03:36:01.374522+00:00`
+- Generated at: `2026-05-13T03:42:13.589246+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12393055`
+- Total bytes scanned: `12391531`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -90990,7 +90990,6 @@ from .schema import (
     PropNode,
     BeatNode,
     SceneNode,
-    StagingBeat,
     FrameNode,
     FrameCastVisible,
     FramePropVisible,
@@ -93813,7 +93812,7 @@ def _extract_staging_blocks(text: str) -> list[str]:
 def _parse_staging_block(
     block_content: str,
     warnings: list[str],
-) -> tuple[str, dict[str, StagingBeat]]:
+) -> tuple[str, dict[str, dict[str, Any]]]:
     """Parse a collapsed BEAT_STAGING/SCENE_STAGING block."""
     id_match = re.search(r'\bid=((?:scene|beat)_\w+)', block_content)
     if not id_match:
@@ -93821,7 +93820,7 @@ def _parse_staging_block(
         return '', {}
 
     scene_id = id_match.group(1)
-    staging_plan: dict[str, StagingBeat] = {}
+    staging_plan: dict[str, dict[str, Any]] = {}
 
     for beat_name in ('start', 'mid', 'end'):
         pattern = re.compile(
@@ -93833,20 +93832,27 @@ def _parse_staging_block(
             continue
 
         beat_raw = bm.group(1).strip().strip('|').strip()
-        beat = StagingBeat()
+        beat = {
+            "cast_positions": {},
+            "cast_looking_at": {},
+            "cast_facing": {},
+            "cast_eye_direction": {},
+            "prop_positions": {},
+            "prop_cast_relations": {},
+        }
 
         # Each cast entry: cast_id=position,looking_at,facing,eye_direction
         for entry_m in re.finditer(r'(cast_\w+)=([^|]+)', beat_raw):
             c_id   = entry_m.group(1).strip()
             values = [v.strip() for v in entry_m.group(2).strip().split(',')]
             if len(values) >= 1:
-                beat.cast_positions[c_id]  = values[0]
+                beat["cast_positions"][c_id]  = values[0]
             if len(values) >= 2:
-                beat.cast_looking_at[c_id] = values[1]
+                beat["cast_looking_at"][c_id] = values[1]
             if len(values) >= 3:
-                beat.cast_facing[c_id]     = values[2]
+                beat["cast_facing"][c_id]     = values[2]
             if len(values) >= 4:
-                beat.cast_eye_direction[c_id] = values[3]
+                beat["cast_eye_direction"][c_id] = values[3]
 
         # Prop entries support either:
         #   prop_id=position
@@ -93859,7 +93865,7 @@ def _parse_staging_block(
             values = [v.strip() for v in entry_m.group(2).strip().split(',') if v.strip()]
             if not values:
                 continue
-            beat.prop_positions[p_id] = values[0]
+            beat["prop_positions"][p_id] = values[0]
             if len(values) >= 3:
                 first, second = values[1], values[2]
                 if first.startswith("cast_"):
@@ -93869,7 +93875,7 @@ def _parse_staging_block(
                 else:
                     cast_id, relation = "", ""
                 if cast_id and relation:
-                    beat.prop_cast_relations.setdefault(p_id, {})[cast_id] = relation
+                    beat["prop_cast_relations"].setdefault(p_id, {})[cast_id] = relation
 
         staging_plan[beat_name] = beat
 
@@ -96784,7 +96790,6 @@ if __package__:
         FrameNode,
         GraphEdge,
         SceneNode,
-        StagingBeat,
         canonical_edge_id,
         Provenance,
     )
@@ -96801,7 +96806,6 @@ else:
         FrameNode,
         GraphEdge,
         SceneNode,
-        StagingBeat,
         canonical_edge_id,
         Provenance,
     )
@@ -96880,23 +96884,6 @@ def _get_cast_state(
 def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
     node = graph.cast.get(cast_id)
     return node.name if node else cast_id
-
-
-def _resolve_staging_beat(
-    scene: SceneNode, frame_position_ratio: float
-) -> Optional[StagingBeat]:
-    """Return the StagingBeat (start/mid/end) for the given frame position.
-
-    ratio 0.0–0.33 → start, 0.34–0.66 → mid, 0.67–1.0 → end.
-    """
-    if not scene.staging_plan:
-        return None
-    if frame_position_ratio < 0.34:
-        return scene.staging_plan.get("start")
-    elif frame_position_ratio < 0.67:
-        return scene.staging_plan.get("mid")
-    else:
-        return scene.staging_plan.get("end")
 
 
 # ─── Check a: Spatial consistency ─────────────────────────────────────────────
@@ -97345,7 +97332,7 @@ def _facing_within_cone(
 def _staging_cone_for_frame(
     scene: SceneNode,
     frame_position_ratio: float,
-) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
+) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]], str, str]:
     """Return (now_beat, next_beat, now_key, next_key) for a frame.
 
     Operates on the already-loaded SceneNode so the validator does not need a
@@ -97370,6 +97357,13 @@ def _staging_cone_for_frame(
         present[now_idx],
         present[next_idx],
     )
+
+
+def _staging_field(beat: dict[str, Any] | None, field: str) -> dict[str, str]:
+    if not isinstance(beat, dict):
+        return {}
+    value = beat.get(field)
+    return value if isinstance(value, dict) else {}
 
 
 def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
@@ -97422,8 +97416,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
                 # screen_position: accept anywhere in the cone between
                 # now_beat and next_beat. Strict equality where either
                 # endpoint isn't on the ladder.
-                anchor_now = now_beat.cast_positions.get(cast_id)
-                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
+                anchor_now = _staging_field(now_beat, "cast_positions").get(cast_id)
+                anchor_next = _staging_field(next_beat, "cast_positions").get(cast_id) if next_beat else anchor_now
                 if cs.screen_position and (anchor_now or anchor_next):
                     candidates = {p for p in (anchor_now, anchor_next) if p}
                     if cs.screen_position not in candidates:
@@ -97459,8 +97453,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
                             ))
 
                 # looking_at: accept either endpoint.
-                look_now = now_beat.cast_looking_at.get(cast_id)
-                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
+                look_now = _staging_field(now_beat, "cast_looking_at").get(cast_id)
+                look_next = _staging_field(next_beat, "cast_looking_at").get(cast_id) if next_beat else look_now
                 if cs.looking_at and (look_now or look_next):
                     candidates = {v for v in (look_now, look_next) if v}
                     if cs.looking_at not in candidates:
@@ -97478,8 +97472,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
 
                 # facing_direction: accept either endpoint, or a value
                 # between them on the circular facing ladder.
-                face_now = now_beat.cast_facing.get(cast_id)
-                face_next = next_beat.cast_facing.get(cast_id) if next_beat else face_now
+                face_now = _staging_field(now_beat, "cast_facing").get(cast_id)
+                face_next = _staging_field(next_beat, "cast_facing").get(cast_id) if next_beat else face_now
                 if cs.facing_direction and (face_now or face_next):
                     candidates = {v for v in (face_now, face_next) if v}
                     if cs.facing_direction not in candidates:
@@ -97503,8 +97497,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
 
                 # eye_direction is a loose guardrail: eyes can move faster
                 # than body blocking, so drift is WARN-only.
-                eye_now = now_beat.cast_eye_direction.get(cast_id)
-                eye_next = next_beat.cast_eye_direction.get(cast_id) if next_beat else eye_now
+                eye_now = _staging_field(now_beat, "cast_eye_direction").get(cast_id)
+                eye_next = _staging_field(next_beat, "cast_eye_direction").get(cast_id) if next_beat else eye_now
                 if cs.eye_direction and (eye_now or eye_next):
                     candidates = {v for v in (eye_now, eye_next) if v}
                     if cs.eye_direction not in candidates:
@@ -119086,31 +119080,6 @@ class PropNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Scene Staging ───────────────────────────────────────────────────────────
-
-class StagingBeat(BaseModel):
-    """Spatial staging plan for a single beat (start/mid/end) within a scene.
-    Populated by the CC parser from ///SCENE_STAGING tags.
-    Haiku workers interpolate between beats based on frame position."""
-
-    cast_positions: dict[str, str] = {}     # cast_id -> screen_position
-    cast_looking_at: dict[str, str] = {}    # cast_id -> looking_at target
-    cast_facing: dict[str, str] = {}        # cast_id -> facing_direction
-    cast_eye_direction: dict[str, str] = {}  # cast_id -> eye_direction
-
-    # Prop staging — parallel to cast_positions/looking_at/facing but for
-    # the objects in the scene. Lets the CC author pin a needle at
-    # frame_center_right in the opening beat and a spool at frame_left,
-    # then shift them over the scene. Missing entries inherit from the
-    # previous beat. Downstream enrichers use these as seed hints when
-    # populating FrameNode.prop_visible screen_position.
-    prop_positions: dict[str, str] = {}     # prop_id -> screen_position
-    # Cast↔prop relations, keyed by prop_id → {cast_id → relation verb}.
-    # The parser writes this out of any ///PROP_RELATION directives so
-    # the graph enforces consistency from the B-author pass forward.
-    prop_cast_relations: dict[str, dict[str, str]] = Field(default_factory=dict)
-
-
 class BeatNode(BaseModel):
     """Simplified story beat authored by Manifest Agent.
 
@@ -119164,8 +119133,8 @@ class SceneNode(BaseModel):
     frame_ids: list[str] = Field(default_factory=list)
     frame_count: int = 0
 
-    # Scene staging (from CC ///SCENE_STAGING tags)
-    staging_plan: dict[str, StagingBeat] = Field(default_factory=dict)  # 'start' | 'mid' | 'end' -> StagingBeat
+    # Beat staging input is parsed as raw guidance until SceneNode is deleted.
+    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -195336,7 +195305,7 @@ def test_parse_scene_staging_block(tmp_path: Path):
             "|:mid   | /:cast=cast_zane | /:position=left\n"
         ),
     )
-    # Staging data is attached to SceneNode or parsed into FrameNodes
+    # Staging input is parsed as raw beat guidance while SceneNode is retired.
     assert "scene_1" in graph.scenes
 
 
@@ -195350,7 +195319,7 @@ def test_parse_beat_staging_block(tmp_path: Path):
         ),
     )
     assert "beat_1" in graph.scenes
-    assert graph.scenes["beat_1"].staging_plan["start"].cast_positions["cast_zane"] == "frame_center"
+    assert graph.scenes["beat_1"].staging_plan["start"]["cast_positions"]["cast_zane"] == "frame_center"
 
 
 # ─── ///DLG ─────────────────────────────────────────────────────────────────

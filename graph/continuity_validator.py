@@ -48,7 +48,6 @@ if __package__:
         FrameNode,
         GraphEdge,
         SceneNode,
-        StagingBeat,
         canonical_edge_id,
         Provenance,
     )
@@ -65,7 +64,6 @@ else:
         FrameNode,
         GraphEdge,
         SceneNode,
-        StagingBeat,
         canonical_edge_id,
         Provenance,
     )
@@ -144,23 +142,6 @@ def _get_cast_state(
 def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
     node = graph.cast.get(cast_id)
     return node.name if node else cast_id
-
-
-def _resolve_staging_beat(
-    scene: SceneNode, frame_position_ratio: float
-) -> Optional[StagingBeat]:
-    """Return the StagingBeat (start/mid/end) for the given frame position.
-
-    ratio 0.0–0.33 → start, 0.34–0.66 → mid, 0.67–1.0 → end.
-    """
-    if not scene.staging_plan:
-        return None
-    if frame_position_ratio < 0.34:
-        return scene.staging_plan.get("start")
-    elif frame_position_ratio < 0.67:
-        return scene.staging_plan.get("mid")
-    else:
-        return scene.staging_plan.get("end")
 
 
 # ─── Check a: Spatial consistency ─────────────────────────────────────────────
@@ -609,7 +590,7 @@ def _facing_within_cone(
 def _staging_cone_for_frame(
     scene: SceneNode,
     frame_position_ratio: float,
-) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
+) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]], str, str]:
     """Return (now_beat, next_beat, now_key, next_key) for a frame.
 
     Operates on the already-loaded SceneNode so the validator does not need a
@@ -634,6 +615,13 @@ def _staging_cone_for_frame(
         present[now_idx],
         present[next_idx],
     )
+
+
+def _staging_field(beat: dict[str, Any] | None, field: str) -> dict[str, str]:
+    if not isinstance(beat, dict):
+        return {}
+    value = beat.get(field)
+    return value if isinstance(value, dict) else {}
 
 
 def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
@@ -686,8 +674,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
                 # screen_position: accept anywhere in the cone between
                 # now_beat and next_beat. Strict equality where either
                 # endpoint isn't on the ladder.
-                anchor_now = now_beat.cast_positions.get(cast_id)
-                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
+                anchor_now = _staging_field(now_beat, "cast_positions").get(cast_id)
+                anchor_next = _staging_field(next_beat, "cast_positions").get(cast_id) if next_beat else anchor_now
                 if cs.screen_position and (anchor_now or anchor_next):
                     candidates = {p for p in (anchor_now, anchor_next) if p}
                     if cs.screen_position not in candidates:
@@ -723,8 +711,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
                             ))
 
                 # looking_at: accept either endpoint.
-                look_now = now_beat.cast_looking_at.get(cast_id)
-                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
+                look_now = _staging_field(now_beat, "cast_looking_at").get(cast_id)
+                look_next = _staging_field(next_beat, "cast_looking_at").get(cast_id) if next_beat else look_now
                 if cs.looking_at and (look_now or look_next):
                     candidates = {v for v in (look_now, look_next) if v}
                     if cs.looking_at not in candidates:
@@ -742,8 +730,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
 
                 # facing_direction: accept either endpoint, or a value
                 # between them on the circular facing ladder.
-                face_now = now_beat.cast_facing.get(cast_id)
-                face_next = next_beat.cast_facing.get(cast_id) if next_beat else face_now
+                face_now = _staging_field(now_beat, "cast_facing").get(cast_id)
+                face_next = _staging_field(next_beat, "cast_facing").get(cast_id) if next_beat else face_now
                 if cs.facing_direction and (face_now or face_next):
                     candidates = {v for v in (face_now, face_next) if v}
                     if cs.facing_direction not in candidates:
@@ -767,8 +755,8 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
 
                 # eye_direction is a loose guardrail: eyes can move faster
                 # than body blocking, so drift is WARN-only.
-                eye_now = now_beat.cast_eye_direction.get(cast_id)
-                eye_next = next_beat.cast_eye_direction.get(cast_id) if next_beat else eye_now
+                eye_now = _staging_field(now_beat, "cast_eye_direction").get(cast_id)
+                eye_next = _staging_field(next_beat, "cast_eye_direction").get(cast_id) if next_beat else eye_now
                 if cs.eye_direction and (eye_now or eye_next):
                     candidates = {v for v in (eye_now, eye_next) if v}
                     if cs.eye_direction not in candidates:

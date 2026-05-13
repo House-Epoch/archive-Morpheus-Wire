@@ -122,7 +122,7 @@ def test_parse_scene_staging_block(tmp_path: Path):
             "|:mid   | /:cast=cast_zane | /:position=left\n"
         ),
     )
-    # Staging data is attached to SceneNode or parsed into FrameNodes
+    # Staging input is parsed as raw beat guidance while SceneNode is retired.
     assert "scene_1" in graph.scenes
 
 
@@ -136,7 +136,7 @@ def test_parse_beat_staging_block(tmp_path: Path):
         ),
     )
     assert "beat_1" in graph.scenes
-    assert graph.scenes["beat_1"].staging_plan["start"].cast_positions["cast_zane"] == "frame_center"
+    assert graph.scenes["beat_1"].staging_plan["start"]["cast_positions"]["cast_zane"] == "frame_center"
 
 
 # ─── ///DLG ─────────────────────────────────────────────────────────────────
