@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from pipeline.phase6_frame_worklist import (
+    FrameWorklistContext,
+    build_phase6_frame_worklist,
+)
+
+
+class FakeGraph:
+    def __init__(self) -> None:
+        self.video_prompt_nodes: dict[str, object] = {}
+
+
+def _context(**overrides) -> FrameWorklistContext:
+    values = {
+        "assemble_video_prompt": lambda graph, fid, *, project_dir: {},
+        "apply_video_bundle_to_prompt": lambda prompt, bundle: {**prompt, "bundle_id": bundle.get("bundle_id")},
+        "validate_video_prompt_node": lambda value: {"validated": value},
+        "first_dialogue_extension_plan": lambda prompt_state: None,
+        "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),
+        "frame_image_path": lambda fid: f"frames/{fid}.png",
+        "log": lambda message: None,
+        "log_warn": lambda message: None,
+    }
+    values.update(overrides)
+    return FrameWorklistContext(**values)
+
+
+def _write_image(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"image")
+
+
+def test_build_worklist_raises_when_prompt_json_missing_without_graph(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="Missing video prompt JSON"):
+        build_phase6_frame_worklist(
+            ["f_001"],
+            graph=None,
+            project_dir=tmp_path,
+            video_prompt_dir=tmp_path / "video" / "prompts",
+            clips_dir=tmp_path / "video" / "clips",
+            bundle_by_frame={},
+            bundle_anchor_by_id={},
+            bundle_clip_rel_by_id={},
+            context=_context(),
+            dry_run=True,
+        )
+
+
+def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps({"input_image_path": "frames/f_001.png"}),
+        encoding="utf-8",
+    )
+    clip_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+    logs: list[str] = []
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clip_path.parent,
+        bundle_by_frame={},
+        bundle_anchor_by_id={},
+        bundle_clip_rel_by_id={},
+        context=_context(log=logs.append),
+        dry_run=False,
+    )
+
+    assert result.frame_items == []
+    assert result.existing_clip_skips == 1
+    assert result.video_updates == {"f_001": "video/clips/f_001.mp4"}
+    assert logs == ["  [1/1] f_001: clip exists (5,001B) -- skipping refinement/generation"]
+
+
+def test_build_worklist_marks_current_rep_prompt_checkpoint_with_graph(tmp_path) -> None:
+    graph = FakeGraph()
+    image_path = tmp_path / "frames" / "f_002.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    prompt_file = prompt_dir / "f_002_video.json"
+    prompt_file.write_text(
+        json.dumps({"rep_video_prompt": "checkpoint prompt", "rep_video_prompt_status": "checkpoint_reused"}),
+        encoding="utf-8",
+    )
+    os.utime(image_path, (100, 100))
+    os.utime(prompt_file, (200, 200))
+
+    result = build_phase6_frame_worklist(
+        ["f_002"],
+        graph=graph,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=tmp_path / "video" / "clips",
+        bundle_by_frame={},
+        bundle_anchor_by_id={},
+        bundle_clip_rel_by_id={},
+        context=_context(
+            assemble_video_prompt=lambda graph, fid, *, project_dir: {
+                "input_image_path": "frames/f_002.png",
+                "video_prompt_node": {"frame_id": fid},
+            },
+        ),
+        dry_run=False,
+    )
+
+    item = result.frame_items[0]
+    prompt_state = item[3]
+    assert prompt_state["rep_video_prompt"] == "checkpoint prompt"
+    assert prompt_state["_rep_video_prompt_checkpoint_current"] is True
+    assert graph.video_prompt_nodes["f_002"] == {"validated": {"frame_id": "f_002"}}
+    assert result.video_prompt_nodes_updated is True
+
+
+def test_build_worklist_writes_non_anchor_bundle_prompt_and_queues_anchor(tmp_path) -> None:
+    graph = FakeGraph()
+    for fid in ("f_003", "f_004"):
+        _write_image(tmp_path / "frames" / f"{fid}.png")
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_003_video.json").write_text("{}", encoding="utf-8")
+    (prompt_dir / "f_004_video.json").write_text("{}", encoding="utf-8")
+    bundle = {"bundle_id": "bundle_001", "frame_ids": ["f_003", "f_004"]}
+
+    result = build_phase6_frame_worklist(
+        ["f_003", "f_004"],
+        graph=graph,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=tmp_path / "video" / "clips",
+        bundle_by_frame={"f_003": bundle, "f_004": bundle},
+        bundle_anchor_by_id={"bundle_001": "f_003"},
+        bundle_clip_rel_by_id={"bundle_001": "video/clips/bundles/bundle_001.mp4"},
+        context=_context(
+            assemble_video_prompt=lambda graph, fid, *, project_dir: {
+                "input_image_path": f"frames/{fid}.png",
+                "prompt_for": fid,
+            },
+        ),
+        dry_run=False,
+    )
+
+    assert [(item[1], item[5].as_posix(), item[6]) for item in result.frame_items] == [
+        ("f_003", (tmp_path / "video" / "clips" / "bundles" / "bundle_001.mp4").as_posix(), ["f_003", "f_004"])
+    ]
+    non_anchor_prompt = json.loads((prompt_dir / "f_004_video.json").read_text(encoding="utf-8"))
+    assert non_anchor_prompt["video_bundle_output_path"] == "video/clips/bundles/bundle_001.mp4"

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:46:53.557283+00:00`
+- Generated at: `2026-05-13T20:50:05.473363+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `671`
-- Text files embedded: `637`
+- Included files: `673`
+- Text files embedded: `639`
 - Binary files summarized: `34`
-- Total bytes scanned: `12599184`
+- Total bytes scanned: `12608131`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140557,6 +140557,7 @@ from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
+from pipeline import phase6_frame_worklist as _phase6_frame_worklist
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_planning as _phase6_video_planning
@@ -151024,102 +151025,33 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     bundle_anchor_by_id = bundle_plan.bundle_anchor_by_id
     bundle_clip_rel_by_id = bundle_plan.bundle_clip_rel_by_id
 
-    # ── Build frame work list
-    frame_items = []
-    image_paths_by_fid: dict[str, Path] = {}
-    missing = 0
-    existing_clip_skips = 0
-    video_updates: dict[str, str] = {}
+    worklist_result = _phase6_frame_worklist.build_phase6_frame_worklist(
+        frame_ids,
+        graph=graph,
+        project_dir=base,
+        video_prompt_dir=video_prompt_dir,
+        clips_dir=clips_dir,
+        bundle_by_frame=bundle_by_frame,
+        bundle_anchor_by_id=bundle_anchor_by_id,
+        bundle_clip_rel_by_id=bundle_clip_rel_by_id,
+        context=_phase6_frame_worklist.FrameWorklistContext(
+            assemble_video_prompt=assemble_video_prompt,
+            apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
+            validate_video_prompt_node=VideoPromptNode.model_validate,
+            first_dialogue_extension_plan=_first_dialogue_extension_plan,
+            project_relative_path=project_relative_path,
+            frame_image_path=frame_image_path,
+            log=log,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
+    frame_items = worklist_result.frame_items
+    image_paths_by_fid = worklist_result.image_paths_by_fid
+    existing_clip_skips = worklist_result.existing_clip_skips
+    video_updates: dict[str, str] = dict(worklist_result.video_updates)
     rep_prompt_updates: dict[str, str] = {}
-    video_prompt_nodes_updated = False
-    queued_video_pushes: set[str] = set()
-    for i, fid in enumerate(frame_ids, 1):
-        video_prompt_file = video_prompt_dir / f"{fid}_video.json"
-        existing_prompt_data: dict[str, Any] = {}
-        if graph is not None:
-            prompt_data = assemble_video_prompt(graph, fid, project_dir=base)
-            bundle = bundle_by_frame.get(fid)
-            if bundle is not None:
-                prompt_data = apply_video_bundle_to_prompt(prompt_data, bundle)
-            video_prompt_node = prompt_data.get("video_prompt_node")
-            if video_prompt_node:
-                try:
-                    graph.video_prompt_nodes[fid] = VideoPromptNode.model_validate(video_prompt_node)
-                    video_prompt_nodes_updated = True
-                except Exception as exc:
-                    log_warn(f"  [{i}/{total}] {fid}: video prompt node validation failed — {exc}")
-            if video_prompt_file.exists():
-                try:
-                    existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
-                except Exception as exc:
-                    log_warn(f"  [{i}/{total}] {fid}: existing video prompt checkpoint unreadable — {exc}")
-        else:
-            if not video_prompt_file.exists():
-                raise RuntimeError(
-                    f"Missing video prompt JSON for frame {fid}: {video_prompt_file}"
-                )
-            prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
-        image_rel = prompt_data.get("input_image_path", "") or frame_image_path(fid)
-        image_path = Path(image_rel)
-        if not image_path.is_absolute():
-            image_path = base / image_path
-        if not image_path.exists():
-            log_warn(f"  [{i}/{total}] {fid}: composed frame missing — skipping")
-            missing += 1
-            continue
-        image_paths_by_fid[fid] = image_path
-        update_frame_ids = [fid]
-        bundle = bundle_by_frame.get(fid)
-        bundle_id = str((bundle or {}).get("bundle_id") or "").strip()
-        push_key = fid
-        multi_frame_bundle = False
-        if bundle_id:
-            bundle_frame_ids = [str(frame_id) for frame_id in (bundle or {}).get("frame_ids") or [] if str(frame_id).strip()]
-            update_frame_ids = bundle_frame_ids or [fid]
-            multi_frame_bundle = len(update_frame_ids) > 1
-            if multi_frame_bundle:
-                push_key = bundle_id
-                out_rel = bundle_clip_rel_by_id.get(bundle_id) or f"video/clips/bundles/{bundle_id}.mp4"
-                out_path = base / out_rel
-                prompt_data["video_bundle_output_path"] = out_rel
-                if not dry_run:
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                if fid != bundle_anchor_by_id.get(bundle_id, fid):
-                    if not dry_run:
-                        video_prompt_file.write_text(
-                            json.dumps(prompt_data, indent=2, ensure_ascii=False),
-                            encoding="utf-8",
-                        )
-                    continue
-                if push_key in queued_video_pushes:
-                    continue
-                queued_video_pushes.add(push_key)
-        existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
-        # Invalidate checkpoints that exceed the new 1000-character hard cap so
-        # legacy long prompts are re-refined instead of reused.
-        rep_prompt_too_long = len(existing_rep_prompt) > 1000
-        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime and not rep_prompt_too_long:
-            prompt_data["rep_video_prompt"] = existing_rep_prompt
-            prompt_data["rep_video_prompt_status"] = str(existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused")
-            prompt_data["_rep_video_prompt_checkpoint_current"] = True
-        if not multi_frame_bundle:
-            out_path = clips_dir / f"{fid}.mp4"
-        extension_plan = _first_dialogue_extension_plan(prompt_data)
-        extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
-        if out_path.exists() and out_path.stat().st_size > 5000:
-            if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
-                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
-                continue
-            if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
-                rel_path = project_relative_path(base, extended_out_path) or str(extended_out_path)
-            else:
-                rel_path = project_relative_path(base, out_path) or str(out_path)
-            for update_fid in update_frame_ids:
-                video_updates[update_fid] = rel_path
-            existing_clip_skips += 1
-            log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) — skipping refinement/generation")
-            continue
-        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
+    video_prompt_nodes_updated = worklist_result.video_prompt_nodes_updated
 
     # ── Pipelined refine → generate
     import threading
@@ -159374,6 +159306,168 @@ def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any
         if isinstance(plan, dict) and int(plan.get("extension_count") or 0) > 0:
             return plan
     return None
+```
+
+## `pipeline/phase6_frame_worklist.py`
+
+```python
+"""Phase 6 frame work-list construction helpers."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+
+FrameWorkItem = tuple[int, str, Path, dict[str, Any], Path, Path, list[str]]
+
+
+@dataclass(frozen=True)
+class FrameWorklistContext:
+    assemble_video_prompt: Callable[..., dict[str, Any]]
+    apply_video_bundle_to_prompt: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
+    validate_video_prompt_node: Callable[[Any], Any]
+    first_dialogue_extension_plan: Callable[[dict[str, Any]], dict[str, Any] | None]
+    project_relative_path: Callable[[Path, Path], str]
+    frame_image_path: Callable[[str], str]
+    log: Callable[[str], None]
+    log_warn: Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class FrameWorklistResult:
+    frame_items: list[FrameWorkItem]
+    image_paths_by_fid: dict[str, Path]
+    missing: int
+    existing_clip_skips: int
+    video_updates: dict[str, str]
+    video_prompt_nodes_updated: bool
+
+
+def build_phase6_frame_worklist(
+    frame_ids: list[str],
+    *,
+    graph: Any | None,
+    project_dir: Path,
+    video_prompt_dir: Path,
+    clips_dir: Path,
+    bundle_by_frame: dict[str, dict[str, Any]],
+    bundle_anchor_by_id: dict[str, str],
+    bundle_clip_rel_by_id: dict[str, str],
+    context: FrameWorklistContext,
+    dry_run: bool,
+) -> FrameWorklistResult:
+    frame_items: list[FrameWorkItem] = []
+    image_paths_by_fid: dict[str, Path] = {}
+    missing = 0
+    existing_clip_skips = 0
+    video_updates: dict[str, str] = {}
+    video_prompt_nodes_updated = False
+    queued_video_pushes: set[str] = set()
+    total = len(frame_ids)
+
+    for i, fid in enumerate(frame_ids, 1):
+        video_prompt_file = video_prompt_dir / f"{fid}_video.json"
+        existing_prompt_data: dict[str, Any] = {}
+        if graph is not None:
+            prompt_data = context.assemble_video_prompt(graph, fid, project_dir=project_dir)
+            bundle = bundle_by_frame.get(fid)
+            if bundle is not None:
+                prompt_data = context.apply_video_bundle_to_prompt(prompt_data, bundle)
+            video_prompt_node = prompt_data.get("video_prompt_node")
+            if video_prompt_node:
+                try:
+                    graph.video_prompt_nodes[fid] = context.validate_video_prompt_node(video_prompt_node)
+                    video_prompt_nodes_updated = True
+                except Exception as exc:
+                    context.log_warn(f"  [{i}/{total}] {fid}: video prompt node validation failed -- {exc}")
+            if video_prompt_file.exists():
+                try:
+                    existing_prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
+                except Exception as exc:
+                    context.log_warn(f"  [{i}/{total}] {fid}: existing video prompt checkpoint unreadable -- {exc}")
+        else:
+            if not video_prompt_file.exists():
+                raise RuntimeError(
+                    f"Missing video prompt JSON for frame {fid}: {video_prompt_file}"
+                )
+            prompt_data = json.loads(video_prompt_file.read_text(encoding="utf-8"))
+        image_rel = prompt_data.get("input_image_path", "") or context.frame_image_path(fid)
+        image_path = Path(image_rel)
+        if not image_path.is_absolute():
+            image_path = project_dir / image_path
+        if not image_path.exists():
+            context.log_warn(f"  [{i}/{total}] {fid}: composed frame missing -- skipping")
+            missing += 1
+            continue
+        image_paths_by_fid[fid] = image_path
+        update_frame_ids = [fid]
+        bundle = bundle_by_frame.get(fid)
+        bundle_id = str((bundle or {}).get("bundle_id") or "").strip()
+        push_key = fid
+        multi_frame_bundle = False
+        if bundle_id:
+            bundle_frame_ids = [
+                str(frame_id)
+                for frame_id in (bundle or {}).get("frame_ids") or []
+                if str(frame_id).strip()
+            ]
+            update_frame_ids = bundle_frame_ids or [fid]
+            multi_frame_bundle = len(update_frame_ids) > 1
+            if multi_frame_bundle:
+                push_key = bundle_id
+                out_rel = bundle_clip_rel_by_id.get(bundle_id) or f"video/clips/bundles/{bundle_id}.mp4"
+                out_path = project_dir / out_rel
+                prompt_data["video_bundle_output_path"] = out_rel
+                if not dry_run:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                if fid != bundle_anchor_by_id.get(bundle_id, fid):
+                    if not dry_run:
+                        video_prompt_file.write_text(
+                            json.dumps(prompt_data, indent=2, ensure_ascii=False),
+                            encoding="utf-8",
+                        )
+                    continue
+                if push_key in queued_video_pushes:
+                    continue
+                queued_video_pushes.add(push_key)
+        existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
+        rep_prompt_too_long = len(existing_rep_prompt) > 1000
+        if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime and not rep_prompt_too_long:
+            prompt_data["rep_video_prompt"] = existing_rep_prompt
+            prompt_data["rep_video_prompt_status"] = str(
+                existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused"
+            )
+            prompt_data["_rep_video_prompt_checkpoint_current"] = True
+        if not multi_frame_bundle:
+            out_path = clips_dir / f"{fid}.mp4"
+        extension_plan = context.first_dialogue_extension_plan(prompt_data)
+        extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
+        if out_path.exists() and out_path.stat().st_size > 5000:
+            if extension_plan and not (extended_out_path.exists() and extended_out_path.stat().st_size > 5000):
+                frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
+                continue
+            if extension_plan and extended_out_path.exists() and extended_out_path.stat().st_size > 5000:
+                rel_path = context.project_relative_path(project_dir, extended_out_path) or str(extended_out_path)
+            else:
+                rel_path = context.project_relative_path(project_dir, out_path) or str(out_path)
+            for update_fid in update_frame_ids:
+                video_updates[update_fid] = rel_path
+            existing_clip_skips += 1
+            context.log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) -- skipping refinement/generation")
+            continue
+        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids))
+
+    return FrameWorklistResult(
+        frame_items=frame_items,
+        image_paths_by_fid=image_paths_by_fid,
+        missing=missing,
+        existing_clip_skips=existing_clip_skips,
+        video_updates=video_updates,
+        video_prompt_nodes_updated=video_prompt_nodes_updated,
+    )
 ```
 
 ## `pipeline/phase6_video_clips.py`
@@ -202242,6 +202336,172 @@ def test_phase_completion_state_reads_nested_project_export_path(tmp_path):
     _write_bytes(tmp_path / export_rel)
 
     assert phase_completion_state(tmp_path, manifest)[7] is True
+```
+
+## `tests/test_phase6_frame_worklist.py`
+
+```python
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from pipeline.phase6_frame_worklist import (
+    FrameWorklistContext,
+    build_phase6_frame_worklist,
+)
+
+
+class FakeGraph:
+    def __init__(self) -> None:
+        self.video_prompt_nodes: dict[str, object] = {}
+
+
+def _context(**overrides) -> FrameWorklistContext:
+    values = {
+        "assemble_video_prompt": lambda graph, fid, *, project_dir: {},
+        "apply_video_bundle_to_prompt": lambda prompt, bundle: {**prompt, "bundle_id": bundle.get("bundle_id")},
+        "validate_video_prompt_node": lambda value: {"validated": value},
+        "first_dialogue_extension_plan": lambda prompt_state: None,
+        "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),
+        "frame_image_path": lambda fid: f"frames/{fid}.png",
+        "log": lambda message: None,
+        "log_warn": lambda message: None,
+    }
+    values.update(overrides)
+    return FrameWorklistContext(**values)
+
+
+def _write_image(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"image")
+
+
+def test_build_worklist_raises_when_prompt_json_missing_without_graph(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="Missing video prompt JSON"):
+        build_phase6_frame_worklist(
+            ["f_001"],
+            graph=None,
+            project_dir=tmp_path,
+            video_prompt_dir=tmp_path / "video" / "prompts",
+            clips_dir=tmp_path / "video" / "clips",
+            bundle_by_frame={},
+            bundle_anchor_by_id={},
+            bundle_clip_rel_by_id={},
+            context=_context(),
+            dry_run=True,
+        )
+
+
+def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) -> None:
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps({"input_image_path": "frames/f_001.png"}),
+        encoding="utf-8",
+    )
+    clip_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 5001)
+    logs: list[str] = []
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clip_path.parent,
+        bundle_by_frame={},
+        bundle_anchor_by_id={},
+        bundle_clip_rel_by_id={},
+        context=_context(log=logs.append),
+        dry_run=False,
+    )
+
+    assert result.frame_items == []
+    assert result.existing_clip_skips == 1
+    assert result.video_updates == {"f_001": "video/clips/f_001.mp4"}
+    assert logs == ["  [1/1] f_001: clip exists (5,001B) -- skipping refinement/generation"]
+
+
+def test_build_worklist_marks_current_rep_prompt_checkpoint_with_graph(tmp_path) -> None:
+    graph = FakeGraph()
+    image_path = tmp_path / "frames" / "f_002.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    prompt_file = prompt_dir / "f_002_video.json"
+    prompt_file.write_text(
+        json.dumps({"rep_video_prompt": "checkpoint prompt", "rep_video_prompt_status": "checkpoint_reused"}),
+        encoding="utf-8",
+    )
+    os.utime(image_path, (100, 100))
+    os.utime(prompt_file, (200, 200))
+
+    result = build_phase6_frame_worklist(
+        ["f_002"],
+        graph=graph,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=tmp_path / "video" / "clips",
+        bundle_by_frame={},
+        bundle_anchor_by_id={},
+        bundle_clip_rel_by_id={},
+        context=_context(
+            assemble_video_prompt=lambda graph, fid, *, project_dir: {
+                "input_image_path": "frames/f_002.png",
+                "video_prompt_node": {"frame_id": fid},
+            },
+        ),
+        dry_run=False,
+    )
+
+    item = result.frame_items[0]
+    prompt_state = item[3]
+    assert prompt_state["rep_video_prompt"] == "checkpoint prompt"
+    assert prompt_state["_rep_video_prompt_checkpoint_current"] is True
+    assert graph.video_prompt_nodes["f_002"] == {"validated": {"frame_id": "f_002"}}
+    assert result.video_prompt_nodes_updated is True
+
+
+def test_build_worklist_writes_non_anchor_bundle_prompt_and_queues_anchor(tmp_path) -> None:
+    graph = FakeGraph()
+    for fid in ("f_003", "f_004"):
+        _write_image(tmp_path / "frames" / f"{fid}.png")
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_003_video.json").write_text("{}", encoding="utf-8")
+    (prompt_dir / "f_004_video.json").write_text("{}", encoding="utf-8")
+    bundle = {"bundle_id": "bundle_001", "frame_ids": ["f_003", "f_004"]}
+
+    result = build_phase6_frame_worklist(
+        ["f_003", "f_004"],
+        graph=graph,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=tmp_path / "video" / "clips",
+        bundle_by_frame={"f_003": bundle, "f_004": bundle},
+        bundle_anchor_by_id={"bundle_001": "f_003"},
+        bundle_clip_rel_by_id={"bundle_001": "video/clips/bundles/bundle_001.mp4"},
+        context=_context(
+            assemble_video_prompt=lambda graph, fid, *, project_dir: {
+                "input_image_path": f"frames/{fid}.png",
+                "prompt_for": fid,
+            },
+        ),
+        dry_run=False,
+    )
+
+    assert [(item[1], item[5].as_posix(), item[6]) for item in result.frame_items] == [
+        ("f_003", (tmp_path / "video" / "clips" / "bundles" / "bundle_001.mp4").as_posix(), ["f_003", "f_004"])
+    ]
+    non_anchor_prompt = json.loads((prompt_dir / "f_004_video.json").read_text(encoding="utf-8"))
+    assert non_anchor_prompt["video_bundle_output_path"] == "video/clips/bundles/bundle_001.mp4"
 ```
 
 ## `tests/test_phase6_video_clips.py`
