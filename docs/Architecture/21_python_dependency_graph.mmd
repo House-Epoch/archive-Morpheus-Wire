@@ -81,6 +81,7 @@ graph TD
     persistence_graph_snapshots["persistence.graph_snapshots"]
     persistence_pipeline_events["persistence.pipeline_events"]
     persistence_pipeline_jobs["persistence.pipeline_jobs"]
+    persistence_pipeline_reports["persistence.pipeline_reports"]
     persistence_projects["persistence.projects"]
     pipeline["pipeline"]
     pipeline_whisper_check["pipeline.whisper_check"]
@@ -127,6 +128,7 @@ graph TD
     tests_test_parser_tags["tests.test_parser_tags"]
     tests_test_persistence_graph_snapshots["tests.test_persistence_graph_snapshots"]
     tests_test_persistence_pipeline_events["tests.test_persistence_pipeline_events"]
+    tests_test_persistence_pipeline_reports["tests.test_persistence_pipeline_reports"]
     tests_test_persistence_projects["tests.test_persistence_projects"]
     tests_test_phase1_frame_blueprint_normalization["tests.test_phase1_frame_blueprint_normalization"]
     tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
@@ -326,6 +328,7 @@ graph TD
     persistence --> persistence_graph_snapshots
     persistence --> persistence_pipeline_events
     persistence --> persistence_pipeline_jobs
+    persistence --> persistence_pipeline_reports
     persistence --> persistence_projects
     persistence_client --> runtime_logging
     persistence_graph_snapshots --> persistence_projects
@@ -333,6 +336,7 @@ graph TD
     persistence_pipeline_events --> runtime_logging
     persistence_pipeline_jobs --> persistence_graph_snapshots
     persistence_pipeline_jobs --> persistence_projects
+    persistence_pipeline_reports --> persistence_pipeline_events
     persistence_projects --> persistence_client
     persistence_projects --> runtime_logging
     project_report --> video_prompt_projection
@@ -407,6 +411,7 @@ graph TD
     supabase_persistence --> persistence_graph_snapshots
     supabase_persistence --> persistence_pipeline_events
     supabase_persistence --> persistence_pipeline_jobs
+    supabase_persistence --> persistence_pipeline_reports
     supabase_persistence --> persistence_projects
     supabase_persistence --> runtime_logging
     team_console_api --> gateway_metrics
@@ -467,6 +472,8 @@ graph TD
     tests_test_persistence_graph_snapshots --> supabase_persistence
     tests_test_persistence_pipeline_events --> persistence_pipeline_events
     tests_test_persistence_pipeline_events --> supabase_persistence
+    tests_test_persistence_pipeline_reports --> persistence_pipeline_reports
+    tests_test_persistence_pipeline_reports --> supabase_persistence
     tests_test_persistence_projects --> persistence_projects
     tests_test_persistence_projects --> supabase_persistence
     tests_test_phase1_frame_blueprint_normalization --> run_pipeline

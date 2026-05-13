@@ -239,7 +239,8 @@
   - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`. Existing `supabase_persistence` constants/helpers remain re-exported for server and worker imports.
 - [x] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
   - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
-- [ ] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
+- [x] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
+  - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
 - [ ] **5.1g** Create `persistence/grants.py` (`Grants`)
 - [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
 - [ ] **5.1i** Create `persistence/usage.py` (`Usage`)

@@ -42,7 +42,8 @@ from persistence.pipeline_jobs import (
     _pipeline_payload_revision,
     _preserve_pipeline_payload_metadata,
 )
-from persistence.pipeline_events import PipelineEvents, SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
 from persistence.projects import (
     SCREENWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
@@ -243,7 +244,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(PipelineEvents):
+class SupabasePersistence(PipelineReports):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -1587,37 +1588,6 @@ class SupabasePersistence(PipelineEvents):
                 error=str(exc)[:200],
             )
             return False
-
-    async def insert_pipeline_report(
-        self,
-        *,
-        project_id: str,
-        job_key: str,
-        phase_completed: int | None,
-        report_path: str,
-        report_kind: str = "phase_translation_audit",
-        findings_summary: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | None:
-        """Insert a pipeline completion audit report record."""
-        row: dict[str, Any] = {
-            "project_id": project_id,
-            "job_key": job_key,
-            "report_path": report_path,
-            "report_kind": report_kind,
-            "findings_summary": findings_summary or {},
-        }
-        if phase_completed is not None:
-            row["phase_completed"] = phase_completed
-        try:
-            rows = await self.upsert_rows(
-                "screenwire_pipeline_reports",
-                row,
-                on_conflict="project_id,job_key",
-            )
-            return rows[0] if rows else row
-        except Exception:  # noqa: bare-except-ok
-            # Reports are best-effort; never let report insertion break the pipeline.
-            return None
 
 _PERSISTENCE: SupabasePersistence | None = None
 

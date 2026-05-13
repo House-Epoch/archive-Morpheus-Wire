@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:26:17.355948+00:00`
+- Generated at: `2026-05-13T10:29:20.699578+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `589`
-- Text files embedded: `555`
+- Included files: `591`
+- Text files embedded: `557`
 - Binary files summarized: `34`
-- Total bytes scanned: `12337499`
+- Total bytes scanned: `12339856`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6823,7 +6823,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`. Existing `supabase_persistence` constants/helpers remain re-exported for server and worker imports.
 - [x] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
   - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
-- [ ] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
+- [x] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
+  - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
 - [ ] **5.1g** Create `persistence/grants.py` (`Grants`)
 - [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
 - [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
@@ -134819,12 +134820,14 @@ from persistence.client import SupabaseClient, SupabaseSettings
 from persistence.graph_snapshots import GraphSnapshots
 from persistence.pipeline_events import PipelineEvents
 from persistence.pipeline_jobs import PipelineJobs
+from persistence.pipeline_reports import PipelineReports
 from persistence.projects import Projects
 
 __all__ = [
     "GraphSnapshots",
     "PipelineEvents",
     "PipelineJobs",
+    "PipelineReports",
     "Projects",
     "SupabaseClient",
     "SupabaseSettings",
@@ -135734,6 +135737,52 @@ __all__ = [
     "_pipeline_payload_revision",
     "_preserve_pipeline_payload_metadata",
 ]
+```
+
+## `persistence/pipeline_reports.py`
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from persistence.pipeline_events import PipelineEvents
+
+SCREENWIRE_PIPELINE_REPORTS_TABLE = "screenwire_pipeline_reports"
+
+
+class PipelineReports(PipelineEvents):
+    async def insert_pipeline_report(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        phase_completed: int | None,
+        report_path: str,
+        report_kind: str = "phase_translation_audit",
+        findings_summary: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        row: dict[str, Any] = {
+            "project_id": project_id,
+            "job_key": job_key,
+            "report_path": report_path,
+            "report_kind": report_kind,
+            "findings_summary": findings_summary or {},
+        }
+        if phase_completed is not None:
+            row["phase_completed"] = phase_completed
+        try:
+            rows = await self.upsert_rows(
+                SCREENWIRE_PIPELINE_REPORTS_TABLE,
+                row,
+                on_conflict="project_id,job_key",
+            )
+            return rows[0] if rows else row
+        except Exception:  # noqa: bare-except-ok
+            return None
+
+
+__all__ = ["PipelineReports", "SCREENWIRE_PIPELINE_REPORTS_TABLE"]
 ```
 
 ## `persistence/projects.py`
@@ -182567,7 +182616,8 @@ from persistence.pipeline_jobs import (
     _pipeline_payload_revision,
     _preserve_pipeline_payload_metadata,
 )
-from persistence.pipeline_events import PipelineEvents, SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
 from persistence.projects import (
     SCREENWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
@@ -182768,7 +182818,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(PipelineEvents):
+class SupabasePersistence(PipelineReports):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -184112,37 +184162,6 @@ class SupabasePersistence(PipelineEvents):
                 error=str(exc)[:200],
             )
             return False
-
-    async def insert_pipeline_report(
-        self,
-        *,
-        project_id: str,
-        job_key: str,
-        phase_completed: int | None,
-        report_path: str,
-        report_kind: str = "phase_translation_audit",
-        findings_summary: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | None:
-        """Insert a pipeline completion audit report record."""
-        row: dict[str, Any] = {
-            "project_id": project_id,
-            "job_key": job_key,
-            "report_path": report_path,
-            "report_kind": report_kind,
-            "findings_summary": findings_summary or {},
-        }
-        if phase_completed is not None:
-            row["phase_completed"] = phase_completed
-        try:
-            rows = await self.upsert_rows(
-                "screenwire_pipeline_reports",
-                row,
-                on_conflict="project_id,job_key",
-            )
-            return rows[0] if rows else row
-        except Exception:  # noqa: bare-except-ok
-            # Reports are best-effort; never let report insertion break the pipeline.
-            return None
 
 _PERSISTENCE: SupabasePersistence | None = None
 
@@ -194222,6 +194241,76 @@ def test_list_pipeline_events_builds_filters():
     assert filters["event"] == "eq.frame_failed"
     assert filters["created_at"] == "gte.2026-01-02T03:04:05Z"
     assert filters["limit"] == "5"
+```
+
+## `tests/test_persistence_pipeline_reports.py`
+
+```python
+import asyncio
+
+from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_insert_pipeline_report_upserts_report_row():
+    client = _client()
+    captured = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        captured.append((table, payload, on_conflict))
+        return [payload]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(
+        client.insert_pipeline_report(
+            project_id="project_123",
+            job_key="phase_2",
+            phase_completed=2,
+            report_path="reports/phase_2.json",
+            findings_summary={"errors": 0},
+        )
+    )
+
+    assert isinstance(client, PipelineReports)
+    table, payload, on_conflict = captured[0]
+    assert table == SCREENWIRE_PIPELINE_REPORTS_TABLE
+    assert on_conflict == "project_id,job_key"
+    assert payload["phase_completed"] == 2
+    assert payload["findings_summary"] == {"errors": 0}
+    assert result == payload
+
+
+def test_insert_pipeline_report_is_best_effort():
+    client = _client()
+
+    async def fake_upsert(*args, **kwargs):
+        raise RuntimeError("table unavailable")
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(
+        client.insert_pipeline_report(
+            project_id="project_123",
+            job_key="phase_2",
+            phase_completed=None,
+            report_path="reports/phase_2.json",
+        )
+    )
+
+    assert result is None
 ```
 
 ## `tests/test_persistence_projects.py`
