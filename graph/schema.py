@@ -1546,8 +1546,8 @@ class StoryboardGrid(BaseModel):
     rows: int = 3
     cols: int = 3
 
-    # Context (informational, not grouping keys)
-    scene_ids: list[str] = Field(default_factory=list)  # scenes touched by this grid
+    # Compatibility context: stores beat IDs until StoryboardGrid is removed.
+    scene_ids: list[str] = Field(default_factory=list)
     break_reason: Optional[str] = None       # "full" | "scene_break" | "large_shift" | "end"
 
     # Entity presence

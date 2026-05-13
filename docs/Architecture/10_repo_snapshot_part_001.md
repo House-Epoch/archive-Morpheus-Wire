@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T04:24:35.832422+00:00`
+- Generated at: `2026-05-13T04:39:45.707965+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `572`
-- Text files embedded: `538`
+- Included files: `573`
+- Text files embedded: `539`
 - Binary files summarized: `34`
-- Total bytes scanned: `12399232`
+- Total bytes scanned: `12402076`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6733,7 +6733,10 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
 - [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
 - [x] **3.16** Update parser regex/handlers
-- [ ] **3.17** Update all `scene_id` → `beat_id` callsites
+- [x] **3.17** Update all `scene_id` → `beat_id` callsites
+  - Internal graph reads now use `beat_id` / `parent_beat_id`.
+  - Remaining `scene_id` / `sceneId` surfaces are serialized compatibility, Phase 2 prose contracts, or classes scheduled for deletion in later Phase 3 slices.
+  - Guarded by `tests/test_scene_beat_compatibility_allowlist.py`.
 
 ### Cluster 3 Part A — Dialogue Collapse
 - [ ] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
@@ -6965,7 +6968,7 @@ Run at the end of EVERY phase:
 | Phase 0b | `[x]` Complete | Backend suite currently 260 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
 | Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7, 5, and 6 complete; next cluster is Scene/Beat Overlay |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, and 4 complete; next cluster is Dialogue Collapse |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |
@@ -119922,8 +119925,8 @@ class StoryboardGrid(BaseModel):
     rows: int = 3
     cols: int = 3
 
-    # Context (informational, not grouping keys)
-    scene_ids: list[str] = Field(default_factory=list)  # scenes touched by this grid
+    # Compatibility context: stores beat IDs until StoryboardGrid is removed.
+    scene_ids: list[str] = Field(default_factory=list)
     break_reason: Optional[str] = None       # "full" | "scene_break" | "large_shift" | "end"
 
     # Entity presence
@@ -167392,7 +167395,7 @@ POSTs to `/internal/edit-image` using the Nano Banana edit chain.
 Friendly wrapper around `graph_query` for database-style graph lookups.
 
 ```
-./sw_query_graph_database --type frame --filter '{"scene_id":"scene_04"}'
+./sw_query_graph_database --type frame --filter '{"beat_id":"beat_04"}'
 ./sw_query_graph_database --frame-context f_014
 ```
 
@@ -198843,6 +198846,86 @@ def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
     )
 
     run_pipeline.verify_prerequisites(4)
+```
+
+## `tests/test_scene_beat_compatibility_allowlist.py`
+
+```python
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# These patterns represent direct legacy graph access. Literal serialized keys
+# such as "scene_id" and "sceneId" remain allowed for compatibility payloads.
+DIRECT_LEGACY_PATTERNS = (
+    re.compile(r"\bgraph\.scenes\b"),
+    re.compile(r"\.scene_id\b"),
+    re.compile(r"\.scene_ids\b"),
+    re.compile(r"\.scene_order\b"),
+)
+
+SCAN_TARGETS = (
+    "graph",
+    "llm",
+    "skills",
+    "run_pipeline.py",
+    "server.py",
+    "video_prompt_projection.py",
+    "workspace_api.py",
+)
+
+# Remaining direct accesses are explicit compatibility surfaces or deferred
+# deletion/migration targets from the redesign plan:
+# - schema aliases and serialized compatibility fields
+# - scene/shot/storyboard payload compatibility until 3.18, 3.27, 3.35, 3.36
+# - Phase 2 prose/REP contracts until the coordinated Phase 4 merge
+ALLOWED_DIRECT_LEGACY_PATHS = {
+    Path("graph/materializer.py"),
+    Path("graph/prose_rep_coordinator.py"),
+    Path("graph/prose_schema_counterwave.py"),
+    Path("graph/rep_coordinator.py"),
+    Path("graph/schema.py"),
+    Path("skills/graph_build_grids"),
+    Path("skills/graph_sync_assets"),
+}
+
+
+def _iter_source_files() -> list[Path]:
+    files: list[Path] = []
+    for target in SCAN_TARGETS:
+        path = ROOT / target
+        if path.is_file():
+            files.append(path)
+            continue
+        for candidate in path.rglob("*"):
+            if "__pycache__" in candidate.parts or not candidate.is_file():
+                continue
+            if candidate.suffix in {".py", ".md"} or candidate.parent.name == "skills":
+                files.append(candidate)
+    return sorted(files)
+
+
+def test_direct_scene_id_graph_access_is_allowlisted() -> None:
+    violations: list[str] = []
+    for path in _iter_source_files():
+        rel = path.relative_to(ROOT)
+        if rel in ALLOWED_DIRECT_LEGACY_PATHS:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if any(pattern.search(line) for pattern in DIRECT_LEGACY_PATTERNS):
+                violations.append(f"{rel}:{line_number}: {line.strip()}")
+
+    assert not violations, (
+        "Direct scene_id/scene graph access must use beat_id internally. "
+        "Keep serialized scene_id keys for compatibility, but add any direct "
+        "legacy access here only with a redesign-plan reason.\n"
+        + "\n".join(violations)
+    )
 ```
 
 ## `tests/test_schema_roundtrip.py`

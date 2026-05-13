@@ -150,7 +150,10 @@
 - [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
 - [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
 - [x] **3.16** Update parser regex/handlers
-- [ ] **3.17** Update all `scene_id` → `beat_id` callsites
+- [x] **3.17** Update all `scene_id` → `beat_id` callsites
+  - Internal graph reads now use `beat_id` / `parent_beat_id`.
+  - Remaining `scene_id` / `sceneId` surfaces are serialized compatibility, Phase 2 prose contracts, or classes scheduled for deletion in later Phase 3 slices.
+  - Guarded by `tests/test_scene_beat_compatibility_allowlist.py`.
 
 ### Cluster 3 Part A — Dialogue Collapse
 - [ ] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
@@ -382,7 +385,7 @@ Run at the end of EVERY phase:
 | Phase 0b | `[x]` Complete | Backend suite currently 260 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
 | Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7, 5, and 6 complete; next cluster is Scene/Beat Overlay |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, and 4 complete; next cluster is Dialogue Collapse |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |

@@ -94,7 +94,7 @@ POSTs to `/internal/edit-image` using the Nano Banana edit chain.
 Friendly wrapper around `graph_query` for database-style graph lookups.
 
 ```
-./sw_query_graph_database --type frame --filter '{"scene_id":"scene_04"}'
+./sw_query_graph_database --type frame --filter '{"beat_id":"beat_04"}'
 ./sw_query_graph_database --frame-context f_014
 ```
 
