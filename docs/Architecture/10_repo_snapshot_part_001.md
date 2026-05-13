@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:13:37.764071+00:00`
+- Generated at: `2026-05-13T22:19:40.326091+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `714`
-- Text files embedded: `680`
+- Included files: `716`
+- Text files embedded: `682`
 - Binary files summarized: `34`
-- Total bytes scanned: `12719182`
+- Total bytes scanned: `12728910`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168004,7 +168004,6 @@ import sys
 import tempfile
 import time
 import uuid
-import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -168013,13 +168012,12 @@ from typing import Any, Optional
 
 from dotenv import load_dotenv
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
-from starlette.background import BackgroundTask
 from tenacity import (
     retry,
     retry_if_exception,
@@ -168121,6 +168119,7 @@ from web.routes.current_project import (
     create_current_project_router,
 )
 from web.routes.entities import EntityRouteDependencies, create_entity_router
+from web.routes.frame_review import FrameReviewRouteDependencies, create_frame_review_router
 from web.routes.graph import GraphRouteDependencies, create_graph_router
 from web.routes.health import HealthRouteDependencies, create_health_router
 from web.routes.project_files import (
@@ -174595,164 +174594,25 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/storyboard")
-async def get_project_storyboard(project_id: str):
-    return _workspace_snapshot(project_id)["storyboardFrames"]
-
-
-def _zip_safe_name(value: Any, fallback: str) -> str:
-    text = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("._-")
-    return (text or fallback)[:90]
-
-
-def _cleanup_temp_file(path: Path) -> None:
-    with suppress(OSError):
-        path.unlink(missing_ok=True)
-
-
-async def _read_project_export_asset(
-    project_dir: Path,
-    rel_path: str | None,
-    persistence: Any,
-) -> bytes | None:
-    if not rel_path:
-        return None
-    normalized = Path(str(rel_path).split("?", 1)[0]).as_posix().lstrip("./")
-    if not normalized or normalized.startswith(("http://", "https://", "data:", "blob:")):
-        return None
-    target = (project_dir / normalized).resolve()
-    if not str(target).startswith(str(project_dir.resolve())):
-        return None
-    if target.exists() and target.is_file():
-        return target.read_bytes()
-    if persistence is None or not should_persist_rel_path(normalized):
-        return None
-    try:
-        row = await persistence.get_asset_by_rel_path(project_dir.name, normalized)
-        if not row:
-            return None
-        bucket = str(row.get("storage_bucket") or "").strip()
-        object_path = str(row.get("storage_object_path") or "").strip()
-        if not bucket or not object_path:
-            return None
-        return await persistence.download_storage_object(bucket, object_path)
-    except Exception as exc:  # noqa: BLE001
-        log_exception_with_context(
-            "FrameExport",
-            "frame_export_asset_read_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_dir.name,
-            asset_path=normalized,
+app.include_router(
+    create_frame_review_router(
+        FrameReviewRouteDependencies(
+            assert_project=_assert_project,
+            refresh_project_scaffold=_refresh_project_scaffold,
+            workspace_snapshot=_workspace_snapshot,
+            get_assets_persistence=lambda: get_assets_persistence(http_client),
+            should_persist_rel_path=should_persist_rel_path,
+            timeline_image_rel_from_url=_timeline_image_rel_from_url,
+            continue_workflow_gate=_continue_workflow_gate,
+            frame_upload_path=frame_upload_path,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            mark_frame_regeneration_dirty=_mark_frame_regeneration_dirty,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            project_file_url=_project_file_url,
+            log_exception=log_exception_with_context,
         )
-        return None
-
-
-@app.get("/api/projects/{project_id}/storyboard/images.zip")
-async def download_project_frame_images(project_id: str):
-    project_dir = _assert_project(project_id)
-    await _refresh_project_scaffold(project_id, force=True)
-    snapshot = _workspace_snapshot(project_id)
-    frames = sorted(
-        [
-            frame
-            for frame in (snapshot.get("storyboardFrames") or [])
-            if isinstance(frame, dict)
-        ],
-        key=lambda item: int(item.get("sequence") or 0),
     )
-    persistence = get_assets_persistence(http_client)
-    tmp = tempfile.NamedTemporaryFile(
-        prefix=f"{_zip_safe_name(project_id, 'project')}_frames_",
-        suffix=".zip",
-        delete=False,
-    )
-    tmp_path = Path(tmp.name)
-    tmp.close()
-
-    index_rows: list[dict[str, Any]] = []
-    missing: list[dict[str, Any]] = []
-    image_count = 0
-    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for idx, frame in enumerate(frames, start=1):
-            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
-            image_rel = _timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
-            data = await _read_project_export_asset(project_dir, image_rel, persistence)
-            ext = Path(image_rel or "").suffix.lower()
-            if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
-                ext = ".png"
-            entry_name = f"frames/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
-            row = {
-                "sequence": frame.get("sequence") or idx,
-                "frameId": frame_id,
-                "sceneId": frame.get("sceneId") or "",
-                "shotType": frame.get("shotType") or "",
-                "description": frame.get("description") or "",
-                "imagePath": entry_name if data else None,
-                "sourceImageRel": image_rel,
-            }
-            index_rows.append(row)
-            if not data:
-                missing.append(row)
-                continue
-            archive.writestr(entry_name, data)
-            image_count += 1
-
-        archive.writestr(
-            "frame_index.json",
-            json.dumps(
-                {
-                    "projectId": project_id,
-                    "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-                    "generatedAt": datetime.now(timezone.utc).isoformat(),
-                    "imageCount": image_count,
-                    "missingCount": len(missing),
-                    "frames": index_rows,
-                    "missing": missing,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-            + "\n",
-        )
-
-    if image_count <= 0:
-        _cleanup_temp_file(tmp_path)
-        raise HTTPException(status_code=404, detail="No frame images are available to export yet.")
-
-    project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
-    return FileResponse(
-        tmp_path,
-        media_type="application/zip",
-        filename=f"{project_name}_frame_images.zip",
-        background=BackgroundTask(_cleanup_temp_file, tmp_path),
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-@app.post("/api/projects/{project_id}/storyboard/generate")
-async def generate_project_storyboard(project_id: str):
-    _assert_project(project_id)
-    await _ensure_pipeline_catchup(project_id)
-    return _workspace_snapshot(project_id)["storyboardFrames"]
-
-
-@app.post("/api/projects/{project_id}/storyboard/approve")
-async def approve_project_storyboard(project_id: str):
-    snapshot = await _continue_workflow_gate(project_id, "references")
-    return snapshot["storyboardFrames"]
-
-
-@app.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
-async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadFile = File(...)):
-    _assert_project(project_id)
-    target = frame_upload_path(PROJECT_DIR, frame_id, image.filename or ".png")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(await image.read())
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    await _mark_frame_regeneration_dirty("frame_reference_uploaded", source="ui_frame_upload", subject_id=frame_id)
-    await _ensure_pipeline_catchup(project_id)
-    return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
+)
 
 
 @app.get("/api/projects/{project_id}/timeline")
@@ -207616,6 +207476,160 @@ def test_sidecar_entrypoint_reexports_server_app() -> None:
     assert sidecar.__all__ == ["app"]
 ```
 
+## `tests/test_sidecar_frame_review_route.py`
+
+```python
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.frame_review import FrameReviewRouteDependencies, create_frame_review_router
+
+
+def _client_for(
+    project_dir: Path,
+    *,
+    snapshot: dict[str, Any] | None = None,
+    side_effects: list[tuple[str, str | None]] | None = None,
+    synced_assets: list[str] | None = None,
+    dirty: list[tuple[str, str, str | None]] | None = None,
+) -> TestClient:
+    frame_snapshot = snapshot or {
+        "project": {"name": "Demo Project"},
+        "storyboardFrames": [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "sceneId": "beat_001",
+                "shotType": "Wide",
+                "description": "Nova waits.",
+                "imageUrl": "/api/project/file/frames/composed/f_001.png",
+            }
+        ],
+    }
+
+    async def refresh_project_scaffold(project_id: str, **kwargs: Any) -> None:
+        if side_effects is not None:
+            side_effects.append(("refresh", project_id if kwargs.get("force") else None))
+
+    async def continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
+        if side_effects is not None:
+            side_effects.append(("gate", f"{project_id}:{gate}"))
+        return frame_snapshot
+
+    async def sync_project_asset(_project_dir: Path, rel_path: str | Path) -> None:
+        if synced_assets is not None:
+            synced_assets.append(Path(rel_path).as_posix())
+
+    async def mark_frame_regeneration_dirty(
+        reason: str,
+        *,
+        source: str,
+        subject_id: str | None = None,
+    ) -> None:
+        if dirty is not None:
+            dirty.append((reason, source, subject_id))
+
+    async def ensure_pipeline_catchup(project_id: str) -> None:
+        if side_effects is not None:
+            side_effects.append(("catchup", project_id))
+
+    def frame_upload_path(_project_dir: Path, frame_id: str, filename: str) -> Path:
+        return project_dir / "frames" / "uploads" / f"{frame_id}_{filename}"
+
+    app = FastAPI()
+    app.include_router(
+        create_frame_review_router(
+            FrameReviewRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                refresh_project_scaffold=refresh_project_scaffold,
+                workspace_snapshot=lambda _project_id: frame_snapshot,
+                get_assets_persistence=lambda: None,
+                should_persist_rel_path=lambda _rel_path: True,
+                timeline_image_rel_from_url=lambda url: str(url or "").removeprefix("/api/project/file/"),
+                continue_workflow_gate=continue_workflow_gate,
+                frame_upload_path=frame_upload_path,
+                sync_project_asset_if_needed=sync_project_asset,
+                mark_frame_regeneration_dirty=mark_frame_regeneration_dirty,
+                ensure_pipeline_catchup=ensure_pipeline_catchup,
+                project_file_url=lambda rel_path: f"/api/project/file/{Path(rel_path).as_posix()}",
+                log_exception=lambda *args, **kwargs: None,
+            )
+        )
+    )
+    return TestClient(app)
+
+
+def test_frame_review_storyboard_compatibility_routes_return_frame_records(tmp_path: Path) -> None:
+    side_effects: list[tuple[str, str | None]] = []
+    client = _client_for(tmp_path / "project-a", side_effects=side_effects)
+
+    get_response = client.get("/api/projects/project-a/storyboard")
+    generate_response = client.post("/api/projects/project-a/storyboard/generate")
+    approve_response = client.post("/api/projects/project-a/storyboard/approve")
+
+    assert get_response.status_code == 200
+    assert get_response.json()[0]["id"] == "f_001"
+    assert generate_response.status_code == 200
+    assert generate_response.json()[0]["id"] == "f_001"
+    assert approve_response.status_code == 200
+    assert approve_response.json()[0]["id"] == "f_001"
+    assert side_effects == [("catchup", "project-a"), ("gate", "project-a:references")]
+
+
+def test_frame_review_upload_writes_single_frame_and_marks_regeneration_dirty(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    synced_assets: list[str] = []
+    dirty: list[tuple[str, str, str | None]] = []
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(
+        project_dir,
+        synced_assets=synced_assets,
+        dirty=dirty,
+        side_effects=side_effects,
+    ).post(
+        "/api/projects/project-a/storyboard/f_001/upload",
+        files={"image": ("upload.png", b"png-bytes", "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"imageUrl": "/api/project/file/frames/uploads/f_001_upload.png"}
+    assert (project_dir / "frames" / "uploads" / "f_001_upload.png").read_bytes() == b"png-bytes"
+    assert synced_assets == ["frames/uploads/f_001_upload.png"]
+    assert dirty == [("frame_reference_uploaded", "ui_frame_upload", "f_001")]
+    assert side_effects == [("catchup", "project-a")]
+
+
+def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    image_path = project_dir / "frames" / "composed" / "f_001.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"png-bytes")
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(project_dir, side_effects=side_effects).get(
+        "/api/projects/project-a/storyboard/images.zip"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.read("frames/001_f_001.png") == b"png-bytes"
+        index = json.loads(archive.read("frame_index.json").decode("utf-8"))
+    assert index["projectId"] == "project-a"
+    assert index["imageCount"] == 1
+    assert index["missingCount"] == 0
+    assert side_effects == [("refresh", "project-a")]
+```
+
 ## `tests/test_sidecar_graph_route.py`
 
 ```python
@@ -208807,7 +208821,7 @@ from __future__ import annotations
 
 import asyncio
 
-import server
+from web.routes.frame_review import _read_project_export_asset
 
 
 def test_read_project_export_asset_reads_local_media(tmp_path) -> None:
@@ -208816,7 +208830,7 @@ def test_read_project_export_asset_reads_local_media(tmp_path) -> None:
     image.write_bytes(b"png-bytes")
 
     data = asyncio.run(
-        server._read_project_export_asset(
+        _read_project_export_asset(
             tmp_path,
             "frames/composed/frame_001.png",
             persistence=None,
@@ -208842,7 +208856,7 @@ def test_read_project_export_asset_falls_back_to_storage(tmp_path) -> None:
             return b"remote-png-bytes"
 
     data = asyncio.run(
-        server._read_project_export_asset(
+        _read_project_export_asset(
             tmp_path,
             "frames/composed/frame_001.png",
             persistence=FakePersistence(),
@@ -208854,7 +208868,7 @@ def test_read_project_export_asset_falls_back_to_storage(tmp_path) -> None:
 
 def test_read_project_export_asset_blocks_path_escape(tmp_path) -> None:
     data = asyncio.run(
-        server._read_project_export_asset(
+        _read_project_export_asset(
             tmp_path,
             "../outside.png",
             persistence=None,
@@ -213957,6 +213971,230 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
             "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
             "cancelledJobs": cancelled_jobs,
         }
+
+    return router
+```
+
+## `web/routes/frame_review.py`
+
+```python
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+import zipfile
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
+
+
+@dataclass(frozen=True)
+class FrameReviewRouteDependencies:
+    assert_project: Callable[[str], Path]
+    refresh_project_scaffold: Callable[..., Awaitable[None]]
+    workspace_snapshot: Callable[[str], dict[str, Any]]
+    get_assets_persistence: Callable[[], Any]
+    should_persist_rel_path: Callable[[str], bool]
+    timeline_image_rel_from_url: Callable[[str | None], str | None]
+    continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
+    frame_upload_path: Callable[[Path, str, str], Path]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+    mark_frame_regeneration_dirty: Callable[..., Awaitable[None]]
+    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
+    project_file_url: Callable[[str | Path], str]
+    log_exception: Callable[..., None]
+
+
+def _zip_safe_name(value: Any, fallback: str) -> str:
+    text = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("._-")
+    return (text or fallback)[:90]
+
+
+def _cleanup_temp_file(path: Path) -> None:
+    with suppress(OSError):
+        path.unlink(missing_ok=True)
+
+
+async def _read_project_export_asset(
+    project_dir: Path,
+    rel_path: str | None,
+    persistence: Any,
+    *,
+    should_persist_rel_path: Callable[[str], bool] | None = None,
+    log_exception: Callable[..., None] | None = None,
+) -> bytes | None:
+    if not rel_path:
+        return None
+    normalized = Path(str(rel_path).split("?", 1)[0]).as_posix().lstrip("./")
+    if not normalized or normalized.startswith(("http://", "https://", "data:", "blob:")):
+        return None
+    target = (project_dir / normalized).resolve()
+    if not str(target).startswith(str(project_dir.resolve())):
+        return None
+    if target.exists() and target.is_file():
+        return target.read_bytes()
+    if persistence is None:
+        return None
+    if should_persist_rel_path is not None and not should_persist_rel_path(normalized):
+        return None
+    try:
+        row = await persistence.get_asset_by_rel_path(project_dir.name, normalized)
+        if not row:
+            return None
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        if not bucket or not object_path:
+            return None
+        return await persistence.download_storage_object(bucket, object_path)
+    except Exception as exc:  # noqa: BLE001 - remote export fallback is advisory
+        if log_exception is not None:
+            log_exception(
+                "FrameExport",
+                "frame_export_asset_read_failed",
+                exc,
+                project_id=project_dir.name,
+                asset_path=normalized,
+            )
+        return None
+
+
+def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
+    """Compatibility routes for the Studio Frames tab.
+
+    These endpoints no longer generate storyboard grids or multi-frame
+    composite images. They operate on frame review records derived from
+    timeline frames while preserving the existing /storyboard URL contract.
+    """
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/storyboard")
+    async def get_project_storyboard(project_id: str) -> Any:
+        return deps.workspace_snapshot(project_id)["storyboardFrames"]
+
+    @router.get("/api/projects/{project_id}/storyboard/images.zip")
+    async def download_project_frame_images(project_id: str) -> FileResponse:
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        snapshot = deps.workspace_snapshot(project_id)
+        frames = sorted(
+            [
+                frame
+                for frame in (snapshot.get("storyboardFrames") or [])
+                if isinstance(frame, dict)
+            ],
+            key=lambda item: int(item.get("sequence") or 0),
+        )
+        persistence = deps.get_assets_persistence()
+        tmp = tempfile.NamedTemporaryFile(
+            prefix=f"{_zip_safe_name(project_id, 'project')}_frames_",
+            suffix=".zip",
+            delete=False,
+        )
+        tmp_path = Path(tmp.name)
+        tmp.close()
+
+        index_rows: list[dict[str, Any]] = []
+        missing: list[dict[str, Any]] = []
+        image_count = 0
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for idx, frame in enumerate(frames, start=1):
+                frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+                image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
+                data = await _read_project_export_asset(
+                    project_dir,
+                    image_rel,
+                    persistence,
+                    should_persist_rel_path=deps.should_persist_rel_path,
+                    log_exception=deps.log_exception,
+                )
+                ext = Path(image_rel or "").suffix.lower()
+                if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+                    ext = ".png"
+                entry_name = f"frames/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+                row = {
+                    "sequence": frame.get("sequence") or idx,
+                    "frameId": frame_id,
+                    "sceneId": frame.get("sceneId") or "",
+                    "shotType": frame.get("shotType") or "",
+                    "description": frame.get("description") or "",
+                    "imagePath": entry_name if data else None,
+                    "sourceImageRel": image_rel,
+                }
+                index_rows.append(row)
+                if not data:
+                    missing.append(row)
+                    continue
+                archive.writestr(entry_name, data)
+                image_count += 1
+
+            archive.writestr(
+                "frame_index.json",
+                json.dumps(
+                    {
+                        "projectId": project_id,
+                        "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+                        "generatedAt": datetime.now(timezone.utc).isoformat(),
+                        "imageCount": image_count,
+                        "missingCount": len(missing),
+                        "frames": index_rows,
+                        "missing": missing,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+                + "\n",
+            )
+
+        if image_count <= 0:
+            _cleanup_temp_file(tmp_path)
+            raise HTTPException(status_code=404, detail="No frame images are available to export yet.")
+
+        project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            tmp_path,
+            media_type="application/zip",
+            filename=f"{project_name}_frame_images.zip",
+            background=BackgroundTask(_cleanup_temp_file, tmp_path),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.post("/api/projects/{project_id}/storyboard/generate")
+    async def generate_project_storyboard(project_id: str) -> Any:
+        deps.assert_project(project_id)
+        await deps.ensure_pipeline_catchup(project_id)
+        return deps.workspace_snapshot(project_id)["storyboardFrames"]
+
+    @router.post("/api/projects/{project_id}/storyboard/approve")
+    async def approve_project_storyboard(project_id: str) -> Any:
+        snapshot = await deps.continue_workflow_gate(project_id, "references")
+        return snapshot["storyboardFrames"]
+
+    @router.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
+    async def upload_storyboard_frame(
+        project_id: str,
+        frame_id: str,
+        image: UploadFile = File(...),
+    ) -> dict[str, str]:
+        project_dir = deps.assert_project(project_id)
+        target = deps.frame_upload_path(project_dir, frame_id, image.filename or ".png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(await image.read())
+        await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
+        await deps.mark_frame_regeneration_dirty(
+            "frame_reference_uploaded",
+            source="ui_frame_upload",
+            subject_id=frame_id,
+        )
+        await deps.ensure_pipeline_catchup(project_id)
+        return {"imageUrl": deps.project_file_url(target.relative_to(project_dir))}
 
     return router
 ```

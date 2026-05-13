@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.frame_review import FrameReviewRouteDependencies, create_frame_review_router
+
+
+def _client_for(
+    project_dir: Path,
+    *,
+    snapshot: dict[str, Any] | None = None,
+    side_effects: list[tuple[str, str | None]] | None = None,
+    synced_assets: list[str] | None = None,
+    dirty: list[tuple[str, str, str | None]] | None = None,
+) -> TestClient:
+    frame_snapshot = snapshot or {
+        "project": {"name": "Demo Project"},
+        "storyboardFrames": [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "sceneId": "beat_001",
+                "shotType": "Wide",
+                "description": "Nova waits.",
+                "imageUrl": "/api/project/file/frames/composed/f_001.png",
+            }
+        ],
+    }
+
+    async def refresh_project_scaffold(project_id: str, **kwargs: Any) -> None:
+        if side_effects is not None:
+            side_effects.append(("refresh", project_id if kwargs.get("force") else None))
+
+    async def continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
+        if side_effects is not None:
+            side_effects.append(("gate", f"{project_id}:{gate}"))
+        return frame_snapshot
+
+    async def sync_project_asset(_project_dir: Path, rel_path: str | Path) -> None:
+        if synced_assets is not None:
+            synced_assets.append(Path(rel_path).as_posix())
+
+    async def mark_frame_regeneration_dirty(
+        reason: str,
+        *,
+        source: str,
+        subject_id: str | None = None,
+    ) -> None:
+        if dirty is not None:
+            dirty.append((reason, source, subject_id))
+
+    async def ensure_pipeline_catchup(project_id: str) -> None:
+        if side_effects is not None:
+            side_effects.append(("catchup", project_id))
+
+    def frame_upload_path(_project_dir: Path, frame_id: str, filename: str) -> Path:
+        return project_dir / "frames" / "uploads" / f"{frame_id}_{filename}"
+
+    app = FastAPI()
+    app.include_router(
+        create_frame_review_router(
+            FrameReviewRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                refresh_project_scaffold=refresh_project_scaffold,
+                workspace_snapshot=lambda _project_id: frame_snapshot,
+                get_assets_persistence=lambda: None,
+                should_persist_rel_path=lambda _rel_path: True,
+                timeline_image_rel_from_url=lambda url: str(url or "").removeprefix("/api/project/file/"),
+                continue_workflow_gate=continue_workflow_gate,
+                frame_upload_path=frame_upload_path,
+                sync_project_asset_if_needed=sync_project_asset,
+                mark_frame_regeneration_dirty=mark_frame_regeneration_dirty,
+                ensure_pipeline_catchup=ensure_pipeline_catchup,
+                project_file_url=lambda rel_path: f"/api/project/file/{Path(rel_path).as_posix()}",
+                log_exception=lambda *args, **kwargs: None,
+            )
+        )
+    )
+    return TestClient(app)
+
+
+def test_frame_review_storyboard_compatibility_routes_return_frame_records(tmp_path: Path) -> None:
+    side_effects: list[tuple[str, str | None]] = []
+    client = _client_for(tmp_path / "project-a", side_effects=side_effects)
+
+    get_response = client.get("/api/projects/project-a/storyboard")
+    generate_response = client.post("/api/projects/project-a/storyboard/generate")
+    approve_response = client.post("/api/projects/project-a/storyboard/approve")
+
+    assert get_response.status_code == 200
+    assert get_response.json()[0]["id"] == "f_001"
+    assert generate_response.status_code == 200
+    assert generate_response.json()[0]["id"] == "f_001"
+    assert approve_response.status_code == 200
+    assert approve_response.json()[0]["id"] == "f_001"
+    assert side_effects == [("catchup", "project-a"), ("gate", "project-a:references")]
+
+
+def test_frame_review_upload_writes_single_frame_and_marks_regeneration_dirty(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    synced_assets: list[str] = []
+    dirty: list[tuple[str, str, str | None]] = []
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(
+        project_dir,
+        synced_assets=synced_assets,
+        dirty=dirty,
+        side_effects=side_effects,
+    ).post(
+        "/api/projects/project-a/storyboard/f_001/upload",
+        files={"image": ("upload.png", b"png-bytes", "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"imageUrl": "/api/project/file/frames/uploads/f_001_upload.png"}
+    assert (project_dir / "frames" / "uploads" / "f_001_upload.png").read_bytes() == b"png-bytes"
+    assert synced_assets == ["frames/uploads/f_001_upload.png"]
+    assert dirty == [("frame_reference_uploaded", "ui_frame_upload", "f_001")]
+    assert side_effects == [("catchup", "project-a")]
+
+
+def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    image_path = project_dir / "frames" / "composed" / "f_001.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"png-bytes")
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(project_dir, side_effects=side_effects).get(
+        "/api/projects/project-a/storyboard/images.zip"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.read("frames/001_f_001.png") == b"png-bytes"
+        index = json.loads(archive.read("frame_index.json").decode("utf-8"))
+    assert index["projectId"] == "project-a"
+    assert index["imageCount"] == 1
+    assert index["missingCount"] == 0
+    assert side_effects == [("refresh", "project-a")]

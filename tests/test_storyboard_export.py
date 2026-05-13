@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-import server
+from web.routes.frame_review import _read_project_export_asset
 
 
 def test_read_project_export_asset_reads_local_media(tmp_path) -> None:
@@ -11,7 +11,7 @@ def test_read_project_export_asset_reads_local_media(tmp_path) -> None:
     image.write_bytes(b"png-bytes")
 
     data = asyncio.run(
-        server._read_project_export_asset(
+        _read_project_export_asset(
             tmp_path,
             "frames/composed/frame_001.png",
             persistence=None,
@@ -37,7 +37,7 @@ def test_read_project_export_asset_falls_back_to_storage(tmp_path) -> None:
             return b"remote-png-bytes"
 
     data = asyncio.run(
-        server._read_project_export_asset(
+        _read_project_export_asset(
             tmp_path,
             "frames/composed/frame_001.png",
             persistence=FakePersistence(),
@@ -49,7 +49,7 @@ def test_read_project_export_asset_falls_back_to_storage(tmp_path) -> None:
 
 def test_read_project_export_asset_blocks_path_escape(tmp_path) -> None:
     data = asyncio.run(
-        server._read_project_export_asset(
+        _read_project_export_asset(
             tmp_path,
             "../outside.png",
             persistence=None,
