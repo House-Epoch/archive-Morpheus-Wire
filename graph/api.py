@@ -38,13 +38,14 @@ from .schema import (
     CastNode, FrameCastVisible,
     LocationNode,
     PropNode, FramePropVisible,
-    BeatNode, FrameNode, DialogueNode,
+    BeatNode, FrameNode, FrameDialogueEnvironment, FrameDialogueTurn,
     StoryboardGrid, ShotMatchGroup,
     ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
 from .frame_dialogue import (
     dialogue_records_by_id,
+    frame_dialogue_id,
     frame_dialogue_records,
     iter_frame_dialogue_records,
 )
@@ -741,6 +742,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
         for record in frame_dialogue_records(graph, frame_id)
         if record.get("dialogue_id")
     }
+    records_by_dialogue_id = dialogue_records_by_id(graph)
     dialogue_ids_for_frame: list[str] = []
     seen_dialogue_ids: set[str] = set()
     for dialogue_id in frame.dialogue_ids or []:
@@ -752,20 +754,16 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
             dialogue_ids_for_frame.append(dialogue_id)
             seen_dialogue_ids.add(dialogue_id)
     for dialogue_id in dialogue_ids_for_frame:
-        dialogue_node = graph.dialogue.get(dialogue_id)
-        if dialogue_node:
-            payload = (
-                dialogue_node.model_dump()
-                if hasattr(dialogue_node, "model_dump")
-                else dict(dialogue_node)
-            )
-            if dialogue_id in dialogue_by_id:
-                payload.update({
-                    key: value
-                    for key, value in dialogue_by_id[dialogue_id].items()
-                    if value not in (None, "", [])
-                })
-            dialogue_by_id[dialogue_id] = payload
+        payload = records_by_dialogue_id.get(dialogue_id)
+        if not payload:
+            continue
+        merged = dict(dialogue_by_id.get(dialogue_id) or {})
+        merged.update({
+            key: value
+            for key, value in payload.items()
+            if value not in (None, "", [])
+        })
+        dialogue_by_id[dialogue_id] = merged
 
     # Split multi-frame dialogue so each frame gets a unique word chunk
     for did, ddict in dialogue_by_id.items():
@@ -1934,6 +1932,311 @@ def _split_text_chunk(text: str, chunk_index: int, total_chunks: int) -> str:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _dialogue_data_value(data: dict[str, Any], *keys: str, default: Any = "") -> Any:
+    for key in keys:
+        if key in data and data.get(key) is not None:
+            return data.get(key)
+    return default
+
+
+def _dialogue_string_list(value: Any) -> list[str]:
+    if value in (None, ""):
+        return []
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, (list, tuple, set)):
+        return [str(item).strip() for item in value if str(item or "").strip()]
+    return [str(value).strip()]
+
+
+def _dialogue_frame_segment_ids(value: Any) -> list[str]:
+    frame_ids: list[str] = []
+    for segment in value or []:
+        if isinstance(segment, dict):
+            frame_id = str(segment.get("frame_id") or "").strip()
+        else:
+            frame_id = str(getattr(segment, "frame_id", "") or "").strip()
+        if frame_id:
+            frame_ids.append(frame_id)
+    return frame_ids
+
+
+def _dialogue_turn_matches(frame: FrameNode, turn: Any, index: int, dialogue_id: str) -> bool:
+    return frame_dialogue_id(frame, turn, index) == dialogue_id
+
+
+def _remove_frame_dialogue_turns(frame: FrameNode, dialogue_id: str) -> int:
+    records = list(getattr(frame, "dialogue", []) or [])
+    kept: list[FrameDialogueTurn] = []
+    removed = 0
+    for index, turn in enumerate(records, start=1):
+        if _dialogue_turn_matches(frame, turn, index, dialogue_id):
+            removed += 1
+            continue
+        kept.append(turn)
+    if removed:
+        frame.dialogue = kept
+    return removed
+
+
+def _record_frame_field_write(
+    frame: FrameNode,
+    field_path: str,
+    value: Any,
+    provenance: Provenance,
+    *,
+    notes: str = "",
+) -> None:
+    writer = (
+        provenance.last_modified_by
+        or provenance.generated_by
+        or "graph.api.upsert_node"
+    )
+    try:
+        from graph.field_provenance import record_field_write
+
+        stamped = record_field_write(
+            frame,
+            field_path,
+            value,
+            writer=writer,
+            source_chunk=provenance.source_prose_chunk,
+            confidence=provenance.confidence,
+            run_id=provenance.run_id,
+            notes=notes or None,
+        )
+    except Exception:
+        stamped = False
+    if not stamped:
+        setattr(frame, field_path, value)
+
+
+def _dialogue_target_frame_id(data: dict[str, Any]) -> str:
+    return str(
+        data.get("primary_visual_frame")
+        or data.get("start_frame")
+        or data.get("frame_id")
+        or ""
+    ).strip()
+
+
+def _dialogue_link_frame_ids(
+    graph: NarrativeGraph,
+    data: dict[str, Any],
+    primary_frame_id: str,
+) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def add(frame_id: str) -> None:
+        frame_id = str(frame_id or "").strip()
+        if frame_id and frame_id in graph.frames and frame_id not in seen:
+            ordered.append(frame_id)
+            seen.add(frame_id)
+
+    add(primary_frame_id)
+
+    start_frame = str(data.get("start_frame") or primary_frame_id or "").strip()
+    end_frame = str(data.get("end_frame") or start_frame or "").strip()
+    if start_frame:
+        frame_order_index = {frame_id: index for index, frame_id in enumerate(graph.frame_order)}
+        for frame_id in _frame_span_ids_from_index(graph, start_frame, end_frame, frame_order_index):
+            add(frame_id)
+
+    for frame_id in _dialogue_string_list(data.get("reaction_frame_ids")):
+        add(frame_id)
+    for frame_id in _dialogue_frame_segment_ids(data.get("frame_segments")):
+        add(frame_id)
+
+    return ordered
+
+
+def _upsert_frame_dialogue_record(
+    graph: NarrativeGraph,
+    data: dict[str, Any],
+    provenance: Provenance,
+) -> str:
+    """Insert/update a dialogue turn on its primary FrameNode.
+
+    This is the compatibility bridge for the old `upsert_node("dialogue")`
+    surface.  New writes land on FrameNode.dialogue and linked frame
+    dialogue_ids; legacy top-level DialogueNode records are left untouched
+    unless older saved graphs already contain them.
+    """
+    dialogue_id = str(
+        data.get("dialogue_id")
+        or data.get("text_coordinate")
+        or ""
+    ).strip()
+    if not dialogue_id:
+        raise ValueError("Missing required ID field: dialogue_id")
+
+    primary_frame_id = _dialogue_target_frame_id(data)
+    if not primary_frame_id:
+        raise ValueError(
+            "Dialogue upsert requires primary_visual_frame, start_frame, or frame_id"
+        )
+    frame = graph.frames.get(primary_frame_id)
+    if frame is None:
+        raise KeyError(f"Frame {primary_frame_id} not found in graph")
+
+    for frame_id, other_frame in graph.frames.items():
+        if frame_id == primary_frame_id:
+            continue
+        _remove_frame_dialogue_turns(other_frame, dialogue_id)
+
+    existing_records = list(getattr(frame, "dialogue", []) or [])
+    existing_index = -1
+    existing_turn: FrameDialogueTurn | None = None
+    for index, turn in enumerate(existing_records, start=1):
+        if _dialogue_turn_matches(frame, turn, index, dialogue_id):
+            existing_index = index - 1
+            existing_turn = turn
+            break
+
+    turn_data = existing_turn.model_dump() if existing_turn is not None else {}
+    turn_data["text_coordinate"] = dialogue_id
+    for target_key, source_keys in {
+        "speaker_tag": ("speaker_tag", "speaker"),
+        "cast_id": ("cast_id",),
+        "tone_delivery": ("tone_delivery", "performance_direction"),
+        "text": ("text", "raw_line", "line"),
+    }.items():
+        if any(key in data for key in source_keys):
+            turn_data[target_key] = str(_dialogue_data_value(data, *source_keys, default="") or "")
+
+    try:
+        turn = FrameDialogueTurn.model_validate(turn_data)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc,
+            schema_class="FrameDialogueTurn",
+            context="upsert_node(dialogue)",
+        ) from exc
+
+    if existing_index >= 0:
+        existing_records[existing_index] = turn
+        existing_records = [
+            record
+            for index, record in enumerate(existing_records, start=1)
+            if index - 1 == existing_index
+            or not _dialogue_turn_matches(frame, record, index, dialogue_id)
+        ]
+    else:
+        existing_records.append(turn)
+    _record_frame_field_write(
+        frame,
+        "dialogue",
+        existing_records,
+        provenance,
+        notes=f"upsert dialogue {dialogue_id}",
+    )
+
+    linked_frame_ids = _dialogue_link_frame_ids(graph, data, primary_frame_id)
+    for linked_frame_id in linked_frame_ids:
+        linked_frame = graph.frames[linked_frame_id]
+        dialogue_ids = list(getattr(linked_frame, "dialogue_ids", []) or [])
+        if dialogue_id not in dialogue_ids:
+            dialogue_ids.append(dialogue_id)
+            _record_frame_field_write(
+                linked_frame,
+                "dialogue_ids",
+                dialogue_ids,
+                provenance,
+                notes=f"link dialogue {dialogue_id}",
+            )
+        linked_frame.is_dialogue = True
+
+    for other_frame in graph.frames.values():
+        if other_frame.frame_id in linked_frame_ids:
+            continue
+        if dialogue_id in list(getattr(other_frame, "dialogue_ids", []) or []):
+            dialogue_ids = [
+                item for item in other_frame.dialogue_ids if item != dialogue_id
+            ]
+            _record_frame_field_write(
+                other_frame,
+                "dialogue_ids",
+                dialogue_ids,
+                provenance,
+                notes=f"unlink dialogue {dialogue_id}",
+            )
+
+    if not frame.text_coordinate:
+        frame.text_coordinate = dialogue_id
+    if turn.speaker_tag and not frame.speaker_tag:
+        frame.speaker_tag = turn.speaker_tag
+    if turn.tone_delivery and not frame.tone_delivery:
+        frame.tone_delivery = turn.tone_delivery
+
+    env_updates: dict[str, Any] = {}
+    if "env_medium" in data or "medium" in data:
+        env_updates["medium"] = _dialogue_data_value(data, "env_medium", "medium", default=None)
+    if "env_intensity" in data or "intensity" in data:
+        env_updates["intensity"] = _dialogue_data_value(data, "env_intensity", "intensity", default=None)
+    if "env_atmosphere" in data or "atmosphere" in data:
+        env_updates["atmosphere"] = _dialogue_string_list(
+            _dialogue_data_value(data, "env_atmosphere", "atmosphere", default=[])
+        )
+    if env_updates:
+        env_data = frame.dialogue_environment.model_dump()
+        env_data.update(env_updates)
+        try:
+            environment = FrameDialogueEnvironment.model_validate(env_data)
+        except ValidationError as exc:
+            raise _raise_schema_drift(
+                exc,
+                schema_class="FrameDialogueEnvironment",
+                context="upsert_node(dialogue)",
+            ) from exc
+        _record_frame_field_write(
+            frame,
+            "dialogue_environment",
+            environment,
+            provenance,
+            notes=f"upsert dialogue environment {dialogue_id}",
+        )
+
+    runtime_field_map = {
+        "estimated_duration_sec": "estimated_dialogue_duration_sec",
+        "primary_clip_duration_sec": "primary_clip_duration_sec",
+        "video_extension_required": "video_extension_required",
+        "video_extension_count": "video_extension_count",
+        "video_extension_total_duration_sec": "video_extension_total_duration_sec",
+        "video_extension_paths": "video_extension_paths",
+        "video_extension_prompts": "video_extension_prompts",
+    }
+    for source_key, frame_key in runtime_field_map.items():
+        if source_key not in data:
+            continue
+        value = data.get(source_key)
+        if frame_key in {"video_extension_paths", "video_extension_prompts"}:
+            value = _dialogue_string_list(value)
+        _record_frame_field_write(
+            frame,
+            frame_key,
+            value,
+            provenance,
+            notes=f"upsert dialogue runtime field {dialogue_id}",
+        )
+    if "video_extension_prompt" in data and "video_extension_prompts" not in data:
+        prompts = list(getattr(frame, "video_extension_prompts", []) or [])
+        prompt = str(data.get("video_extension_prompt") or "").strip()
+        if prompt and prompt not in prompts:
+            prompts.append(prompt)
+            _record_frame_field_write(
+                frame,
+                "video_extension_prompts",
+                prompts,
+                provenance,
+                notes=f"upsert dialogue runtime field {dialogue_id}",
+            )
+
+    if dialogue_id not in graph.dialogue_order:
+        graph.dialogue_order.append(dialogue_id)
+    return dialogue_id
+
+
 def upsert_node(
     graph: NarrativeGraph,
     node_type: str,
@@ -1963,6 +2266,9 @@ def upsert_node(
 
     data["provenance"] = prov.model_dump()
 
+    if node_type == "dialogue":
+        return _upsert_frame_dialogue_record(graph, data, prov)
+
     type_to_model = {
         "cast": (CastNode, graph.cast, "cast_id"),
         "location": (LocationNode, graph.locations, "location_id"),
@@ -1970,7 +2276,6 @@ def upsert_node(
         "beat": (BeatNode, graph.beats, "beat_id"),
         "scene": (BeatNode, graph.beats, "beat_id"),
         "frame": (FrameNode, graph.frames, "frame_id"),
-        "dialogue": (DialogueNode, graph.dialogue, "dialogue_id"),
         "storyboard_grid": (StoryboardGrid, graph.storyboard_grids, "grid_id"),
     }
 
@@ -2013,8 +2318,6 @@ def upsert_node(
         graph.frame_order.append(node_id)
     elif node_type in {"beat", "scene"} and node_id not in graph.beat_order:
         graph.beat_order.append(node_id)
-    elif node_type == "dialogue" and node_id not in graph.dialogue_order:
-        graph.dialogue_order.append(node_id)
 
     return node_id
 
@@ -2769,6 +3072,45 @@ def check_dialogue_ordering(graph: NarrativeGraph) -> list[ContinuityConflict]:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _field_provenance_entry(frame: FrameNode, field_path: str) -> Optional[dict[str, Any]]:
+    fp_map = getattr(frame, "field_provenance", None)
+    if not isinstance(fp_map, dict):
+        return None
+    entry = fp_map.get(field_path)
+    if entry is None:
+        return None
+    if hasattr(entry, "model_dump"):
+        return entry.model_dump(mode="json")
+    if isinstance(entry, dict):
+        return dict(entry)
+    return None
+
+
+def _dialogue_provenance_from_frame(frame: FrameNode) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
+    field_entry = _field_provenance_entry(frame, "dialogue")
+    fallback = frame.provenance.model_dump() if getattr(frame, "provenance", None) else {}
+    if field_entry:
+        writer = str(field_entry.get("written_by") or "").strip()
+        written_at = field_entry.get("written_at")
+        return (
+            {
+                "source_prose_chunk": field_entry.get("source_chunk") or fallback.get("source_prose_chunk", ""),
+                "chunk_index": fallback.get("chunk_index"),
+                "generated_by": writer or fallback.get("generated_by", ""),
+                "confidence": field_entry.get("confidence")
+                if field_entry.get("confidence") is not None
+                else fallback.get("confidence", 1.0),
+                "created_at": fallback.get("created_at") or written_at,
+                "last_modified_at": written_at or fallback.get("last_modified_at"),
+                "last_modified_by": writer or fallback.get("last_modified_by"),
+                "supersedes": fallback.get("supersedes"),
+                "run_id": field_entry.get("run_id") or fallback.get("run_id"),
+            },
+            field_entry,
+        )
+    return fallback, None
+
+
 def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
     """Trace the provenance of any graph node.
 
@@ -2782,7 +3124,6 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
         ("prop", graph.props),
         ("beat", graph.beats),
         ("frame", graph.frames),
-        ("dialogue", graph.dialogue),
         ("storyboard_grid", graph.storyboard_grids),
     ]:
         if node_id in registry:
@@ -2795,6 +3136,43 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
                     "provenance": prov.model_dump(),
                 }
 
+    dialogue_record = dialogue_records_by_id(graph).get(node_id)
+    if dialogue_record is not None:
+        frame_id = str(
+            dialogue_record.get("frame_id")
+            or dialogue_record.get("primary_visual_frame")
+            or dialogue_record.get("start_frame")
+            or ""
+        ).strip()
+        frame = graph.frames.get(frame_id)
+        if frame is not None:
+            provenance, field_provenance = _dialogue_provenance_from_frame(frame)
+            if field_provenance is not None:
+                return {
+                    "registry": "dialogue",
+                    "node_id": node_id,
+                    "frame_id": frame_id,
+                    "provenance": provenance,
+                    "field_provenance": field_provenance,
+                }
+
+        legacy_node = graph.dialogue.get(node_id)
+        if legacy_node is not None and getattr(legacy_node, "provenance", None):
+            return {
+                "registry": "dialogue",
+                "node_id": node_id,
+                "provenance": legacy_node.provenance.model_dump(),
+            }
+
+        if frame is not None:
+            provenance, _field_provenance = _dialogue_provenance_from_frame(frame)
+            return {
+                "registry": "dialogue",
+                "node_id": node_id,
+                "frame_id": frame_id,
+                "provenance": provenance,
+            }
+
     # Check edges
     for edge in graph.edges:
         if edge.edge_id == node_id:
@@ -2805,6 +3183,74 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
             }
 
     return None
+
+
+def _clear_dialogue_frame_fields_if_empty(frame: FrameNode, dialogue_id: str) -> None:
+    if getattr(frame, "dialogue", None) or getattr(frame, "dialogue_ids", None):
+        return
+    frame.is_dialogue = False
+    if frame.text_coordinate == dialogue_id:
+        frame.text_coordinate = ""
+    frame.speaker_tag = ""
+    frame.tone_delivery = ""
+    frame.dialogue_environment = FrameDialogueEnvironment()
+    frame.estimated_dialogue_duration_sec = None
+    frame.primary_clip_duration_sec = None
+    frame.video_extension_required = False
+    frame.video_extension_count = 0
+    frame.video_extension_total_duration_sec = 0.0
+    frame.video_extension_paths = []
+    frame.video_extension_prompts = []
+
+
+def _prune_frame_dialogue_record(
+    graph: NarrativeGraph,
+    dialogue_id: str,
+    removed: dict[str, list[str]],
+    *,
+    cascade: bool,
+) -> bool:
+    found = dialogue_id in dialogue_records_by_id(graph)
+
+    for frame in graph.frames.values():
+        removed_turns = _remove_frame_dialogue_turns(frame, dialogue_id)
+        if removed_turns:
+            found = True
+            removed["states"].append(f"frame_dialogue:{dialogue_id}@{frame.frame_id}")
+
+        removed_link = False
+        if dialogue_id in list(getattr(frame, "dialogue_ids", []) or []):
+            frame.dialogue_ids = [
+                item for item in frame.dialogue_ids if item != dialogue_id
+            ]
+            found = True
+            removed_link = True
+            removed["states"].append(f"frame_dialogue_link:{dialogue_id}@{frame.frame_id}")
+
+        if removed_turns or removed_link:
+            _clear_dialogue_frame_fields_if_empty(frame, dialogue_id)
+
+    if not found:
+        return False
+
+    dialogue_marker = f"dialogue:{dialogue_id}"
+    if dialogue_marker not in removed["nodes"]:
+        removed["nodes"].append(dialogue_marker)
+
+    while dialogue_id in graph.dialogue_order:
+        graph.dialogue_order.remove(dialogue_id)
+
+    if cascade:
+        before = len(graph.edges)
+        graph.edges = [
+            edge for edge in graph.edges
+            if edge.source_id != dialogue_id and edge.target_id != dialogue_id
+        ]
+        removed["edges"].extend(
+            [f"edge (cascade from {dialogue_id})"] * (before - len(graph.edges))
+        )
+
+    return True
 
 
 def prune_and_revert(
@@ -2882,6 +3328,8 @@ def prune_and_revert(
                 graph.dialogue_order.remove(node_id)
 
             break
+
+    _prune_frame_dialogue_record(graph, node_id, removed, cascade=cascade)
 
     # Also try removing a direct frame-owned record id in the form
     # "{entity_id}@{frame_id}".
