@@ -162,7 +162,7 @@ def test_parse_frame_contract_tag(tmp_path: Path):
         tmp_path,
         (
             "///SCENE:\n/:id=scene_1 | /:title=Action\n"
-            "///FRAME_CONTRACT: scene_id=scene_1 | local_frame=0 | cast_visible=cast_zane\n"
+            "///FRAME_CONTRACT: beat_id=scene_1 | local_frame=0 | cast_visible=cast_zane\n"
             "|:shot_description=wide shot of alley\n"
         ),
     )

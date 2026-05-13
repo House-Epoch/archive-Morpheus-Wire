@@ -944,7 +944,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
     }
     prop_seeds = _parse_prop_seeds(skeleton)
 
-    # Scenes — parse ///SCENE blocks
+    # Story sections — parse ///BEAT blocks, with ///SCENE retained as input compatibility.
     scenes = _parse_scene_blocks(skeleton, manifest, onboarding, scene_map)
     scene_pack_contexts = _load_scene_pack_contexts(project_dir)
 
@@ -1409,7 +1409,13 @@ def _frame_blueprint_from_fields(
     }
 
     return {
-        "scene_id": fields.get("scene") or fields.get("scene_id") or scene_id,
+        "scene_id": (
+            fields.get("beat")
+            or fields.get("beat_id")
+            or fields.get("scene")
+            or fields.get("scene_id")
+            or scene_id
+        ),
         "local_frame": max(1, local_frame),
         "description": str(description).strip(),
         "cam_direction": _normalize_cam_direction(
@@ -1468,7 +1474,13 @@ def _parse_frame_blueprints_for_scene(scene_block: str, scene_id: str) -> list[d
         raw = match.group(1)
         fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(scene_block, match.end()))
         dialogue_records = _parse_frame_dialogue_records(scene_block, match.end())
-        frame_scene_id = fields.get("scene") or fields.get("scene_id") or scene_id
+        frame_scene_id = (
+            fields.get("beat")
+            or fields.get("beat_id")
+            or fields.get("scene")
+            or fields.get("scene_id")
+            or scene_id
+        )
         if frame_scene_id and frame_scene_id != scene_id:
             continue
         blueprints.append(
@@ -3126,18 +3138,20 @@ def _run_rep_coordination_wave(
             )
 
         if _is_blank_value(_contract_get(contract, ("background", "background_sound"))):
+            contract_scene_id = str(contract.get("beat_id") or contract.get("scene_id") or "")
             _apply_contract_value(
                 contract, ("background", "background_sound"),
-                _default_background_sound(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                _default_background_sound(scene_by_id.get(contract_scene_id) or {}, marker, contract),
                 sensitivities,
                 kind="soundscape_completeness",
                 severity="medium",
                 reason="Every Stage 2 frame needs a concrete background sound bed for native audio and atmosphere continuity.",
             )
         if _is_blank_value(_contract_get(contract, ("environment", "atmosphere", "ambient_motion"))):
+            contract_scene_id = str(contract.get("beat_id") or contract.get("scene_id") or "")
             _apply_contract_value(
                 contract, ("environment", "atmosphere", "ambient_motion"),
-                _default_ambient_motion(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                _default_ambient_motion(scene_by_id.get(contract_scene_id) or {}, marker, contract),
                 sensitivities,
                 kind="soundscape_completeness",
                 severity="medium",
@@ -3589,9 +3603,9 @@ def _render_frame_contract(
 ) -> str:
     if not contract:
         return f"# (FRAME_CONTRACT for {frame_id} missing — agent failed)\n"
-    sid = contract.get("scene_id", scene.get("scene_id", ""))
+    sid = contract.get("beat_id") or contract.get("scene_id") or scene.get("scene_id", "")
     lf = contract.get("local_frame", 1)
-    lines = [f"///FRAME_CONTRACT: scene_id={sid} | local_frame={lf}"]
+    lines = [f"///FRAME_CONTRACT: beat_id={sid} | local_frame={lf}"]
     lines.append(f"| action_summary: {contract.get('action_summary','')}")
     lines.append(f"| video_optimized_prompt_block: {contract.get('video_optimized_prompt_block','')}")
     lines.append(f"| suggested_duration: {contract.get('suggested_duration','')}")

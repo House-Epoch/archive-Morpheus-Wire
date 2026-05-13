@@ -71,7 +71,7 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
                 "///BEAT: id=scene_01 | title=Signal | location=loc_command_center | cast=cast_zane | mood=tense | pacing=quick",
                 "/// cast:Zane | cam:north | loc:loc_command_center_viewing_alcove | cast_states:Zane=transformed | screen_position:Zane=frame_center | looking_at:Zane=prop_morpher | facing_towards:Zane=forward | eye_direction:Zane=glancing_down | frame_role:Zane=subject | posture:Zane=standing | emotion:Zane=focused | emotion_intensity:Zane=0.7 | action:Zane=raises the morpher | movement:Zane=steps into the alcove | acting_cue:Zane=commit to the choice | voice_quality:Zane=silent | background_sound:command room hum | background_action:displays pulse | ambient_motion:red light sweeps",
                 "Zane raises the morpher beneath the viewing alcove display.",
-                "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+                "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1",
                 "| composition.angle: low",
                 "| cast.cast_zane.facing_direction: profile_left",
                 "| prop.prop_morpher.frame_role: active_focal",

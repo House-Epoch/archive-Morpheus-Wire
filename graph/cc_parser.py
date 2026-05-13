@@ -1994,7 +1994,7 @@ def _manifest_translate_beats(
                     creative_lines.append(f"({tone})")
                 creative_lines.append(f"    {line}")
 
-            creative_lines.append(f"///FRAME_CONTRACT: scene_id={scene_id} | local_frame={local_frame_index}")
+            creative_lines.append(f"///FRAME_CONTRACT: beat_id={scene_id} | local_frame={local_frame_index}")
             duration = _manifest_contract_duration(dialogue_lines)
             visual_flow = "dialogue" if dialogue_blocks else ("action" if action_phrases else "establishment")
             directing_contract = _manifest_directing_contract(
@@ -4124,7 +4124,11 @@ def _apply_frame_contracts(
 
         frame_id = header_fields.get("frame_id", "").strip()
         if not frame_id:
-            scene_id = header_fields.get("scene_id", "").strip()
+            scene_id = (
+                header_fields.get("beat_id")
+                or header_fields.get("scene_id")
+                or ""
+            ).strip()
             local_raw = (
                 header_fields.get("local_frame")
                 or header_fields.get("frame")
@@ -4355,7 +4359,11 @@ def _apply_dialogue_coverage_contracts(
         frame_id = header_fields.get("frame_id", "").strip()
         if frame_id:
             return frame_id
-        scene_id = header_fields.get("scene_id", "").strip()
+        scene_id = (
+            header_fields.get("beat_id")
+            or header_fields.get("scene_id")
+            or ""
+        ).strip()
         local_raw = (
             header_fields.get("local_frame")
             or header_fields.get("frame")

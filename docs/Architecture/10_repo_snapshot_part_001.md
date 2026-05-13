@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T03:32:34.333011+00:00`
+- Generated at: `2026-05-13T03:36:01.374522+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12391630`
+- Total bytes scanned: `12393055`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -8277,10 +8277,10 @@ Exit: ...
 Every beat is now a parser-ready frame blueprint. Do **not** write legacy numbered `[camera: ...]` beat lines. Instead, emit one `///FRAME` tag per intended graph frame:
 
 ```text
-///FRAME: scene=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=controlled,cast_min_zhu=calculating | emotion_intensity=cast_mei_lin=0.55,cast_min_zhu=0.45 | action=cast_mei_lin=places the coin pouch,cast_min_zhu=studies the Go board | movement=cast_mei_lin=steps to the stone table,cast_min_zhu=holds still | acting_cue=cast_mei_lin=hide nerves under poise,cast_min_zhu=measure her without blinking | voice_quality=cast_mei_lin=silent,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=servants pass in soft focus | ambient_motion=lanterns flicker | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
-///FRAME: scene=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=defiant,cast_min_zhu=amused | emotion_intensity=cast_mei_lin=0.72,cast_min_zhu=0.5 | action=cast_mei_lin=makes the wager,cast_min_zhu=listens across the board | movement=cast_mei_lin=leans into the offer,cast_min_zhu=keeps hands still | acting_cue=cast_mei_lin=let the risk show only in the eyes,cast_min_zhu=receive it as entertainment | voice_quality=cast_mei_lin=low and defiant,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=background patrons quiet slightly | ambient_motion=incense drifts | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
+///FRAME: beat=scene_01 | local_frame=1 | camera=south | shot_type_tag=wide | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_right_third,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=prop_go_board | facing_towards=cast_mei_lin=profile_left,cast_min_zhu=three_quarter_right | eye_direction=cast_mei_lin=forward,cast_min_zhu=glancing_down | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=controlled,cast_min_zhu=calculating | emotion_intensity=cast_mei_lin=0.55,cast_min_zhu=0.45 | action=cast_mei_lin=places the coin pouch,cast_min_zhu=studies the Go board | movement=cast_mei_lin=steps to the stone table,cast_min_zhu=holds still | acting_cue=cast_mei_lin=hide nerves under poise,cast_min_zhu=measure her without blinking | voice_quality=cast_mei_lin=silent,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=servants pass in soft focus | ambient_motion=lanterns flicker | has_dialogue=false | dialogue=none | description=Mei approaches Min Zhu at the stone table and places the coin pouch
+///FRAME: beat=scene_01 | local_frame=2 | camera=north | shot_type_tag=medium_two_shot | location=loc_tea_house | cast=cast_mei_lin:base,cast_min_zhu:base | props=prop_coin_pouch,prop_go_board | screen_position=cast_mei_lin=frame_center,cast_min_zhu=frame_left_third | looking_at=cast_mei_lin=cast_min_zhu,cast_min_zhu=cast_mei_lin | facing_towards=cast_mei_lin=three_quarter_left,cast_min_zhu=profile_right | eye_direction=cast_mei_lin=at_target,cast_min_zhu=at_target | frame_role=cast_mei_lin=subject,cast_min_zhu=object | posture=cast_mei_lin=standing,cast_min_zhu=sitting | emotion=cast_mei_lin=defiant,cast_min_zhu=amused | emotion_intensity=cast_mei_lin=0.72,cast_min_zhu=0.5 | action=cast_mei_lin=makes the wager,cast_min_zhu=listens across the board | movement=cast_mei_lin=leans into the offer,cast_min_zhu=keeps hands still | acting_cue=cast_mei_lin=let the risk show only in the eyes,cast_min_zhu=receive it as entertainment | voice_quality=cast_mei_lin=low and defiant,cast_min_zhu=silent | background_sound=tea house room tone and distant street | background_action=background patrons quiet slightly | ambient_motion=incense drifts | has_dialogue=true | dialogue=Mei proposes a Go wager, her freedom against his money | description=The wager lands as both characters hold their positions across the board
 ///DIALOGUE: speaker=Mei Lin | cast_id=cast_mei_lin | line=I'll wager everything I have against your money. | performance_note=defiant, rising
-///FRAME: scene=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | frame_role=cast_min_zhu=subject,cast_mei_lin=object | posture=cast_min_zhu=sitting,cast_mei_lin=standing | emotion=cast_min_zhu=probing,cast_mei_lin=guarded | emotion_intensity=cast_min_zhu=0.58,cast_mei_lin=0.62 | action=cast_min_zhu=searches for a bluff,cast_mei_lin=keeps the pouch in reach | movement=cast_min_zhu=tilts forward slightly,cast_mei_lin=holds position | acting_cue=cast_min_zhu=let curiosity sharpen into pressure,cast_mei_lin=do not yield | voice_quality=cast_min_zhu=silent,cast_mei_lin=silent | background_sound=tea house room tone and distant street | background_action=the room holds its breath | ambient_motion=steam curls | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
+///FRAME: beat=scene_01 | local_frame=3 | camera=south | shot_type_tag=close_up | location=loc_tea_house | cast=cast_min_zhu:base,cast_mei_lin:base | props=prop_go_board | screen_position=cast_min_zhu=frame_center,cast_mei_lin=frame_right_third | looking_at=cast_min_zhu=cast_mei_lin,cast_mei_lin=prop_coin_pouch | facing_towards=cast_min_zhu=three_quarter_right,cast_mei_lin=profile_left | eye_direction=cast_min_zhu=forward,cast_mei_lin=glancing_down | frame_role=cast_min_zhu=subject,cast_mei_lin=object | posture=cast_min_zhu=sitting,cast_mei_lin=standing | emotion=cast_min_zhu=probing,cast_mei_lin=guarded | emotion_intensity=cast_min_zhu=0.58,cast_mei_lin=0.62 | action=cast_min_zhu=searches for a bluff,cast_mei_lin=keeps the pouch in reach | movement=cast_min_zhu=tilts forward slightly,cast_mei_lin=holds position | acting_cue=cast_min_zhu=let curiosity sharpen into pressure,cast_mei_lin=do not yield | voice_quality=cast_min_zhu=silent,cast_mei_lin=silent | background_sound=tea house room tone and distant street | background_action=the room holds its breath | ambient_motion=steam curls | has_dialogue=false | dialogue=none | description=Min Zhu probes for a bluff and finds nothing
 ```
 
 `camera` uses the location's cardinal views (`north`, `south`, `east`, `west`, `above`, `low`). `shot_type_tag` uses `wide`, `medium`, `medium_two_shot`, or `close_up`. `cast=` must list individual canonical cast IDs only; append `:state_tag` when a visual variant is active. Stage 1 owns the first complete frame state: every visible cast id in `cast=` must also have per-frame `screen_position=`, `looking_at=`, `facing_towards=`, `eye_direction=`, `frame_role=`, `posture=`, `emotion=`, `emotion_intensity=`, `action=`, `movement=`, `acting_cue=`, and `voice_quality=` assignments. Use `screen_position` values from `frame_left_third`, `frame_left_quarter`, `frame_center`, `frame_right_quarter`, `frame_right_third`; `facing_towards` values from `forward`, `backward`, `profile_left`, `profile_right`, `three_quarter_left`, `three_quarter_right`; `eye_direction` values from `forward`, `at_camera`, `closed`, `glancing_left`, `glancing_right`, `glancing_up`, `glancing_down`, `at_target`; `frame_role` values from `subject`, `object`, `background`, `partial`, `referenced`; and `posture` values from `standing`, `sitting`, `crouching`, `kneeling`, `lying`, `walking`, `running`, `leaning`, `hunched`, `falling`, `striking`, `lunging`. Add `background_sound=`, `background_action=`, and `ambient_motion=` as frame-level state seeds when knowable. Avoid commas inside assignment values. `description=` is the physical action/blocking seed Stage 2 will enrich, not rewrite.
@@ -8886,7 +8886,7 @@ SPEAKER NAME
   - crouched -> crouching
 
 ```text
-///FRAME_CONTRACT: scene_id=scene_NN | local_frame=1
+///FRAME_CONTRACT: beat_id=scene_NN | local_frame=1
 | action_summary: concise visible action for video generation
 | video_optimized_prompt_block: dense visual summary preserving action, blocking, environment, and mood
 | suggested_duration: 2-10 integer seconds for this clip; dialogue frames must be long enough for the spoken line, capped at 10
@@ -92929,7 +92929,7 @@ def _manifest_translate_beats(
                     creative_lines.append(f"({tone})")
                 creative_lines.append(f"    {line}")
 
-            creative_lines.append(f"///FRAME_CONTRACT: scene_id={scene_id} | local_frame={local_frame_index}")
+            creative_lines.append(f"///FRAME_CONTRACT: beat_id={scene_id} | local_frame={local_frame_index}")
             duration = _manifest_contract_duration(dialogue_lines)
             visual_flow = "dialogue" if dialogue_blocks else ("action" if action_phrases else "establishment")
             directing_contract = _manifest_directing_contract(
@@ -95059,7 +95059,11 @@ def _apply_frame_contracts(
 
         frame_id = header_fields.get("frame_id", "").strip()
         if not frame_id:
-            scene_id = header_fields.get("scene_id", "").strip()
+            scene_id = (
+                header_fields.get("beat_id")
+                or header_fields.get("scene_id")
+                or ""
+            ).strip()
             local_raw = (
                 header_fields.get("local_frame")
                 or header_fields.get("frame")
@@ -95290,7 +95294,11 @@ def _apply_dialogue_coverage_contracts(
         frame_id = header_fields.get("frame_id", "").strip()
         if frame_id:
             return frame_id
-        scene_id = header_fields.get("scene_id", "").strip()
+        scene_id = (
+            header_fields.get("beat_id")
+            or header_fields.get("scene_id")
+            or ""
+        ).strip()
         local_raw = (
             header_fields.get("local_frame")
             or header_fields.get("frame")
@@ -104782,7 +104790,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
     }
     prop_seeds = _parse_prop_seeds(skeleton)
 
-    # Scenes — parse ///SCENE blocks
+    # Story sections — parse ///BEAT blocks, with ///SCENE retained as input compatibility.
     scenes = _parse_scene_blocks(skeleton, manifest, onboarding, scene_map)
     scene_pack_contexts = _load_scene_pack_contexts(project_dir)
 
@@ -105247,7 +105255,13 @@ def _frame_blueprint_from_fields(
     }
 
     return {
-        "scene_id": fields.get("scene") or fields.get("scene_id") or scene_id,
+        "scene_id": (
+            fields.get("beat")
+            or fields.get("beat_id")
+            or fields.get("scene")
+            or fields.get("scene_id")
+            or scene_id
+        ),
         "local_frame": max(1, local_frame),
         "description": str(description).strip(),
         "cam_direction": _normalize_cam_direction(
@@ -105306,7 +105320,13 @@ def _parse_frame_blueprints_for_scene(scene_block: str, scene_id: str) -> list[d
         raw = match.group(1)
         fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(scene_block, match.end()))
         dialogue_records = _parse_frame_dialogue_records(scene_block, match.end())
-        frame_scene_id = fields.get("scene") or fields.get("scene_id") or scene_id
+        frame_scene_id = (
+            fields.get("beat")
+            or fields.get("beat_id")
+            or fields.get("scene")
+            or fields.get("scene_id")
+            or scene_id
+        )
         if frame_scene_id and frame_scene_id != scene_id:
             continue
         blueprints.append(
@@ -106964,18 +106984,20 @@ def _run_rep_coordination_wave(
             )
 
         if _is_blank_value(_contract_get(contract, ("background", "background_sound"))):
+            contract_scene_id = str(contract.get("beat_id") or contract.get("scene_id") or "")
             _apply_contract_value(
                 contract, ("background", "background_sound"),
-                _default_background_sound(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                _default_background_sound(scene_by_id.get(contract_scene_id) or {}, marker, contract),
                 sensitivities,
                 kind="soundscape_completeness",
                 severity="medium",
                 reason="Every Stage 2 frame needs a concrete background sound bed for native audio and atmosphere continuity.",
             )
         if _is_blank_value(_contract_get(contract, ("environment", "atmosphere", "ambient_motion"))):
+            contract_scene_id = str(contract.get("beat_id") or contract.get("scene_id") or "")
             _apply_contract_value(
                 contract, ("environment", "atmosphere", "ambient_motion"),
-                _default_ambient_motion(scene_by_id.get(str(contract.get("scene_id") or "")) or {}, marker, contract),
+                _default_ambient_motion(scene_by_id.get(contract_scene_id) or {}, marker, contract),
                 sensitivities,
                 kind="soundscape_completeness",
                 severity="medium",
@@ -107427,9 +107449,9 @@ def _render_frame_contract(
 ) -> str:
     if not contract:
         return f"# (FRAME_CONTRACT for {frame_id} missing — agent failed)\n"
-    sid = contract.get("scene_id", scene.get("scene_id", ""))
+    sid = contract.get("beat_id") or contract.get("scene_id") or scene.get("scene_id", "")
     lf = contract.get("local_frame", 1)
-    lines = [f"///FRAME_CONTRACT: scene_id={sid} | local_frame={lf}"]
+    lines = [f"///FRAME_CONTRACT: beat_id={sid} | local_frame={lf}"]
     lines.append(f"| action_summary: {contract.get('action_summary','')}")
     lines.append(f"| video_optimized_prompt_block: {contract.get('video_optimized_prompt_block','')}")
     lines.append(f"| suggested_duration: {contract.get('suggested_duration','')}")
@@ -193788,6 +193810,7 @@ def test_translate_beats_produces_frame_contracts(canonical_doc, canonical_maps)
     skeleton: list[str] = []
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
     assert any("///FRAME_CONTRACT:" in line for line in creative)
+    assert any("beat_id=scene_01" in line for line in creative)
     assert any("composition.angle" in line for line in creative)
     assert any("environment.lighting.direction" in line for line in creative)
 
@@ -195353,7 +195376,7 @@ def test_parse_frame_contract_tag(tmp_path: Path):
         tmp_path,
         (
             "///SCENE:\n/:id=scene_1 | /:title=Action\n"
-            "///FRAME_CONTRACT: scene_id=scene_1 | local_frame=0 | cast_visible=cast_zane\n"
+            "///FRAME_CONTRACT: beat_id=scene_1 | local_frame=0 | cast_visible=cast_zane\n"
             "|:shot_description=wide shot of alley\n"
         ),
     )
@@ -196128,6 +196151,7 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     )
 
     assert "/// cast:cast_lyra,cast_kael" in text
+    assert "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1" in text
     assert "LYRA\n(low and certain)\n    Hold the wire." in text
     assert "| directing.camera_motivation: hold on Lyra as she chooses" in text
     assert "| dialogue.coverage: primary" in text
@@ -196501,6 +196525,26 @@ def test_parse_scene_blocks_accepts_beat_tags() -> None:
 
     assert [scene["scene_id"] for scene in scenes] == ["beat_01", "beat_02"]
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
+def test_parse_scene_blocks_accepts_beat_frame_binding() -> None:
+    skeleton = "\n".join(
+        [
+            "///BEAT: id=beat_01 | title=Signal | location=loc_command | cast=cast_ava | props=",
+            "///FRAME: beat=beat_01 | local_frame=1 | camera=north | cast=cast_ava | description=Ava watches the signal.",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": 12},
+        scene_map={},
+    )
+
+    assert scenes[0]["scene_id"] == "beat_01"
+    assert scenes[0]["frame_count"] == 1
+    assert scenes[0]["frame_blueprints"][0]["scene_id"] == "beat_01"
 
 
 def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> None:
@@ -199087,7 +199131,7 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
                 "///BEAT: id=scene_01 | title=Signal | location=loc_command_center | cast=cast_zane | mood=tense | pacing=quick",
                 "/// cast:Zane | cam:north | loc:loc_command_center_viewing_alcove | cast_states:Zane=transformed | screen_position:Zane=frame_center | looking_at:Zane=prop_morpher | facing_towards:Zane=forward | eye_direction:Zane=glancing_down | frame_role:Zane=subject | posture:Zane=standing | emotion:Zane=focused | emotion_intensity:Zane=0.7 | action:Zane=raises the morpher | movement:Zane=steps into the alcove | acting_cue:Zane=commit to the choice | voice_quality:Zane=silent | background_sound:command room hum | background_action:displays pulse | ambient_motion:red light sweeps",
                 "Zane raises the morpher beneath the viewing alcove display.",
-                "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+                "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1",
                 "| composition.angle: low",
                 "| cast.cast_zane.facing_direction: profile_left",
                 "| prop.prop_morpher.frame_role: active_focal",

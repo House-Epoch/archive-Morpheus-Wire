@@ -249,6 +249,7 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     )
 
     assert "/// cast:cast_lyra,cast_kael" in text
+    assert "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1" in text
     assert "LYRA\n(low and certain)\n    Hold the wire." in text
     assert "| directing.camera_motivation: hold on Lyra as she chooses" in text
     assert "| dialogue.coverage: primary" in text
@@ -622,6 +623,26 @@ def test_parse_scene_blocks_accepts_beat_tags() -> None:
 
     assert [scene["scene_id"] for scene in scenes] == ["beat_01", "beat_02"]
     assert [scene["frame_count"] for scene in scenes] == [5, 5]
+
+
+def test_parse_scene_blocks_accepts_beat_frame_binding() -> None:
+    skeleton = "\n".join(
+        [
+            "///BEAT: id=beat_01 | title=Signal | location=loc_command | cast=cast_ava | props=",
+            "///FRAME: beat=beat_01 | local_frame=1 | camera=north | cast=cast_ava | description=Ava watches the signal.",
+        ]
+    )
+
+    scenes = _parse_scene_blocks(
+        skeleton,
+        manifest={},
+        onboarding={"frameBudget": 12},
+        scene_map={},
+    )
+
+    assert scenes[0]["scene_id"] == "beat_01"
+    assert scenes[0]["frame_count"] == 1
+    assert scenes[0]["frame_blueprints"][0]["scene_id"] == "beat_01"
 
 
 def test_parse_scene_blocks_uses_stage1_frame_blueprints_as_exact_budget() -> None:
