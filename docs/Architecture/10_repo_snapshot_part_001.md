@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:51:00.231087+00:00`
+- Generated at: `2026-05-13T10:52:40.415736+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `603`
-- Text files embedded: `569`
+- Included files: `604`
+- Text files embedded: `570`
 - Binary files summarized: `34`
-- Total bytes scanned: `12407917`
+- Total bytes scanned: `12411596`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6835,7 +6835,8 @@ CMD ["/app/bin/start-service.sh"]
   - Extracted asset table constants, asset-kind/path helpers, signed URL/storage upload/download helpers, asset sync, mirror cache, project tree sync/hydrate, and rehydrate retry behavior into `persistence.assets.Assets`. `SupabasePersistence` now inherits the assets mixin and re-exports the legacy helper names.
 - [x] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
   - Added `persistence.alpha` with whitelist access-state helpers, contact request create/list/status helpers, beta signup create/list/status helpers, alpha feedback create/list/resolve helpers, table constants, and public-email/status normalization. Route caller migration remains deferred to 5.1m.
-- [ ] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
+- [x] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
+  - Added `PersistenceBundle` / `bundle_from_client()` as a typed domain view over one configured Supabase persistence client, exposing projects, graph snapshots, pipeline jobs/events/reports, grants, teams, usage, assets, and alpha-access domains for the 5.1m caller migration.
 - [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
 - [ ] **5.1n** Delete `supabase_persistence.py`
 
@@ -134821,6 +134822,10 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
 ## `persistence/__init__.py`
 
 ```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+
 from persistence.alpha import Alpha, BetaSignups, ContactRequests, Whitelist
 from persistence.assets import Assets
 from persistence.client import SupabaseClient, SupabaseSettings
@@ -134833,13 +134838,64 @@ from persistence.projects import Projects
 from persistence.teams import Teams
 from persistence.usage import Usage
 
+
+@dataclass(frozen=True, slots=True)
+class PersistenceBundle:
+    """Typed domain view over one configured Supabase persistence client."""
+
+    client: SupabaseClient
+    projects: Projects
+    graph_snapshots: GraphSnapshots
+    pipeline_jobs: PipelineJobs
+    pipeline_events: PipelineEvents
+    pipeline_reports: PipelineReports
+    grants: Grants
+    teams: Teams
+    usage: Usage
+    assets: Assets
+    whitelist: Whitelist
+    contact_requests: ContactRequests
+    beta_signups: BetaSignups
+    alpha: Alpha
+
+    @classmethod
+    def from_client(cls, client: SupabaseClient) -> "PersistenceBundle":
+        return cls(
+            client=client,
+            projects=_as_domain(client, Projects, "projects"),
+            graph_snapshots=_as_domain(client, GraphSnapshots, "graph_snapshots"),
+            pipeline_jobs=_as_domain(client, PipelineJobs, "pipeline_jobs"),
+            pipeline_events=_as_domain(client, PipelineEvents, "pipeline_events"),
+            pipeline_reports=_as_domain(client, PipelineReports, "pipeline_reports"),
+            grants=_as_domain(client, Grants, "grants"),
+            teams=_as_domain(client, Teams, "teams"),
+            usage=_as_domain(client, Usage, "usage"),
+            assets=_as_domain(client, Assets, "assets"),
+            whitelist=_as_domain(client, Whitelist, "whitelist"),
+            contact_requests=_as_domain(client, ContactRequests, "contact_requests"),
+            beta_signups=_as_domain(client, BetaSignups, "beta_signups"),
+            alpha=_as_domain(client, Alpha, "alpha"),
+        )
+
+
+def _as_domain(client: SupabaseClient, domain: type, name: str):
+    if not isinstance(client, domain):
+        raise TypeError(f"persistence client does not provide {name} domain")
+    return client
+
+
+def bundle_from_client(client: SupabaseClient) -> PersistenceBundle:
+    return PersistenceBundle.from_client(client)
+
+
 __all__ = [
-    "GraphSnapshots",
-    "Grants",
-    "Assets",
     "Alpha",
+    "Assets",
     "BetaSignups",
     "ContactRequests",
+    "GraphSnapshots",
+    "Grants",
+    "PersistenceBundle",
     "PipelineEvents",
     "PipelineJobs",
     "PipelineReports",
@@ -134849,6 +134905,7 @@ __all__ = [
     "Teams",
     "Usage",
     "Whitelist",
+    "bundle_from_client",
 ]
 ```
 
@@ -195647,6 +195704,56 @@ def test_supabase_persistence_inherits_assets_domain():
     assert columns == "*"
     assert filters["project_id"] == "eq.project_1"
     assert filters["asset_kind"] == "in.(graph_artifact)"
+```
+
+## `tests/test_persistence_bundle.py`
+
+```python
+from persistence import PersistenceBundle, bundle_from_client
+from persistence.alpha import Alpha
+from persistence.assets import Assets
+from persistence.usage import Usage
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_persistence_bundle_exposes_domain_views_over_same_client():
+    client = _client()
+
+    bundle = bundle_from_client(client)
+
+    assert isinstance(bundle, PersistenceBundle)
+    assert bundle.client is client
+    assert bundle.projects is client
+    assert bundle.usage is client
+    assert bundle.assets is client
+    assert bundle.alpha is client
+    assert isinstance(bundle.usage, Usage)
+    assert isinstance(bundle.assets, Assets)
+    assert isinstance(bundle.alpha, Alpha)
+
+
+def test_persistence_bundle_rejects_incomplete_client():
+    class Partial:
+        pass
+
+    try:
+        PersistenceBundle.from_client(Partial())  # type: ignore[arg-type]
+    except TypeError as exc:
+        assert "projects domain" in str(exc)
+    else:
+        raise AssertionError("expected TypeError for incomplete persistence client")
 ```
 
 ## `tests/test_persistence_grants.py`

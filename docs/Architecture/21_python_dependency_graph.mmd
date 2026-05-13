@@ -135,6 +135,7 @@ graph TD
     tests_test_parser_tags["tests.test_parser_tags"]
     tests_test_persistence_alpha["tests.test_persistence_alpha"]
     tests_test_persistence_assets["tests.test_persistence_assets"]
+    tests_test_persistence_bundle["tests.test_persistence_bundle"]
     tests_test_persistence_grants["tests.test_persistence_grants"]
     tests_test_persistence_graph_snapshots["tests.test_persistence_graph_snapshots"]
     tests_test_persistence_pipeline_events["tests.test_persistence_pipeline_events"]
@@ -505,6 +506,11 @@ graph TD
     tests_test_persistence_alpha --> supabase_persistence
     tests_test_persistence_assets --> persistence_assets
     tests_test_persistence_assets --> supabase_persistence
+    tests_test_persistence_bundle --> persistence
+    tests_test_persistence_bundle --> persistence_alpha
+    tests_test_persistence_bundle --> persistence_assets
+    tests_test_persistence_bundle --> persistence_usage
+    tests_test_persistence_bundle --> supabase_persistence
     tests_test_persistence_grants --> persistence_grants
     tests_test_persistence_grants --> supabase_persistence
     tests_test_persistence_graph_snapshots --> persistence_graph_snapshots
