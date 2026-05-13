@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:49:11.752587+00:00`
+- Generated at: `2026-05-13T22:02:32.629203+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `706`
-- Text files embedded: `672`
+- Included files: `708`
+- Text files embedded: `674`
 - Binary files summarized: `34`
-- Total bytes scanned: `12684536`
+- Total bytes scanned: `12689359`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168111,6 +168111,10 @@ from persistence.runtime import (
     sync_graph_snapshot_to_local,
 )
 from web.routes.concept import ConceptRouteDependencies, create_concept_router
+from web.routes.context_review import (
+    ContextReviewRouteDependencies,
+    create_context_review_router,
+)
 from web.routes.cover import CoverRouteDependencies, create_cover_router
 from web.routes.current_project import (
     CurrentProjectRouteDependencies,
@@ -169285,10 +169289,6 @@ class UIEntityUpdateRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class UIContextIdeaRequest(BaseModel):
-    sourceText: str = ""
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -174520,35 +174520,6 @@ app.include_router(
 # Public API Routes
 # ---------------------------------------------------------------------------
 
-@app.put("/api/projects/{project_id}/context-review/idea")
-async def update_context_review_idea(project_id: str, req: UIContextIdeaRequest):
-    _assert_project(project_id)
-    source_text = str(req.sourceText or "").strip()
-
-    onboarding_path = PROJECT_DIR / "source_files" / "onboarding_config.json"
-    onboarding_path.parent.mkdir(parents=True, exist_ok=True)
-    onboarding = load_json(onboarding_path, {})
-    if not isinstance(onboarding, dict):
-        onboarding = {}
-    onboarding["extraDetails"] = source_text
-    onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-    mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_context_review")
-    await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
-
-    pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
-    pitch_path.parent.mkdir(parents=True, exist_ok=True)
-    if source_text:
-        pitch_path.write_text(source_text + "\n", encoding="utf-8")
-    elif pitch_path.exists():
-        pitch_path.write_text("", encoding="utf-8")
-    mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_context_review")
-    await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
-
-    await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return await _workspace_snapshot_async(project_id)
-
-
 @app.get("/api/projects/{project_id}/skeleton")
 async def get_project_skeleton(project_id: str):
     return _workspace_snapshot(project_id)["skeletonPlan"]
@@ -174776,6 +174747,21 @@ async def _sync_context_review_if_needed() -> None:
             level=logging.WARNING,
             project_id=PROJECT_DIR.name,
         )
+
+
+app.include_router(
+    create_context_review_router(
+        ContextReviewRouteDependencies(
+            assert_project=_assert_project,
+            load_json=load_json,
+            mark_project_file_change=mark_project_file_change,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
 
 
 @app.post("/api/projects/{project_id}/entities")
@@ -207495,6 +207481,97 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     ]
 ```
 
+## `tests/test_sidecar_context_review_route.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.context_review import (
+    ContextReviewRouteDependencies,
+    create_context_review_router,
+)
+
+
+def test_context_review_idea_updates_source_files_and_returns_workspace(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True)
+    onboarding_path.write_text(
+        json.dumps({"extraDetails": "old", "kept": True}),
+        encoding="utf-8",
+    )
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    sync_calls: list[tuple[Path, str | Path]] = []
+    side_effects: list[tuple[str, str | None]] = []
+
+    async def sync_asset(path: Path, rel_path: str | Path) -> None:
+        sync_calls.append((path, rel_path))
+
+    async def sync_context_review() -> None:
+        side_effects.append(("sync_context", None))
+
+    async def ensure_catchup(project_id: str) -> None:
+        side_effects.append(("catchup", project_id))
+
+    async def workspace_snapshot(project_id: str) -> dict[str, Any]:
+        side_effects.append(("workspace", project_id))
+        return {"projectId": project_id, "workspace": True}
+
+    app = FastAPI()
+    app.include_router(
+        create_context_review_router(
+            ContextReviewRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                load_json=lambda path, default: json.loads(path.read_text(encoding="utf-8"))
+                if path.exists()
+                else default,
+                mark_project_file_change=lambda path, rel_path, *, source: changed_calls.append(
+                    (path, rel_path, source)
+                ),
+                sync_project_asset_if_needed=sync_asset,
+                sync_context_review_if_needed=sync_context_review,
+                ensure_pipeline_catchup=ensure_catchup,
+                workspace_snapshot=workspace_snapshot,
+            )
+        )
+    )
+
+    response = TestClient(app).put(
+        "/api/projects/project-a/context-review/idea",
+        json={"sourceText": "  A new signal appears.  "},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"projectId": "project-a", "workspace": True}
+    assert json.loads(onboarding_path.read_text(encoding="utf-8")) == {
+        "extraDetails": "A new signal appears.",
+        "kept": True,
+    }
+    assert (project_dir / "source_files" / "pitch.md").read_text(encoding="utf-8") == (
+        "A new signal appears.\n"
+    )
+    assert changed_calls == [
+        (project_dir, Path("source_files/onboarding_config.json"), "ui_context_review"),
+        (project_dir, Path("source_files/pitch.md"), "ui_context_review"),
+    ]
+    assert sync_calls == [
+        (project_dir, Path("source_files/onboarding_config.json")),
+        (project_dir, Path("source_files/pitch.md")),
+    ]
+    assert side_effects == [
+        ("sync_context", None),
+        ("catchup", "project-a"),
+        ("workspace", "project-a"),
+    ]
+```
+
 ## `tests/test_sidecar_cover_route.py`
 
 ```python
@@ -213160,6 +213237,75 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 project_id=project_id,
             )
         return deps.creative_concept_payload(project_id)
+
+    return router
+```
+
+## `web/routes/context_review.py`
+
+```python
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+
+class UIContextIdeaRequest(BaseModel):
+    sourceText: str = ""
+
+
+@dataclass(frozen=True)
+class ContextReviewRouteDependencies:
+    assert_project: Callable[[str], Path]
+    load_json: Callable[[Path, Any], Any]
+    mark_project_file_change: Callable[..., None]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+    sync_context_review_if_needed: Callable[[], Awaitable[None]]
+    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
+    workspace_snapshot: Callable[[str], Awaitable[Any]]
+
+
+def create_context_review_router(deps: ContextReviewRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.put("/api/projects/{project_id}/context-review/idea")
+    async def update_context_review_idea(
+        project_id: str,
+        req: UIContextIdeaRequest,
+    ) -> Any:
+        project_dir = deps.assert_project(project_id)
+        source_text = str(req.sourceText or "").strip()
+
+        onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+        onboarding_path.parent.mkdir(parents=True, exist_ok=True)
+        onboarding = deps.load_json(onboarding_path, {})
+        if not isinstance(onboarding, dict):
+            onboarding = {}
+        onboarding["extraDetails"] = source_text
+        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+        rel_onboarding = onboarding_path.relative_to(project_dir)
+        deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_context_review")
+        await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+
+        pitch_path = project_dir / "source_files" / "pitch.md"
+        pitch_path.parent.mkdir(parents=True, exist_ok=True)
+        if source_text:
+            pitch_path.write_text(source_text + "\n", encoding="utf-8")
+        elif pitch_path.exists():
+            pitch_path.write_text("", encoding="utf-8")
+        rel_pitch = pitch_path.relative_to(project_dir)
+        deps.mark_project_file_change(project_dir, rel_pitch, source="ui_context_review")
+        await deps.sync_project_asset_if_needed(project_dir, rel_pitch)
+
+        await deps.sync_context_review_if_needed()
+        await deps.ensure_pipeline_catchup(project_id)
+        return await deps.workspace_snapshot(project_id)
 
     return router
 ```
