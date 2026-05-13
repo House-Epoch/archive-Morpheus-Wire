@@ -76,6 +76,7 @@ from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
+from pipeline import phase2_rep_layer as _phase2_rep_layer
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
@@ -9324,141 +9325,14 @@ async def _run_phase_2_rep_layer(
     api_key: str,
     world_lock: dict[str, Any],
 ) -> None:
-    """Run Entity-REP and Frame-Position-REP concurrently.
-
-    Both modules accept a `EntityRepLLM` / `FramePositionRepLLM`
-    protocol shape — we wrap the existing `XAIClient.generate_json`
-    so production calls flow through the same circuit-breaker /
-    retry stack the rest of Phase 2 already trusts. Smoke tests
-    inject a fake client implementing the same protocol.
-
-    This legacy tail layer is opt-in via MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE.
-    """
-    from pipeline.llm.xai_client import XAIClient
-    from graph.entity_rep import (
-        run_entity_rep,
-        apply_graph_writes as apply_entity_graph_writes,
-        referential_integrity_sweep,
+    await _phase2_rep_layer.run_phase2_rep_layer(
+        project_dir,
+        api_key=api_key,
+        world_lock=world_lock,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
     )
-    from graph.frame_position_rep import run_frame_position_rep
-    from graph.state_variant_rep import run_state_variant_rep
-    from graph.store import GraphStore
-
-    client = XAIClient(api_key=api_key)
-
-    class _XAIAdapter:
-        async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
-            return await client.generate_json(**kwargs)
-
-    adapter = _XAIAdapter()
-
-    async def _entity_layer() -> None:
-        log("Phase 2 tail — Entity-REP filler running...")
-        result = await run_entity_rep(
-            project_dir,
-            llm=adapter,
-            world_lock=world_lock,
-        )
-        cov_after = result.get("coverage_after") or {}
-        log_ok(
-            "Entity-REP applied "
-            f"{result.get('applied', 0)} field-writes "
-            f"(cast {result.get('by_kind', {}).get('cast', 0)}, "
-            f"loc {result.get('by_kind', {}).get('location', 0)}, "
-            f"prop {result.get('by_kind', {}).get('prop', 0)}); "
-            f"cast complete {cov_after.get('cast', {}).get('entities_complete', '?')}/"
-            f"{cov_after.get('cast', {}).get('total_entities', '?')}"
-        )
-        # Apply structured (non-flat) writes — voice.*,
-        # relationships[] — directly to the graph dict on disk if it
-        # already exists. If Phase 3 hasn't run yet, the writes flow
-        # through the graph layer below after Phase 3 lands.
-        graph_writes = result.get("graph_writes") or []
-        if graph_writes:
-            landed = apply_entity_graph_writes(project_dir, graph_writes)
-            log_ok(f"Entity-REP graph-direct writes: {landed} structured fields")
-        if result.get("errors"):
-            log_warn(f"Entity-REP per-entity errors: {len(result['errors'])}")
-
-    async def _frame_position_layer() -> None:
-        log("Phase 2 tail — Frame-Position-REP filler running...")
-        store = GraphStore(project_dir)
-        if not store.graph_path.exists():
-            log_warn(
-                "Frame-Position-REP skipped — narrative_graph.json not yet on disk "
-                "(Phase 3 will run first in this configuration)"
-            )
-            return
-        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
-        result = await run_frame_position_rep(
-            project_dir,
-            llm=adapter,
-            graph_dict=graph_dict,
-        )
-        # Persist updated graph
-        tmp = store.graph_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(graph_dict, indent=2), encoding="utf-8")
-        os.replace(tmp, store.graph_path)
-        log_ok(
-            "Frame-Position-REP applied "
-            f"{result.get('applied', 0)} field-writes across "
-            f"{result.get('frames_filled', 0)} frames"
-        )
-        if result.get("errors"):
-            log_warn(f"Frame-Position-REP per-frame errors: {len(result['errors'])}")
-
-    async def _state_variant_layer() -> None:
-        log("Phase 2 tail — State-Variant-REP filler running...")
-        store = GraphStore(project_dir)
-        if not store.graph_path.exists():
-            log_warn(
-                "State-Variant-REP skipped — graph not yet on disk "
-                "(will run after the next Phase-3 pass)"
-            )
-            return
-        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
-        result = await run_state_variant_rep(
-            project_dir,
-            llm=adapter,
-            graph_dict=graph_dict,
-            world_lock=world_lock,
-        )
-        cov = result.get("coverage_after") or {}
-        log_ok(
-            f"State-Variant-REP applied {result.get('applied', 0)} "
-            f"field-writes across {result.get('variants_filled', 0)} variants; "
-            f"complete {cov.get('complete', '?')}/{cov.get('total', '?')}"
-        )
-        if result.get("errors"):
-            log_warn(f"State-Variant-REP per-variant errors: {len(result['errors'])}")
-
-    # Three layers touch disjoint surfaces — entity-rep modifies the
-    # outline file (and writes structured fields directly to the
-    # graph), frame-position-rep modifies per-frame state collections,
-    # state-variant-rep modifies cast.state_variants. Run concurrently.
-    await asyncio.gather(
-        _entity_layer(),
-        _frame_position_layer(),
-        _state_variant_layer(),
-        return_exceptions=False,
-    )
-
-    # Final deterministic step: referential-integrity sweep. Strips
-    # hallucinated cast_ids from prop.associated_cast and from
-    # cast.relationships[*].cast_id. No LLM, runs in <100ms on a
-    # typical project. Closes audit L1.
-    try:
-        sweep_result = referential_integrity_sweep(project_dir)
-        if sweep_result.get("applied"):
-            log_warn(
-                "Referential integrity sweep dropped "
-                f"{sweep_result.get('total_dropped', 0)} hallucinated cast references"
-            )
-    except Exception as _sweep_exc:
-        log_warn(
-            f"Referential integrity sweep failed: "
-            f"{type(_sweep_exc).__name__}: {_sweep_exc}"
-        )
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:

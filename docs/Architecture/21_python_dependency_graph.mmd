@@ -112,6 +112,7 @@ graph TD
     pipeline_orchestrator["pipeline.orchestrator"]
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
     pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
+    pipeline_phase2_rep_layer["pipeline.phase2_rep_layer"]
     pipeline_phase2_schema_auto_coerce["pipeline.phase2_schema_auto_coerce"]
     pipeline_phases["pipeline.phases"]
     pipeline_phases_phase_0_onboard["pipeline.phases.phase_0_onboard"]
@@ -176,6 +177,7 @@ graph TD
     tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
     tests_test_phase2_graph_healer_orchestration["tests.test_phase2_graph_healer_orchestration"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
+    tests_test_phase2_rep_layer["tests.test_phase2_rep_layer"]
     tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
     tests_test_phase2_schema_auto_coerce["tests.test_phase2_schema_auto_coerce"]
     tests_test_phase6_export_readiness["tests.test_phase6_export_readiness"]
@@ -433,9 +435,7 @@ graph TD
     pipeline_legacy_runner --> graph_bible_builder
     pipeline_legacy_runner --> graph_coordinator
     pipeline_legacy_runner --> graph_entity_enricher
-    pipeline_legacy_runner --> graph_entity_rep
     pipeline_legacy_runner --> graph_frame_dialogue
-    pipeline_legacy_runner --> graph_frame_position_rep
     pipeline_legacy_runner --> graph_guiding_agents
     pipeline_legacy_runner --> graph_phase2_node_rep
     pipeline_legacy_runner --> graph_prose_schema_counterwave
@@ -444,7 +444,6 @@ graph TD
     pipeline_legacy_runner --> graph_runtime_state
     pipeline_legacy_runner --> graph_schema
     pipeline_legacy_runner --> graph_schema_keeper_sensitivities
-    pipeline_legacy_runner --> graph_state_variant_rep
     pipeline_legacy_runner --> graph_store
     pipeline_legacy_runner --> graph_video_bundle_planner
     pipeline_legacy_runner --> media_ffmpeg_runner
@@ -462,6 +461,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_llm_xai_client
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
     pipeline_legacy_runner --> pipeline_phase2_graph_healer
+    pipeline_legacy_runner --> pipeline_phase2_rep_layer
     pipeline_legacy_runner --> pipeline_phase2_schema_auto_coerce
     pipeline_legacy_runner --> pipeline_phases_phase_0_onboard
     pipeline_legacy_runner --> pipeline_phases_phase_1_outline
@@ -496,6 +496,11 @@ graph TD
     pipeline_llm_xai_client --> usage_tracking
     pipeline_phase2_graph_healer --> pipeline
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
+    pipeline_phase2_rep_layer --> graph_entity_rep
+    pipeline_phase2_rep_layer --> graph_frame_position_rep
+    pipeline_phase2_rep_layer --> graph_state_variant_rep
+    pipeline_phase2_rep_layer --> graph_store
+    pipeline_phase2_rep_layer --> pipeline_llm_xai_client
     pipeline_phase2_schema_auto_coerce --> pipeline_llm_project_tools
     pipeline_phases_phase_4_references --> image_tagger
     project_report --> video_prompt_projection
@@ -619,6 +624,7 @@ graph TD
     tests_test_phase2_node_rep --> graph_phase2_node_rep
     tests_test_phase2_node_rep --> graph_schema
     tests_test_phase2_node_rep --> pipeline_graph_parser
+    tests_test_phase2_rep_layer --> pipeline_phase2_rep_layer
     tests_test_phase2_rep_round_budget --> pipeline_schema_rep_rounds
     tests_test_phase2_schema_auto_coerce --> pipeline_phase2_schema_auto_coerce
     tests_test_phase6_export_readiness --> pipeline

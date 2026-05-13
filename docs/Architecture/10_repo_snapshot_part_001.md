@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T19:42:46.544807+00:00`
+- Generated at: `2026-05-13T19:45:30.943326+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `644`
-- Text files embedded: `610`
+- Included files: `646`
+- Text files embedded: `612`
 - Binary files summarized: `34`
-- Total bytes scanned: `12512205`
+- Total bytes scanned: `12515006`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140557,6 +140557,7 @@ from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
+from pipeline import phase2_rep_layer as _phase2_rep_layer
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
@@ -149805,141 +149806,14 @@ async def _run_phase_2_rep_layer(
     api_key: str,
     world_lock: dict[str, Any],
 ) -> None:
-    """Run Entity-REP and Frame-Position-REP concurrently.
-
-    Both modules accept a `EntityRepLLM` / `FramePositionRepLLM`
-    protocol shape — we wrap the existing `XAIClient.generate_json`
-    so production calls flow through the same circuit-breaker /
-    retry stack the rest of Phase 2 already trusts. Smoke tests
-    inject a fake client implementing the same protocol.
-
-    This legacy tail layer is opt-in via MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE.
-    """
-    from pipeline.llm.xai_client import XAIClient
-    from graph.entity_rep import (
-        run_entity_rep,
-        apply_graph_writes as apply_entity_graph_writes,
-        referential_integrity_sweep,
+    await _phase2_rep_layer.run_phase2_rep_layer(
+        project_dir,
+        api_key=api_key,
+        world_lock=world_lock,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
     )
-    from graph.frame_position_rep import run_frame_position_rep
-    from graph.state_variant_rep import run_state_variant_rep
-    from graph.store import GraphStore
-
-    client = XAIClient(api_key=api_key)
-
-    class _XAIAdapter:
-        async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
-            return await client.generate_json(**kwargs)
-
-    adapter = _XAIAdapter()
-
-    async def _entity_layer() -> None:
-        log("Phase 2 tail — Entity-REP filler running...")
-        result = await run_entity_rep(
-            project_dir,
-            llm=adapter,
-            world_lock=world_lock,
-        )
-        cov_after = result.get("coverage_after") or {}
-        log_ok(
-            "Entity-REP applied "
-            f"{result.get('applied', 0)} field-writes "
-            f"(cast {result.get('by_kind', {}).get('cast', 0)}, "
-            f"loc {result.get('by_kind', {}).get('location', 0)}, "
-            f"prop {result.get('by_kind', {}).get('prop', 0)}); "
-            f"cast complete {cov_after.get('cast', {}).get('entities_complete', '?')}/"
-            f"{cov_after.get('cast', {}).get('total_entities', '?')}"
-        )
-        # Apply structured (non-flat) writes — voice.*,
-        # relationships[] — directly to the graph dict on disk if it
-        # already exists. If Phase 3 hasn't run yet, the writes flow
-        # through the graph layer below after Phase 3 lands.
-        graph_writes = result.get("graph_writes") or []
-        if graph_writes:
-            landed = apply_entity_graph_writes(project_dir, graph_writes)
-            log_ok(f"Entity-REP graph-direct writes: {landed} structured fields")
-        if result.get("errors"):
-            log_warn(f"Entity-REP per-entity errors: {len(result['errors'])}")
-
-    async def _frame_position_layer() -> None:
-        log("Phase 2 tail — Frame-Position-REP filler running...")
-        store = GraphStore(project_dir)
-        if not store.graph_path.exists():
-            log_warn(
-                "Frame-Position-REP skipped — narrative_graph.json not yet on disk "
-                "(Phase 3 will run first in this configuration)"
-            )
-            return
-        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
-        result = await run_frame_position_rep(
-            project_dir,
-            llm=adapter,
-            graph_dict=graph_dict,
-        )
-        # Persist updated graph
-        tmp = store.graph_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(graph_dict, indent=2), encoding="utf-8")
-        os.replace(tmp, store.graph_path)
-        log_ok(
-            "Frame-Position-REP applied "
-            f"{result.get('applied', 0)} field-writes across "
-            f"{result.get('frames_filled', 0)} frames"
-        )
-        if result.get("errors"):
-            log_warn(f"Frame-Position-REP per-frame errors: {len(result['errors'])}")
-
-    async def _state_variant_layer() -> None:
-        log("Phase 2 tail — State-Variant-REP filler running...")
-        store = GraphStore(project_dir)
-        if not store.graph_path.exists():
-            log_warn(
-                "State-Variant-REP skipped — graph not yet on disk "
-                "(will run after the next Phase-3 pass)"
-            )
-            return
-        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
-        result = await run_state_variant_rep(
-            project_dir,
-            llm=adapter,
-            graph_dict=graph_dict,
-            world_lock=world_lock,
-        )
-        cov = result.get("coverage_after") or {}
-        log_ok(
-            f"State-Variant-REP applied {result.get('applied', 0)} "
-            f"field-writes across {result.get('variants_filled', 0)} variants; "
-            f"complete {cov.get('complete', '?')}/{cov.get('total', '?')}"
-        )
-        if result.get("errors"):
-            log_warn(f"State-Variant-REP per-variant errors: {len(result['errors'])}")
-
-    # Three layers touch disjoint surfaces — entity-rep modifies the
-    # outline file (and writes structured fields directly to the
-    # graph), frame-position-rep modifies per-frame state collections,
-    # state-variant-rep modifies cast.state_variants. Run concurrently.
-    await asyncio.gather(
-        _entity_layer(),
-        _frame_position_layer(),
-        _state_variant_layer(),
-        return_exceptions=False,
-    )
-
-    # Final deterministic step: referential-integrity sweep. Strips
-    # hallucinated cast_ids from prop.associated_cast and from
-    # cast.relationships[*].cast_id. No LLM, runs in <100ms on a
-    # typical project. Closes audit L1.
-    try:
-        sweep_result = referential_integrity_sweep(project_dir)
-        if sweep_result.get("applied"):
-            log_warn(
-                "Referential integrity sweep dropped "
-                f"{sweep_result.get('total_dropped', 0)} hallucinated cast references"
-            )
-    except Exception as _sweep_exc:
-        log_warn(
-            f"Referential integrity sweep failed: "
-            f"{type(_sweep_exc).__name__}: {_sweep_exc}"
-        )
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
@@ -159048,6 +158922,169 @@ def heal_quality_issues(
                 stamp_auto_resolved("graph_healer_deterministic_pose", remaining, fallback_result)
                 return True
     return False
+```
+
+## `pipeline/phase2_rep_layer.py`
+
+```python
+"""Opt-in Phase 2 REP tail layer."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from typing import Any, Callable
+
+
+LogFn = Callable[[str], None]
+
+
+async def run_phase2_rep_layer(
+    project_dir: Path,
+    *,
+    api_key: str,
+    world_lock: dict[str, Any],
+    log: LogFn,
+    log_ok: LogFn,
+    log_warn: LogFn,
+    xai_client_cls: type | None = None,
+    graph_store_cls: type | None = None,
+    run_entity_rep_fn: Callable[..., Any] | None = None,
+    apply_entity_graph_writes_fn: Callable[..., Any] | None = None,
+    referential_integrity_sweep_fn: Callable[..., Any] | None = None,
+    run_frame_position_rep_fn: Callable[..., Any] | None = None,
+    run_state_variant_rep_fn: Callable[..., Any] | None = None,
+) -> None:
+    """Run Entity-REP, Frame-Position-REP, and State-Variant-REP."""
+    if xai_client_cls is None:
+        from pipeline.llm.xai_client import XAIClient as xai_client_cls
+    if run_entity_rep_fn is None or apply_entity_graph_writes_fn is None or referential_integrity_sweep_fn is None:
+        from graph.entity_rep import (
+            apply_graph_writes,
+            referential_integrity_sweep,
+            run_entity_rep,
+        )
+
+        run_entity_rep_fn = run_entity_rep if run_entity_rep_fn is None else run_entity_rep_fn
+        apply_entity_graph_writes_fn = (
+            apply_graph_writes if apply_entity_graph_writes_fn is None else apply_entity_graph_writes_fn
+        )
+        referential_integrity_sweep_fn = (
+            referential_integrity_sweep
+            if referential_integrity_sweep_fn is None
+            else referential_integrity_sweep_fn
+        )
+    if run_frame_position_rep_fn is None:
+        from graph.frame_position_rep import run_frame_position_rep as run_frame_position_rep_fn
+    if run_state_variant_rep_fn is None:
+        from graph.state_variant_rep import run_state_variant_rep as run_state_variant_rep_fn
+    if graph_store_cls is None:
+        from graph.store import GraphStore as graph_store_cls
+
+    client = xai_client_cls(api_key=api_key)
+
+    class XAIAdapter:
+        async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
+            return await client.generate_json(**kwargs)
+
+    adapter = XAIAdapter()
+
+    async def entity_layer() -> None:
+        log("Phase 2 tail - Entity-REP filler running...")
+        result = await run_entity_rep_fn(
+            project_dir,
+            llm=adapter,
+            world_lock=world_lock,
+        )
+        cov_after = result.get("coverage_after") or {}
+        log_ok(
+            "Entity-REP applied "
+            f"{result.get('applied', 0)} field-writes "
+            f"(cast {result.get('by_kind', {}).get('cast', 0)}, "
+            f"loc {result.get('by_kind', {}).get('location', 0)}, "
+            f"prop {result.get('by_kind', {}).get('prop', 0)}); "
+            f"cast complete {cov_after.get('cast', {}).get('entities_complete', '?')}/"
+            f"{cov_after.get('cast', {}).get('total_entities', '?')}"
+        )
+        graph_writes = result.get("graph_writes") or []
+        if graph_writes:
+            landed = apply_entity_graph_writes_fn(project_dir, graph_writes)
+            log_ok(f"Entity-REP graph-direct writes: {landed} structured fields")
+        if result.get("errors"):
+            log_warn(f"Entity-REP per-entity errors: {len(result['errors'])}")
+
+    async def frame_position_layer() -> None:
+        log("Phase 2 tail - Frame-Position-REP filler running...")
+        store = graph_store_cls(project_dir)
+        if not store.graph_path.exists():
+            log_warn(
+                "Frame-Position-REP skipped - narrative_graph.json not yet on disk "
+                "(Phase 3 will run first in this configuration)"
+            )
+            return
+        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
+        result = await run_frame_position_rep_fn(
+            project_dir,
+            llm=adapter,
+            graph_dict=graph_dict,
+        )
+        tmp = store.graph_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(graph_dict, indent=2), encoding="utf-8")
+        os.replace(tmp, store.graph_path)
+        log_ok(
+            "Frame-Position-REP applied "
+            f"{result.get('applied', 0)} field-writes across "
+            f"{result.get('frames_filled', 0)} frames"
+        )
+        if result.get("errors"):
+            log_warn(f"Frame-Position-REP per-frame errors: {len(result['errors'])}")
+
+    async def state_variant_layer() -> None:
+        log("Phase 2 tail - State-Variant-REP filler running...")
+        store = graph_store_cls(project_dir)
+        if not store.graph_path.exists():
+            log_warn(
+                "State-Variant-REP skipped - graph not yet on disk "
+                "(will run after the next Phase-3 pass)"
+            )
+            return
+        graph_dict = json.loads(store.graph_path.read_text(encoding="utf-8"))
+        result = await run_state_variant_rep_fn(
+            project_dir,
+            llm=adapter,
+            graph_dict=graph_dict,
+            world_lock=world_lock,
+        )
+        cov = result.get("coverage_after") or {}
+        log_ok(
+            f"State-Variant-REP applied {result.get('applied', 0)} "
+            f"field-writes across {result.get('variants_filled', 0)} variants; "
+            f"complete {cov.get('complete', '?')}/{cov.get('total', '?')}"
+        )
+        if result.get("errors"):
+            log_warn(f"State-Variant-REP per-variant errors: {len(result['errors'])}")
+
+    await asyncio.gather(
+        entity_layer(),
+        frame_position_layer(),
+        state_variant_layer(),
+        return_exceptions=False,
+    )
+
+    try:
+        sweep_result = referential_integrity_sweep_fn(project_dir)
+        if sweep_result.get("applied"):
+            log_warn(
+                "Referential integrity sweep dropped "
+                f"{sweep_result.get('total_dropped', 0)} hallucinated cast references"
+            )
+    except Exception as sweep_exc:
+        log_warn(
+            f"Referential integrity sweep failed: "
+            f"{type(sweep_exc).__name__}: {sweep_exc}"
+        )
 ```
 
 ## `pipeline/phase2_schema_auto_coerce.py`
@@ -200122,6 +200159,76 @@ def test_derive_spawn_manifest_repairs_missing_individual_cast_and_drops_aggrega
     assert spawn["cast_roster_repairs"]["added_missing_individuals"] == ["cast_zane"]
     assert {"cast_all", "cast_reporters"} <= set(spawn["cast_roster_repairs"]["ignored_aggregates"])
     assert "///CAST: id=cast_zane" in (creative_dir / "outline_skeleton.md").read_text(encoding="utf-8")
+```
+
+## `tests/test_phase2_rep_layer.py`
+
+```python
+import asyncio
+from pathlib import Path
+
+from pipeline.phase2_rep_layer import run_phase2_rep_layer
+
+
+class FakeXAIClient:
+    def __init__(self, *, api_key: str) -> None:
+        self.api_key = api_key
+
+    async def generate_json(self, **_kwargs):
+        return {}
+
+
+class FakeGraphStore:
+    def __init__(self, project_dir: Path) -> None:
+        self.graph_path = project_dir / "graph" / "narrative_graph.json"
+
+
+def test_phase2_rep_layer_skips_graph_layers_when_graph_missing(tmp_path):
+    calls: list[str] = []
+    logs: list[str] = []
+    warnings: list[str] = []
+
+    async def run_entity_rep(_project_dir: Path, *, llm, world_lock: dict):
+        calls.append("entity")
+        assert world_lock == {"era": "night"}
+        assert await llm.generate_json() == {}
+        return {
+            "applied": 1,
+            "by_kind": {"cast": 1, "location": 0, "prop": 0},
+            "coverage_after": {"cast": {"entities_complete": 1, "total_entities": 1}},
+            "graph_writes": [],
+        }
+
+    async def run_frame_position_rep(*_args, **_kwargs):
+        calls.append("frame")
+        return {}
+
+    async def run_state_variant_rep(*_args, **_kwargs):
+        calls.append("state")
+        return {}
+
+    asyncio.run(
+        run_phase2_rep_layer(
+            tmp_path,
+            api_key="test-key",
+            world_lock={"era": "night"},
+            log=logs.append,
+            log_ok=logs.append,
+            log_warn=warnings.append,
+            xai_client_cls=FakeXAIClient,
+            graph_store_cls=FakeGraphStore,
+            run_entity_rep_fn=run_entity_rep,
+            apply_entity_graph_writes_fn=lambda *_args, **_kwargs: 0,
+            referential_integrity_sweep_fn=lambda _project_dir: {"applied": False},
+            run_frame_position_rep_fn=run_frame_position_rep,
+            run_state_variant_rep_fn=run_state_variant_rep,
+        )
+    )
+
+    assert calls == ["entity"]
+    assert any("Entity-REP applied 1 field-writes" in line for line in logs)
+    assert any("Frame-Position-REP skipped" in line for line in warnings)
+    assert any("State-Variant-REP skipped" in line for line in warnings)
 ```
 
 ## `tests/test_phase2_rep_round_budget.py`
