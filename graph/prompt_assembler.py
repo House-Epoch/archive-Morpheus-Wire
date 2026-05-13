@@ -148,6 +148,13 @@ def _ct_field(ct: dict | object, key: str) -> str:
     return (getattr(ct, key, None) or "")
 
 
+def _frame_beat_id(frame: dict | object) -> str:
+    """Return canonical beat id while accepting legacy frame payloads."""
+    if isinstance(frame, dict):
+        return str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
+    return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
+
+
 def _modifier_to_camera_movement(modifier: str) -> str:
     """Translate a cinematic tag modifier string (+push, etc.) to camera movement prose."""
     if not modifier:
@@ -2410,9 +2417,11 @@ def _assemble_image_prompt_from_frame_prompt_node(
     ).strip()
     prompt_sheet_nodes_text = _frame_prompt_node_sheet_text(graph, prompt_node, frame)
     ref_images = ([storyboard_image] if storyboard_image else []) + reference_images
+    beat_id = _frame_beat_id(frame)
     return {
         "frame_id": frame_id,
-        "scene_id": getattr(frame, "scene_id", ""),
+        "beat_id": beat_id,
+        "scene_id": beat_id,
         "sequence_index": getattr(frame, "sequence_index", 0),
         "prompt": prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
@@ -2654,9 +2663,11 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     full_prompt = "\n\n".join(section for section in sections if section).strip()
 
+    beat_id = _frame_beat_id(frame)
     result = {
         "frame_id": frame_id,
-        "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
+        "beat_id": beat_id,
+        "scene_id": beat_id,
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
@@ -3050,9 +3061,11 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
     speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
+    beat_id = _frame_beat_id(frame)
     result = {
         "frame_id": frame_id,
-        "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
+        "beat_id": beat_id,
+        "scene_id": beat_id,
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
         "rep_video_prompt": frame_scalar("rep_video_prompt"),

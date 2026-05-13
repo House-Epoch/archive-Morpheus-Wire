@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T04:01:17.005646+00:00`
+- Generated at: `2026-05-13T04:13:57.205897+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12397037`
+- Total bytes scanned: `12397919`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -88002,7 +88002,7 @@ def query_graph(
 ) -> list[dict]:
     """Query graph nodes by type with optional field filters.
 
-    node_type: "cast", "location", "prop", "scene", "frame", "dialogue",
+    node_type: "cast", "location", "prop", "beat", "scene", "frame", "dialogue",
                "storyboard_grid"
     filters: dict of field_name → value to match (exact match)
 
@@ -88016,6 +88016,7 @@ def query_graph(
         "cast": graph.cast,
         "location": graph.locations,
         "prop": graph.props,
+        "beat": graph.beats,
         "scene": graph.scenes,
         "frame": graph.frames,
         "dialogue": graph.dialogue,
@@ -88030,10 +88031,14 @@ def query_graph(
     for key, node in registry.items():
         node_dict = node.model_dump(mode="json") if hasattr(node, "model_dump") else node
         if filters:
-            match = all(
-                node_dict.get(field) == value
-                for field, value in filters.items()
-            )
+            match = True
+            for field, value in filters.items():
+                node_value = node_dict.get(field)
+                if node_value is None and hasattr(node, field):
+                    node_value = getattr(node, field)
+                if node_value != value:
+                    match = False
+                    break
             if not match:
                 continue
         results.append(node_dict)
@@ -88241,8 +88246,9 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
         raise KeyError(f"Frame {frame_id} not found in graph")
     indexes = _get_graph_indexes(graph)
 
-    # Scene
-    scene = graph.scenes.get(frame.scene_id)
+    # Parent beat, returned under the legacy "scene" key for callers that
+    # have not migrated their context packet reads yet.
+    scene = graph.beats.get(frame.beat_id)
 
     # Cast nodes + frame records
     frame_cast_states = get_frame_cast_records(graph, frame_id)
@@ -88473,7 +88479,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
 
     return ShotPacket(
         frame_id=frame.frame_id,
-        scene_id=frame.scene_id,
+        beat_id=frame.beat_id,
         sequence_index=frame.sequence_index,
         location_id=frame.location_id,
         subject_count=subject_count,
@@ -88874,7 +88880,7 @@ def _neighbor_beat(frame: Optional[FrameNode]) -> Optional[ShotNeighborBeat]:
         frame_id=frame.frame_id,
         narrative_beat=frame.narrative_beat,
         action_summary=frame.action_summary,
-        scene_id=frame.scene_id,
+        beat_id=frame.beat_id,
         is_dialogue=frame.is_dialogue,
     )
 
@@ -89759,7 +89765,7 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
     if not frame:
         return conflicts
 
-    scene = graph.scenes.get(frame.scene_id)
+    scene = graph.beats.get(frame.beat_id)
     prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
     frame_cast_states = get_frame_cast_records(graph, frame_id)
     prev_cast_states = (
@@ -89805,10 +89811,10 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                     conflicts.append(ContinuityConflict(
                         conflict_type="cast_presence",
                         node_id=cs.cast_id,
-                        conflicting_node_id=scene.scene_id,
+                        conflicting_node_id=scene.beat_id,
                         reason=(
                             f"{cs.cast_id} is {cs.frame_role} in {frame_id} but "
-                            f"not listed in scene {scene.scene_id} cast_present"
+                            f"not listed in beat {scene.beat_id} cast_present"
                         ),
                         frame_id=frame_id,
                         severity="error",
@@ -89917,18 +89923,18 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
             ))
 
     # 5. Continuity chain validation
-    #    If continuity_chain is True, the frame must share the same scene_id
+    #    If continuity_chain is True, the frame must share the same beat_id
     #    and location_id as its predecessor.
     if frame.continuity_chain and prev_frame:
-        if frame.scene_id != prev_frame.scene_id:
+        if frame.beat_id != prev_frame.beat_id:
             conflicts.append(ContinuityConflict(
                 conflict_type="continuity_chain_scene_mismatch",
                 node_id=frame_id,
                 conflicting_node_id=frame.previous_frame_id,
                 reason=(
-                    f"{frame_id} has continuity_chain=True but scene_id="
-                    f"{frame.scene_id} differs from previous frame "
-                    f"{frame.previous_frame_id} scene_id={prev_frame.scene_id}"
+                    f"{frame_id} has continuity_chain=True but beat_id="
+                    f"{frame.beat_id} differs from previous frame "
+                    f"{frame.previous_frame_id} beat_id={prev_frame.beat_id}"
                 ),
                 frame_id=frame_id,
                 severity="error",
@@ -90475,7 +90481,7 @@ def is_large_shift(graph: NarrativeGraph, prev_frame_id: str, curr_frame_id: str
     if not prev or not curr:
         return False
 
-    if prev.scene_id != curr.scene_id:
+    if prev.beat_id != curr.beat_id:
         return True
 
     if prev.location_id != curr.location_id:
@@ -90561,7 +90567,7 @@ def _storyboard_break_reason(
     prev_frame: FrameNode,
     curr_frame: FrameNode,
 ) -> Optional[str]:
-    if prev_frame.scene_id != curr_frame.scene_id:
+    if prev_frame.beat_id != curr_frame.beat_id:
         return "scene_break"
     if _dialogue_signature(prev_frame) != _dialogue_signature(curr_frame):
         return "dialogue_turn_change"
@@ -90628,14 +90634,15 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
         grid_id = f"grid_{grid_idx + 1:02d}"
         rows, cols = _grid_layout(len(current_batch))
 
-        # Gather scene IDs, cast, props
+        # Gather beat IDs, cast, props. StoryboardGrid still serializes this
+        # as scene_ids until that compatibility contract is migrated.
         scene_ids: set[str] = set()
         all_cast: set[str] = set()
         all_props: set[str] = set()
         for fid in current_batch:
             frame = graph.frames.get(fid)
             if frame:
-                scene_ids.add(frame.scene_id)
+                scene_ids.add(frame.beat_id)
                 for cs in get_frame_cast_records(graph, fid):
                     if cs.frame_role != "referenced":
                         all_cast.add(cs.cast_id)
@@ -94191,7 +94198,7 @@ def extract_frame_markers(
             # FrameNode
             frame_node = FrameNode(
                 frame_id=frame_id,
-                scene_id=current_scene_id,
+                beat_id=current_scene_id,
                 sequence_index=frame_counter - 1,
                 source_text=source_text,
                 narrative_beat=source_text,
@@ -94240,7 +94247,7 @@ def extract_frame_markers(
         if idx > 0:
             prev = frames[idx - 1]
             frame.continuity_chain = (
-                frame.scene_id == prev.scene_id
+                frame.beat_id == prev.beat_id
                 and frame.location_id is not None
                 and frame.location_id == prev.location_id
             )
@@ -94343,7 +94350,7 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
         frame = frames.get(fid)
         if frame is None:
             continue
-        scene_id = frame.scene_id
+        scene_id = frame.beat_id
         for record in getattr(frame, "cast_visible", []) or []:
             cid = record.cast_id
             cast_first.setdefault(cid, fid)
@@ -94642,7 +94649,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         frame = (graph.frames or {}).get(frame_id)
         if frame is None:
             continue
-        frame.parent_beat_id = frame.parent_beat_id or frame.scene_id
+        frame.parent_beat_id = frame.beat_id
         cast_visible: list[FrameCastVisible] = []
         for state in getattr(frame, "cast_visible", []) or []:
             cast_node = (graph.cast or {}).get(state.cast_id)
@@ -95013,8 +95020,8 @@ def _apply_frame_contracts(
     scene_local_lookup: dict[tuple[str, int], str] = {}
     scene_counts: dict[str, int] = {}
     for frame in frames:
-        scene_counts[frame.scene_id] = scene_counts.get(frame.scene_id, 0) + 1
-        scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
+        scene_counts[frame.beat_id] = scene_counts.get(frame.beat_id, 0) + 1
+        scene_local_lookup[(frame.beat_id, scene_counts[frame.beat_id])] = frame.frame_id
 
     cast_state_by_key = {f"{state.cast_id}@{state.frame_id}": state for state in cast_states}
     prop_states: dict[str, FramePropVisible] = {}
@@ -95265,15 +95272,15 @@ def _apply_dialogue_coverage_contracts(
     scene_local_lookup: dict[tuple[str, int], str] = {}
     scene_counts: dict[str, int] = {}
     for frame in frames:
-        scene_counts[frame.scene_id] = scene_counts.get(frame.scene_id, 0) + 1
-        scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
+        scene_counts[frame.beat_id] = scene_counts.get(frame.beat_id, 0) + 1
+        scene_local_lookup[(frame.beat_id, scene_counts[frame.beat_id])] = frame.frame_id
 
     frame_by_id = {frame.frame_id: frame for frame in frames}
     dialogue_by_id = {node.dialogue_id: node for node in dialogue_nodes}
     dialogue_by_scene: dict[str, list[DialogueNode]] = {}
     frame_index = {frame.frame_id: index for index, frame in enumerate(frames)}
     for node in dialogue_nodes:
-        dialogue_by_scene.setdefault(node.scene_id, []).append(node)
+        dialogue_by_scene.setdefault(node.beat_id, []).append(node)
 
     def _resolve_frame_id(raw_header: str) -> str:
         header_fields = _parse_tag_fields(raw_header)
@@ -95300,7 +95307,7 @@ def _apply_dialogue_coverage_contracts(
         return ""
 
     def _nearest_dialogue(frame: FrameNode, anchor: str) -> DialogueNode | None:
-        scene_dialogue = dialogue_by_scene.get(frame.scene_id, [])
+        scene_dialogue = dialogue_by_scene.get(frame.beat_id, [])
         if not scene_dialogue:
             return None
         normalized = (anchor or "nearest").strip().lower()
@@ -95772,12 +95779,12 @@ def extract_dialogue(
         last_dlg_idx: int = -1
         for idx, frame in enumerate(frames):
             if frame.is_dialogue:
-                last_dlg_scene = frame.scene_id
+                last_dlg_scene = frame.beat_id
                 last_dlg_idx = idx
             elif (
                 deficit > 0
                 and last_dlg_scene is not None
-                and frame.scene_id == last_dlg_scene
+                and frame.beat_id == last_dlg_scene
                 and idx == last_dlg_idx + 1
             ):
                 # Adjacent frame in same scene — promote.
@@ -95797,7 +95804,7 @@ def extract_dialogue(
                 # Does this scene already contain dialogue frames? If so,
                 # this frame is a reasonable promotion target.
                 scene_has_dlg = any(
-                    fr.scene_id == frame.scene_id and fr.is_dialogue
+                    fr.beat_id == frame.beat_id and fr.is_dialogue
                     for fr in frames
                 )
                 if scene_has_dlg:
@@ -95826,7 +95833,7 @@ def extract_dialogue(
     last_used_dlg_frame: Optional[FrameNode] = current_dlg_frame
 
     # frame_id → scene_id lookup
-    frame_to_scene: dict[str, str] = {f.frame_id: f.scene_id for f in frames}
+    frame_to_scene: dict[str, str] = {f.frame_id: f.beat_id for f in frames}
 
     dialogue_nodes: list[DialogueNode] = []
     dlg_counter = 0
@@ -95857,7 +95864,7 @@ def extract_dialogue(
                 primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
                 node = DialogueNode(
                     dialogue_id=dialogue_id,
-                    scene_id=assoc_frame.scene_id,
+                    beat_id=assoc_frame.beat_id,
                     order=dlg_counter - 1,
                     speaker=block["speaker"],
                     cast_id=block["cast_id"],
@@ -95973,7 +95980,7 @@ def extract_dialogue(
 
             node = DialogueNode(
                 dialogue_id=dialogue_id,
-                scene_id=assoc_scene_id,
+                beat_id=assoc_scene_id,
                 order=dlg_counter - 1,
                 speaker=speaker,
                 cast_id=cast_id,
@@ -96054,7 +96061,7 @@ def extract_dialogue(
             primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
             node = DialogueNode(
                 dialogue_id=dialogue_id,
-                scene_id=frame.scene_id,
+                beat_id=frame.beat_id,
                 order=dlg_counter - 1,
                 speaker=block["speaker"],
                 cast_id=block["cast_id"],
@@ -96197,7 +96204,7 @@ def _reconcile_cast_entities_and_scene_presence(
             if speaker_ids:
                 context_parts = [frame.source_text or ""]
                 prev_frame = frame_lookup.get(frame.previous_frame_id or "")
-                if prev_frame and prev_frame.scene_id == frame.scene_id:
+                if prev_frame and prev_frame.beat_id == frame.beat_id:
                     context_parts.append(prev_frame.source_text or "")
                 call_context = " ".join(context_parts).lower()
                 if any(token in call_context for token in ("phone", "call", "speakerphone", "voicemail", "on speaker")):
@@ -96219,7 +96226,7 @@ def _reconcile_cast_entities_and_scene_presence(
                         ):
                             state.frame_role = CastFrameRole.REFERENCED
 
-        scene = scenes.get(frame.scene_id)
+        scene = scenes.get(frame.beat_id)
         if not scene:
             continue
         for state in states_by_frame.get(frame.frame_id, []):
@@ -96306,8 +96313,8 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         fid = frame.frame_id
 
         # BELONGS_TO_SCENE
-        if frame.scene_id:
-            add_edge(_make_edge(fid, EdgeType.BELONGS_TO_SCENE, frame.scene_id))
+        if frame.beat_id:
+            add_edge(_make_edge(fid, EdgeType.BELONGS_TO_SCENE, frame.beat_id))
 
         # AT_LOCATION
         if frame.location_id:
@@ -96318,8 +96325,8 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
             add_edge(_make_edge(cs.cast_id, EdgeType.APPEARS_IN, fid))
 
         # USES_PROP (scene-level — all props in the scene appear in every frame of that scene)
-        if frame.scene_id and frame.scene_id in graph.scenes:
-            for prop_id in graph.scenes[frame.scene_id].props_present:
+        if frame.beat_id and frame.beat_id in graph.beats:
+            for prop_id in graph.beats[frame.beat_id].props_present:
                 add_edge(_make_edge(fid, EdgeType.USES_PROP, prop_id))
 
         # CONTINUITY_CHAIN (same scene + same location as previous frame)
@@ -96450,11 +96457,11 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
                     )
 
     # Orphan props in scenes
-    for scene in graph.scenes.values():
+    for scene in graph.beats.values():
         for prop_id in scene.props_present:
             if prop_id not in prop_ids:
                 issues.append(
-                    f"WARN: scene {scene.scene_id}: prop_id '{prop_id}' not in graph.props"
+                    f"WARN: beat {scene.beat_id}: prop_id '{prop_id}' not in graph.props"
                 )
 
     # Dialogue integrity
@@ -96579,7 +96586,7 @@ def parse_cc_output(
         scene_id: {cast_id for cast_id in scene.cast_present if cast_id in known_cast_ids}
         for scene_id, scene in scenes.items()
     }
-    frame_scene_ids = {frame.frame_id: frame.scene_id for frame in frames}
+    frame_scene_ids = {frame.frame_id: frame.beat_id for frame in frames}
     for state in cast_states:
         scene_id = frame_scene_ids.get(state.frame_id)
         if not scene_id:
@@ -96609,20 +96616,20 @@ def parse_cc_output(
     loc_by_id = {n.location_id: n for n in [*location_nodes, *sublocation_nodes]}
     scene_location_refs: dict[str, set[str]] = {}
     for frame in frames:
-        if frame.scene_id and frame.location_id:
-            scene_location_refs.setdefault(frame.scene_id, set()).add(frame.location_id)
+        if frame.beat_id and frame.location_id:
+            scene_location_refs.setdefault(frame.beat_id, set()).add(frame.location_id)
     for scene in scenes.values():
         # Update location.scenes_used for every location referenced by any
         # frame in this beat — beat headers carry a single primary location,
         # but frames can pin their own via the `loc=` marker override so a
         # beat can legitimately touch multiple locations.
-        referenced_locs = set(scene_location_refs.get(scene.scene_id, set()))
+        referenced_locs = set(scene_location_refs.get(scene.beat_id, set()))
         if scene.location_id:
             referenced_locs.add(scene.location_id)
         for loc_id in referenced_locs:
             loc = loc_by_id.get(loc_id)
-            if loc and scene.scene_id not in loc.scenes_used:
-                loc.scenes_used.append(scene.scene_id)
+            if loc and scene.beat_id not in loc.scenes_used:
+                loc.scenes_used.append(scene.beat_id)
 
     # ── Ordered sequences ─────────────────────────────────────────────────────
     frame_order    = [f.frame_id for f in frames]
@@ -96836,8 +96843,8 @@ def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
 
 
 def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
-    """Return FrameNodes for a scene in sequence order."""
-    scene = graph.scenes.get(scene_id)
+    """Return FrameNodes for a beat in sequence order."""
+    scene = graph.beats.get(scene_id)
     if not scene:
         return []
     if graph.frame_order:
@@ -96891,8 +96898,8 @@ def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
         fn = ordered[i]
         fn1 = ordered[i + 1]
 
-        if fn.scene_id != fn1.scene_id:
-            continue  # scene cuts are exempt
+        if fn.beat_id != fn1.beat_id:
+            continue  # beat cuts are exempt
 
         for cs_n in get_frame_cast_records(graph, fn.frame_id):
             if cs_n.frame_role == CastFrameRole.REFERENCED:
@@ -97365,7 +97372,7 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
     """
     issues = []
 
-    for scene_id, scene in graph.scenes.items():
+    for scene_id, scene in graph.beats.items():
         if not scene.staging_plan:
             continue
 
@@ -97639,10 +97646,10 @@ def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, t
 
 
 def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
-    """Try to infer a scene_id for an orphan frame from adjacent frames in frame_order."""
+    """Try to infer a beat id for an orphan frame from adjacent frames in frame_order."""
     if not graph.frame_order or frame_id not in graph.frame_order:
-        # Fall back: look for any scene that lists this frame
-        for scene_id, scene in graph.scenes.items():
+        # Fall back: look for any beat that lists this frame
+        for scene_id, scene in graph.beats.items():
             if frame_id in scene.frame_ids:
                 return scene_id
         return None
@@ -97653,8 +97660,8 @@ def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[st
         if 0 <= neighbour_idx < len(graph.frame_order):
             neighbour_id = graph.frame_order[neighbour_idx]
             neighbour = graph.frames.get(neighbour_id)
-            if neighbour and neighbour.scene_id:
-                return neighbour.scene_id
+            if neighbour and neighbour.beat_id:
+                return neighbour.beat_id
     return None
 
 
@@ -97685,13 +97692,13 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
 
         elif check == "MISSING_BELONGS_TO_SCENE":
             frame = graph.frames.get(frame_id)
-            scene_id = (frame.scene_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
-            if scene_id and scene_id in graph.scenes:
+            scene_id = (frame.beat_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
+            if scene_id and scene_id in graph.beats:
                 if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
                     graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
-                if frame and not frame.scene_id:
-                    frame.scene_id = scene_id
-                scene = graph.scenes[scene_id]
+                if frame and not frame.beat_id:
+                    frame.beat_id = scene_id
+                scene = graph.beats[scene_id]
                 if frame_id not in scene.frame_ids:
                     scene.frame_ids.append(frame_id)
                 issue["auto_fixed"] = True
@@ -97700,10 +97707,10 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
 
         elif check == "MISSING_AT_LOCATION":
             frame = graph.frames.get(frame_id)
-            scene_id = frame.scene_id if frame else None
+            scene_id = frame.beat_id if frame else None
             location_id = None
-            if scene_id and scene_id in graph.scenes:
-                location_id = graph.scenes[scene_id].location_id
+            if scene_id and scene_id in graph.beats:
+                location_id = graph.beats[scene_id].location_id
             if location_id and location_id in graph.locations:
                 if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
                     graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))
@@ -108124,6 +108131,13 @@ def _ct_field(ct: dict | object, key: str) -> str:
     return (getattr(ct, key, None) or "")
 
 
+def _frame_beat_id(frame: dict | object) -> str:
+    """Return canonical beat id while accepting legacy frame payloads."""
+    if isinstance(frame, dict):
+        return str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
+    return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
+
+
 def _modifier_to_camera_movement(modifier: str) -> str:
     """Translate a cinematic tag modifier string (+push, etc.) to camera movement prose."""
     if not modifier:
@@ -110386,9 +110400,11 @@ def _assemble_image_prompt_from_frame_prompt_node(
     ).strip()
     prompt_sheet_nodes_text = _frame_prompt_node_sheet_text(graph, prompt_node, frame)
     ref_images = ([storyboard_image] if storyboard_image else []) + reference_images
+    beat_id = _frame_beat_id(frame)
     return {
         "frame_id": frame_id,
-        "scene_id": getattr(frame, "scene_id", ""),
+        "beat_id": beat_id,
+        "scene_id": beat_id,
         "sequence_index": getattr(frame, "sequence_index", 0),
         "prompt": prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
@@ -110630,9 +110646,11 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     full_prompt = "\n\n".join(section for section in sections if section).strip()
 
+    beat_id = _frame_beat_id(frame)
     result = {
         "frame_id": frame_id,
-        "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
+        "beat_id": beat_id,
+        "scene_id": beat_id,
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
@@ -111026,9 +111044,11 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
     speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
+    beat_id = _frame_beat_id(frame)
     result = {
         "frame_id": frame_id,
-        "scene_id": frame.get("scene_id", "") if isinstance(frame, dict) else getattr(frame, "scene_id", ""),
+        "beat_id": beat_id,
+        "scene_id": beat_id,
         "sequence_index": frame.get("sequence_index", 0) if isinstance(frame, dict) else getattr(frame, "sequence_index", 0),
         "prompt": full_prompt,
         "rep_video_prompt": frame_scalar("rep_video_prompt"),
@@ -119401,8 +119421,8 @@ class FrameNode(BaseModel):
         scene_id = migrated.get("scene_id") or ""
         if beat_id and not migrated.get("parent_beat_id"):
             migrated["parent_beat_id"] = beat_id
-        if not scene_id and migrated.get("parent_beat_id"):
-            migrated["scene_id"] = migrated["parent_beat_id"]
+        if not scene_id and ("beat_id" in migrated or migrated.get("parent_beat_id")):
+            migrated["scene_id"] = migrated.get("parent_beat_id") or beat_id
         return migrated
 
     @model_validator(mode="after")
@@ -119548,7 +119568,7 @@ class DialogueNode(BaseModel):
         if not isinstance(data, dict):
             return data
         migrated = dict(data)
-        if not migrated.get("scene_id") and migrated.get("beat_id"):
+        if not migrated.get("scene_id") and "beat_id" in migrated:
             migrated["scene_id"] = migrated.get("beat_id")
         return migrated
 
@@ -119627,7 +119647,7 @@ class ShotNeighborBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         migrated = dict(data)
-        if not migrated.get("scene_id") and migrated.get("beat_id"):
+        if not migrated.get("scene_id") and "beat_id" in migrated:
             migrated["scene_id"] = migrated.get("beat_id")
         return migrated
 
@@ -119727,7 +119747,7 @@ class ShotPacket(BaseModel):
         if not isinstance(data, dict):
             return data
         migrated = dict(data)
-        if not migrated.get("scene_id") and migrated.get("beat_id"):
+        if not migrated.get("scene_id") and "beat_id" in migrated:
             migrated["scene_id"] = migrated.get("beat_id")
         return migrated
 
@@ -122043,7 +122063,7 @@ def _frames_are_continuous(prev_frame_id: str, frame_id: str, graph: NarrativeGr
     frame = graph.frames.get(frame_id)
     if prev is None or frame is None:
         return False
-    if str(getattr(prev, "scene_id", "") or "") != str(getattr(frame, "scene_id", "") or ""):
+    if str(getattr(prev, "beat_id", "") or "") != str(getattr(frame, "beat_id", "") or ""):
         return False
     return any((
         bool(getattr(prev, "continuity_chain", False)),
@@ -122263,8 +122283,9 @@ def _compiled_context(
         frame_payload = {
             "frame_id": frame_id,
             "sequence_index": getattr(frame, "sequence_index", 0),
-            "parent_beat_id": getattr(frame, "parent_beat_id", "") or "",
-            "scene_id": getattr(frame, "scene_id", "") or "",
+            "parent_beat_id": getattr(frame, "beat_id", "") or "",
+            "beat_id": getattr(frame, "beat_id", "") or "",
+            "scene_id": getattr(frame, "beat_id", "") or "",
             "cast_visible": _visible_cast_payload(graph, frame_id),
             "prop_visible": [_model_dump(item) for item in getattr(frame, "prop_visible", []) or []],
             "dialogue": [_model_dump(item) for item in getattr(frame, "dialogue", []) or []],
@@ -122591,7 +122612,8 @@ def build_video_push_judge_contexts(
         contexts.append({
             "frame_id": frame_id,
             "sequence_index": getattr(frame, "sequence_index", 0),
-            "scene_id": getattr(frame, "scene_id", "") or "",
+            "beat_id": getattr(frame, "beat_id", "") or "",
+            "scene_id": getattr(frame, "beat_id", "") or "",
             "image_path": image_path,
             "image_exists": bool(abs_image_path and abs_image_path.exists()),
             "dialogue_ids": list(getattr(frame, "dialogue_ids", []) or []),
@@ -139480,11 +139502,11 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
 
     scene_cast_usage: dict[str, set[str]] = {
         scene_id: set(scene.cast_present or [])
-        for scene_id, scene in graph.scenes.items()
+        for scene_id, scene in graph.beats.items()
     }
     for frame_id in graph.frame_order:
         frame = graph.frames.get(frame_id)
-        if frame is None or frame.scene_id not in graph.scenes:
+        if frame is None or frame.beat_id not in graph.beats:
             continue
         visible_cast_ids: list[str] = []
         packet_path = shot_packet_dir / f"{frame_id}.json"
@@ -139501,13 +139523,13 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
                 visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
             except Exception:
                 visible_cast_ids = []
-        scene_cast_usage.setdefault(frame.scene_id, set()).update(
+        scene_cast_usage.setdefault(frame.beat_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )
 
     changed = False
     for scene_id, cast_ids in scene_cast_usage.items():
-        scene = graph.scenes.get(scene_id)
+        scene = graph.beats.get(scene_id)
         if scene is None:
             continue
         resolved = sorted(cast_ids)
@@ -140453,12 +140475,12 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             except Exception:
                 visible_cast_ids = raw_visible_cast_ids
 
-            scene = graph.scenes.get(frame.scene_id)
+            scene = graph.beats.get(frame.beat_id)
             scene_cast_ids = set(getattr(scene, "cast_present", []) or [])
             extra_cast = [cast_id for cast_id in visible_cast_ids if cast_id not in scene_cast_ids]
             if extra_cast:
                 scene_cast_conflicts.append(
-                    f"{frame_id} ({frame.scene_id}) has visible cast not in scene.cast_present: {', '.join(extra_cast)}"
+                    f"{frame_id} ({frame.beat_id}) has visible cast not in beat.cast_present: {', '.join(extra_cast)}"
                 )
 
             manifest_frame = manifest_frames_by_id.get(frame_id)
@@ -149415,8 +149437,8 @@ def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
     location_id = str(getattr(frame, "location_id", "") or "").strip()
     if location_id:
         return location_id
-    scene_id = str(getattr(frame, "scene_id", "") or "").strip()
-    scene = graph.scenes.get(scene_id) if scene_id else None
+    scene_id = str(getattr(frame, "beat_id", "") or "").strip()
+    scene = graph.beats.get(scene_id) if scene_id else None
     return str(getattr(scene, "location_id", "") or "").strip() if scene is not None else ""
 
 
@@ -149433,8 +149455,8 @@ def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
             if cast_id:
                 visible.add(cast_id)
     if not visible and frame is not None:
-        scene_id = str(getattr(frame, "scene_id", "") or "").strip()
-        scene = graph.scenes.get(scene_id) if scene_id else None
+        scene_id = str(getattr(frame, "beat_id", "") or "").strip()
+        scene = graph.beats.get(scene_id) if scene_id else None
         for cast_id in getattr(scene, "cast_present", []) or []:
             cast_id = str(cast_id or "").strip()
             if cast_id:

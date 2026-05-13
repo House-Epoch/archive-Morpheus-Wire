@@ -3249,7 +3249,7 @@ def extract_frame_markers(
             # FrameNode
             frame_node = FrameNode(
                 frame_id=frame_id,
-                scene_id=current_scene_id,
+                beat_id=current_scene_id,
                 sequence_index=frame_counter - 1,
                 source_text=source_text,
                 narrative_beat=source_text,
@@ -3298,7 +3298,7 @@ def extract_frame_markers(
         if idx > 0:
             prev = frames[idx - 1]
             frame.continuity_chain = (
-                frame.scene_id == prev.scene_id
+                frame.beat_id == prev.beat_id
                 and frame.location_id is not None
                 and frame.location_id == prev.location_id
             )
@@ -3401,7 +3401,7 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
         frame = frames.get(fid)
         if frame is None:
             continue
-        scene_id = frame.scene_id
+        scene_id = frame.beat_id
         for record in getattr(frame, "cast_visible", []) or []:
             cid = record.cast_id
             cast_first.setdefault(cid, fid)
@@ -3700,7 +3700,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         frame = (graph.frames or {}).get(frame_id)
         if frame is None:
             continue
-        frame.parent_beat_id = frame.parent_beat_id or frame.scene_id
+        frame.parent_beat_id = frame.beat_id
         cast_visible: list[FrameCastVisible] = []
         for state in getattr(frame, "cast_visible", []) or []:
             cast_node = (graph.cast or {}).get(state.cast_id)
@@ -4071,8 +4071,8 @@ def _apply_frame_contracts(
     scene_local_lookup: dict[tuple[str, int], str] = {}
     scene_counts: dict[str, int] = {}
     for frame in frames:
-        scene_counts[frame.scene_id] = scene_counts.get(frame.scene_id, 0) + 1
-        scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
+        scene_counts[frame.beat_id] = scene_counts.get(frame.beat_id, 0) + 1
+        scene_local_lookup[(frame.beat_id, scene_counts[frame.beat_id])] = frame.frame_id
 
     cast_state_by_key = {f"{state.cast_id}@{state.frame_id}": state for state in cast_states}
     prop_states: dict[str, FramePropVisible] = {}
@@ -4323,15 +4323,15 @@ def _apply_dialogue_coverage_contracts(
     scene_local_lookup: dict[tuple[str, int], str] = {}
     scene_counts: dict[str, int] = {}
     for frame in frames:
-        scene_counts[frame.scene_id] = scene_counts.get(frame.scene_id, 0) + 1
-        scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
+        scene_counts[frame.beat_id] = scene_counts.get(frame.beat_id, 0) + 1
+        scene_local_lookup[(frame.beat_id, scene_counts[frame.beat_id])] = frame.frame_id
 
     frame_by_id = {frame.frame_id: frame for frame in frames}
     dialogue_by_id = {node.dialogue_id: node for node in dialogue_nodes}
     dialogue_by_scene: dict[str, list[DialogueNode]] = {}
     frame_index = {frame.frame_id: index for index, frame in enumerate(frames)}
     for node in dialogue_nodes:
-        dialogue_by_scene.setdefault(node.scene_id, []).append(node)
+        dialogue_by_scene.setdefault(node.beat_id, []).append(node)
 
     def _resolve_frame_id(raw_header: str) -> str:
         header_fields = _parse_tag_fields(raw_header)
@@ -4358,7 +4358,7 @@ def _apply_dialogue_coverage_contracts(
         return ""
 
     def _nearest_dialogue(frame: FrameNode, anchor: str) -> DialogueNode | None:
-        scene_dialogue = dialogue_by_scene.get(frame.scene_id, [])
+        scene_dialogue = dialogue_by_scene.get(frame.beat_id, [])
         if not scene_dialogue:
             return None
         normalized = (anchor or "nearest").strip().lower()
@@ -4830,12 +4830,12 @@ def extract_dialogue(
         last_dlg_idx: int = -1
         for idx, frame in enumerate(frames):
             if frame.is_dialogue:
-                last_dlg_scene = frame.scene_id
+                last_dlg_scene = frame.beat_id
                 last_dlg_idx = idx
             elif (
                 deficit > 0
                 and last_dlg_scene is not None
-                and frame.scene_id == last_dlg_scene
+                and frame.beat_id == last_dlg_scene
                 and idx == last_dlg_idx + 1
             ):
                 # Adjacent frame in same scene — promote.
@@ -4855,7 +4855,7 @@ def extract_dialogue(
                 # Does this scene already contain dialogue frames? If so,
                 # this frame is a reasonable promotion target.
                 scene_has_dlg = any(
-                    fr.scene_id == frame.scene_id and fr.is_dialogue
+                    fr.beat_id == frame.beat_id and fr.is_dialogue
                     for fr in frames
                 )
                 if scene_has_dlg:
@@ -4884,7 +4884,7 @@ def extract_dialogue(
     last_used_dlg_frame: Optional[FrameNode] = current_dlg_frame
 
     # frame_id → scene_id lookup
-    frame_to_scene: dict[str, str] = {f.frame_id: f.scene_id for f in frames}
+    frame_to_scene: dict[str, str] = {f.frame_id: f.beat_id for f in frames}
 
     dialogue_nodes: list[DialogueNode] = []
     dlg_counter = 0
@@ -4915,7 +4915,7 @@ def extract_dialogue(
                 primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
                 node = DialogueNode(
                     dialogue_id=dialogue_id,
-                    scene_id=assoc_frame.scene_id,
+                    beat_id=assoc_frame.beat_id,
                     order=dlg_counter - 1,
                     speaker=block["speaker"],
                     cast_id=block["cast_id"],
@@ -5031,7 +5031,7 @@ def extract_dialogue(
 
             node = DialogueNode(
                 dialogue_id=dialogue_id,
-                scene_id=assoc_scene_id,
+                beat_id=assoc_scene_id,
                 order=dlg_counter - 1,
                 speaker=speaker,
                 cast_id=cast_id,
@@ -5112,7 +5112,7 @@ def extract_dialogue(
             primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
             node = DialogueNode(
                 dialogue_id=dialogue_id,
-                scene_id=frame.scene_id,
+                beat_id=frame.beat_id,
                 order=dlg_counter - 1,
                 speaker=block["speaker"],
                 cast_id=block["cast_id"],
@@ -5255,7 +5255,7 @@ def _reconcile_cast_entities_and_scene_presence(
             if speaker_ids:
                 context_parts = [frame.source_text or ""]
                 prev_frame = frame_lookup.get(frame.previous_frame_id or "")
-                if prev_frame and prev_frame.scene_id == frame.scene_id:
+                if prev_frame and prev_frame.beat_id == frame.beat_id:
                     context_parts.append(prev_frame.source_text or "")
                 call_context = " ".join(context_parts).lower()
                 if any(token in call_context for token in ("phone", "call", "speakerphone", "voicemail", "on speaker")):
@@ -5277,7 +5277,7 @@ def _reconcile_cast_entities_and_scene_presence(
                         ):
                             state.frame_role = CastFrameRole.REFERENCED
 
-        scene = scenes.get(frame.scene_id)
+        scene = scenes.get(frame.beat_id)
         if not scene:
             continue
         for state in states_by_frame.get(frame.frame_id, []):
@@ -5364,8 +5364,8 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         fid = frame.frame_id
 
         # BELONGS_TO_SCENE
-        if frame.scene_id:
-            add_edge(_make_edge(fid, EdgeType.BELONGS_TO_SCENE, frame.scene_id))
+        if frame.beat_id:
+            add_edge(_make_edge(fid, EdgeType.BELONGS_TO_SCENE, frame.beat_id))
 
         # AT_LOCATION
         if frame.location_id:
@@ -5376,8 +5376,8 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
             add_edge(_make_edge(cs.cast_id, EdgeType.APPEARS_IN, fid))
 
         # USES_PROP (scene-level — all props in the scene appear in every frame of that scene)
-        if frame.scene_id and frame.scene_id in graph.scenes:
-            for prop_id in graph.scenes[frame.scene_id].props_present:
+        if frame.beat_id and frame.beat_id in graph.beats:
+            for prop_id in graph.beats[frame.beat_id].props_present:
                 add_edge(_make_edge(fid, EdgeType.USES_PROP, prop_id))
 
         # CONTINUITY_CHAIN (same scene + same location as previous frame)
@@ -5508,11 +5508,11 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
                     )
 
     # Orphan props in scenes
-    for scene in graph.scenes.values():
+    for scene in graph.beats.values():
         for prop_id in scene.props_present:
             if prop_id not in prop_ids:
                 issues.append(
-                    f"WARN: scene {scene.scene_id}: prop_id '{prop_id}' not in graph.props"
+                    f"WARN: beat {scene.beat_id}: prop_id '{prop_id}' not in graph.props"
                 )
 
     # Dialogue integrity
@@ -5637,7 +5637,7 @@ def parse_cc_output(
         scene_id: {cast_id for cast_id in scene.cast_present if cast_id in known_cast_ids}
         for scene_id, scene in scenes.items()
     }
-    frame_scene_ids = {frame.frame_id: frame.scene_id for frame in frames}
+    frame_scene_ids = {frame.frame_id: frame.beat_id for frame in frames}
     for state in cast_states:
         scene_id = frame_scene_ids.get(state.frame_id)
         if not scene_id:
@@ -5667,20 +5667,20 @@ def parse_cc_output(
     loc_by_id = {n.location_id: n for n in [*location_nodes, *sublocation_nodes]}
     scene_location_refs: dict[str, set[str]] = {}
     for frame in frames:
-        if frame.scene_id and frame.location_id:
-            scene_location_refs.setdefault(frame.scene_id, set()).add(frame.location_id)
+        if frame.beat_id and frame.location_id:
+            scene_location_refs.setdefault(frame.beat_id, set()).add(frame.location_id)
     for scene in scenes.values():
         # Update location.scenes_used for every location referenced by any
         # frame in this beat — beat headers carry a single primary location,
         # but frames can pin their own via the `loc=` marker override so a
         # beat can legitimately touch multiple locations.
-        referenced_locs = set(scene_location_refs.get(scene.scene_id, set()))
+        referenced_locs = set(scene_location_refs.get(scene.beat_id, set()))
         if scene.location_id:
             referenced_locs.add(scene.location_id)
         for loc_id in referenced_locs:
             loc = loc_by_id.get(loc_id)
-            if loc and scene.scene_id not in loc.scenes_used:
-                loc.scenes_used.append(scene.scene_id)
+            if loc and scene.beat_id not in loc.scenes_used:
+                loc.scenes_used.append(scene.beat_id)
 
     # ── Ordered sequences ─────────────────────────────────────────────────────
     frame_order    = [f.frame_id for f in frames]

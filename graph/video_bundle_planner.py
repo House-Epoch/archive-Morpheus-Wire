@@ -159,7 +159,7 @@ def _frames_are_continuous(prev_frame_id: str, frame_id: str, graph: NarrativeGr
     frame = graph.frames.get(frame_id)
     if prev is None or frame is None:
         return False
-    if str(getattr(prev, "scene_id", "") or "") != str(getattr(frame, "scene_id", "") or ""):
+    if str(getattr(prev, "beat_id", "") or "") != str(getattr(frame, "beat_id", "") or ""):
         return False
     return any((
         bool(getattr(prev, "continuity_chain", False)),
@@ -379,8 +379,9 @@ def _compiled_context(
         frame_payload = {
             "frame_id": frame_id,
             "sequence_index": getattr(frame, "sequence_index", 0),
-            "parent_beat_id": getattr(frame, "parent_beat_id", "") or "",
-            "scene_id": getattr(frame, "scene_id", "") or "",
+            "parent_beat_id": getattr(frame, "beat_id", "") or "",
+            "beat_id": getattr(frame, "beat_id", "") or "",
+            "scene_id": getattr(frame, "beat_id", "") or "",
             "cast_visible": _visible_cast_payload(graph, frame_id),
             "prop_visible": [_model_dump(item) for item in getattr(frame, "prop_visible", []) or []],
             "dialogue": [_model_dump(item) for item in getattr(frame, "dialogue", []) or []],
@@ -707,7 +708,8 @@ def build_video_push_judge_contexts(
         contexts.append({
             "frame_id": frame_id,
             "sequence_index": getattr(frame, "sequence_index", 0),
-            "scene_id": getattr(frame, "scene_id", "") or "",
+            "beat_id": getattr(frame, "beat_id", "") or "",
+            "scene_id": getattr(frame, "beat_id", "") or "",
             "image_path": image_path,
             "image_exists": bool(abs_image_path and abs_image_path.exists()),
             "dialogue_ids": list(getattr(frame, "dialogue_ids", []) or []),

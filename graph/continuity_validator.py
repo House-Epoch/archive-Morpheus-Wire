@@ -118,8 +118,8 @@ def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
 
 
 def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
-    """Return FrameNodes for a scene in sequence order."""
-    scene = graph.scenes.get(scene_id)
+    """Return FrameNodes for a beat in sequence order."""
+    scene = graph.beats.get(scene_id)
     if not scene:
         return []
     if graph.frame_order:
@@ -173,8 +173,8 @@ def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
         fn = ordered[i]
         fn1 = ordered[i + 1]
 
-        if fn.scene_id != fn1.scene_id:
-            continue  # scene cuts are exempt
+        if fn.beat_id != fn1.beat_id:
+            continue  # beat cuts are exempt
 
         for cs_n in get_frame_cast_records(graph, fn.frame_id):
             if cs_n.frame_role == CastFrameRole.REFERENCED:
@@ -647,7 +647,7 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
     """
     issues = []
 
-    for scene_id, scene in graph.scenes.items():
+    for scene_id, scene in graph.beats.items():
         if not scene.staging_plan:
             continue
 
@@ -921,10 +921,10 @@ def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, t
 
 
 def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
-    """Try to infer a scene_id for an orphan frame from adjacent frames in frame_order."""
+    """Try to infer a beat id for an orphan frame from adjacent frames in frame_order."""
     if not graph.frame_order or frame_id not in graph.frame_order:
-        # Fall back: look for any scene that lists this frame
-        for scene_id, scene in graph.scenes.items():
+        # Fall back: look for any beat that lists this frame
+        for scene_id, scene in graph.beats.items():
             if frame_id in scene.frame_ids:
                 return scene_id
         return None
@@ -935,8 +935,8 @@ def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[st
         if 0 <= neighbour_idx < len(graph.frame_order):
             neighbour_id = graph.frame_order[neighbour_idx]
             neighbour = graph.frames.get(neighbour_id)
-            if neighbour and neighbour.scene_id:
-                return neighbour.scene_id
+            if neighbour and neighbour.beat_id:
+                return neighbour.beat_id
     return None
 
 
@@ -967,13 +967,13 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
 
         elif check == "MISSING_BELONGS_TO_SCENE":
             frame = graph.frames.get(frame_id)
-            scene_id = (frame.scene_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
-            if scene_id and scene_id in graph.scenes:
+            scene_id = (frame.beat_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
+            if scene_id and scene_id in graph.beats:
                 if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
                     graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
-                if frame and not frame.scene_id:
-                    frame.scene_id = scene_id
-                scene = graph.scenes[scene_id]
+                if frame and not frame.beat_id:
+                    frame.beat_id = scene_id
+                scene = graph.beats[scene_id]
                 if frame_id not in scene.frame_ids:
                     scene.frame_ids.append(frame_id)
                 issue["auto_fixed"] = True
@@ -982,10 +982,10 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
 
         elif check == "MISSING_AT_LOCATION":
             frame = graph.frames.get(frame_id)
-            scene_id = frame.scene_id if frame else None
+            scene_id = frame.beat_id if frame else None
             location_id = None
-            if scene_id and scene_id in graph.scenes:
-                location_id = graph.scenes[scene_id].location_id
+            if scene_id and scene_id in graph.beats:
+                location_id = graph.beats[scene_id].location_id
             if location_id and location_id in graph.locations:
                 if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
                     graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))

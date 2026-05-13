@@ -443,7 +443,7 @@ def query_graph(
 ) -> list[dict]:
     """Query graph nodes by type with optional field filters.
 
-    node_type: "cast", "location", "prop", "scene", "frame", "dialogue",
+    node_type: "cast", "location", "prop", "beat", "scene", "frame", "dialogue",
                "storyboard_grid"
     filters: dict of field_name → value to match (exact match)
 
@@ -457,6 +457,7 @@ def query_graph(
         "cast": graph.cast,
         "location": graph.locations,
         "prop": graph.props,
+        "beat": graph.beats,
         "scene": graph.scenes,
         "frame": graph.frames,
         "dialogue": graph.dialogue,
@@ -471,10 +472,14 @@ def query_graph(
     for key, node in registry.items():
         node_dict = node.model_dump(mode="json") if hasattr(node, "model_dump") else node
         if filters:
-            match = all(
-                node_dict.get(field) == value
-                for field, value in filters.items()
-            )
+            match = True
+            for field, value in filters.items():
+                node_value = node_dict.get(field)
+                if node_value is None and hasattr(node, field):
+                    node_value = getattr(node, field)
+                if node_value != value:
+                    match = False
+                    break
             if not match:
                 continue
         results.append(node_dict)
@@ -682,8 +687,9 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
         raise KeyError(f"Frame {frame_id} not found in graph")
     indexes = _get_graph_indexes(graph)
 
-    # Scene
-    scene = graph.scenes.get(frame.scene_id)
+    # Parent beat, returned under the legacy "scene" key for callers that
+    # have not migrated their context packet reads yet.
+    scene = graph.beats.get(frame.beat_id)
 
     # Cast nodes + frame records
     frame_cast_states = get_frame_cast_records(graph, frame_id)
@@ -914,7 +920,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
 
     return ShotPacket(
         frame_id=frame.frame_id,
-        scene_id=frame.scene_id,
+        beat_id=frame.beat_id,
         sequence_index=frame.sequence_index,
         location_id=frame.location_id,
         subject_count=subject_count,
@@ -1315,7 +1321,7 @@ def _neighbor_beat(frame: Optional[FrameNode]) -> Optional[ShotNeighborBeat]:
         frame_id=frame.frame_id,
         narrative_beat=frame.narrative_beat,
         action_summary=frame.action_summary,
-        scene_id=frame.scene_id,
+        beat_id=frame.beat_id,
         is_dialogue=frame.is_dialogue,
     )
 
@@ -2200,7 +2206,7 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
     if not frame:
         return conflicts
 
-    scene = graph.scenes.get(frame.scene_id)
+    scene = graph.beats.get(frame.beat_id)
     prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
     frame_cast_states = get_frame_cast_records(graph, frame_id)
     prev_cast_states = (
@@ -2246,10 +2252,10 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                     conflicts.append(ContinuityConflict(
                         conflict_type="cast_presence",
                         node_id=cs.cast_id,
-                        conflicting_node_id=scene.scene_id,
+                        conflicting_node_id=scene.beat_id,
                         reason=(
                             f"{cs.cast_id} is {cs.frame_role} in {frame_id} but "
-                            f"not listed in scene {scene.scene_id} cast_present"
+                            f"not listed in beat {scene.beat_id} cast_present"
                         ),
                         frame_id=frame_id,
                         severity="error",
@@ -2358,18 +2364,18 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
             ))
 
     # 5. Continuity chain validation
-    #    If continuity_chain is True, the frame must share the same scene_id
+    #    If continuity_chain is True, the frame must share the same beat_id
     #    and location_id as its predecessor.
     if frame.continuity_chain and prev_frame:
-        if frame.scene_id != prev_frame.scene_id:
+        if frame.beat_id != prev_frame.beat_id:
             conflicts.append(ContinuityConflict(
                 conflict_type="continuity_chain_scene_mismatch",
                 node_id=frame_id,
                 conflicting_node_id=frame.previous_frame_id,
                 reason=(
-                    f"{frame_id} has continuity_chain=True but scene_id="
-                    f"{frame.scene_id} differs from previous frame "
-                    f"{frame.previous_frame_id} scene_id={prev_frame.scene_id}"
+                    f"{frame_id} has continuity_chain=True but beat_id="
+                    f"{frame.beat_id} differs from previous frame "
+                    f"{frame.previous_frame_id} beat_id={prev_frame.beat_id}"
                 ),
                 frame_id=frame_id,
                 severity="error",
@@ -2916,7 +2922,7 @@ def is_large_shift(graph: NarrativeGraph, prev_frame_id: str, curr_frame_id: str
     if not prev or not curr:
         return False
 
-    if prev.scene_id != curr.scene_id:
+    if prev.beat_id != curr.beat_id:
         return True
 
     if prev.location_id != curr.location_id:
@@ -3002,7 +3008,7 @@ def _storyboard_break_reason(
     prev_frame: FrameNode,
     curr_frame: FrameNode,
 ) -> Optional[str]:
-    if prev_frame.scene_id != curr_frame.scene_id:
+    if prev_frame.beat_id != curr_frame.beat_id:
         return "scene_break"
     if _dialogue_signature(prev_frame) != _dialogue_signature(curr_frame):
         return "dialogue_turn_change"
@@ -3069,14 +3075,15 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
         grid_id = f"grid_{grid_idx + 1:02d}"
         rows, cols = _grid_layout(len(current_batch))
 
-        # Gather scene IDs, cast, props
+        # Gather beat IDs, cast, props. StoryboardGrid still serializes this
+        # as scene_ids until that compatibility contract is migrated.
         scene_ids: set[str] = set()
         all_cast: set[str] = set()
         all_props: set[str] = set()
         for fid in current_batch:
             frame = graph.frames.get(fid)
             if frame:
-                scene_ids.add(frame.scene_id)
+                scene_ids.add(frame.beat_id)
                 for cs in get_frame_cast_records(graph, fid):
                     if cs.frame_role != "referenced":
                         all_cast.add(cs.cast_id)

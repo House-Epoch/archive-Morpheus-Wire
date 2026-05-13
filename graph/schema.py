@@ -1062,8 +1062,8 @@ class FrameNode(BaseModel):
         scene_id = migrated.get("scene_id") or ""
         if beat_id and not migrated.get("parent_beat_id"):
             migrated["parent_beat_id"] = beat_id
-        if not scene_id and migrated.get("parent_beat_id"):
-            migrated["scene_id"] = migrated["parent_beat_id"]
+        if not scene_id and ("beat_id" in migrated or migrated.get("parent_beat_id")):
+            migrated["scene_id"] = migrated.get("parent_beat_id") or beat_id
         return migrated
 
     @model_validator(mode="after")
@@ -1209,7 +1209,7 @@ class DialogueNode(BaseModel):
         if not isinstance(data, dict):
             return data
         migrated = dict(data)
-        if not migrated.get("scene_id") and migrated.get("beat_id"):
+        if not migrated.get("scene_id") and "beat_id" in migrated:
             migrated["scene_id"] = migrated.get("beat_id")
         return migrated
 
@@ -1288,7 +1288,7 @@ class ShotNeighborBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         migrated = dict(data)
-        if not migrated.get("scene_id") and migrated.get("beat_id"):
+        if not migrated.get("scene_id") and "beat_id" in migrated:
             migrated["scene_id"] = migrated.get("beat_id")
         return migrated
 
@@ -1388,7 +1388,7 @@ class ShotPacket(BaseModel):
         if not isinstance(data, dict):
             return data
         migrated = dict(data)
-        if not migrated.get("scene_id") and migrated.get("beat_id"):
+        if not migrated.get("scene_id") and "beat_id" in migrated:
             migrated["scene_id"] = migrated.get("beat_id")
         return migrated
 

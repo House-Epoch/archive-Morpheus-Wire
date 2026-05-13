@@ -2217,11 +2217,11 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
 
     scene_cast_usage: dict[str, set[str]] = {
         scene_id: set(scene.cast_present or [])
-        for scene_id, scene in graph.scenes.items()
+        for scene_id, scene in graph.beats.items()
     }
     for frame_id in graph.frame_order:
         frame = graph.frames.get(frame_id)
-        if frame is None or frame.scene_id not in graph.scenes:
+        if frame is None or frame.beat_id not in graph.beats:
             continue
         visible_cast_ids: list[str] = []
         packet_path = shot_packet_dir / f"{frame_id}.json"
@@ -2238,13 +2238,13 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
                 visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
             except Exception:
                 visible_cast_ids = []
-        scene_cast_usage.setdefault(frame.scene_id, set()).update(
+        scene_cast_usage.setdefault(frame.beat_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )
 
     changed = False
     for scene_id, cast_ids in scene_cast_usage.items():
-        scene = graph.scenes.get(scene_id)
+        scene = graph.beats.get(scene_id)
         if scene is None:
             continue
         resolved = sorted(cast_ids)
@@ -3190,12 +3190,12 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             except Exception:
                 visible_cast_ids = raw_visible_cast_ids
 
-            scene = graph.scenes.get(frame.scene_id)
+            scene = graph.beats.get(frame.beat_id)
             scene_cast_ids = set(getattr(scene, "cast_present", []) or [])
             extra_cast = [cast_id for cast_id in visible_cast_ids if cast_id not in scene_cast_ids]
             if extra_cast:
                 scene_cast_conflicts.append(
-                    f"{frame_id} ({frame.scene_id}) has visible cast not in scene.cast_present: {', '.join(extra_cast)}"
+                    f"{frame_id} ({frame.beat_id}) has visible cast not in beat.cast_present: {', '.join(extra_cast)}"
                 )
 
             manifest_frame = manifest_frames_by_id.get(frame_id)
@@ -12152,8 +12152,8 @@ def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
     location_id = str(getattr(frame, "location_id", "") or "").strip()
     if location_id:
         return location_id
-    scene_id = str(getattr(frame, "scene_id", "") or "").strip()
-    scene = graph.scenes.get(scene_id) if scene_id else None
+    scene_id = str(getattr(frame, "beat_id", "") or "").strip()
+    scene = graph.beats.get(scene_id) if scene_id else None
     return str(getattr(scene, "location_id", "") or "").strip() if scene is not None else ""
 
 
@@ -12170,8 +12170,8 @@ def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
             if cast_id:
                 visible.add(cast_id)
     if not visible and frame is not None:
-        scene_id = str(getattr(frame, "scene_id", "") or "").strip()
-        scene = graph.scenes.get(scene_id) if scene_id else None
+        scene_id = str(getattr(frame, "beat_id", "") or "").strip()
+        scene = graph.beats.get(scene_id) if scene_id else None
         for cast_id in getattr(scene, "cast_present", []) or []:
             cast_id = str(cast_id or "").strip()
             if cast_id:
