@@ -80,6 +80,7 @@ graph TD
     pipeline_agent["pipeline.agent"]
     pipeline_agent_runner["pipeline.agent.runner"]
     pipeline_agent_skills["pipeline.agent.skills"]
+    pipeline_cast_identity_quality["pipeline.cast_identity_quality"]
     pipeline_frame_continuity["pipeline.frame_continuity"]
     pipeline_graph["pipeline.graph"]
     pipeline_graph_parser["pipeline.graph.parser"]
@@ -167,6 +168,7 @@ graph TD
     telemetry["telemetry"]
     tests["tests"]
     tests_conftest["tests.conftest"]
+    tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
@@ -537,6 +539,7 @@ graph TD
     pipeline_legacy_runner --> persistence
     pipeline_legacy_runner --> persistence_runtime
     pipeline_legacy_runner --> pipeline
+    pipeline_legacy_runner --> pipeline_cast_identity_quality
     pipeline_legacy_runner --> pipeline_frame_continuity
     pipeline_legacy_runner --> pipeline_graph_parser
     pipeline_legacy_runner --> pipeline_graph_prompt_assembler
@@ -680,6 +683,9 @@ graph TD
     team_console_api --> observability_health_score
     team_console_api --> persistence
     team_console_api --> web_gateway
+    tests_test_cast_identity_quality --> pipeline
+    tests_test_cast_identity_quality --> pipeline_cast_identity_quality
+    tests_test_cast_identity_quality --> pipeline_legacy_runner
     tests_test_dialogue_extension_tracking --> pipeline
     tests_test_dialogue_extension_tracking --> pipeline_legacy_runner
     tests_test_dialogue_extension_tracking --> pipeline_whisper_check

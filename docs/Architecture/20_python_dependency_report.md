@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T22:48:28.375356+00:00`
+- Generated at: `2026-05-13T23:10:23.159662+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `310`
-- Internal dependency edges: `624`
+- Python modules indexed: `312`
+- Internal dependency edges: `628`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -13,26 +13,26 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `61` internal imports
+- `pipeline.legacy_runner` -> `62` internal imports
 - `server` -> `44` internal imports
 - `web_gateway` -> `22` internal imports
+- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
-- `persistence` -> `12` internal imports
-- `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
-- `tests.test_manifest_language_parser` -> `8` internal imports
+- `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
+- `tests.test_manifest_language_parser` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `workspace_api` -> `6` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
 - `team_console_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
-- `graph.reference_collector` -> `5` internal imports
+- `workspace_api` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `tests.test_frame_owned_dialogue` -> `5` internal imports
+- `tests.test_media_content_types` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -41,25 +41,25 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `media_paths` <- `21` internal dependents
 - `graph.store` <- `21` internal dependents
 - `graph.api` <- `19` internal dependents
-- `pipeline` <- `16` internal dependents
+- `pipeline` <- `17` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
+- `pipeline.legacy_runner` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `pipeline.legacy_runner` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `persistence.pipeline_jobs` <- `7` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
-- `video_prompt_projection` <- `7` internal dependents
 - `server` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
+- `pipeline.handlers.models` <- `7` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `251` time(s)
+- `__future__` referenced `253` time(s)
 - `pathlib` referenced `191` time(s)
 - `typing` referenced `179` time(s)
 - `json` referenced `100` time(s)
@@ -68,7 +68,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `logging` referenced `64` time(s)
 - `asyncio` referenced `62` time(s)
 - `datetime` referenced `61` time(s)
-- `re` referenced `58` time(s)
+- `re` referenced `59` time(s)
 - `sys` referenced `49` time(s)
 - `collections` referenced `41` time(s)
 - `time` referenced `40` time(s)
@@ -207,6 +207,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.agent` -> `pipeline/agent/__init__.py`
 - `pipeline.agent.runner` -> `pipeline/agent/runner.py`
 - `pipeline.agent.skills` -> `pipeline/agent/skills/__init__.py`
+- `pipeline.cast_identity_quality` -> `pipeline/cast_identity_quality.py`
 - `pipeline.frame_continuity` -> `pipeline/frame_continuity.py`
 - `pipeline.graph` -> `pipeline/graph/__init__.py`
 - `pipeline.graph.parser` -> `pipeline/graph/parser/__init__.py`
@@ -294,6 +295,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `telemetry` -> `telemetry.py`
 - `tests` -> `tests/__init__.py`
 - `tests.conftest` -> `tests/conftest.py`
+- `tests.test_cast_identity_quality` -> `tests/test_cast_identity_quality.py`
 - `tests.test_dialogue_extension_tracking` -> `tests/test_dialogue_extension_tracking.py`
 - `tests.test_entity_media_canonicalization` -> `tests/test_entity_media_canonicalization.py`
 - `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
@@ -667,6 +669,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `persistence`
 - `pipeline.legacy_runner` -> `persistence.runtime`
 - `pipeline.legacy_runner` -> `pipeline`
+- `pipeline.legacy_runner` -> `pipeline.cast_identity_quality`
 - `pipeline.legacy_runner` -> `pipeline.frame_continuity`
 - `pipeline.legacy_runner` -> `pipeline.graph.parser`
 - `pipeline.legacy_runner` -> `pipeline.graph.prompt_assembler`
@@ -810,6 +813,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `team_console_api` -> `observability.health_score`
 - `team_console_api` -> `persistence`
 - `team_console_api` -> `web_gateway`
+- `tests.test_cast_identity_quality` -> `pipeline`
+- `tests.test_cast_identity_quality` -> `pipeline.cast_identity_quality`
+- `tests.test_cast_identity_quality` -> `pipeline.legacy_runner`
 - `tests.test_dialogue_extension_tracking` -> `pipeline`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.legacy_runner`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.whisper_check`

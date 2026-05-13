@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:48:28.338068+00:00`
+- Generated at: `2026-05-13T23:10:23.122027+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `732`
-- Text files embedded: `698`
+- Included files: `734`
+- Text files embedded: `700`
 - Binary files summarized: `34`
-- Total bytes scanned: `12790498`
+- Total bytes scanned: `12793163`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -123191,6 +123191,131 @@ if __name__ == "__main__":
     main()
 ```
 
+## `pipeline/cast_identity_quality.py`
+
+```python
+from __future__ import annotations
+
+import re
+
+
+CAST_LOCATION_SUFFIXES = {
+    "arizona",
+    "california",
+    "topanga",
+    "sedona",
+    "canyon",
+    "ranch",
+    "room",
+    "hall",
+}
+
+AGGREGATE_CAST_TOKENS = [REDACTED]
+    "all",
+    "audience",
+    "bystanders",
+    "children",
+    "citizens",
+    "civilians",
+    "classmates",
+    "cohort",
+    "crowd",
+    "crowds",
+    "crew",
+    "ensemble",
+    "extras",
+    "family",
+    "fighters",
+    "guards",
+    "henchmen",
+    "kids",
+    "monsters",
+    "officers",
+    "parents",
+    "patrons",
+    "police",
+    "rangers",
+    "reporters",
+    "soldiers",
+    "spectators",
+    "staff",
+    "students",
+    "team",
+    "teams",
+    "villagers",
+    "villains",
+    "warriors",
+}
+
+ORDINAL_CAST_ROLE_TOKENS = [REDACTED]
+    "alpha",
+    "anchor",
+    "announcer",
+    "cadet",
+    "civilian",
+    "guard",
+    "officer",
+    "ranger",
+    "reporter",
+    "soldier",
+    "student",
+    "technician",
+    "worker",
+}
+
+
+def is_allowed_numbered_cast_name(name: str) -> bool:
+    tokens = [token for token in re.split(r"\s+", (name or "").strip().lower()) if token]
+    return len(tokens) == 2 and tokens[0] in ORDINAL_CAST_ROLE_TOKENS and tokens[1].isdigit()
+
+
+def is_aggregate_cast_identifier(cast_id: str) -> bool:
+    slug = str(cast_id or "").strip().lower()
+    if slug.startswith("cast_"):
+        slug = slug[5:]
+    tokens = [token for token in re.split(r"[^a-z0-9]+", slug) if token]
+    return any(token in AGGREGATE_CAST_TOKENS for token in tokens)
+
+
+def edit_distance_le_one(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = j = edits = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+            continue
+        edits += 1
+        if edits > 1:
+            return False
+        if len(a) == len(b):
+            i += 1
+            j += 1
+        else:
+            j += 1
+    if i < len(a) or j < len(b):
+        edits += 1
+    return edits <= 1
+
+
+def suspicious_cast_name_reasons(name: str) -> list[str]:
+    lowered = (name or "").strip().lower()
+    if not lowered:
+        return ["empty"]
+    reasons: list[str] = []
+    if any(char.isdigit() for char in lowered) and not is_allowed_numbered_cast_name(lowered):
+        reasons.append("contains digits")
+    tokens = [token for token in re.split(r"\s+", lowered) if token]
+    if len(tokens) >= 2 and tokens[-1] in CAST_LOCATION_SUFFIXES:
+        reasons.append("ends with location-like token")
+    return reasons
+```
+
 ## `pipeline/frame_continuity.py`
 
 ```python
@@ -140566,6 +140691,12 @@ from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
+from pipeline.cast_identity_quality import (
+    edit_distance_le_one as _cast_edit_distance_le_one,
+    is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
+    is_allowed_numbered_cast_name as _cast_is_allowed_numbered_cast_name,
+    suspicious_cast_name_reasons as _cast_suspicious_cast_name_reasons,
+)
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
@@ -143017,47 +143148,6 @@ def _refine_status_kind(refined_by: str) -> str:
     return "unknown"
 
 
-_CAST_LOCATION_SUFFIXES = {
-    "arizona", "california", "topanga", "sedona", "canyon", "ranch", "room", "hall",
-}
-
-_AGGREGATE_CAST_TOKENS = [REDACTED]
-    "all",
-    "audience",
-    "bystanders",
-    "children",
-    "citizens",
-    "civilians",
-    "classmates",
-    "cohort",
-    "crowd",
-    "crowds",
-    "crew",
-    "ensemble",
-    "extras",
-    "family",
-    "fighters",
-    "guards",
-    "henchmen",
-    "kids",
-    "monsters",
-    "officers",
-    "parents",
-    "patrons",
-    "police",
-    "rangers",
-    "reporters",
-    "soldiers",
-    "spectators",
-    "staff",
-    "students",
-    "team",
-    "teams",
-    "villagers",
-    "villains",
-    "warriors",
-}
-
 _CAST_ID_META_TOKENS = [REDACTED]
 _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "cast",
@@ -143069,77 +143159,22 @@ _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "speaker",
     "speaker_id",
 }
-_ORDINAL_CAST_ROLE_TOKENS = [REDACTED]
-    "alpha",
-    "anchor",
-    "announcer",
-    "cadet",
-    "civilian",
-    "guard",
-    "officer",
-    "ranger",
-    "reporter",
-    "soldier",
-    "student",
-    "technician",
-    "worker",
-}
 
 
 def _is_allowed_numbered_cast_name(name: str) -> bool:
-    tokens = [token for token in re.split(r"\s+", (name or "").strip().lower()) if token]
-    return (
-        len(tokens) == 2
-        and tokens[0] in _ORDINAL_CAST_ROLE_TOKENS
-        and tokens[1].isdigit()
-    )
+    return _cast_is_allowed_numbered_cast_name(name)
 
 
 def _is_aggregate_cast_identifier(cast_id: str) -> bool:
-    slug = str(cast_id or "").strip().lower()
-    if slug.startswith("cast_"):
-        slug = slug[5:]
-    tokens = [token for token in re.split(r"[^a-z0-9]+", slug) if token]
-    return any(token in _AGGREGATE_CAST_TOKENS for token in tokens)
+    return _cast_is_aggregate_cast_identifier(cast_id)
 
 
 def _edit_distance_le_one(a: str, b: str) -> bool:
-    if a == b:
-        return True
-    if abs(len(a) - len(b)) > 1:
-        return False
-    if len(a) > len(b):
-        a, b = b, a
-    i = j = edits = 0
-    while i < len(a) and j < len(b):
-        if a[i] == b[j]:
-            i += 1
-            j += 1
-            continue
-        edits += 1
-        if edits > 1:
-            return False
-        if len(a) == len(b):
-            i += 1
-            j += 1
-        else:
-            j += 1
-    if i < len(a) or j < len(b):
-        edits += 1
-    return edits <= 1
+    return _cast_edit_distance_le_one(a, b)
 
 
 def _suspicious_cast_name_reasons(name: str) -> list[str]:
-    lowered = (name or "").strip().lower()
-    if not lowered:
-        return ["empty"]
-    reasons: list[str] = []
-    if any(char.isdigit() for char in lowered) and not _is_allowed_numbered_cast_name(lowered):
-        reasons.append("contains digits")
-    tokens = [token for token in re.split(r"\s+", lowered) if token]
-    if len(tokens) >= 2 and tokens[-1] in _CAST_LOCATION_SUFFIXES:
-        reasons.append("ends with location-like token")
-    return reasons
+    return _cast_suspicious_cast_name_reasons(name)
 
 
 def quality_gate_phase_1(base: Path) -> list[str]:
@@ -192195,6 +192230,56 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+```
+
+## `tests/test_cast_identity_quality.py`
+
+```python
+from __future__ import annotations
+
+from pipeline.cast_identity_quality import (
+    edit_distance_le_one,
+    is_aggregate_cast_identifier,
+    is_allowed_numbered_cast_name,
+    suspicious_cast_name_reasons,
+)
+from pipeline import legacy_runner
+
+
+def test_numbered_cast_names_allow_known_ordinal_roles() -> None:
+    assert is_allowed_numbered_cast_name("Reporter 1")
+    assert is_allowed_numbered_cast_name("alpha 5")
+    assert not is_allowed_numbered_cast_name("Maya 5")
+    assert not is_allowed_numbered_cast_name("Reporter One")
+
+
+def test_aggregate_cast_identifier_detects_plural_groups() -> None:
+    assert is_aggregate_cast_identifier("cast_crowd")
+    assert is_aggregate_cast_identifier("cast_all_students")
+    assert is_aggregate_cast_identifier("police_officers")
+    assert not is_aggregate_cast_identifier("cast_reporter_1")
+    assert not is_aggregate_cast_identifier("cast_maya")
+
+
+def test_edit_distance_le_one_bounds_near_duplicate_names() -> None:
+    assert edit_distance_le_one("maya", "maya")
+    assert edit_distance_le_one("maya", "maia")
+    assert edit_distance_le_one("maya", "may")
+    assert not edit_distance_le_one("maya", "mario")
+
+
+def test_suspicious_cast_name_reasons_flag_unusable_names() -> None:
+    assert suspicious_cast_name_reasons("") == ["empty"]
+    assert suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
+    assert suspicious_cast_name_reasons("Maya Canyon") == ["ends with location-like token"]
+    assert suspicious_cast_name_reasons("Reporter 1") == []
+
+
+def test_legacy_runner_keeps_compatibility_wrappers() -> None:
+    assert legacy_runner._is_allowed_numbered_cast_name("Reporter 1")
+    assert legacy_runner._is_aggregate_cast_identifier("cast_crowd")
+    assert legacy_runner._edit_distance_le_one("maya", "maia")
+    assert legacy_runner._suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
 ```
 
 ## `tests/test_dialogue_extension_tracking.py`
