@@ -138,6 +138,7 @@ from web.routes.project_files import (
     create_project_file_router,
 )
 from web.routes.r2v import R2VRouteDependencies, create_r2v_router
+from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
@@ -6503,28 +6504,21 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_report_router(
+        ReportRouteDependencies(
+            assert_project=_assert_project,
+            write_ui_phase_report=write_ui_phase_report,
+            load_ui_phase_report=load_ui_phase_report,
+            project_file_url=_project_file_url,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/diagnostics")
-async def get_workspace_diagnostics(project_id: str):
-    _assert_project(project_id)
-    path = write_ui_phase_report(project_id, PROJECT_DIR)
-    return load_ui_phase_report(PROJECT_DIR) | {"path": _project_file_url(path.relative_to(PROJECT_DIR))}
-
-
-@app.get("/api/projects/{project_id}/greenlight")
-async def get_greenlight_report(project_id: str):
-    _assert_project(project_id)
-    path = write_ui_phase_report(project_id, PROJECT_DIR)
-    return load_ui_phase_report(PROJECT_DIR) | {
-        "path": _project_file_url(path.relative_to(PROJECT_DIR)),
-        "agent": "greenlight",
-    }
-
 
 @app.get("/api/projects/{project_id}/concept")
 async def get_project_concept(project_id: str):

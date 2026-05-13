@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:40:04.523717+00:00`
+- Generated at: `2026-05-13T21:41:47.840081+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `702`
-- Text files embedded: `668`
+- Included files: `704`
+- Text files embedded: `670`
 - Binary files summarized: `34`
-- Total bytes scanned: `12672943`
+- Total bytes scanned: `12676283`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168121,6 +168121,7 @@ from web.routes.project_files import (
     create_project_file_router,
 )
 from web.routes.r2v import R2VRouteDependencies, create_r2v_router
+from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
@@ -174486,28 +174487,21 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_report_router(
+        ReportRouteDependencies(
+            assert_project=_assert_project,
+            write_ui_phase_report=write_ui_phase_report,
+            load_ui_phase_report=load_ui_phase_report,
+            project_file_url=_project_file_url,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/diagnostics")
-async def get_workspace_diagnostics(project_id: str):
-    _assert_project(project_id)
-    path = write_ui_phase_report(project_id, PROJECT_DIR)
-    return load_ui_phase_report(PROJECT_DIR) | {"path": _project_file_url(path.relative_to(PROJECT_DIR))}
-
-
-@app.get("/api/projects/{project_id}/greenlight")
-async def get_greenlight_report(project_id: str):
-    _assert_project(project_id)
-    path = write_ui_phase_report(project_id, PROJECT_DIR)
-    return load_ui_phase_report(PROJECT_DIR) | {
-        "path": _project_file_url(path.relative_to(PROJECT_DIR)),
-        "agent": "greenlight",
-    }
-
 
 @app.get("/api/projects/{project_id}/concept")
 async def get_project_concept(project_id: str):
@@ -208010,6 +208004,71 @@ def test_r2v_downsample_route_downsamples_and_syncs_applied_outputs(tmp_path: Pa
     ]
 ```
 
+## `tests/test_sidecar_report_routes.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.reports import ReportRouteDependencies, create_report_router
+
+
+def _client_for(deps: ReportRouteDependencies) -> TestClient:
+    app = FastAPI()
+    app.include_router(create_report_router(deps))
+    return TestClient(app)
+
+
+def test_diagnostics_route_writes_and_loads_phase_report(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    report_path = project_dir / "reports" / "ui_phase_report.json"
+    calls: list[tuple[str, Path]] = []
+    client = _client_for(
+        ReportRouteDependencies(
+            assert_project=lambda project_id: project_dir if project_id == "project-a" else project_dir,
+            write_ui_phase_report=lambda project_id, path: calls.append((project_id, path)) or report_path,
+            load_ui_phase_report=lambda path: {"status": "ok", "projectDir": path.name},
+            project_file_url=lambda rel_path: f"/api/projects/project-a/file/{rel_path}",
+        )
+    )
+
+    response = client.get("/api/projects/project-a/diagnostics")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "projectDir": "project-a",
+        "path": "/api/projects/project-a/file/reports/ui_phase_report.json",
+    }
+    assert calls == [("project-a", project_dir)]
+
+
+def test_greenlight_route_adds_agent_marker(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    report_path = project_dir / "reports" / "ui_phase_report.json"
+    client = _client_for(
+        ReportRouteDependencies(
+            assert_project=lambda _project_id: project_dir,
+            write_ui_phase_report=lambda _project_id, _path: report_path,
+            load_ui_phase_report=lambda _path: {"status": "ok"},
+            project_file_url=lambda rel_path: f"/api/projects/project-a/file/{rel_path}",
+        )
+    )
+
+    response = client.get("/api/projects/project-a/greenlight")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "path": "/api/projects/project-a/file/reports/ui_phase_report.json",
+        "agent": "greenlight",
+    }
+```
+
 ## `tests/test_sidecar_schema_routes.py`
 
 ```python
@@ -213221,6 +213280,51 @@ def create_r2v_router(deps: R2VRouteDependencies) -> APIRouter:
                 f"{'s' if applied != 1 else ''} for r2v video generation."
             ),
         }
+
+    return router
+```
+
+## `web/routes/reports.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class ReportRouteDependencies:
+    assert_project: Callable[[str], Path]
+    write_ui_phase_report: Callable[[str, Path], Path]
+    load_ui_phase_report: Callable[[Path], dict[str, Any]]
+    project_file_url: Callable[[str | Path | None], str | None]
+
+
+def create_report_router(deps: ReportRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    def report_payload(project_id: str, *, agent: str | None = None) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        path = deps.write_ui_phase_report(project_id, project_dir)
+        payload = deps.load_ui_phase_report(project_dir) | {
+            "path": deps.project_file_url(path.relative_to(project_dir))
+        }
+        if agent is not None:
+            payload["agent"] = agent
+        return payload
+
+    @router.get("/api/projects/{project_id}/diagnostics")
+    async def get_workspace_diagnostics(project_id: str) -> dict[str, Any]:
+        return report_payload(project_id)
+
+    @router.get("/api/projects/{project_id}/greenlight")
+    async def get_greenlight_report(project_id: str) -> dict[str, Any]:
+        return report_payload(project_id, agent="greenlight")
 
     return router
 ```
