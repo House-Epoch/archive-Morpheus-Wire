@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:35:26.599163+00:00`
+- Generated at: `2026-05-13T22:39:06.980977+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `722`
-- Text files embedded: `688`
+- Included files: `724`
+- Text files embedded: `690`
 - Binary files summarized: `34`
-- Total bytes scanned: `12768046`
+- Total bytes scanned: `12773001`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168012,7 +168012,7 @@ from typing import Any, Optional
 
 from dotenv import load_dotenv
 import httpx
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -168127,6 +168127,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.project_ws import ProjectWebSocketDependencies, create_project_ws_router
 from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
@@ -174661,75 +174662,20 @@ app.include_router(
 )
 
 
-@app.websocket("/ws/projects/{project_id}")
-async def project_events_socket(websocket: WebSocket, project_id: str):
-    project_dir = await _ensure_project_dir_async(project_id)
-    token = _set_project_context(project_dir)
-    await websocket.accept()
-    try:
-        log("WebSocket", "Accepted project websocket", project_id=project_id)
-        await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
-        ws_seq_counter = 0
-        snapshot = await _workspace_snapshot_async(project_id)
-        worker_snapshot = snapshot["workers"]
-        ws_seq_counter += 1
-        await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
-        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-        await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-        last_asset_revision = project_asset_revision
-        last_full_push = time.monotonic()
-        last_worker_push = last_full_push
-        last_worker_snapshot = worker_snapshot
-        while True:
-            try:
-                await asyncio.wait_for(websocket.receive_text(), timeout=1.0)
-            except asyncio.TimeoutError:
-                if project_asset_revision != last_asset_revision:
-                    last_asset_revision = project_asset_revision
-                    snapshot = await _workspace_snapshot_async(project_id)
-                    worker_snapshot = snapshot["workers"]
-                    ws_seq_counter += 1
-                    await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
-                    await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-                    await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-                    if project_asset_event is not None:
-                        await websocket.send_json(project_asset_event)
-                    last_full_push = time.monotonic()
-                    last_worker_push = last_full_push
-                    last_worker_snapshot = worker_snapshot
-                    continue
-                if time.monotonic() - last_worker_push >= 1.0:
-                    worker_snapshot = await _project_workers_payload_async(project_id)
-                    if worker_snapshot != last_worker_snapshot:
-                        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-                        for worker in worker_snapshot:
-                            await websocket.send_json({"type": "worker_update", "data": worker})
-                        last_worker_snapshot = worker_snapshot
-                    last_worker_push = time.monotonic()
-                if time.monotonic() - last_full_push < 5.0:
-                    continue
-                snapshot = await _workspace_snapshot_async(project_id)
-                worker_snapshot = snapshot["workers"]
-                ws_seq_counter += 1
-                await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
-                await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-                await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-                for worker in worker_snapshot:
-                    await websocket.send_json({"type": "worker_update", "data": worker})
-                last_full_push = time.monotonic()
-                last_worker_push = last_full_push
-                last_worker_snapshot = worker_snapshot
-    except WebSocketDisconnect:
-        log("WebSocket", "Project websocket disconnected", project_id=project_id)
-        return
-    except Exception:
-        logging.getLogger("WebSocket").exception(
-            "Project websocket failed",
-            extra={"event": "websocket_failed", "project_id": project_id},
+app.include_router(
+    create_project_ws_router(
+        ProjectWebSocketDependencies(
+            ensure_project_dir=_ensure_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            log=log,
+            workspace_snapshot=_workspace_snapshot_async,
+            project_workers_payload=_project_workers_payload_async,
+            get_project_asset_revision=lambda: project_asset_revision,
+            get_project_asset_event=lambda: project_asset_event,
         )
-        return
-    finally:
-        _project_dir_var.reset(token)
+    )
+)
 
 
 @app.post("/api/images/tag-all")
@@ -207454,6 +207400,92 @@ def test_project_scoped_thumbnail_route_uses_asserted_project(tmp_path: Path) ->
     assert thumbnail_calls == [(project_dir, "frames/f_001.png")]
 ```
 
+## `tests/test_sidecar_project_ws_route.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.project_ws import ProjectWebSocketDependencies, create_project_ws_router
+
+
+def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    token = object()
+
+    async def ensure_project_dir(project_id: str) -> Path:
+        calls.append(("ensure", project_id))
+        return tmp_path / project_id
+
+    def set_project_context(project_dir: Path) -> object:
+        calls.append(("set_context", project_dir.name))
+        return token
+
+    def reset_project_context(received_token: object) -> None:
+        calls.append(("reset_context", received_token is token))
+
+    async def workspace_snapshot(project_id: str) -> dict[str, Any]:
+        calls.append(("workspace_snapshot", project_id))
+        return {
+            "project": {"id": project_id, "title": "Project A"},
+            "workers": [{"id": "worker-1", "status": "running"}],
+            "frames": [],
+        }
+
+    async def project_workers_payload(project_id: str) -> list[dict[str, Any]]:
+        calls.append(("worker_payload", project_id))
+        return [{"id": "worker-1", "status": "running"}]
+
+    app = FastAPI()
+    app.include_router(
+        create_project_ws_router(
+            ProjectWebSocketDependencies(
+                ensure_project_dir=ensure_project_dir,
+                set_project_context=set_project_context,
+                reset_project_context=reset_project_context,
+                log=lambda *_args, **_kwargs: None,
+                workspace_snapshot=workspace_snapshot,
+                project_workers_payload=project_workers_payload,
+                get_project_asset_revision=lambda: 1,
+                get_project_asset_event=lambda: None,
+            )
+        )
+    )
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/projects/project-a") as websocket:
+            assert websocket.receive_json() == {"type": "connected", "data": {"projectId": "project-a"}}
+            assert websocket.receive_json() == {
+                "type": "workspace_update",
+                "data": {
+                    "project": {"id": "project-a", "title": "Project A"},
+                    "workers": [{"id": "worker-1", "status": "running"}],
+                    "frames": [],
+                },
+                "seq": 1,
+            }
+            assert websocket.receive_json() == {
+                "type": "worker_snapshot",
+                "data": [{"id": "worker-1", "status": "running"}],
+            }
+            assert websocket.receive_json() == {
+                "type": "project_update",
+                "data": {"id": "project-a", "title": "Project A"},
+            }
+
+    assert calls[:3] == [
+        ("ensure", "project-a"),
+        ("set_context", "project-a"),
+        ("workspace_snapshot", "project-a"),
+    ]
+    assert ("reset_context", True) in calls
+```
+
 ## `tests/test_sidecar_r2v_route.py`
 
 ```python
@@ -214579,6 +214611,111 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
             fmt=format,
             quality=q,
         )
+
+    return router
+```
+
+## `web/routes/project_ws.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+
+@dataclass(frozen=True)
+class ProjectWebSocketDependencies:
+    ensure_project_dir: Callable[[str], Awaitable[Path]]
+    set_project_context: Callable[[Path], Any]
+    reset_project_context: Callable[[Any], None]
+    log: Callable[..., None]
+    workspace_snapshot: Callable[[str], Awaitable[dict[str, Any]]]
+    project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    get_project_asset_revision: Callable[[], int]
+    get_project_asset_event: Callable[[], dict[str, Any] | None]
+
+
+def create_project_ws_router(deps: ProjectWebSocketDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.websocket("/ws/projects/{project_id}")
+    async def project_events_socket(websocket: WebSocket, project_id: str) -> None:
+        project_dir = await deps.ensure_project_dir(project_id)
+        token = deps.set_project_context(project_dir)
+        await websocket.accept()
+        try:
+            deps.log("WebSocket", "Accepted project websocket", project_id=project_id)
+            await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
+            ws_seq_counter = 0
+            snapshot = await deps.workspace_snapshot(project_id)
+            worker_snapshot = snapshot["workers"]
+            ws_seq_counter += 1
+            await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
+            await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+            await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
+            last_asset_revision = deps.get_project_asset_revision()
+            last_full_push = time.monotonic()
+            last_worker_push = last_full_push
+            last_worker_snapshot = worker_snapshot
+            while True:
+                try:
+                    await asyncio.wait_for(websocket.receive_text(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    if deps.get_project_asset_revision() != last_asset_revision:
+                        last_asset_revision = deps.get_project_asset_revision()
+                        snapshot = await deps.workspace_snapshot(project_id)
+                        worker_snapshot = snapshot["workers"]
+                        ws_seq_counter += 1
+                        await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
+                        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+                        await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
+                        project_asset_event = deps.get_project_asset_event()
+                        if project_asset_event is not None:
+                            await websocket.send_json(project_asset_event)
+                        last_full_push = time.monotonic()
+                        last_worker_push = last_full_push
+                        last_worker_snapshot = worker_snapshot
+                        continue
+                    if time.monotonic() - last_worker_push >= 1.0:
+                        worker_snapshot = await deps.project_workers_payload(project_id)
+                        if worker_snapshot != last_worker_snapshot:
+                            await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+                            for worker in worker_snapshot:
+                                await websocket.send_json({"type": "worker_update", "data": worker})
+                            last_worker_snapshot = worker_snapshot
+                        last_worker_push = time.monotonic()
+                    if time.monotonic() - last_full_push < 5.0:
+                        continue
+                    snapshot = await deps.workspace_snapshot(project_id)
+                    worker_snapshot = snapshot["workers"]
+                    ws_seq_counter += 1
+                    await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
+                    await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+                    await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
+                    for worker in worker_snapshot:
+                        await websocket.send_json({"type": "worker_update", "data": worker})
+                    last_full_push = time.monotonic()
+                    last_worker_push = last_full_push
+                    last_worker_snapshot = worker_snapshot
+        except WebSocketDisconnect:
+            deps.log("WebSocket", "Project websocket disconnected", project_id=project_id)
+            return
+        except Exception:
+            logging.getLogger("WebSocket").exception(
+                "Project websocket failed",
+                extra={"event": "websocket_failed", "project_id": project_id},
+            )
+            return
+        finally:
+            deps.reset_project_context(token)
 
     return router
 ```

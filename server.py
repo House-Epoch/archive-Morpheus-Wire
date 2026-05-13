@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 from dotenv import load_dotenv
 import httpx
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -144,6 +144,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.project_ws import ProjectWebSocketDependencies, create_project_ws_router
 from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
@@ -6678,75 +6679,20 @@ app.include_router(
 )
 
 
-@app.websocket("/ws/projects/{project_id}")
-async def project_events_socket(websocket: WebSocket, project_id: str):
-    project_dir = await _ensure_project_dir_async(project_id)
-    token = _set_project_context(project_dir)
-    await websocket.accept()
-    try:
-        log("WebSocket", "Accepted project websocket", project_id=project_id)
-        await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
-        ws_seq_counter = 0
-        snapshot = await _workspace_snapshot_async(project_id)
-        worker_snapshot = snapshot["workers"]
-        ws_seq_counter += 1
-        await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
-        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-        await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-        last_asset_revision = project_asset_revision
-        last_full_push = time.monotonic()
-        last_worker_push = last_full_push
-        last_worker_snapshot = worker_snapshot
-        while True:
-            try:
-                await asyncio.wait_for(websocket.receive_text(), timeout=1.0)
-            except asyncio.TimeoutError:
-                if project_asset_revision != last_asset_revision:
-                    last_asset_revision = project_asset_revision
-                    snapshot = await _workspace_snapshot_async(project_id)
-                    worker_snapshot = snapshot["workers"]
-                    ws_seq_counter += 1
-                    await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
-                    await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-                    await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-                    if project_asset_event is not None:
-                        await websocket.send_json(project_asset_event)
-                    last_full_push = time.monotonic()
-                    last_worker_push = last_full_push
-                    last_worker_snapshot = worker_snapshot
-                    continue
-                if time.monotonic() - last_worker_push >= 1.0:
-                    worker_snapshot = await _project_workers_payload_async(project_id)
-                    if worker_snapshot != last_worker_snapshot:
-                        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-                        for worker in worker_snapshot:
-                            await websocket.send_json({"type": "worker_update", "data": worker})
-                        last_worker_snapshot = worker_snapshot
-                    last_worker_push = time.monotonic()
-                if time.monotonic() - last_full_push < 5.0:
-                    continue
-                snapshot = await _workspace_snapshot_async(project_id)
-                worker_snapshot = snapshot["workers"]
-                ws_seq_counter += 1
-                await websocket.send_json({"type": "workspace_update", "data": snapshot, "seq": ws_seq_counter})
-                await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
-                await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-                for worker in worker_snapshot:
-                    await websocket.send_json({"type": "worker_update", "data": worker})
-                last_full_push = time.monotonic()
-                last_worker_push = last_full_push
-                last_worker_snapshot = worker_snapshot
-    except WebSocketDisconnect:
-        log("WebSocket", "Project websocket disconnected", project_id=project_id)
-        return
-    except Exception:
-        logging.getLogger("WebSocket").exception(
-            "Project websocket failed",
-            extra={"event": "websocket_failed", "project_id": project_id},
+app.include_router(
+    create_project_ws_router(
+        ProjectWebSocketDependencies(
+            ensure_project_dir=_ensure_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            log=log,
+            workspace_snapshot=_workspace_snapshot_async,
+            project_workers_payload=_project_workers_payload_async,
+            get_project_asset_revision=lambda: project_asset_revision,
+            get_project_asset_event=lambda: project_asset_event,
         )
-        return
-    finally:
-        _project_dir_var.reset(token)
+    )
+)
 
 
 @app.post("/api/images/tag-all")
