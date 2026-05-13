@@ -105,18 +105,18 @@
 
 **Entry criteria:** Phase 1 complete; CI green.
 
-- [ ] **2.1** Delete `graph/frame_enricher.py` (2,598 lines)
-  - [ ] Remove 7+ callsites in `run_pipeline.py`
-  - [ ] Remove cinematic-tags branch (~line 5037)
-- [ ] **2.2** Delete `graph/feature_flags.py` + remove all `ENABLE_STORYBOARD_GUIDANCE` gated branches
-- [ ] **2.3** Delete `graph/position_blocks.py` + callers
-- [ ] **2.4** Delete `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS` plumbing + branches
-- [ ] **2.5** Delete `MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ` + `MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ` plumbing + branches
-- [ ] **2.6** Delete `SCREENWIRE_EXECUTION_MODE=local` escape hatch + branches
-- [ ] **2.7** Delete `SERVICE_MODE` legacy fallback (keep only `SCREENWIRE_SERVICE_ROLE`)
-- [ ] **2.8** Delete `ENABLE_INLINE_WORKER` toggle + branches
-- [ ] **2.9** `git grep` confirms no surviving references to any deleted symbol
-- [ ] **2.10** CI green
+- [x] **2.1** Delete `graph/frame_enricher.py` (2,598 lines)
+  - [x] Remove 7+ callsites in `run_pipeline.py`
+  - [x] Remove cinematic-tags branch (~line 5037)
+- [x] **2.2** Delete `graph/feature_flags.py` + remove all `ENABLE_STORYBOARD_GUIDANCE` gated branches
+- [x] **2.3** Delete `graph/position_blocks.py` + callers
+- [x] **2.4** Delete `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS` plumbing + branches
+- [x] **2.5** Delete `MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ` + `MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ` plumbing + branches
+- [x] **2.6** Delete `SCREENWIRE_EXECUTION_MODE=local` escape hatch + branches
+- [x] **2.7** Delete `SERVICE_MODE` legacy fallback (keep only `SCREENWIRE_SERVICE_ROLE`)
+- [x] **2.8** Delete `ENABLE_INLINE_WORKER` toggle + branches
+- [x] **2.9** `git grep` confirms no surviving references to any deleted symbol
+- [x] **2.10** CI green — 260 passed, 3 skipped
 - [ ] **2.11** End-to-end smoke run produces an mp4
 
 **Exit criteria:** No surviving dead-code references; CI green; smoke run produces mp4.

@@ -333,7 +333,7 @@ PROJECT_DIR = _ProjectDirProxy()
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
-SCREENWIRE_EXECUTION_MODE = str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "queue").strip().lower()
+SCREENWIRE_EXECUTION_MODE = "queue"
 THUMBNAIL_CACHE_DIR = ".cache/thumbnails"
 THUMBNAIL_SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 THUMBNAIL_FORMAT_MAP = {
@@ -7044,9 +7044,7 @@ async def request_project_changes(project_id: str, req: UIChangeRequest, request
     # whole request-changes flow.
     # The execution-mode gate (`_queue_execution_enabled`) is intentionally
     # NOT consulted here. In production both the gateway and per-project
-    # sidecar boot with `SCREENWIRE_EXECUTION_MODE=queue`, but locally the
-    # gateway spawns sidecars with `mode=local` so the per-project subprocess
-    # runner can drive UI test runs without a worker pod. The queue table is
+    # sidecar boot with `SCREENWIRE_EXECUTION_MODE=queue`. The queue table is
     # still populated by the worker (or by tests against the live Supabase),
     # and a queue job we just orphaned by revoking its authorising approval
     # needs to die regardless of which mode the sidecar happens to think it's

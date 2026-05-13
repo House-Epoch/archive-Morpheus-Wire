@@ -110,14 +110,6 @@ def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _allow_local_media_backfill_on_read() -> bool:
-    """Legacy escape hatch for local-only user-media reads.
-
-    Default is off so a deployed web request never repairs missing Storage
-    objects from whatever happens to exist on that replica's disk.
-    """
-    return _env_truthy("MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ")
-
 # Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
 # the CorrelationLogFilter installed below can stamp trace_id/span_id from
 # the active span on every record. configure_otel() is idempotent and
@@ -961,15 +953,6 @@ def _should_force_cloud_scaffold() -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _legacy_local_projects_allowed() -> bool:
-    return str(os.getenv("MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS") or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-
-
 def slugify_project_id(name: str) -> str:
     slug = re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", name.lower()))
     slug = slug.strip("_") or "project"
@@ -1405,8 +1388,6 @@ def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Pa
        auth context but still has to route to the right per-user directory.
        The project_id is already a signed unique slug so cross-user collision
        isn't possible.
-    3. Flat legacy layout only when explicitly enabled by
-       MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1.
     """
     if owner_user_id:
         project_dir = user_project_dir(owner_user_id, project_id)
@@ -1421,12 +1402,6 @@ def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Pa
                 continue
             if candidate.exists() and candidate.is_dir() and (candidate / "project_manifest.json").exists():
                 return candidate
-    if _legacy_local_projects_allowed():
-        project_dir = (PROJECTS_ROOT / project_id).resolve()
-        if not str(project_dir).startswith(str(PROJECTS_ROOT.resolve())):
-            raise HTTPException(status_code=403, detail="Project path escapes the project root.")
-        if project_dir.exists() and project_dir.is_dir():
-            return project_dir
     raise HTTPException(status_code=404, detail="Project not found.")
 
 
@@ -3218,13 +3193,13 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
 
 
 def _health_base_payload() -> dict[str, Any]:
-    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or os.getenv("SERVICE_MODE") or "web").strip().lower() or "web"
-    inline_worker_enabled = str(os.getenv("ENABLE_INLINE_WORKER") or "").strip().lower() in {"1", "true", "yes", "on"}
+    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
+    inline_worker_enabled = False
     running_project_count = runtime_manager.running_count()
     return {
         "mode": "screenwire-web-gateway",
         "serviceRole": service_role,
-        "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "queue").strip().lower(),
+        "executionMode": "queue",
         "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
@@ -3995,14 +3970,12 @@ async def bridge_media_signed_url(
         raise HTTPException(status_code=503, detail="Media storage is not configured.")
     except httpx.HTTPStatusError as exc:
         status_code = exc.response.status_code if exc.response is not None else None
-        can_backfill = (
-            _allow_local_media_backfill_on_read()
-            and status_code in {400, 404}
+        if not (
+            status_code in {400, 404}
             and local_path is not None
             and local_path.exists()
             and local_path.is_file()
-        )
-        if not can_backfill:
+        ):
             if local_path is not None and not local_path.exists():
                 gateway_log(
                     logging.WARNING,
