@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 from workspace_api import phase_completion_state
 
 

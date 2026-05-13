@@ -6,7 +6,7 @@ from pathlib import Path
 
 # Import run_pipeline so we can test its internal manifest helpers
 sys.path.insert(0, str(Path(__file__).parent.parent))
-import run_pipeline as rp  # noqa: E402
+from pipeline import legacy_runner as rp  # noqa: E402
 
 
 def test_tolerant_marker_line_converts_beats_drift() -> None:

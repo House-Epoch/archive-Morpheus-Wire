@@ -5,7 +5,7 @@ from graph.materializer import materialize_location_profiles, materialize_prop_p
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.schema import ProjectNode
 from graph.store import GraphStore
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 import workspace_api
 
 

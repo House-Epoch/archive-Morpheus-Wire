@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from workers.supabase_pipeline_worker import JobProgressState
 

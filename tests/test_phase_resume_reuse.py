@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 
 
 def _valid_manifest_text() -> str:

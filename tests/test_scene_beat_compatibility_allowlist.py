@@ -19,7 +19,7 @@ SCAN_TARGETS = (
     "graph",
     "llm",
     "skills",
-    "run_pipeline.py",
+    "pipeline/legacy_runner.py",
     "server.py",
     "video_prompt_projection.py",
     "workspace_api.py",

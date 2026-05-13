@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 
 
 def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(

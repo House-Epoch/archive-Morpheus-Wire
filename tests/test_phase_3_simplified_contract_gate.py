@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 
 
 def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> None:

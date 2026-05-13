@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import subprocess
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 from pipeline import whisper_check
 from pipeline.whisper_check import (
     build_transcript_dialogue_extension_plan,

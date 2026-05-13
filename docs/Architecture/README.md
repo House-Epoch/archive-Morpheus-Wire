@@ -37,9 +37,9 @@ compatibility data only and should not be described as the active graph source
 in refreshed architecture reports.
 
 Pipeline dispatch rule: server and worker subprocesses enter through
-`pipeline/orchestrator.py`. `run_pipeline.py` remains a legacy compatibility
-runner during the phase split and should not be added as a new subprocess
-dispatch target.
+`pipeline/orchestrator.py`. The root `run_pipeline.py` entrypoint is deleted;
+remaining compatibility helpers live in `pipeline/legacy_runner.py` during the
+phase split and should not be added as a new subprocess dispatch target.
 
 Phase-6 video snapshot rule: describe video generation as bundle-aware. The
 planner writes `video/bundles/vpb_*.json`, freezes dialogue-boundary

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 import server
 import web_gateway
 import workspace_api

@@ -7,7 +7,7 @@ local Grok-backed agent runners for each phase sequentially, then runs Phase 7 e
 programmatically via ffmpeg.
 
 Usage:
-    python3 run_pipeline.py [--dry-run] [--phase N] [--through-phase N] [--resume]
+    python3 pipeline/orchestrator.py [--dry-run] [--phase N] [--through-phase N] [--resume]
 """
 
 import argparse
@@ -34,7 +34,9 @@ from typing import Any
 from dotenv import load_dotenv
 from PIL import Image, ImageDraw, ImageFont
 
-APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parent)).resolve()
+APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
 # Skip dotenv loading when a parent process already handled it — otherwise
 # override=True would clobber per-spawn overrides like SCREENWIRE_PROJECTS_ROOT.
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
@@ -2108,7 +2110,7 @@ def _run_phase_3_postprocessing(project_dir: Path) -> None:
         )
 
     prompt_pair_result = _stream_subprocess(
-        [sys.executable, str(Path(__file__).resolve().parent / "graph" / "prompt_pair_validator.py"),
+        [sys.executable, str(APP_DIR / "graph" / "prompt_pair_validator.py"),
          "--project-dir", str(project_dir)],
         cwd=project_dir, label="prompt_pair_validator")
     if prompt_pair_result.returncode != 0:

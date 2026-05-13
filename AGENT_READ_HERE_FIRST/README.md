@@ -95,7 +95,7 @@ upload explicitly, then serve through Supabase rows/signed URLs.
 ## Active Pipeline (high level)
 
 ```
-Phase 0  Onboard                         pipeline.orchestrator → run_pipeline.phase_0_verify
+Phase 0  Onboard                         pipeline.orchestrator -> pipeline.legacy_runner.phase_0_verify
 Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
 Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
@@ -106,8 +106,8 @@ Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_fina
 ```
 
 Server and worker subprocesses enter through `pipeline/orchestrator.py`.
-`run_pipeline.py` remains a legacy compatibility runner while the phase split
-finishes and should not be introduced as a new dispatch target.
+The root `run_pipeline.py` entrypoint is deleted; the remaining compatibility
+surface lives in `pipeline/legacy_runner.py` while the phase split finishes.
 
 REMEMBER.md notes the architecture decisions behind each phase.
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 from graph.prose_schema_counterwave import collect_phase2_schema_counter_signals
 
 

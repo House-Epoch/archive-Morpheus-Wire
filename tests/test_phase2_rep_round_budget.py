@@ -1,4 +1,4 @@
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 
 
 def test_phase2_schema_rep_defaults_to_one_clean_wave():

@@ -103,6 +103,7 @@ graph TD
     pipeline_handlers_reference_pack["pipeline.handlers.reference_pack"]
     pipeline_handlers_video_clip["pipeline.handlers.video_clip"]
     pipeline_handlers_xai_image["pipeline.handlers.xai_image"]
+    pipeline_legacy_runner["pipeline.legacy_runner"]
     pipeline_llm["pipeline.llm"]
     pipeline_llm_morpheus_agent["pipeline.llm.morpheus_agent"]
     pipeline_llm_project_tools["pipeline.llm.project_tools"]
@@ -120,7 +121,6 @@ graph TD
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
-    run_pipeline["run_pipeline"]
     runtime_trace_cache["runtime.trace_cache"]
     runtime_logging["runtime_logging"]
     screenwire_contracts["screenwire_contracts"]
@@ -218,7 +218,6 @@ graph TD
     create_project --> persistence
     create_project --> screenwire_contracts
     error_responses --> graph_api
-    generate_project_cover --> run_pipeline
     graph_api --> graph_errors
     graph_api --> graph_field_provenance
     graph_api --> graph_frame_dialogue
@@ -422,6 +421,52 @@ graph TD
     pipeline_handlers_xai_image --> pipeline_handlers_reference_pack
     pipeline_handlers_xai_image --> pipeline_llm_xai_client
     pipeline_handlers_xai_image --> usage_tracking
+    pipeline_legacy_runner --> graph
+    pipeline_legacy_runner --> graph_api
+    pipeline_legacy_runner --> graph_bible_builder
+    pipeline_legacy_runner --> graph_coordinator
+    pipeline_legacy_runner --> graph_entity_enricher
+    pipeline_legacy_runner --> graph_entity_rep
+    pipeline_legacy_runner --> graph_frame_dialogue
+    pipeline_legacy_runner --> graph_frame_position_rep
+    pipeline_legacy_runner --> graph_guiding_agents
+    pipeline_legacy_runner --> graph_phase2_node_rep
+    pipeline_legacy_runner --> graph_prose_schema_counterwave
+    pipeline_legacy_runner --> graph_qa_agent
+    pipeline_legacy_runner --> graph_reference_collector
+    pipeline_legacy_runner --> graph_runtime_state
+    pipeline_legacy_runner --> graph_schema
+    pipeline_legacy_runner --> graph_schema_keeper_sensitivities
+    pipeline_legacy_runner --> graph_state_variant_rep
+    pipeline_legacy_runner --> graph_store
+    pipeline_legacy_runner --> graph_video_bundle_planner
+    pipeline_legacy_runner --> media_ffmpeg_runner
+    pipeline_legacy_runner --> media_paths
+    pipeline_legacy_runner --> persistence
+    pipeline_legacy_runner --> persistence_runtime
+    pipeline_legacy_runner --> pipeline
+    pipeline_legacy_runner --> pipeline_graph_parser
+    pipeline_legacy_runner --> pipeline_graph_prompt_assembler
+    pipeline_legacy_runner --> pipeline_graph_prompt_assembler_refiner
+    pipeline_legacy_runner --> pipeline_graph_scene_map
+    pipeline_legacy_runner --> pipeline_graph_validators_continuity
+    pipeline_legacy_runner --> pipeline_graph_validators_prompt_pair
+    pipeline_legacy_runner --> pipeline_llm_project_tools
+    pipeline_legacy_runner --> pipeline_llm_xai_client
+    pipeline_legacy_runner --> pipeline_phases_phase_0_onboard
+    pipeline_legacy_runner --> pipeline_phases_phase_1_outline
+    pipeline_legacy_runner --> pipeline_phases_phase_2_writer
+    pipeline_legacy_runner --> pipeline_phases_phase_3_graph
+    pipeline_legacy_runner --> pipeline_phases_phase_4_references
+    pipeline_legacy_runner --> pipeline_phases_phase_5_frames
+    pipeline_legacy_runner --> pipeline_phases_phase_6_video
+    pipeline_legacy_runner --> pipeline_phases_phase_7_export
+    pipeline_legacy_runner --> pipeline_whisper_check
+    pipeline_legacy_runner --> screenwire_contracts
+    pipeline_legacy_runner --> telemetry
+    pipeline_legacy_runner --> usage_tracking
+    pipeline_legacy_runner --> video_prompt_projection
+    pipeline_legacy_runner --> workspace_api
     pipeline_llm --> pipeline_llm_morpheus_agent
     pipeline_llm --> pipeline_llm_xai_client
     pipeline_llm_morpheus_agent --> pipeline_llm_project_tools
@@ -440,52 +485,6 @@ graph TD
     pipeline_llm_xai_client --> usage_tracking
     pipeline_phases_phase_4_references --> image_tagger
     project_report --> video_prompt_projection
-    run_pipeline --> graph
-    run_pipeline --> graph_api
-    run_pipeline --> graph_bible_builder
-    run_pipeline --> graph_coordinator
-    run_pipeline --> graph_entity_enricher
-    run_pipeline --> graph_entity_rep
-    run_pipeline --> graph_frame_dialogue
-    run_pipeline --> graph_frame_position_rep
-    run_pipeline --> graph_guiding_agents
-    run_pipeline --> graph_phase2_node_rep
-    run_pipeline --> graph_prose_schema_counterwave
-    run_pipeline --> graph_qa_agent
-    run_pipeline --> graph_reference_collector
-    run_pipeline --> graph_runtime_state
-    run_pipeline --> graph_schema
-    run_pipeline --> graph_schema_keeper_sensitivities
-    run_pipeline --> graph_state_variant_rep
-    run_pipeline --> graph_store
-    run_pipeline --> graph_video_bundle_planner
-    run_pipeline --> media_ffmpeg_runner
-    run_pipeline --> media_paths
-    run_pipeline --> persistence
-    run_pipeline --> persistence_runtime
-    run_pipeline --> pipeline
-    run_pipeline --> pipeline_graph_parser
-    run_pipeline --> pipeline_graph_prompt_assembler
-    run_pipeline --> pipeline_graph_prompt_assembler_refiner
-    run_pipeline --> pipeline_graph_scene_map
-    run_pipeline --> pipeline_graph_validators_continuity
-    run_pipeline --> pipeline_graph_validators_prompt_pair
-    run_pipeline --> pipeline_llm_project_tools
-    run_pipeline --> pipeline_llm_xai_client
-    run_pipeline --> pipeline_phases_phase_0_onboard
-    run_pipeline --> pipeline_phases_phase_1_outline
-    run_pipeline --> pipeline_phases_phase_2_writer
-    run_pipeline --> pipeline_phases_phase_3_graph
-    run_pipeline --> pipeline_phases_phase_4_references
-    run_pipeline --> pipeline_phases_phase_5_frames
-    run_pipeline --> pipeline_phases_phase_6_video
-    run_pipeline --> pipeline_phases_phase_7_export
-    run_pipeline --> pipeline_whisper_check
-    run_pipeline --> screenwire_contracts
-    run_pipeline --> telemetry
-    run_pipeline --> usage_tracking
-    run_pipeline --> video_prompt_projection
-    run_pipeline --> workspace_api
     runtime_logging --> observability
     runtime_logging --> observability_pii_redactor
     scripts_backfill_graph_storage --> media_paths
@@ -525,17 +524,19 @@ graph TD
     team_console_api --> persistence
     team_console_api --> web_gateway
     tests_test_dialogue_extension_tracking --> pipeline
+    tests_test_dialogue_extension_tracking --> pipeline_legacy_runner
     tests_test_dialogue_extension_tracking --> pipeline_whisper_check
-    tests_test_dialogue_extension_tracking --> run_pipeline
     tests_test_entity_media_canonicalization --> graph_runtime_state
     tests_test_entity_media_canonicalization --> graph_schema
     tests_test_entity_media_canonicalization --> graph_store
+    tests_test_entity_media_canonicalization --> pipeline
     tests_test_entity_media_canonicalization --> pipeline_graph_prompt_assembler
-    tests_test_entity_media_canonicalization --> run_pipeline
+    tests_test_entity_media_canonicalization --> pipeline_legacy_runner
     tests_test_entity_media_canonicalization --> server
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
     tests_test_entity_media_canonicalization --> workspace_api
-    tests_test_frame_continuity_ladder --> run_pipeline
+    tests_test_frame_continuity_ladder --> pipeline
+    tests_test_frame_continuity_ladder --> pipeline_legacy_runner
     tests_test_frame_continuity_ladder --> tests_test_pipeline_smoke_e2e
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
     tests_test_frame_owned_dialogue --> graph_api
@@ -548,13 +549,15 @@ graph TD
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
     tests_test_image_tagger_paths --> image_tagger
-    tests_test_manifest_beat_drift --> run_pipeline
+    tests_test_manifest_beat_drift --> pipeline
+    tests_test_manifest_beat_drift --> pipeline_legacy_runner
     tests_test_manifest_language_parser --> graph_materializer
     tests_test_manifest_language_parser --> graph_schema
     tests_test_manifest_language_parser --> graph_store
+    tests_test_manifest_language_parser --> pipeline
     tests_test_manifest_language_parser --> pipeline_graph_parser
     tests_test_manifest_language_parser --> pipeline_graph_prompt_assembler
-    tests_test_manifest_language_parser --> run_pipeline
+    tests_test_manifest_language_parser --> pipeline_legacy_runner
     tests_test_manifest_language_parser --> workspace_api
     tests_test_manifest_shim_units --> pipeline_graph_parser
     tests_test_manifest_v3_validation --> graph_manifest_parser_v3
@@ -595,25 +598,31 @@ graph TD
     tests_test_persistence_teams --> persistence_teams
     tests_test_persistence_usage --> persistence
     tests_test_persistence_usage --> persistence_usage
-    tests_test_phase1_frame_blueprint_normalization --> run_pipeline
+    tests_test_phase1_frame_blueprint_normalization --> pipeline
+    tests_test_phase1_frame_blueprint_normalization --> pipeline_legacy_runner
     tests_test_phase2_graph_healer --> graph_prose_schema_counterwave
-    tests_test_phase2_graph_healer --> run_pipeline
+    tests_test_phase2_graph_healer --> pipeline
+    tests_test_phase2_graph_healer --> pipeline_legacy_runner
     tests_test_phase2_node_rep --> graph_phase2_node_rep
     tests_test_phase2_node_rep --> graph_schema
     tests_test_phase2_node_rep --> pipeline_graph_parser
-    tests_test_phase2_rep_round_budget --> run_pipeline
-    tests_test_phase6_export_readiness --> run_pipeline
+    tests_test_phase2_rep_round_budget --> pipeline
+    tests_test_phase2_rep_round_budget --> pipeline_legacy_runner
+    tests_test_phase6_export_readiness --> pipeline
+    tests_test_phase6_export_readiness --> pipeline_legacy_runner
     tests_test_phase6_export_readiness --> workspace_api
     tests_test_phase_0_onboard --> pipeline_phases_phase_0_onboard
     tests_test_phase_1_outline --> pipeline_phases_phase_1_outline
     tests_test_phase_2_writer --> pipeline_phases_phase_2_writer
     tests_test_phase_3_graph --> pipeline_phases_phase_3_graph
-    tests_test_phase_3_simplified_contract_gate --> run_pipeline
+    tests_test_phase_3_simplified_contract_gate --> pipeline
+    tests_test_phase_3_simplified_contract_gate --> pipeline_legacy_runner
     tests_test_phase_4_references --> pipeline_phases_phase_4_references
     tests_test_phase_5_frames --> pipeline_phases_phase_5_frames
     tests_test_phase_6_video --> pipeline_phases_phase_6_video
     tests_test_phase_7_export --> pipeline_phases_phase_7_export
-    tests_test_phase_resume_reuse --> run_pipeline
+    tests_test_phase_resume_reuse --> pipeline
+    tests_test_phase_resume_reuse --> pipeline_legacy_runner
     tests_test_pipeline_orchestrator --> pipeline
     tests_test_pipeline_orchestrator --> pipeline_orchestrator
     tests_test_pipeline_smoke_e2e --> graph_api
@@ -621,7 +630,8 @@ graph TD
     tests_test_pipeline_smoke_e2e --> graph_schema
     tests_test_pipeline_smoke_e2e --> graph_store
     tests_test_pipeline_smoke_e2e --> pipeline_graph_prompt_assembler
-    tests_test_project_cover_generation --> run_pipeline
+    tests_test_project_cover_generation --> pipeline
+    tests_test_project_cover_generation --> pipeline_legacy_runner
     tests_test_project_cover_generation --> server
     tests_test_project_cover_generation --> web_gateway
     tests_test_project_cover_generation --> workspace_api
@@ -631,7 +641,8 @@ graph TD
     tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler_refiner
     tests_test_rep_video_prompt --> tests_test_pipeline_smoke_e2e
     tests_test_rep_video_prompt --> video_prompt_projection
-    tests_test_run_pipeline_prerequisites --> run_pipeline
+    tests_test_run_pipeline_prerequisites --> pipeline
+    tests_test_run_pipeline_prerequisites --> pipeline_legacy_runner
     tests_test_schema_canonical_surface --> graph_schema
     tests_test_schema_roundtrip --> graph_frame_prompt_packet
     tests_test_schema_roundtrip --> graph_schema
@@ -667,7 +678,6 @@ graph TD
     tier_guard --> persistence
     tier_guard --> usage_tracking
     tools_audit_harness --> graph_guiding_agents
-    tools_audit_harness --> run_pipeline
     train_agent --> pipeline_llm_xai_client
     usage_tracking --> persistence
     usage_tracking --> persistence_usage

@@ -1,6 +1,6 @@
 import json
 
-import run_pipeline
+from pipeline import legacy_runner as run_pipeline
 
 
 def test_phase1_frame_blueprint_normalization_fixes_legacy_values(tmp_path):
