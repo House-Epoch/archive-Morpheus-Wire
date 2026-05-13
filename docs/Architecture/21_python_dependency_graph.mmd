@@ -124,6 +124,7 @@ graph TD
     pipeline_phase6_dialogue_extension["pipeline.phase6_dialogue_extension"]
     pipeline_phase6_frame_worklist["pipeline.phase6_frame_worklist"]
     pipeline_phase6_video_clips["pipeline.phase6_video_clips"]
+    pipeline_phase6_video_finalize["pipeline.phase6_video_finalize"]
     pipeline_phase6_video_generation_worker["pipeline.phase6_video_generation_worker"]
     pipeline_phase6_video_media["pipeline.phase6_video_media"]
     pipeline_phase6_video_planning["pipeline.phase6_video_planning"]
@@ -206,6 +207,7 @@ graph TD
     tests_test_phase6_export_readiness["tests.test_phase6_export_readiness"]
     tests_test_phase6_frame_worklist["tests.test_phase6_frame_worklist"]
     tests_test_phase6_video_clips["tests.test_phase6_video_clips"]
+    tests_test_phase6_video_finalize["tests.test_phase6_video_finalize"]
     tests_test_phase6_video_generation_worker["tests.test_phase6_video_generation_worker"]
     tests_test_phase6_video_media["tests.test_phase6_video_media"]
     tests_test_phase6_video_planning["tests.test_phase6_video_planning"]
@@ -504,6 +506,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase6_dialogue_extension
     pipeline_legacy_runner --> pipeline_phase6_frame_worklist
     pipeline_legacy_runner --> pipeline_phase6_video_clips
+    pipeline_legacy_runner --> pipeline_phase6_video_finalize
     pipeline_legacy_runner --> pipeline_phase6_video_generation_worker
     pipeline_legacy_runner --> pipeline_phase6_video_media
     pipeline_legacy_runner --> pipeline_phase6_video_planning
@@ -698,6 +701,7 @@ graph TD
     tests_test_phase6_export_readiness --> workspace_api
     tests_test_phase6_frame_worklist --> pipeline_phase6_frame_worklist
     tests_test_phase6_video_clips --> pipeline_phase6_video_clips
+    tests_test_phase6_video_finalize --> pipeline_phase6_video_finalize
     tests_test_phase6_video_generation_worker --> pipeline_phase6_video_generation_worker
     tests_test_phase6_video_media --> pipeline_phase6_video_media
     tests_test_phase6_video_planning --> pipeline_phase6_video_planning

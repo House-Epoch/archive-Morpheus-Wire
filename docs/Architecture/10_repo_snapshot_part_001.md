@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:58:27.294428+00:00`
+- Generated at: `2026-05-13T21:02:48.459693+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `677`
-- Text files embedded: `643`
+- Included files: `679`
+- Text files embedded: `645`
 - Binary files summarized: `34`
-- Total bytes scanned: `12625507`
+- Total bytes scanned: `12634217`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140559,6 +140559,7 @@ from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_frame_worklist as _phase6_frame_worklist
 from pipeline import phase6_video_clips as _phase6_video_clips
+from pipeline import phase6_video_finalize as _phase6_video_finalize
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_planning as _phase6_video_planning
 from pipeline import phase6_video_generation_worker as _phase6_video_generation_worker
@@ -151201,90 +151202,38 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     if stats["extended"] or stats["extension_failed"]:
         log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
 
-    if not dry_run and graph is not None and store is not None and (
-        video_updates or rep_prompt_updates or video_prompt_nodes_updated
-    ):
-        for fid, rep_prompt_text in rep_prompt_updates.items():
-            frame = graph.frames.get(fid)
-            if frame is not None:
-                frame.rep_video_prompt = rep_prompt_text
-        for fid, rel_path in video_updates.items():
-            mark_frame_video(
-                graph,
-                fid,
-                rel_path,
-                run_id=PIPELINE_RUN_ID,
-                actor="video_generation",
-                phase=os.environ.get(PHASE_ENV, ""),
-            )
-        save_graph_projection(graph, base, store=store)
-
-    if not dry_run:
-        clips = list(clips_dir.rglob("*.mp4"))
-        log_ok(f"{len(clips)} video clip(s) in {video_clips_dir()}/")
-        log("Clips created by Phase 6:")
-        list_dir_files(clips_dir)
-        created_files = collect_files_in(clips_dir)
-        save_phase_report(6, timer, "phase_6_programmatic", None, created_files)
-
-        if not run_quality_gate(6, base):
-            log_warn("Phase 6 quality gate has warnings — proceeding")
-
-    # Video-clip completeness gate — block phase advance if zero clips landed.
-    # Mirrors the Phase-3 partial-checkpoint pattern (block_phase + sys.exit(43)).
-    # Without this, a Phase-5 sweep where every Replicate job fails still falls
-    # through to advance_phase(6, 7) and Phase 7 / project-status derivation;
-    # workspace_api.allClipsReady stays False forever and the UI parks on
-    # "RENDERING VIDEO 75%" with no actionable banner (the FEED STALLED surface
-    # only fires after the worker row hasn't been refreshed for 5 min). The
-    # exit code is mapped in workers/supabase_pipeline_worker._classify_failure_cause
-    # to `phase_6_video_generation_blocked` so the failure surface is uniform with phase_3.
-    if not dry_run:
-        try:
-            _expected_clip_count = len(video_bundles) if video_bundles else len(frame_ids)
-            _produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
-            if _expected_clip_count > 0 and _produced_clip_count == 0:
-                blocked_details = {
-                    "expected_clips": _expected_clip_count,
-                    "produced_clips": _produced_clip_count,
-                    "gen_failed": int(stats.get("gen_failed", 0) or 0),
-                    "refine_failed": int(stats.get("refine_failed", 0) or 0),
-                    "extension_failed": int(stats.get("extension_failed", 0) or 0),
-                }
-                emit_event(
-                    PROJECT_DIR,
-                    event="worker_phase_blocked",
-                    level="ERROR",
-                    run_id=PIPELINE_RUN_ID,
-                    phase="phase_6",
-                    details={
-                        "reason": "video_clips_incomplete",
-                        **blocked_details,
-                    },
-                )
-                block_phase(
-                    6,
-                    "video_clips_incomplete",
-                    blocked_details,
-                    dry_run,
-                )
-                log_warn(
-                    f"Phase 6 checkpointed as blocked: "
-                    f"{_produced_clip_count}/{_expected_clip_count} clips generated. "
-                    "Operator must heal video generation and retry; "
-                    "pipeline will NOT auto-advance to Phase 7."
-                )
-                # Exit 43 — worker maps this into
-                # failure_cause=phase_6_video_generation_blocked so the UI surfaces an
-                # actionable banner instead of the silent generating_video stall.
-                sys.exit(43)
-        except SystemExit:
-            raise
-        except Exception as _gate_err:
-            log_warn(f"Video-clip gate check failed unexpectedly: {_gate_err}")
-
-    advance_phase(6, 7, dry_run)
-    log_ok(f"Phase 6 complete in {timer.elapsed_str()}")
+    _phase6_video_finalize.finalize_phase6_video_generation(
+        project_dir=base,
+        clips_dir=clips_dir,
+        graph=graph,
+        store=store,
+        video_bundles=video_bundles,
+        frame_ids=frame_ids,
+        rep_prompt_updates=rep_prompt_updates,
+        video_updates=video_updates,
+        video_prompt_nodes_updated=video_prompt_nodes_updated,
+        stats=stats,
+        timer=timer,
+        dry_run=dry_run,
+        context=_phase6_video_finalize.Phase6VideoFinalizeContext(
+            pipeline_run_id=PIPELINE_RUN_ID,
+            phase_env=PHASE_ENV,
+            mark_frame_video=mark_frame_video,
+            save_graph_projection=save_graph_projection,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            run_quality_gate=run_quality_gate,
+            list_dir_files=list_dir_files,
+            emit_event=emit_event,
+            block_phase=block_phase,
+            advance_phase=advance_phase,
+            video_clips_dir=video_clips_dir,
+            log=log,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            exit_pipeline=sys.exit,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -159464,6 +159413,150 @@ def extend_video_clip(
         label=f"video_extend_{frame_id}",
         env=context.env,
     )
+```
+
+## `pipeline/phase6_video_finalize.py`
+
+```python
+"""Phase 6 video generation finalization helpers."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, NoReturn
+
+
+@dataclass(frozen=True)
+class Phase6VideoFinalizeContext:
+    pipeline_run_id: str
+    phase_env: str
+    mark_frame_video: Callable[..., None]
+    save_graph_projection: Callable[..., None]
+    collect_files_in: Callable[[Path], list[Path]]
+    save_phase_report: Callable[..., None]
+    run_quality_gate: Callable[[int, Path], bool]
+    list_dir_files: Callable[[Path], int]
+    emit_event: Callable[..., None]
+    block_phase: Callable[..., dict[str, Any]]
+    advance_phase: Callable[[int, int, bool], dict[str, Any]]
+    video_clips_dir: Callable[[], str]
+    log: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    exit_pipeline: Callable[[int], NoReturn]
+
+
+def finalize_phase6_video_generation(
+    *,
+    project_dir: Path,
+    clips_dir: Path,
+    graph: Any,
+    store: Any,
+    video_bundles: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+    frame_ids: list[str],
+    rep_prompt_updates: dict[str, str],
+    video_updates: dict[str, str],
+    video_prompt_nodes_updated: bool,
+    stats: dict[str, int],
+    timer: Any,
+    dry_run: bool,
+    context: Phase6VideoFinalizeContext,
+) -> None:
+    if not dry_run and graph is not None and store is not None and (
+        video_updates or rep_prompt_updates or video_prompt_nodes_updated
+    ):
+        for fid, rep_prompt_text in rep_prompt_updates.items():
+            frame = graph.frames.get(fid)
+            if frame is not None:
+                frame.rep_video_prompt = rep_prompt_text
+        for fid, rel_path in video_updates.items():
+            context.mark_frame_video(
+                graph,
+                fid,
+                rel_path,
+                run_id=context.pipeline_run_id,
+                actor="video_generation",
+                phase=os.environ.get(context.phase_env, ""),
+            )
+        context.save_graph_projection(graph, project_dir, store=store)
+
+    if not dry_run:
+        clips = list(clips_dir.rglob("*.mp4"))
+        context.log_ok(f"{len(clips)} video clip(s) in {context.video_clips_dir()}/")
+        context.log("Clips created by Phase 6:")
+        context.list_dir_files(clips_dir)
+        created_files = context.collect_files_in(clips_dir)
+        context.save_phase_report(6, timer, "phase_6_programmatic", None, created_files)
+
+        if not context.run_quality_gate(6, project_dir):
+            context.log_warn("Phase 6 quality gate has warnings — proceeding")
+
+    enforce_phase6_video_clip_gate(
+        project_dir=project_dir,
+        clips_dir=clips_dir,
+        video_bundles=video_bundles,
+        frame_ids=frame_ids,
+        stats=stats,
+        dry_run=dry_run,
+        context=context,
+    )
+    context.advance_phase(6, 7, dry_run)
+    context.log_ok(f"Phase 6 complete in {timer.elapsed_str()}")
+
+
+def enforce_phase6_video_clip_gate(
+    *,
+    project_dir: Path,
+    clips_dir: Path,
+    video_bundles: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+    frame_ids: list[str],
+    stats: dict[str, int],
+    dry_run: bool,
+    context: Phase6VideoFinalizeContext,
+) -> None:
+    if dry_run:
+        return
+    try:
+        expected_clip_count = len(video_bundles) if video_bundles else len(frame_ids)
+        produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
+        if expected_clip_count > 0 and produced_clip_count == 0:
+            blocked_details = {
+                "expected_clips": expected_clip_count,
+                "produced_clips": produced_clip_count,
+                "gen_failed": int(stats.get("gen_failed", 0) or 0),
+                "refine_failed": int(stats.get("refine_failed", 0) or 0),
+                "extension_failed": int(stats.get("extension_failed", 0) or 0),
+            }
+            context.emit_event(
+                project_dir,
+                event="worker_phase_blocked",
+                level="ERROR",
+                run_id=context.pipeline_run_id,
+                phase="phase_6",
+                details={
+                    "reason": "video_clips_incomplete",
+                    **blocked_details,
+                },
+            )
+            context.block_phase(
+                6,
+                "video_clips_incomplete",
+                blocked_details,
+                dry_run,
+            )
+            context.log_warn(
+                f"Phase 6 checkpointed as blocked: "
+                f"{produced_clip_count}/{expected_clip_count} clips generated. "
+                "Operator must heal video generation and retry; "
+                "pipeline will NOT auto-advance to Phase 7."
+            )
+            context.exit_pipeline(43)
+    except SystemExit:
+        raise
+    except Exception as gate_err:
+        context.log_warn(f"Video-clip gate check failed unexpectedly: {gate_err}")
 ```
 
 ## `pipeline/phase6_video_generation_worker.py`
@@ -202847,6 +202940,203 @@ def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None
     ]
     assert result is not None
     assert result.returncode == 0
+```
+
+## `tests/test_phase6_video_finalize.py`
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+from pipeline.phase6_video_finalize import (
+    Phase6VideoFinalizeContext,
+    enforce_phase6_video_clip_gate,
+    finalize_phase6_video_generation,
+)
+
+
+@dataclass
+class FakeFrame:
+    rep_video_prompt: str = ""
+
+
+class FakeGraph:
+    def __init__(self) -> None:
+        self.frames = {"f_001": FakeFrame(), "f_002": FakeFrame()}
+
+
+class FakeTimer:
+    def elapsed_str(self) -> str:
+        return "1.2s"
+
+
+def _context(**overrides) -> Phase6VideoFinalizeContext:
+    values = {
+        "pipeline_run_id": "run-001",
+        "phase_env": "TEST_PHASE",
+        "mark_frame_video": lambda *args, **kwargs: None,
+        "save_graph_projection": lambda *args, **kwargs: None,
+        "collect_files_in": lambda clips_dir: [],
+        "save_phase_report": lambda *args, **kwargs: None,
+        "run_quality_gate": lambda phase, project_dir: True,
+        "list_dir_files": lambda clips_dir: 0,
+        "emit_event": lambda *args, **kwargs: None,
+        "block_phase": lambda *args, **kwargs: {},
+        "advance_phase": lambda completed, next_phase, dry_run: {},
+        "video_clips_dir": lambda: "video/clips",
+        "log": lambda message: None,
+        "log_ok": lambda message: None,
+        "log_warn": lambda message: None,
+        "exit_pipeline": lambda code: (_ for _ in ()).throw(SystemExit(code)),
+    }
+    values.update(overrides)
+    return Phase6VideoFinalizeContext(**values)
+
+
+def _stats(**overrides) -> dict[str, int]:
+    values = {"gen_failed": 0, "refine_failed": 0, "extension_failed": 0}
+    values.update(overrides)
+    return values
+
+
+def test_finalize_applies_graph_updates_reports_and_advances(tmp_path, monkeypatch) -> None:
+    clips_dir = tmp_path / "video" / "clips"
+    clips_dir.mkdir(parents=True)
+    clip_path = clips_dir / "f_001.mp4"
+    clip_path.write_bytes(b"video")
+    graph = FakeGraph()
+    marked: list[dict] = []
+    saved: list[tuple] = []
+    reports: list[tuple] = []
+    warnings: list[str] = []
+    advances: list[tuple] = []
+    timer = FakeTimer()
+    monkeypatch.setenv("TEST_PHASE", "phase-six-env")
+
+    def mark_frame_video(graph_arg, fid, rel_path, **kwargs):
+        marked.append({"graph": graph_arg, "fid": fid, "rel_path": rel_path, **kwargs})
+
+    finalize_phase6_video_generation(
+        project_dir=tmp_path,
+        clips_dir=clips_dir,
+        graph=graph,
+        store="store",
+        video_bundles=[{"bundle_id": "bundle_001"}],
+        frame_ids=["f_001", "f_002"],
+        rep_prompt_updates={"f_001": "refined prompt"},
+        video_updates={"f_002": "video/clips/f_001.mp4"},
+        video_prompt_nodes_updated=False,
+        stats=_stats(),
+        timer=timer,
+        dry_run=False,
+        context=_context(
+            mark_frame_video=mark_frame_video,
+            save_graph_projection=lambda *args, **kwargs: saved.append((args, kwargs)),
+            collect_files_in=lambda clips: [clip_path],
+            save_phase_report=lambda *args, **kwargs: reports.append((args, kwargs)),
+            run_quality_gate=lambda phase, project_dir: False,
+            log_warn=warnings.append,
+            advance_phase=lambda completed, next_phase, dry_run: advances.append((completed, next_phase, dry_run)) or {},
+        ),
+    )
+
+    assert graph.frames["f_001"].rep_video_prompt == "refined prompt"
+    assert marked == [
+        {
+            "graph": graph,
+            "fid": "f_002",
+            "rel_path": "video/clips/f_001.mp4",
+            "run_id": "run-001",
+            "actor": "video_generation",
+            "phase": "phase-six-env",
+        }
+    ]
+    assert saved == [((graph, tmp_path), {"store": "store"})]
+    assert reports == [((6, timer, "phase_6_programmatic", None, [clip_path]), {})]
+    assert warnings == ["Phase 6 quality gate has warnings — proceeding"]
+    assert advances == [(6, 7, False)]
+
+
+def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
+    events: list[dict] = []
+    blocks: list[tuple] = []
+    warnings: list[str] = []
+
+    with pytest.raises(SystemExit) as exc:
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=tmp_path / "video" / "clips",
+            video_bundles=[],
+            frame_ids=["f_001", "f_002"],
+            stats=_stats(gen_failed=2, refine_failed=1, extension_failed=3),
+            dry_run=False,
+            context=_context(
+                emit_event=lambda project_dir, **kwargs: events.append({"project_dir": project_dir, **kwargs}),
+                block_phase=lambda *args, **kwargs: blocks.append(args) or {},
+                log_warn=warnings.append,
+            ),
+        )
+
+    assert exc.value.code == 43
+    assert events[0]["details"] == {
+        "reason": "video_clips_incomplete",
+        "expected_clips": 2,
+        "produced_clips": 0,
+        "gen_failed": 2,
+        "refine_failed": 1,
+        "extension_failed": 3,
+    }
+    assert blocks == [
+        (
+            6,
+            "video_clips_incomplete",
+            {
+                "expected_clips": 2,
+                "produced_clips": 0,
+                "gen_failed": 2,
+                "refine_failed": 1,
+                "extension_failed": 3,
+            },
+            False,
+        )
+    ]
+    assert warnings == [
+        "Phase 6 checkpointed as blocked: 0/2 clips generated. "
+        "Operator must heal video generation and retry; pipeline will NOT auto-advance to Phase 7."
+    ]
+
+
+def test_finalize_dry_run_skips_outputs_and_advances(tmp_path) -> None:
+    saved: list[tuple] = []
+    reports: list[tuple] = []
+    advances: list[tuple] = []
+
+    finalize_phase6_video_generation(
+        project_dir=tmp_path,
+        clips_dir=tmp_path / "video" / "clips",
+        graph=FakeGraph(),
+        store="store",
+        video_bundles=[],
+        frame_ids=["f_001"],
+        rep_prompt_updates={"f_001": "dry run prompt"},
+        video_updates={"f_001": "video/clips/f_001.mp4"},
+        video_prompt_nodes_updated=True,
+        stats=_stats(),
+        timer=FakeTimer(),
+        dry_run=True,
+        context=_context(
+            save_graph_projection=lambda *args, **kwargs: saved.append((args, kwargs)),
+            save_phase_report=lambda *args, **kwargs: reports.append((args, kwargs)),
+            advance_phase=lambda completed, next_phase, dry_run: advances.append((completed, next_phase, dry_run)) or {},
+        ),
+    )
+
+    assert saved == []
+    assert reports == []
+    assert advances == [(6, 7, True)]
 ```
 
 ## `tests/test_phase6_video_generation_worker.py`
