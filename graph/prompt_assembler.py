@@ -531,7 +531,7 @@ def _resolve_directing_ref(graph: NarrativeGraph, ctx: dict, ref: str | None) ->
         prop = graph.props.get(ref_value)
         return prop.name if prop else ref_value
     if ref_value.startswith("loc_"):
-        loc = graph.locations.get(ref_value)
+        loc = graph.locations.get(ref_value) or (getattr(graph, "sublocations", {}) or {}).get(ref_value)
         return loc.name if loc else ref_value
     return ref_value.replace("_", " ")
 
@@ -896,11 +896,10 @@ def _image_cast_lines(packet, *, mode: str) -> list[str]:
 
 
 # Prop blocking lines use spatial_position values that are distinct from
-# cast screen_position / spatial_position. When the enricher cannot assign
-# a screen_position to a prop it falls back to values like "on_table" or
-# "in_hand" (see graph/schema.py::PropFrameState.spatial_position and
-# frame_enricher.py). Matching against these prefixes lets us exclude
-# pure-prop rows from _blocking_names without relying on the presence of a
+# cast screen_position / spatial_position. Prop state rows may use values
+# like "on_table" or "in_hand" (see
+# graph/schema.py::PropFrameState.spatial_position). Matching against these
+# prefixes lets us exclude pure-prop rows from _blocking_names without relying on the presence of a
 # "frame_" substring, which legitimately-positioned cast rows ("at
 # center_frame", "at foreground_left") do not contain.
 _PROP_AT_MARKER_PREFIXES: tuple[str, ...] = (
@@ -930,12 +929,12 @@ def _line_action(line: str) -> str:
 
     ``_build_blocking_lines`` in graph/api.py emits cast rows as
     ``Name | at {position} | facing {direction} | {action/posture} | looking at ... | ...``
-    where most middle segments are optional. ``facing_direction`` is MANDATORY
-    per the enricher contract (graph/frame_enricher.py) but is absent in
-    legacy/test data. Rather than relying on a fixed index (which flips between
-    parts[2] and parts[3] depending on whether ``facing`` is present and would
-    otherwise surface "facing profile_left" as the action), skip over the known
-    non-action prefixes and return the first remaining segment.
+    where most middle segments are optional. ``facing_direction`` is expected
+    by the blocking contract but is absent in older test data. Rather than
+    relying on a fixed index (which flips between parts[2] and parts[3]
+    depending on whether ``facing`` is present and would otherwise surface
+    "facing profile_left" as the action), skip over the known non-action
+    prefixes and return the first remaining segment.
     """
     parts = [_compact_text(part) for part in (line or "").split("|")]
     # Only skip "looking at " (the gaze-target shape emitted by
@@ -2369,7 +2368,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         if len(reference_images) > before:
             location_refs.append(reference_images[-1])
     if getattr(frame, "location_id", None):
-        location = graph.locations.get(str(frame.location_id))
+        location = graph.locations.get(str(frame.location_id)) or (getattr(graph, "sublocations", {}) or {}).get(str(frame.location_id))
         before = len(reference_images)
         _direct_prompt_add_ref(
             reference_images,
@@ -3280,11 +3279,11 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
                 loc.size,
                 loc.structures,
                 loc.appearance,
-                loc.views,
                 loc.northfacing,
                 loc.southfacing,
                 loc.eastfacing,
                 loc.westfacing,
+                loc.exterior_view,
             ]
             if _clean(part)
         )
@@ -3307,6 +3306,7 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         f"south: {loc.southfacing}" if loc.southfacing else "",
         f"east: {loc.eastfacing}" if loc.eastfacing else "",
         f"west: {loc.westfacing}" if loc.westfacing else "",
+        f"exterior: {loc.exterior_view}" if loc.exterior_view else "",
     ]
     direction_summaries = [part for part in direction_summaries if part]
     if direction_summaries:
@@ -3552,7 +3552,7 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
     for fid in all_frame_ids:
         frame = graph.frames[fid]
         if frame.location_id:
-            loc = graph.locations.get(frame.location_id)
+            loc = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
             if loc and loc.primary_image_path and loc.primary_image_path not in seen_refs:
                 seen_refs.add(loc.primary_image_path)
                 refs.append(loc.primary_image_path)

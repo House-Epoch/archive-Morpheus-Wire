@@ -131,8 +131,9 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert graph.cast["cast_sarah"].identity.lowerbody == "active stance"
     assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].top == "red Footlocker polo"
     assert graph.cast["cast_sarah"].state_variants["footlocker_uniform"].bottom == "black pants"
-    assert graph.locations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
     assert "loc_mall_lower_floor" in graph.sublocations
+    assert "loc_mall_lower_floor" not in graph.locations
+    assert graph.sublocations["loc_mall_lower_floor"].parent_location_id == "loc_mall"
     assert graph.locations["loc_mall"].northfacing == "escalators and upper-level railings"
     assert graph.locations["loc_mall"].southfacing == "fountain and seating"
     assert graph.locations["loc_mall"].eastfacing == "storefront corridor"

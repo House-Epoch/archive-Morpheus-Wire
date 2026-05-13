@@ -73,27 +73,23 @@ bin/local-dev.sh gateway      # web_gateway.py only (:3000)
 
 `/data` scaffolding is created automatically, with a `$HOME`-based
 fallback if `/data` is root-owned. Supabase credentials are loaded from
-`.env.local` if present. Local-dev sets `SCREENWIRE_EXECUTION_MODE=queue`
-but does not claim configured Supabase queue jobs unless explicitly enabled.
-When enabled, local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...`
-and `SCREENWIRE_WORKER_ORIGIN=local-dev` so operators can separate local and
-deployed workers in job rows/logs. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`
-only when you intentionally want live deploy-parity claims. See
-`bin/local-dev.sh` for the full contract. Direct non-hosted worker starts are
-also passive by default; set `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` only for an
-intentional queue-consuming worker outside Railway.
+`.env.local` if present. Local-dev does not claim configured Supabase queue
+jobs unless explicitly enabled. When enabled, local claims are stamped with
+`SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev`
+so operators can separate local and deployed workers in job rows/logs. Set
+`SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` only when you intentionally want live
+deploy-parity claims. See `bin/local-dev.sh` for the full contract. Direct
+non-hosted worker starts are also passive by default; set
+`SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` only for an intentional queue-consuming
+worker outside Railway.
 
 Do not reintroduce cloud-to-local permissive fallbacks on authenticated
 project routes. If Supabase project ownership lookup, project row listing, or
 queue enqueue fails, the local host must fail the same way a cold Railway web
 pod fails. Local disk is only a cache after cloud authorization succeeds, not
-an authority for tests. The old flat local project layout is blocked by
-default and requires `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1`.
-Read paths must not repair missing Supabase Storage rows from local disk by
-default. Local asset/media backfill on read is legacy-only and requires
-`MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ=1` or
-`MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ=1`; normal generation paths
-must upload explicitly, then serve through Supabase rows/signed URLs.
+an authority for tests. The old flat local project layout and read-side local
+asset/media backfills are no longer supported. Normal generation paths must
+upload explicitly, then serve through Supabase rows/signed URLs.
 
 ## Active Pipeline (high level)
 

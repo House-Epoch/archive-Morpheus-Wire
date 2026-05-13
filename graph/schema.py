@@ -24,7 +24,6 @@ Design decisions:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -199,8 +198,7 @@ class Posture(str, Enum):
     # warehouse skylight) and the validator's narrower set caused
     # rep_did_not_converge fails. The reference vocab in
     # `graph/prose_schema_counterwave.py:POSTURE_VALUES` and the
-    # prompt-instruction strings in run_pipeline.py + frame_enricher
-    # mirror this list — keep the four locations in sync.
+    # prompt-instruction strings in run_pipeline.py mirror this list.
     FALLING = "falling"
     STRIKING = "striking"
     LUNGING = "lunging"
@@ -301,14 +299,6 @@ class PropStateVariant(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _default_pose_state() -> "PoseState":
-    return PoseState(pose="standing_neutral")
-
-
 def _coerce_optional_text(value: Any) -> Any:
     """Collapse list-like textual values into a single optional string."""
     if value is None:
@@ -328,88 +318,6 @@ def _coerce_optional_text(value: Any) -> Any:
     if isinstance(value, (int, float, bool)):
         return str(value)
     return value
-
-
-class PoseState(BaseModel):
-    """Canonical pose lock for a character at a specific frame boundary."""
-
-    pose: str = Field(
-        ...,
-        description=(
-            "Canonical pose name, e.g. 'sitting_straight_chair', "
-            "'lying_supine_ground', 'crouching_ready', 'standing_profile_left'"
-        ),
-    )
-    modifiers: list[str] = Field(
-        default_factory=list,
-        description="Pose-specific modifiers such as hands, eyeline, or screen position locks.",
-    )
-    frame_id: Optional[str] = None
-    last_seen_frame: Optional[int] = None
-    confidence: float = Field(
-        default=1.0,
-        description="0.0-1.0 how confidently the validator resolved this pose.",
-    )
-
-
-class CharacterSheet(BaseModel):
-    """Versioned cast-bible sheet for one character."""
-
-    character_id: str
-    name: str
-    description: str = ""
-    current_pose: PoseState = Field(default_factory=_default_pose_state)
-    pose_history: list[PoseState] = Field(default_factory=list)
-    frame_poses: dict[str, PoseState] = Field(default_factory=dict)
-    appearance_notes: dict[str, str] = Field(default_factory=dict)
-
-    @staticmethod
-    def _frame_sequence(frame_id: str | None) -> int:
-        try:
-            return int(str(frame_id or "").split("_")[-1])
-        except (TypeError, ValueError):
-            return -1
-
-    def pose_for_frame(self, frame_id: str) -> Optional[PoseState]:
-        exact = self.frame_poses.get(frame_id)
-        if exact is not None:
-            return exact
-
-        target_seq = self._frame_sequence(frame_id)
-        if target_seq < 0:
-            return self.current_pose
-
-        candidates: list[PoseState] = []
-        for pose in self.frame_poses.values():
-            if self._frame_sequence(pose.frame_id) <= target_seq:
-                candidates.append(pose)
-        for pose in self.pose_history:
-            if self._frame_sequence(pose.frame_id) <= target_seq:
-                candidates.append(pose)
-        current_seq = self._frame_sequence(self.current_pose.frame_id)
-        if current_seq >= 0 and current_seq <= target_seq:
-            candidates.append(self.current_pose)
-
-        if not candidates:
-            return None
-        return max(candidates, key=lambda pose: self._frame_sequence(pose.frame_id))
-
-
-class CastBible(BaseModel):
-    """Versioned sidecar store for cast pose locks and reusable appearance anchors."""
-
-    characters: dict[str, CharacterSheet] = Field(default_factory=dict)
-    locations: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    version: str = Field(default_factory=_utc_now_iso)
-    run_id: Optional[str] = None
-    sequence_id: Optional[str] = None
-
-    def to_json(self) -> str:
-        return self.model_dump_json(indent=2)
-
-    @classmethod
-    def from_json(cls, data: str) -> "CastBible":
-        return cls.model_validate_json(data)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -841,54 +749,26 @@ class LocationFrameState(BaseModel):
 
 # ─── Location ───────────────────────────────────────────────────────────────
 
-class LocationDirectionView(BaseModel):
-    """A single cardinal direction view from within a location."""
-    description: str = ""           # What is visible facing this direction
-    key_features: list[str] = Field(default_factory=list)  # Doors, windows, furniture, etc.
-    depth_description: str = ""     # Foreground → midground → background layers
-
-
-class LocationDirections(BaseModel):
-    """Cardinal direction views from within a location.
-    Each direction is a textual spatial anchor used by downstream frame prompts."""
-    north: Optional[LocationDirectionView] = None
-    south: Optional[LocationDirectionView] = None
-    east: Optional[LocationDirectionView] = None
-    west: Optional[LocationDirectionView] = None
-    exterior: Optional[LocationDirectionView] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _upgrade_string_directions(cls, data: Any) -> Any:
-        """Backward compat: auto-upgrade plain string directions to LocationDirectionView."""
-        if isinstance(data, dict):
-            for key in ("north", "south", "east", "west", "exterior"):
-                val = data.get(key)
-                if isinstance(val, str):
-                    data[key] = {"description": val} if val else None
-        return data
-
 
 class LocationNode(BaseModel):
-    """A location in the story. May have child variants (INT/EXT, sub-areas).
+    """A root location in the story. Child areas live in SubLocationNode.
     This is the BASE description — pristine, as first established.
     Per-frame mutations are tracked in LocationFrameState."""
 
     location_id: str
     name: str
     entity_type: EntityType = EntityType.LOCATION
-    parent_location_id: Optional[str] = None  # For variants: child → parent
 
     # Description (base state)
     description: str = ""
     size: str = ""
     structures: str = ""
     appearance: str = ""
-    views: str = ""
     northfacing: str = ""
     southfacing: str = ""
     eastfacing: str = ""
     westfacing: str = ""
+    exterior_view: str = ""
     atmosphere: str = Field(default="", exclude=True)
     narrative_purpose: str = Field(default="", exclude=True)
     story_summary: str = ""
@@ -909,9 +789,6 @@ class LocationNode(BaseModel):
     world_description: str = ""
     architecture_style: str = ""
     principles: str = ""
-
-    # Cardinal direction views
-    directions: LocationDirections = Field(default_factory=LocationDirections, exclude=True)
 
     # Per-scene mood
     mood_per_scene: dict[str, str] = Field(default_factory=dict, exclude=True)
@@ -948,11 +825,11 @@ class SubLocationNode(BaseModel):
     size: str = ""
     structures: str = ""
     appearance: str = ""
-    views: str = ""
     northfacing: str = ""
     southfacing: str = ""
     eastfacing: str = ""
     westfacing: str = ""
+    exterior_view: str = ""
     era: str = ""
     culture: str = ""
     technology_level: str = ""

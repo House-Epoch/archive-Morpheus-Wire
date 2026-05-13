@@ -686,7 +686,9 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     cast_states = [cs.model_dump() for cs in frame_cast_states]
 
     # Location + state
-    loc_node = graph.locations.get(frame.location_id) if frame.location_id else None
+    loc_node = None
+    if frame.location_id:
+        loc_node = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
     loc_state = get_frame_location_state_model(graph, frame_id)
 
     # Props + states
@@ -1060,7 +1062,11 @@ def _build_prompt_location_invariants(graph: NarrativeGraph, location_id: str) -
             getattr(location, "size", ""),
             getattr(location, "structures", ""),
             getattr(location, "appearance", ""),
-            getattr(location, "views", ""),
+            getattr(location, "northfacing", ""),
+            getattr(location, "southfacing", ""),
+            getattr(location, "eastfacing", ""),
+            getattr(location, "westfacing", ""),
+            getattr(location, "exterior_view", ""),
         ]
         if str(part).strip()
     )
@@ -1450,7 +1456,9 @@ def _build_location_invariants(
     location_state: Optional[LocationFrameState],
 ) -> list[str]:
     invariants: list[str] = []
-    location = graph.locations.get(frame.location_id) if frame.location_id else None
+    location = None
+    if frame.location_id:
+        location = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
     if location is not None:
         invariants.append(location.name)
         if location.description:
@@ -1459,11 +1467,11 @@ def _build_location_invariants(
             location.size,
             location.structures,
             location.appearance,
-            location.views,
             location.northfacing,
             location.southfacing,
             location.eastfacing,
             location.westfacing,
+            location.exterior_view,
         ):
             if value:
                 invariants.append(value)
@@ -1476,13 +1484,15 @@ def _build_location_invariants(
         invariants.append(f"camera_facing {bg.camera_facing}")
     visible_description = bg.visible_description
     if not visible_description and bg.camera_facing and ctx.get("location"):
-        directions = ctx["location"].get("directions", {})
-        if isinstance(directions, dict):
-            direction_view = directions.get(bg.camera_facing)
-            if isinstance(direction_view, dict):
-                visible_description = direction_view.get("description", "")
-            elif isinstance(direction_view, str):
-                visible_description = direction_view
+        direction_attr = {
+            "north": "northfacing",
+            "south": "southfacing",
+            "east": "eastfacing",
+            "west": "westfacing",
+            "exterior": "exterior_view",
+        }.get(str(bg.camera_facing))
+        if direction_attr:
+            visible_description = str(ctx["location"].get(direction_attr, "") or "")
     if visible_description:
         invariants.append(visible_description)
 

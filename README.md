@@ -1,6 +1,6 @@
-# Morpheuse Wire
+# Morpheus Wire
 
-Morpheuse Wire is a Railway-ready ScreenWire web host that uses Supabase for:
+Morpheus Wire is a Railway-ready web host that uses Supabase for:
 
 - whitelist-gated email and password auth
 - global whitelist grants
@@ -35,22 +35,16 @@ Recommended production values:
 
 - `SCREENWIRE_SERVICE_ROLE=web` on the web service
 - `SCREENWIRE_SERVICE_ROLE=worker` on the worker service
-- `ENABLE_INLINE_WORKER=false` when you run a dedicated worker
-- `SCREENWIRE_EXECUTION_MODE=queue` on web and worker services so the web service enqueues pipeline jobs instead of running long subprocesses inline. `bin/start-service.sh` defaults to this, but setting it explicitly in Railway makes the deployment contract visible.
 - `SCREENWIRE_LOG_JSON=1` so Railway captures structured logs
 - `SCREENWIRE_LOG_LEVEL=INFO` normally, then raise to `DEBUG` while investigating Replicate, queue, or storage failures
 - `SUPABASE_ASSET_PUBLIC_URLS=false` unless you explicitly want public CDN asset URLs
 - `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
 
-Legacy compatibility:
-
-- `SERVICE_MODE` is still accepted as a fallback by `bin/start-service.sh`, but `SCREENWIRE_SERVICE_ROLE` is the canonical env var for the Python deployment.
-
 ## Local deployment-parity harness
 
 Local usage is deprecated as a product runtime. The only supported local path is a deployment-parity harness for debugging the same web/queue/worker behavior that runs on Railway.
 
-The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerfile builds and what `web_gateway.py` serves from `apps/morpheus-studio/dist`). The top-level `src/` tree is a separate, legacy whitelist/admin shell that is **not** built into the Docker image.
+The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerfile builds and what `web_gateway.py` serves from `apps/morpheus-studio/dist`). The legacy root Vite shell has been removed.
 
 To run the active stack locally:
 
@@ -81,12 +75,8 @@ The script auto-sources `.env` then `.env.local` (mirroring the Python loader), 
 - `bin/local-dev.sh gateway` — `web_gateway.py` only
 - `bin/local-dev.sh studio` — studio Vite dev server only (skips the Supabase env check; useful when pointing at a remote gateway via `VITE_API_URL`)
 - `SCREENWIRE_LOCAL_SKIP_STUDIO=1 bin/local-dev.sh` — Python-only deploy-parity harness, no frontend dev server
-- Local development starts in queue mode and claims live Supabase queue jobs by default for deploy-parity comparison. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev` so Supabase rows/logs show which service consumed the job. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=0 bin/local-dev.sh` for observe-only mode.
+- Local development starts in deployment-parity queue mode but does not claim live Supabase queue jobs by default. Local claims are stamped with `SCREENWIRE_WORKER_NAME=local-...` and `SCREENWIRE_WORKER_ORIGIN=local-dev` so Supabase rows/logs show which service consumed the job. Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh` only when intentionally testing worker claims from localhost.
 - Local tests are isolated from developer dotenv files by default. Set `MORPHEUSWIRE_TEST_ALLOW_DOTENV=1` only for an explicit external-service integration run.
-- `SCREENWIRE_EXECUTION_MODE=local` is a legacy/debug escape hatch only; default runtime behavior is queue/web deployment behavior.
-- `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS=1` is required to read old flat `PROJECTS_ROOT/{project_id}` directories. Leave it unset for deployment-parity testing.
-
-The root-level `npm run dev` wires up `web_gateway.py` plus a Vite server that serves the legacy `src/` directory. It is retained for historical reference and currently requires adding `@supabase/supabase-js` to `package.json` before it will build.
 
 ## Supabase setup
 
@@ -102,15 +92,13 @@ The root-level `npm run dev` wires up `web_gateway.py` plus a Vite server that s
 1. Add the repository to Railway from GitHub.
 2. Create a `web` service from this repo and keep:
    - `SCREENWIRE_SERVICE_ROLE=web`
-   - `ENABLE_INLINE_WORKER=false`
 3. Create a second `worker` service from the same repo and set:
    - `SCREENWIRE_SERVICE_ROLE=worker`
    - `PORT=8080`
 4. Share the Supabase and access-control variables across both services.
-5. If you only want a single service temporarily, set `ENABLE_INLINE_WORKER=true` on the web service and skip the dedicated worker.
-6. Point your Supabase Auth redirect URL at the Railway domain.
-7. Run the pending Supabase migrations before or during first deploy.
-8. When debugging production pipeline incidents, set `SCREENWIRE_LOG_LEVEL=DEBUG` on both the web and worker services, redeploy, reproduce once, then inspect the structured Railway logs for:
+5. Point your Supabase Auth redirect URL at the Railway domain.
+6. Run the pending Supabase migrations before or during first deploy.
+7. When debugging production pipeline incidents, set `SCREENWIRE_LOG_LEVEL=DEBUG` on both the web and worker services, redeploy, reproduce once, then inspect the structured Railway logs for:
    - `queue_enqueue_failed`
    - `supabase_request_failed`
    - `replicate_prediction_create_failed`

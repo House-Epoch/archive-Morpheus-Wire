@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROLE="${SCREENWIRE_SERVICE_ROLE:-${SERVICE_MODE:-web}}"
-INLINE_WORKER="${ENABLE_INLINE_WORKER:-false}"
+ROLE="${SCREENWIRE_SERVICE_ROLE:-web}"
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
 # Production is a two-role deployment: the web service enqueues work and the
-# worker service claims it. Keep an explicit env override for one-process
-# debugging, but default every Railway-style boot to the queue path so the web
-# container does not accidentally run long pipeline subprocesses locally.
-export SCREENWIRE_EXECUTION_MODE="${SCREENWIRE_EXECUTION_MODE:-queue}"
+# worker service claims it. One-process inline worker boot was removed with the
+# legacy local execution path.
 # Volumeless architecture: /data is ephemeral container disk only.
 # All durable state syncs to Supabase DB and Supabase Storage.
 # Do NOT assume /data persists across container restarts.
@@ -179,43 +176,5 @@ fi
 
 export PORT="${PORT:-8000}"
 export SW_PORT="${SW_PORT:-${PORT}}"
-
-if [[ "${INLINE_WORKER,,}" == "1" || "${INLINE_WORKER,,}" == "true" || "${INLINE_WORKER,,}" == "yes" || "${INLINE_WORKER,,}" == "on" ]]; then
-  spawn_inline_worker() {
-    log_jsonl info web_inline_worker "Starting inline worker alongside web gateway"
-    SCREENWIRE_WORKER_HEALTH_ENABLED=0 python3 workers/supabase_pipeline_worker.py &
-    WORKER_PID=$!
-  }
-
-  spawn_web_gateway() {
-    python3 web_gateway.py &
-    WEB_PID=$!
-  }
-
-  spawn_inline_worker
-  spawn_web_gateway
-
-  cleanup() {
-    stop_maintenance_loop
-    kill "${WORKER_PID}" "${WEB_PID}" 2>/dev/null || true
-  }
-
-  trap cleanup EXIT INT TERM
-  while true; do
-    if ! kill -0 "${WEB_PID}" 2>/dev/null; then
-      wait "${WEB_PID}"
-      STATUS=$?
-      cleanup
-      wait "${WORKER_PID}" 2>/dev/null || true
-      exit "${STATUS}"
-    fi
-    if ! kill -0 "${WORKER_PID}" 2>/dev/null; then
-      wait "${WORKER_PID}" 2>/dev/null || true
-      log_jsonl warning web_inline_worker_restart "Inline worker exited while web gateway remained alive; restarting worker"
-      spawn_inline_worker
-    fi
-    sleep 2
-  done
-fi
 
 exec python3 web_gateway.py

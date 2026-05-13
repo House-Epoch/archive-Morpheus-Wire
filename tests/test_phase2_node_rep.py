@@ -750,7 +750,7 @@ def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> Non
     warnings: list[str] = []
 
     cast_nodes = extract_cast_tags(skeleton, warnings)
-    location_nodes = extract_location_tags(skeleton, warnings)
+    location_nodes, sublocation_nodes = extract_location_tags(skeleton, warnings)
     prop_nodes = extract_prop_tags(skeleton, warnings)
 
     zane = cast_nodes[0]
@@ -759,10 +759,12 @@ def test_slash_outline_fields_and_embedded_records_parse_to_graph_nodes() -> Non
     assert "armored ranger suit" in zane.state_variants["transformed"].description
 
     locations = {loc.location_id: loc for loc in location_nodes}
+    sublocations = {loc.location_id: loc for loc in sublocation_nodes}
     sublocation_id = "loc_command_center_viewing_alcove"
-    assert sublocation_id in locations
-    assert locations[sublocation_id].parent_location_id == "loc_command_center"
-    assert locations[sublocation_id].description.startswith("raised console nook")
+    assert sublocation_id not in locations
+    assert sublocation_id in sublocations
+    assert sublocations[sublocation_id].parent_location_id == "loc_command_center"
+    assert sublocations[sublocation_id].description.startswith("raised console nook")
 
     prop = prop_nodes[0]
     assert prop.prop_id == "prop_morpher"

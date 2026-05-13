@@ -33,7 +33,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 # ─── Import resolution (package vs. direct execution) ─────────────────────────
 
@@ -41,7 +41,6 @@ if __package__:
     from .api import get_frame_cast_state_models
     from .reference_collector import pose_state_from_cast_state
     from .schema import (
-        CastBible,
         NarrativeGraph,
         CastFrameState,
         CastFrameRole,
@@ -59,7 +58,6 @@ else:
     from graph.api import get_frame_cast_state_models
     from graph.reference_collector import pose_state_from_cast_state
     from graph.schema import (
-        CastBible,
         NarrativeGraph,
         CastFrameState,
         CastFrameRole,
@@ -611,10 +609,9 @@ def _staging_cone_for_frame(
 ) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
     """Return (now_beat, next_beat, now_key, next_key) for a frame.
 
-    Mirrors frame_enricher._staging_progress_and_beats but operates on the
-    already-loaded SceneNode so the validator doesn't need to reach into
-    frame_enricher. Any beats absent from the authored plan fall through to
-    whichever is present.
+    Operates on the already-loaded SceneNode so the validator does not need a
+    separate staging-enrichment pass. Any beats absent from the authored plan
+    fall through to whichever is present.
     """
     staging_plan = scene.staging_plan or {}
     present = [b for b in ("start", "mid", "end") if b in staging_plan]
@@ -787,9 +784,43 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
     return issues
 
 
+def _pose_frame_sequence(pose: dict[str, Any] | None) -> int:
+    if not pose:
+        return -1
+    try:
+        return int(str(pose.get("frame_id") or "").split("_")[-1])
+    except (TypeError, ValueError):
+        return -1
+
+
+def _pose_for_frame_dict(sheet: dict[str, Any], frame_id: str) -> dict[str, Any] | None:
+    frame_poses = sheet.get("frame_poses") or {}
+    exact = frame_poses.get(frame_id)
+    if isinstance(exact, dict):
+        return exact
+    try:
+        target_seq = int(str(frame_id).split("_")[-1])
+    except (TypeError, ValueError):
+        current = sheet.get("current_pose")
+        return current if isinstance(current, dict) else None
+    candidates: list[dict[str, Any]] = []
+    for pose in frame_poses.values():
+        if isinstance(pose, dict) and _pose_frame_sequence(pose) <= target_seq:
+            candidates.append(pose)
+    for pose in sheet.get("pose_history") or []:
+        if isinstance(pose, dict) and _pose_frame_sequence(pose) <= target_seq:
+            candidates.append(pose)
+    current = sheet.get("current_pose")
+    if isinstance(current, dict) and 0 <= _pose_frame_sequence(current) <= target_seq:
+        candidates.append(current)
+    if not candidates:
+        return current if isinstance(current, dict) else None
+    return max(candidates, key=_pose_frame_sequence)
+
+
 def _check_cast_bible_alignment(
     graph: NarrativeGraph,
-    cast_bible: Optional[CastBible],
+    cast_bible: Optional[dict[str, Any]],
 ) -> list[dict]:
     """g. Ensure the persisted cast bible matches the canonical graph states."""
     ordered = _ordered_frames(graph)
@@ -812,7 +843,7 @@ def _check_cast_bible_alignment(
             if cast_state.frame_role == CastFrameRole.REFERENCED:
                 continue
 
-            sheet = cast_bible.characters.get(cast_state.cast_id)
+            sheet = (cast_bible.get("characters") or {}).get(cast_state.cast_id)
             label = _cast_label(graph, cast_state.cast_id)
             if sheet is None:
                 issues.append(
@@ -825,7 +856,7 @@ def _check_cast_bible_alignment(
                 )
                 continue
 
-            locked_pose = sheet.pose_for_frame(frame.frame_id)
+            locked_pose = _pose_for_frame_dict(sheet, frame.frame_id)
             if locked_pose is None:
                 issues.append(
                     _issue(
@@ -848,8 +879,8 @@ def _check_cast_bible_alignment(
                 ),
             )
             if (
-                locked_pose.pose != expected_pose.pose
-                or locked_pose.modifiers != expected_pose.modifiers
+                locked_pose.get("pose") != expected_pose.get("pose")
+                or locked_pose.get("modifiers") != expected_pose.get("modifiers")
             ):
                 issues.append(
                     _issue(
@@ -857,8 +888,8 @@ def _check_cast_bible_alignment(
                         frame.frame_id,
                         "CAST_BIBLE_POSE_MISMATCH",
                         f"{label} pose lock drifted: cast bible has "
-                        f"'{locked_pose.pose}' but graph state resolves to "
-                        f"'{expected_pose.pose}'.",
+                        f"'{locked_pose.get('pose')}' but graph state resolves to "
+                        f"'{expected_pose.get('pose')}'.",
                     )
                 )
 

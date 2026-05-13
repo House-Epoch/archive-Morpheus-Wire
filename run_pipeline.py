@@ -10198,7 +10198,7 @@ async def _run_phase_2_rep_layer(
             f"cast complete {cov_after.get('cast', {}).get('entities_complete', '?')}/"
             f"{cov_after.get('cast', {}).get('total_entities', '?')}"
         )
-        # Apply structured (non-flat) writes — voice.*, directions.*,
+        # Apply structured (non-flat) writes — voice.*,
         # relationships[] — directly to the graph dict on disk if it
         # already exists. If Phase 3 hasn't run yet, the writes flow
         # through the graph layer below after Phase 3 lands.

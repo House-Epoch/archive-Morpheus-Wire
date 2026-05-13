@@ -172,11 +172,11 @@ def materialize_location_profiles(graph: NarrativeGraph, project_dir: Path) -> i
             "size": loc.size,
             "structures": loc.structures,
             "appearance": loc.appearance,
-            "views": loc.views,
             "northfacing": loc.northfacing,
             "southfacing": loc.southfacing,
             "eastfacing": loc.eastfacing,
             "westfacing": loc.westfacing,
+            "exteriorView": loc.exterior_view,
             "storySummary": loc.story_summary,
             "scenesUsed": loc.scenes_used,
             "referencePreset": prompt_node.reference_preset if prompt_node else "single_environment_reference",
@@ -187,11 +187,11 @@ def materialize_location_profiles(graph: NarrativeGraph, project_dir: Path) -> i
                 loc.size,
                 loc.structures,
                 loc.appearance,
-                loc.views,
                 loc.northfacing,
                 loc.southfacing,
                 loc.eastfacing,
                 loc.westfacing,
+                loc.exterior_view,
             ),
             "sublocationPrompts": prompt_node.sublocation_prompts if prompt_node else {},
             "mediaPaths": prompt_node.media_paths if prompt_node else [],
@@ -390,11 +390,11 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         for p in graph.props.values()
     ]
     manifest["castBible"] = {
-        "version": cast_bible.version if cast_bible else None,
-        "runId": cast_bible.run_id if cast_bible else None,
-        "sequenceId": cast_bible.sequence_id if cast_bible else None,
-        "characterCount": len(cast_bible.characters) if cast_bible else 0,
-        "locationCount": len(cast_bible.locations) if cast_bible else 0,
+        "version": cast_bible.get("version") if cast_bible else None,
+        "runId": cast_bible.get("run_id") if cast_bible else None,
+        "sequenceId": cast_bible.get("sequence_id") if cast_bible else None,
+        "characterCount": len(cast_bible.get("characters") or {}) if cast_bible else 0,
+        "locationCount": len(cast_bible.get("locations") or {}) if cast_bible else 0,
     }
 
     # Frames array

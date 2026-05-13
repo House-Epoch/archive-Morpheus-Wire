@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-10T00:47:08.176105+00:00`
-- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Generated at: `2026-05-13T02:54:21.147928+00:00`
+- Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `149`
-- Internal dependency edges: `361`
+- Internal dependency edges: `355`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -13,65 +13,65 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `run_pipeline` -> `41` internal imports
-- `server` -> `20` internal imports
+- `run_pipeline` -> `38` internal imports
 - `web_gateway` -> `19` internal imports
+- `server` -> `19` internal imports
 - `llm.project_tools` -> `9` internal imports
 - `workers.supabase_pipeline_worker` -> `9` internal imports
-- `graph.cc_parser` -> `8` internal imports
-- `handlers` -> `8` internal imports
-- `graph.prompt_assembler` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `handlers.base` -> `8` internal imports
-- `tests.test_manifest_language_parser` -> `7` internal imports
-- `graph.frame_enricher` -> `7` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `handlers` -> `8` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.continuity_validator` -> `6` internal imports
-- `graph.reference_collector` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `tests.test_manifest_language_parser` -> `7` internal imports
+- `graph.cc_parser` -> `7` internal imports
+- `graph.prompt_assembler` -> `7` internal imports
 - `team_console_api` -> `6` internal imports
-- `tests.test_media_content_types` -> `5` internal imports
-- `handlers.xai_image` -> `5` internal imports
+- `graph.continuity_validator` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.runtime_state` -> `5` internal imports
+- `tests.test_rep_video_prompt` -> `5` internal imports
+- `handlers.frame` -> `5` internal imports
+- `tests.test_video_bundle_planner` -> `5` internal imports
+- `tests.test_validators_unit` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
-- `graph.schema` <- `22` internal dependents
+- `graph.schema` <- `24` internal dependents
 - `media_paths` <- `20` internal dependents
+- `graph.store` <- `18` internal dependents
 - `supabase_persistence` <- `18` internal dependents
-- `graph.api` <- `18` internal dependents
-- `graph.store` <- `17` internal dependents
+- `graph.api` <- `17` internal dependents
 - `run_pipeline` <- `15` internal dependents
-- `llm.xai_client` <- `14` internal dependents
+- `llm.xai_client` <- `13` internal dependents
 - `workspace_api` <- `13` internal dependents
-- `graph.prompt_assembler` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
-- `screenwire_contracts` <- `8` internal dependents
-- `graph.cc_parser` <- `8` internal dependents
+- `graph.prompt_assembler` <- `10` internal dependents
+- `graph.cc_parser` <- `9` internal dependents
 - `handlers.models` <- `8` internal dependents
+- `screenwire_contracts` <- `8` internal dependents
 - `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
-- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
-- `graph.reference_collector` <- `6` internal dependents
-- `graph.runtime_state` <- `6` internal dependents
 - `graph.materializer` <- `6` internal dependents
+- `graph.reference_collector` <- `6` internal dependents
 - `server` <- `6` internal dependents
+- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
+- `graph.runtime_state` <- `6` internal dependents
 
 ## Standard Library Modules
 
 - `__future__` referenced `125` time(s)
-- `pathlib` referenced `92` time(s)
-- `typing` referenced `84` time(s)
-- `json` referenced `66` time(s)
-- `os` referenced `63` time(s)
-- `logging` referenced `56` time(s)
-- `asyncio` referenced `52` time(s)
-- `re` referenced `50` time(s)
+- `pathlib` referenced `94` time(s)
+- `typing` referenced `82` time(s)
+- `json` referenced `65` time(s)
+- `os` referenced `61` time(s)
+- `logging` referenced `55` time(s)
+- `re` referenced `49` time(s)
+- `asyncio` referenced `49` time(s)
 - `datetime` referenced `45` time(s)
-- `time` referenced `35` time(s)
-- `sys` referenced `32` time(s)
+- `time` referenced `34` time(s)
+- `sys` referenced `31` time(s)
 - `dataclasses` referenced `28` time(s)
-- `argparse` referenced `25` time(s)
+- `argparse` referenced `24` time(s)
 - `hashlib` referenced `20` time(s)
 - `urllib` referenced `13` time(s)
 - `shutil` referenced `10` time(s)
@@ -89,8 +89,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `importlib` referenced `4` time(s)
 - `copy` referenced `3` time(s)
 - `ast` referenced `2` time(s)
-- `itertools` referenced `2` time(s)
-- `functools` referenced `2` time(s)
 - `enum` referenced `2` time(s)
 - `concurrent` referenced `2` time(s)
 - `textwrap` referenced `2` time(s)
@@ -99,6 +97,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
 - `random` referenced `2` time(s)
+- `socket` referenced `2` time(s)
+- `codecs` referenced `1` time(s)
 
 ## Third-Party Packages
 
@@ -110,7 +110,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `dotenv` referenced `7` time(s)
 - `pydantic` referenced `7` time(s)
 - `opentelemetry` referenced `7` time(s)
-- `pytest` referenced `4` time(s)
+- `pytest` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
 - `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
@@ -145,9 +145,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.entity_enricher` -> `graph/entity_enricher.py`
 - `graph.entity_rep` -> `graph/entity_rep.py`
 - `graph.errors` -> `graph/errors.py`
-- `graph.feature_flags` -> `graph/feature_flags.py`
 - `graph.field_provenance` -> `graph/field_provenance.py`
-- `graph.frame_enricher` -> `graph/frame_enricher.py`
 - `graph.frame_position_rep` -> `graph/frame_position_rep.py`
 - `graph.frame_prompt_refiner` -> `graph/frame_prompt_refiner.py`
 - `graph.grid_generate` -> `graph/grid_generate.py`
@@ -155,7 +153,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.manifest_parser_v3` -> `graph/manifest_parser_v3.py`
 - `graph.materializer` -> `graph/materializer.py`
 - `graph.phase2_node_rep` -> `graph/phase2_node_rep.py`
-- `graph.position_blocks` -> `graph/position_blocks.py`
 - `graph.progress_markers` -> `graph/progress_markers.py`
 - `graph.prompt_assembler` -> `graph/prompt_assembler.py`
 - `graph.prompt_pair_validator` -> `graph/prompt_pair_validator.py`
@@ -241,6 +238,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_media_content_types` -> `tests/test_media_content_types.py`
 - `tests.test_morpheus_agent_tools` -> `tests/test_morpheus_agent_tools.py`
 - `tests.test_outline_sections` -> `tests/test_outline_sections.py`
+- `tests.test_parser_tags` -> `tests/test_parser_tags.py`
 - `tests.test_phase1_frame_blueprint_normalization` -> `tests/test_phase1_frame_blueprint_normalization.py`
 - `tests.test_phase2_graph_healer` -> `tests/test_phase2_graph_healer.py`
 - `tests.test_phase2_node_rep` -> `tests/test_phase2_node_rep.py`
@@ -253,11 +251,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_queue_worker_origin` -> `tests/test_queue_worker_origin.py`
 - `tests.test_rep_video_prompt` -> `tests/test_rep_video_prompt.py`
 - `tests.test_run_pipeline_prerequisites` -> `tests/test_run_pipeline_prerequisites.py`
+- `tests.test_schema_roundtrip` -> `tests/test_schema_roundtrip.py`
 - `tests.test_server_phase_gate_routing` -> `tests/test_server_phase_gate_routing.py`
 - `tests.test_slash_outline_parser` -> `tests/test_slash_outline_parser.py`
 - `tests.test_stale_running_repair` -> `tests/test_stale_running_repair.py`
 - `tests.test_storyboard_export` -> `tests/test_storyboard_export.py`
 - `tests.test_supabase_pipeline_jobs` -> `tests/test_supabase_pipeline_jobs.py`
+- `tests.test_validators_unit` -> `tests/test_validators_unit.py`
 - `tests.test_video_bundle_planner` -> `tests/test_video_bundle_planner.py`
 - `tests.test_worker_claim_hardening` -> `tests/test_worker_claim_hardening.py`
 - `tests.test_worker_pipeline_command` -> `tests/test_worker_pipeline_command.py`
@@ -290,7 +290,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.cc_parser` -> `graph.api`
 - `graph.cc_parser` -> `graph.field_provenance`
 - `graph.cc_parser` -> `graph.manifest_parser_v3`
-- `graph.cc_parser` -> `graph.position_blocks`
 - `graph.cc_parser` -> `graph.runtime_state`
 - `graph.cc_parser` -> `graph.schema`
 - `graph.cc_parser` -> `media.ffmpeg_runner`
@@ -307,13 +306,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.entity_enricher` -> `llm.xai_client`
 - `graph.entity_rep` -> `agent_prompts`
 - `graph.entity_rep` -> `graph.field_provenance`
-- `graph.frame_enricher` -> `graph.api`
-- `graph.frame_enricher` -> `graph.continuity_validator`
-- `graph.frame_enricher` -> `graph.position_blocks`
-- `graph.frame_enricher` -> `graph.progress_markers`
-- `graph.frame_enricher` -> `graph.schema`
-- `graph.frame_enricher` -> `graph.store`
-- `graph.frame_enricher` -> `llm.xai_client`
 - `graph.frame_position_rep` -> `agent_prompts`
 - `graph.frame_position_rep` -> `graph.field_provenance`
 - `graph.frame_prompt_refiner` -> `llm.xai_client`
@@ -327,7 +319,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.phase2_node_rep` -> `graph.prompt_assembler`
 - `graph.phase2_node_rep` -> `screenwire_contracts`
 - `graph.prompt_assembler` -> `graph.api`
-- `graph.prompt_assembler` -> `graph.feature_flags`
 - `graph.prompt_assembler` -> `graph.reference_collector`
 - `graph.prompt_assembler` -> `graph.schema`
 - `graph.prompt_assembler` -> `graph.store`
@@ -342,12 +333,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.qa_agent` -> `graph.schema`
 - `graph.qa_agent` -> `llm.xai_client`
 - `graph.reference_collector` -> `graph.api`
-- `graph.reference_collector` -> `graph.feature_flags`
 - `graph.reference_collector` -> `graph.schema`
 - `graph.reference_collector` -> `graph.store`
 - `graph.reference_collector` -> `handlers.location_grid`
 - `graph.reference_collector` -> `telemetry`
-- `graph.rep_coordinator` -> `graph.frame_enricher`
 - `graph.runtime_state` -> `graph.materializer`
 - `graph.runtime_state` -> `graph.schema`
 - `graph.runtime_state` -> `graph.store`
@@ -440,8 +429,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `graph.continuity_validator`
 - `run_pipeline` -> `graph.entity_enricher`
 - `run_pipeline` -> `graph.entity_rep`
-- `run_pipeline` -> `graph.feature_flags`
-- `run_pipeline` -> `graph.frame_enricher`
 - `run_pipeline` -> `graph.frame_position_rep`
 - `run_pipeline` -> `graph.frame_prompt_refiner`
 - `run_pipeline` -> `graph.grid_generate`
@@ -454,7 +441,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `graph.prose_schema_counterwave`
 - `run_pipeline` -> `graph.qa_agent`
 - `run_pipeline` -> `graph.reference_collector`
-- `run_pipeline` -> `graph.rep_coordinator`
 - `run_pipeline` -> `graph.runtime_state`
 - `run_pipeline` -> `graph.scene_mapper`
 - `run_pipeline` -> `graph.scene_pack_builder`
@@ -483,7 +469,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.generate_phase_comparison_report` -> `graph.schema`
 - `scripts.sync_projects_to_supabase` -> `supabase_persistence`
 - `server` -> `graph.api`
-- `server` -> `graph.frame_enricher`
 - `server` -> `graph.frame_prompt_refiner`
 - `server` -> `graph.prompt_assembler`
 - `server` -> `graph.reference_collector`
@@ -549,6 +534,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_morpheus_agent_tools` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_morpheus_agent_tools` -> `workspace_api`
 - `tests.test_outline_sections` -> `workspace_api`
+- `tests.test_parser_tags` -> `graph.cc_parser`
+- `tests.test_parser_tags` -> `graph.schema`
 - `tests.test_phase1_frame_blueprint_normalization` -> `run_pipeline`
 - `tests.test_phase2_graph_healer` -> `graph.prose_schema_counterwave`
 - `tests.test_phase2_graph_healer` -> `run_pipeline`
@@ -578,6 +565,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_rep_video_prompt` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_rep_video_prompt` -> `video_prompt_projection`
 - `tests.test_run_pipeline_prerequisites` -> `run_pipeline`
+- `tests.test_schema_roundtrip` -> `graph.schema`
+- `tests.test_schema_roundtrip` -> `graph.store`
 - `tests.test_server_phase_gate_routing` -> `server`
 - `tests.test_server_phase_gate_routing` -> `supabase_persistence`
 - `tests.test_slash_outline_parser` -> `graph.cc_parser`
@@ -585,6 +574,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_stale_running_repair` -> `workers.supabase_pipeline_worker`
 - `tests.test_storyboard_export` -> `server`
 - `tests.test_supabase_pipeline_jobs` -> `supabase_persistence`
+- `tests.test_validators_unit` -> `graph.continuity_validator`
+- `tests.test_validators_unit` -> `graph.dialogue_validator`
+- `tests.test_validators_unit` -> `graph.prompt_pair_validator`
+- `tests.test_validators_unit` -> `graph.schema`
+- `tests.test_validators_unit` -> `graph.store`
 - `tests.test_video_bundle_planner` -> `graph.schema`
 - `tests.test_video_bundle_planner` -> `graph.video_bundle_planner`
 - `tests.test_video_bundle_planner` -> `media_paths`

@@ -55,8 +55,6 @@ from .schema import (
     LocationFrameState,
     LocationNode,
     SubLocationNode,
-    LocationDirections,
-    LocationDirectionView,
     PropNode,
     BeatNode,
     SceneNode,
@@ -425,25 +423,65 @@ def _parse_slash_field_pairs(text: str) -> dict[str, str]:
     return fields
 
 
-def _parse_directional_views(value: str) -> LocationDirections:
-    """Parse slash-outline `/:directional_views` into LocationDirections.
+_LOCATION_DIRECTION_ATTRS = {
+    "north": "northfacing",
+    "north_facing": "northfacing",
+    "northfacing": "northfacing",
+    "south": "southfacing",
+    "south_facing": "southfacing",
+    "southfacing": "southfacing",
+    "east": "eastfacing",
+    "east_facing": "eastfacing",
+    "eastfacing": "eastfacing",
+    "west": "westfacing",
+    "west_facing": "westfacing",
+    "westfacing": "westfacing",
+    "exterior": "exterior_view",
+    "exterior_view": "exterior_view",
+}
+
+
+def _parse_directional_views(value: str) -> dict[str, str]:
+    """Parse slash-outline direction text into flat LocationNode fields.
 
     Accepted compact form:
       north: display wall; south: main floor; east: racks; west: stairs
     """
-    directions = LocationDirections()
+    parsed: dict[str, str] = {}
     if not value:
-        return directions
-    valid_directions = {"north", "south", "east", "west", "exterior"}
+        return parsed
     for segment in re.split(r"\s*;\s*", value):
         if not segment.strip() or ":" not in segment:
             continue
         direction, _, description = segment.partition(":")
-        direction = direction.strip().lower()
+        attr = _LOCATION_DIRECTION_ATTRS.get(_manifest_norm_key(direction))
         description = re.sub(r"\s+", " ", description).strip()
-        if direction in valid_directions and description:
-            setattr(directions, direction, LocationDirectionView(description=description))
-    return directions
+        if attr and description:
+            parsed[attr] = description
+    return parsed
+
+
+def _direction_fields_from_tag_fields(fields: dict[str, str]) -> dict[str, str]:
+    result = _parse_directional_views(fields.get("directional_views", "") or fields.get("views", ""))
+    explicit = {
+        "northfacing": _field_alias(fields, "northfacing", "north_facing"),
+        "southfacing": _field_alias(fields, "southfacing", "south_facing"),
+        "eastfacing": _field_alias(fields, "eastfacing", "east_facing"),
+        "westfacing": _field_alias(fields, "westfacing", "west_facing"),
+        "exterior_view": _field_alias(fields, "exterior_view", "exterior"),
+    }
+    for key, value in explicit.items():
+        if value:
+            result[key] = value
+    return result
+
+
+def _location_direction_blob(fields: dict[str, str]) -> str:
+    return _join_prompt_parts(
+        fields.get("description", ""),
+        _parse_csv(fields.get("features", "")),
+        fields.get("depth", ""),
+    )
 
 
 _MANIFEST_COMPOUND_FIELDS = {
@@ -498,18 +536,8 @@ def _backfill_location_direction_fields(location: LocationNode) -> None:
         if not _manifest_collapse(getattr(location, attr, "")):
             setattr(location, attr, f"{label} view of {location.name}: {base}")
 
-    direction_values = {
-        "north": location.northfacing,
-        "south": location.southfacing,
-        "east": location.eastfacing,
-        "west": location.westfacing,
-    }
-    location.views = "; ".join(f"{key}_facing: {value}" for key, value in direction_values.items() if value)
-
-    for key, description in direction_values.items():
-        existing = getattr(location.directions, key, None)
-        if existing is None or not _manifest_collapse(getattr(existing, "description", "")):
-            setattr(location.directions, key, LocationDirectionView(description=description))
+    if not _manifest_collapse(getattr(location, "exterior_view", "")):
+        location.exterior_view = _join_prompt_parts("Exterior view", base)
 
 
 def _manifest_norm_key(value: str) -> str:
@@ -2429,52 +2457,83 @@ def extract_cast_tags(skeleton_text: str, warnings: list[str]) -> list[CastNode]
     return nodes
 
 
-def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[LocationNode]:
-    """Extract LocationNode list from ///LOCATION + ///LOCATION_DIR tags."""
-    loc_map: dict[str, LocationNode] = {}
+def extract_location_tags(
+    skeleton_text: str,
+    warnings: list[str],
+) -> tuple[list[LocationNode], list[SubLocationNode]]:
+    """Extract root LocationNodes and child SubLocationNodes from location tags."""
+    root_locations: dict[str, LocationNode] = {}
+    sublocations: dict[str, SubLocationNode] = {}
+    loc_lookup: dict[str, LocationNode | SubLocationNode] = {}
 
-    # First pass: base LocationNodes
+    def location_kwargs(fields: dict[str, str]) -> dict[str, str]:
+        return {
+            "description": fields.get("description", ""),
+            "size": _field_alias(fields, "size"),
+            "structures": _field_alias(fields, "structures", "structure"),
+            "appearance": _field_alias(fields, "appearance", "description"),
+            **_direction_fields_from_tag_fields(fields),
+        }
+
+    def add_root(loc_id: str, name: str, fields: dict[str, str], raw: str) -> None:
+        node = LocationNode(
+            location_id=loc_id,
+            name=name,
+            **location_kwargs(fields),
+            provenance=_make_provenance(raw),
+        )
+        _stamp_initial_fields(node, raw, fields)
+        root_locations[loc_id] = node
+        loc_lookup[loc_id] = node
+
+    def add_sub(
+        sub_id: str,
+        name: str,
+        parent_id: str,
+        fields: dict[str, str],
+        raw: str,
+    ) -> None:
+        node = SubLocationNode(
+            location_id=sub_id,
+            name=name,
+            parent_location_id=parent_id,
+            **location_kwargs(fields),
+            provenance=_make_provenance(raw),
+        )
+        _stamp_initial_fields(node, raw, fields)
+        sublocations[sub_id] = node
+        loc_lookup[sub_id] = node
+
+    # First pass: root locations and explicit child sublocations.
     for m in RE_LOCATION_TAG.finditer(skeleton_text):
         raw = m.group(1)
         embedded_block = _block_after_tag(skeleton_text, m.end())
         fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, embedded_block)
 
-        loc_id = fields.get('id', '').strip()
-        name   = fields.get('name', '').strip()
+        loc_id = fields.get("id", "").strip()
+        name = fields.get("name", "").strip()
         if not loc_id or not name:
             warnings.append(f"WARN: LOCATION tag missing id or name: {raw[:100]}")
             continue
 
-        # `parent` is optional on compatibility ///LOCATION records and
-        # identifies a sub-area inside another location. New manifest
-        # language prefers //:Sub_Locations under the parent location.
-        parent_raw = (fields.get('parent') or '').strip() or None
+        parent_raw = (fields.get("parent") or "").strip()
         if parent_raw and parent_raw == loc_id:
             warnings.append(
                 f"WARN: LOCATION '{loc_id}' declares itself as its own parent; ignoring parent field."
             )
-            parent_raw = None
-        directions = _parse_directional_views(fields.get("directional_views", "") or fields.get("views", ""))
-        node = LocationNode(
-            location_id=loc_id,
-            name=name,
-            description=fields.get('description', ''),
-            size=_field_alias(fields, "size"),
-            structures=_field_alias(fields, "structures", "structure"),
-            appearance=_field_alias(fields, "appearance", "description"),
-            views=_field_alias(fields, "views", "directional_views"),
-            northfacing=_field_alias(fields, "northfacing", "north_facing"),
-            southfacing=_field_alias(fields, "southfacing", "south_facing"),
-            eastfacing=_field_alias(fields, "eastfacing", "east_facing"),
-            westfacing=_field_alias(fields, "westfacing", "west_facing"),
-            parent_location_id=parent_raw,
-            directions=directions,
-            provenance=_make_provenance(raw),
-        )
-        _stamp_initial_fields(node, raw, fields)
-        loc_map[loc_id] = node
+            parent_raw = ""
+        if parent_raw:
+            add_sub(loc_id, name, parent_raw, fields, raw)
+        else:
+            add_root(loc_id, name, fields, raw)
 
-        for index, sub_fields in enumerate(_parse_embedded_slash_fields(embedded_block, ("sublocations", "sublocation", "variants", "variant")), start=1):
+        for index, sub_fields in enumerate(
+            _parse_embedded_slash_fields(
+                embedded_block,
+                ("sublocations", "sublocation", "variants", "variant"),
+            ),
+            start=1,
+        ):
             sub_name = (sub_fields.get("name") or sub_fields.get("title") or "").strip()
             if not sub_name:
                 warnings.append(f"WARN: LOCATION '{loc_id}' has embedded sublocation without /:name")
@@ -2484,68 +2543,68 @@ def extract_location_tags(skeleton_text: str, warnings: list[str]) -> list[Locat
                 or sub_fields.get("location_id")
                 or f"{loc_id}_{_slugify(sub_name) or index}"
             ).strip()
-            if sub_id in loc_map:
+            if sub_id in loc_lookup:
                 continue
-            sub_directions = _parse_directional_views(sub_fields.get("directional_views", "") or sub_fields.get("views", ""))
-            sub_node = LocationNode(
-                location_id=sub_id,
-                name=sub_name,
-                description=sub_fields.get("description") or sub_fields.get("appearance") or "",
-                size=_field_alias(sub_fields, "size"),
-                structures=_field_alias(sub_fields, "structures", "structure"),
-                appearance=_field_alias(sub_fields, "appearance", "description"),
-                views=_field_alias(sub_fields, "views", "directional_views"),
-                northfacing=_field_alias(sub_fields, "northfacing", "north_facing"),
-                southfacing=_field_alias(sub_fields, "southfacing", "south_facing"),
-                eastfacing=_field_alias(sub_fields, "eastfacing", "east_facing"),
-                westfacing=_field_alias(sub_fields, "westfacing", "west_facing"),
-                parent_location_id=loc_id,
-                directions=sub_directions,
-                provenance=_make_provenance(str(sub_fields)),
-            )
-            _stamp_initial_fields(sub_node, str(sub_fields), sub_fields)
-            loc_map[sub_id] = sub_node
+            add_sub(sub_id, sub_name, loc_id, sub_fields, str(sub_fields))
 
-    # Second pass: attach direction views from ///LOCATION_DIR tags
+    # Second pass: attach flat direction strings from ///LOCATION_DIR tags.
     for m in RE_LOCATION_DIR.finditer(skeleton_text):
         raw = m.group(1)
-        fields = _merge_main_slash_fields(_parse_tag_fields(raw), raw, _block_after_tag(skeleton_text, m.end()))
+        fields = _merge_main_slash_fields(
+            _parse_tag_fields(raw),
+            raw,
+            _block_after_tag(skeleton_text, m.end()),
+        )
 
-        loc_id    = fields.get('id', '').strip()
-        direction = fields.get('direction', '').lower().strip()
+        loc_id = fields.get("id", "").strip()
+        direction = _manifest_norm_key(fields.get("direction", ""))
+        attr = _LOCATION_DIRECTION_ATTRS.get(direction)
 
-        if loc_id not in loc_map:
+        if loc_id not in loc_lookup:
             warnings.append(f"WARN: LOCATION_DIR references unknown location '{loc_id}'")
             continue
-
-        valid_directions = ('north', 'south', 'east', 'west', 'exterior')
-        if direction not in valid_directions:
+        if not attr:
             warnings.append(
-                f"WARN: LOCATION_DIR has unknown direction '{direction}' for '{loc_id}'"
+                f"WARN: LOCATION_DIR has unknown direction '{fields.get('direction', '')}' for '{loc_id}'"
             )
             continue
 
-        view = LocationDirectionView(
-            description=fields.get('description', ''),
-            key_features=_parse_csv(fields.get('features', '')),
-            depth_description=fields.get('depth', ''),
-        )
-        setattr(loc_map[loc_id].directions, direction, view)
+        blob = _location_direction_blob(fields)
+        if blob:
+            setattr(loc_lookup[loc_id], attr, blob)
 
-    # Third pass: validate parent_location_id references resolve. An
-    # unresolvable parent silently degrades the variant to a root
-    # location (so Phase 4 still renders something) but emits a WARN
-    # so the operator can spot LLM typos in the parent slug.
-    for node in loc_map.values():
-        if node.parent_location_id and node.parent_location_id not in loc_map:
-            warnings.append(
-                f"WARN: LOCATION '{node.location_id}' references unknown parent "
-                f"'{node.parent_location_id}'; treating as a root location."
-            )
-            node.parent_location_id = None
+    # Third pass: validate sublocation parent references. An unresolvable
+    # parent degrades the child to a root location so Phase 4 still renders.
+    for sub_id, sublocation in list(sublocations.items()):
+        if sublocation.parent_location_id in root_locations:
+            continue
+        warnings.append(
+            f"WARN: LOCATION '{sublocation.location_id}' references unknown parent "
+            f"'{sublocation.parent_location_id}'; treating as a root location."
+        )
+        root = LocationNode(
+            location_id=sublocation.location_id,
+            name=sublocation.name,
+            description=sublocation.description,
+            size=sublocation.size,
+            structures=sublocation.structures,
+            appearance=sublocation.appearance,
+            northfacing=sublocation.northfacing,
+            southfacing=sublocation.southfacing,
+            eastfacing=sublocation.eastfacing,
+            westfacing=sublocation.westfacing,
+            exterior_view=sublocation.exterior_view,
+            provenance=sublocation.provenance,
+            field_provenance=dict(sublocation.field_provenance or {}),
+        )
+        root_locations[sub_id] = root
+        loc_lookup[sub_id] = root
+        del sublocations[sub_id]
+
+    for node in list(root_locations.values()) + list(sublocations.values()):
         _backfill_location_direction_fields(node)
 
-    return list(loc_map.values())
+    return list(root_locations.values()), list(sublocations.values())
 
 
 def extract_prop_tags(skeleton_text: str, warnings: list[str]) -> list[PropNode]:
@@ -2680,7 +2739,7 @@ def extract_setting_tag(skeleton_text: str, warnings: list[str]) -> WorldContext
 
 def build_name_to_id_map(
     cast_nodes: list[CastNode],
-    location_nodes: list[LocationNode],
+    location_nodes: list[LocationNode | SubLocationNode],
     prop_nodes: list[PropNode],
 ) -> dict[str, str]:
     """Build display-name → entity-id lookup for name resolution."""
@@ -2706,17 +2765,18 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
     Returns dict with keys: cast, locations, props, name_map.
     """
     cast_nodes     = extract_cast_tags(skeleton_text, warnings)
-    location_nodes = extract_location_tags(skeleton_text, warnings)
+    location_nodes, sublocation_nodes = extract_location_tags(skeleton_text, warnings)
     prop_nodes     = extract_prop_tags(skeleton_text, warnings)
     world          = extract_setting_tag(skeleton_text, warnings)
-    name_map       = build_name_to_id_map(cast_nodes, location_nodes, prop_nodes)
+    name_map       = build_name_to_id_map(cast_nodes, [*location_nodes, *sublocation_nodes], prop_nodes)
 
     return {
-        'cast':      cast_nodes,
-        'locations': location_nodes,
-        'props':     prop_nodes,
-        'world':     world,
-        'name_map':  name_map,
+        'cast':         cast_nodes,
+        'locations':    location_nodes,
+        'sublocations': sublocation_nodes,
+        'props':        prop_nodes,
+        'world':        world,
+        'name_map':     name_map,
     }
 
 
@@ -3475,33 +3535,24 @@ def _apply_world_inheritance(target: Any, world_fields: dict[str, str]) -> None:
             setattr(target, field, value)
 
 
-def _direction_text(location: LocationNode, key: str) -> str:
+def _direction_text(location: LocationNode | SubLocationNode, key: str) -> str:
     direct_attr = {
         "north": "northfacing",
         "south": "southfacing",
         "east": "eastfacing",
         "west": "westfacing",
+        "exterior": "exterior_view",
     }.get(key, key)
-    direct_value = _scalar_text(getattr(location, direct_attr, ""))
-    if direct_value:
-        return direct_value
-    view = getattr(getattr(location, "directions", None), key, None)
-    if view is None:
-        return ""
-    return _join_prompt_parts(
-        getattr(view, "description", ""),
-        getattr(view, "key_features", []),
-        getattr(view, "depth_description", ""),
-    )
+    return _scalar_text(getattr(location, direct_attr, ""))
 
 
 def _location_views_text(location: LocationNode) -> str:
     return _join_prompt_parts(
-        getattr(location, "views", ""),
         f"north: {_direction_text(location, 'north')}" if _direction_text(location, "north") else "",
         f"south: {_direction_text(location, 'south')}" if _direction_text(location, "south") else "",
         f"east: {_direction_text(location, 'east')}" if _direction_text(location, "east") else "",
         f"west: {_direction_text(location, 'west')}" if _direction_text(location, "west") else "",
+        f"exterior: {_direction_text(location, 'exterior')}" if _direction_text(location, "exterior") else "",
     )
 
 
@@ -3591,44 +3642,27 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                     variant.condition,
                 )
 
-    graph.sublocations = {}
     for loc_id, location in (graph.locations or {}).items():
         _apply_world_inheritance(location, world_fields)
         location.structures = location.structures or _join_prompt_parts(location.description, location.name)
         location.appearance = location.appearance or location.description
-        location.views = location.views or _location_views_text(location)
         location.northfacing = location.northfacing or _direction_text(location, "north")
         location.southfacing = location.southfacing or _direction_text(location, "south")
         location.eastfacing = location.eastfacing or _direction_text(location, "east")
         location.westfacing = location.westfacing or _direction_text(location, "west")
-        if location.parent_location_id:
-            graph.sublocations[loc_id] = SubLocationNode(
-                location_id=location.location_id,
-                name=location.name,
-                parent_location_id=location.parent_location_id,
-                description=location.description,
-                size=location.size,
-                structures=location.structures,
-                appearance=location.appearance,
-                views=location.views,
-                northfacing=location.northfacing,
-                southfacing=location.southfacing,
-                eastfacing=location.eastfacing,
-                westfacing=location.westfacing,
-                era=location.era,
-                culture=location.culture,
-                technology_level=location.technology_level,
-                world_description=location.world_description,
-                architecture_style=location.architecture_style,
-                principles=location.principles,
-                scenes_used=list(location.scenes_used or []),
-                primary_image_path=location.primary_image_path,
-                media_path=_location_media_path(location),
-                storage_object_path=location.storage_object_path,
-                storage_bucket=location.storage_bucket,
-                provenance=location.provenance,
-                field_provenance=dict(location.field_provenance or {}),
-            )
+        location.exterior_view = location.exterior_view or _direction_text(location, "exterior")
+    for sublocation in (graph.sublocations or {}).values():
+        _apply_world_inheritance(sublocation, world_fields)
+        sublocation.structures = sublocation.structures or _join_prompt_parts(
+            sublocation.description,
+            sublocation.name,
+        )
+        sublocation.appearance = sublocation.appearance or sublocation.description
+        sublocation.northfacing = sublocation.northfacing or _direction_text(sublocation, "north")
+        sublocation.southfacing = sublocation.southfacing or _direction_text(sublocation, "south")
+        sublocation.eastfacing = sublocation.eastfacing or _direction_text(sublocation, "east")
+        sublocation.westfacing = sublocation.westfacing or _direction_text(sublocation, "west")
+        sublocation.exterior_view = sublocation.exterior_view or _direction_text(sublocation, "exterior")
 
     for prop_id, prop_node in (graph.props or {}).items():
         _apply_world_inheritance(prop_node, world_fields)
@@ -3873,7 +3907,11 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 sublocation.size,
                 sublocation.structures,
                 sublocation.appearance,
-                sublocation.views,
+                sublocation.northfacing,
+                sublocation.southfacing,
+                sublocation.eastfacing,
+                sublocation.westfacing,
+                sublocation.exterior_view,
             )
             media = _location_media_path(sublocation)
             if media:
@@ -3888,11 +3926,11 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                 location.size,
                 location.structures,
                 location.appearance,
-                location.views,
                 location.northfacing,
                 location.southfacing,
                 location.eastfacing,
                 location.westfacing,
+                location.exterior_view,
             ),
             media_paths=[path for path in [_location_media_path(location)] if path],
             sublocation_prompts=sub_prompts,
@@ -5399,7 +5437,8 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
     issues: list[str] = []
 
     cast_ids     = set(graph.cast.keys())
-    location_ids = set(graph.locations.keys())
+    location_lookup = {**(graph.locations or {}), **(graph.sublocations or {})}
+    location_ids = set(location_lookup.keys())
     prop_ids     = set(graph.props.keys())
     frame_ids    = set(graph.frames.keys())
 
@@ -5433,7 +5472,7 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
         # Orphan location
         if frame.location_id and frame.location_id not in location_ids:
             issues.append(
-                f"ERROR: frame {fid}: location_id '{frame.location_id}' not in graph.locations"
+                f"ERROR: frame {fid}: location_id '{frame.location_id}' not in graph location registries"
             )
 
         # dlg frame without any dialogue_ids
@@ -5442,11 +5481,10 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
 
         # camera_facing direction should exist on the location
         cam = frame.background.camera_facing
-        if cam and frame.location_id and frame.location_id in graph.locations:
-            loc = graph.locations[frame.location_id]
+        if cam and frame.location_id and frame.location_id in location_lookup:
+            loc = location_lookup[frame.location_id]
             if cam in ('north', 'south', 'east', 'west', 'exterior'):
-                view = getattr(loc.directions, cam, None)
-                if view is None:
+                if not _direction_text(loc, cam):
                     issues.append(
                         f"WARN: frame {fid}: camera_facing='{cam}' but "
                         f"location '{frame.location_id}' has no '{cam}' direction view"
@@ -5552,6 +5590,7 @@ def parse_cc_output(
         _CURRENT_CC_SOURCE_PATH = previous_source_path
     cast_nodes:     list[CastNode]     = skel_data['cast']
     location_nodes: list[LocationNode] = skel_data['locations']
+    sublocation_nodes: list[SubLocationNode] = skel_data.get('sublocations', [])
     prop_nodes:     list[PropNode]     = skel_data['props']
     world:          WorldContext       = skel_data.get('world') or WorldContext()
     name_map:       dict[str, str]     = skel_data['name_map']
@@ -5604,8 +5643,8 @@ def parse_cc_output(
             frame.cast_ids = [cast_id for cast_id in cast_ids if cast_id in known_cast_ids]
 
     # ── Refine scene headings now that we have real location names ────────────
-    loc_name_map = {n.location_id: n.name for n in location_nodes}
-    loc_by_id = {n.location_id: n for n in location_nodes}
+    loc_name_map = {n.location_id: n.name for n in [*location_nodes, *sublocation_nodes]}
+    loc_by_id = {n.location_id: n for n in [*location_nodes, *sublocation_nodes]}
     scene_location_refs: dict[str, set[str]] = {}
     for frame in frames:
         if frame.scene_id and frame.location_id:
@@ -5650,6 +5689,7 @@ def parse_cc_output(
         project=project_node,
         cast={n.cast_id: n for n in cast_nodes},
         locations={n.location_id: n for n in location_nodes},
+        sublocations={n.location_id: n for n in sublocation_nodes},
         props={n.prop_id: n for n in prop_nodes},
         scenes=scenes,
         frames={f.frame_id: f for f in frames},

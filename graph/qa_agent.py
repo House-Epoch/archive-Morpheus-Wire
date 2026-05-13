@@ -90,8 +90,8 @@ class QATidier(Protocol):
 
 # ─── Dialogue density tidier ─────────────────────────────────────────────────
 
-# Same model the frame_enricher uses so QA inferences follow the same cost
-# and quality envelope as the primary pipeline.
+# Same reasoning family used by the primary graph pipeline so QA inferences
+# follow its cost and quality envelope.
 _QA_MODEL = "grok-4-1-fast-reasoning"
 _QA_TEMPERATURE = 0.2
 _QA_MAX_TOKENS = 512

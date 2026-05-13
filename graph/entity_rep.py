@@ -129,14 +129,13 @@ LOCATION_MUST_FILL: list[str] = [
     "era",
     "cultural_grounding",
     "time_of_day_variants",           # list of canonical times this loc supports
-    # Cardinal direction views — one paragraph per cardinal that
-    # describes what's seen looking that way from the location's
-    # main vantage. `exterior` is the rare extra slot for an interior
-    # location's external-view alternative.
-    "directions.north",
-    "directions.south",
-    "directions.east",
-    "directions.west",
+    # Cardinal direction anchors — one paragraph per cardinal that describes
+    # what's seen looking that way from the location's main vantage.
+    "northfacing",
+    "southfacing",
+    "eastfacing",
+    "westfacing",
+    "exterior_view",
 ]
 
 PROP_MUST_FILL: list[str] = [
@@ -495,8 +494,7 @@ async def run_entity_rep(
     #       outline_skeleton.md ///TAG line — Phase 3 cc_parser then
     #       projects them onto the graph nodes.
     #   (b) Structured fields that don't fit the flat tag shape
-    #       (relationships[] of dicts, directions.north / .south /
-    #       .east / .west, voice.* sub-fields) are queued as
+    #       (relationships[] of dicts, voice.* sub-fields) are queued as
     #       `graph_writes` for the Stage-2 graph patcher invoked at
     #       the layer level — they land in the Phase-3 graph dict
     #       directly with field_provenance stamping.
@@ -521,9 +519,9 @@ async def run_entity_rep(
     #   (a) post-outline-parse state for flat fields (era, hair_*,
     #       clothing[], description, etc.)
     #   (b) writes_log for structured fields routed to graph_writes
-    #       (voice.*, directions.*, relationships) — these live on
+    #       (voice.*, relationships) — these live on
     #       the graph dict, not the outline, but they ARE filled.
-    # Without merging both, voice/directions/relationships paths
+    # Without merging both, voice/relationships paths
     # would read as "still default" in the post-patch coverage even
     # though we wrote them.
     cast_after = _parse_outline_entities(skeleton_text, "CAST", CAST_MUST_FILL)
@@ -597,9 +595,9 @@ def _parse_outline_entities(
         eid = flat.get("id") or ""
         if not eid:
             continue
-        # Map flat outline keys onto dotted must-fill paths. For cast
-        # the fields live under `identity.*` / `voice.*` in the graph
-        # but in the outline they're flat. Map both directions.
+        # Map flat outline keys onto dotted must-fill paths. For cast the
+        # fields live under `identity.*` / `voice.*` in the graph but in the
+        # outline they're flat.
         current_fields: dict[str, Any] = {}
         for path in must_fill:
             leaf = path.split(".")[-1]
@@ -634,9 +632,6 @@ def _build_neighbor_summaries(
 # with `writer="entity_rep:filler:r1"` field_provenance.
 _NON_FLAT_FIELDS = {
     "relationships",                              # list[dict]
-    "directions.north", "directions.south",
-    "directions.east", "directions.west",
-    "directions.exterior",
     "voice.voice_description", "voice.tone", "voice.pitch",
     "voice.accent", "voice.delivery_style", "voice.tempo",
     "voice.emotional_range", "voice.vocal_style",

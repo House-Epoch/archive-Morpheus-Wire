@@ -128,21 +128,21 @@
 **Entry criteria:** Phase 2 complete.
 
 ### Cluster 7 — Location Subdivision
-- [ ] **3.1** Delete `LocationDirectionView`, `LocationDirections`
-- [ ] **3.2** Add 5 flat direction strings to `LocationNode` (`northfacing`, `southfacing`, `eastfacing`, `westfacing`, `exterior_view`)
-- [ ] **3.3** Promote `SubLocationNode` to its own class (drop self-referential `parent_location_id` on `LocationNode`)
-- [ ] **3.4** Remove `views` field from `LocationNode`/`SubLocationNode`
-- [ ] **3.5** Update parser `///LOCATION_DIR` concat logic
-- [ ] **3.6** Update prompt_assembler callsites
+- [x] **3.1** Delete `LocationDirectionView`, `LocationDirections`
+- [x] **3.2** Add 5 flat direction strings to `LocationNode` (`northfacing`, `southfacing`, `eastfacing`, `westfacing`, `exterior_view`)
+- [x] **3.3** Promote `SubLocationNode` to its own class (drop self-referential `parent_location_id` on `LocationNode`)
+- [x] **3.4** Remove `views` field from `LocationNode`/`SubLocationNode`
+- [x] **3.5** Update parser `///LOCATION_DIR` concat logic
+- [x] **3.6** Update prompt_assembler callsites
 
 ### Cluster 5 — Cast Bible
-- [ ] **3.7** Delete `CharacterSheet`, `CastBible`, `PoseState`
-- [ ] **3.8** `CastNode` becomes canonical character sheet
+- [x] **3.7** Delete `CharacterSheet`, `CastBible`, `PoseState`
+- [x] **3.8** `CastNode` becomes canonical character sheet
 
 ### Cluster 6 — Per-Entity Frame-State Sidecars
 - [ ] **3.9** Delete `CastFrameState`, `PropFrameState`, `LocationFrameState`
 - [ ] **3.10** Migrate per-frame data to `FrameNode` direct fields
-- [ ] **3.11** Add `PropStateVariant` class
+- [x] **3.11** Add `PropStateVariant` class
 - [ ] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
 
 ### Cluster 4 — Scene/Beat Overlay
@@ -378,11 +378,11 @@ Run at the end of EVERY phase:
 
 | Phase | Status | Notes |
 |-------|--------|-------|
-| Phase 0 | `[ ]` Not started | |
-| Phase 0b | `[ ]` Not started | |
-| Phase 1 | `[ ]` Not started | |
-| Phase 2 | `[ ]` Not started | |
-| Phase 3 | `[ ]` Not started | |
+| Phase 0 | `[x]` Complete | Verified by existing checklist; manual walkthrough remains environment-dependent |
+| Phase 0b | `[x]` Complete | Backend suite currently 260 passed, 3 skipped |
+| Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
+| Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
+| Phase 3 | `[~]` In progress | Clusters 7 and 5 complete; Cluster 6 PropStateVariant already present; next is sidecar migration |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |

@@ -83,13 +83,9 @@ Step 3a: Python parser (graph/cc_parser.py) — deterministic, <5 seconds
 Step 3b: Apply writer frame contracts + deterministic position tokens
   → CastFrameState, PropFrameState, LocationFrameState from Phase 2 text
   → FrameComposition, FrameEnvironment, FrameDirecting from ///FRAME_CONTRACT
-  → Optional legacy frame enricher only when MORPHEUSWIRE_FRAME_ENRICHER_ENABLE=1
+  → Legacy frame-enrichment module removed; contract data lands directly
                  ↓
-Step 3b.5: Deterministic cinematic tag assignment (graph/frame_enricher.py) — per-frame tag assignment
-  → Reads complete frame node data (cast states, composition, environment, directing)
-  → Selects a stable D/E/R/A/C tag family from graph state without a model call
-  → Assigns a single deterministic tag per frame (e.g. D01.det, E01.det, R01.det)
-  → Tag DEFINITION text injected into generation prompts (replaces old F01-F18 shot descriptions)
+Step 3b.5: Legacy deterministic cinematic-tag path removed pending schema collapse
                  ↓
 Step 3c: Continuity validator (graph/continuity_validator.py) — audit-only
   → Spatial consistency, staging plan compliance, cast state deltas, dialogue coverage
@@ -121,7 +117,7 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 1. `graph/schema.py` — Add StagingBeat, CinematicTag; replace FormulaTag enum
 2. `graph/cc_parser.py` — Python parser (new)
 3. `graph/prose_schema_counterwave.py` — Phase 2 schema repair signals
-4. `graph/frame_enricher.py` — deterministic contract application, position blocks, and cinematic tag assignment
+4. Legacy frame-enrichment module — removed during redesign cleanup
 5. `graph/continuity_validator.py` — Rule-based validation (new)
 6. `graph/prompt_assembler.py` — Replace FORMULA_SHOT/FORMULA_VIDEO with CinematicTag.ai_prompt_language
 7. `agent_prompts/creative_coordinator.md` — Add ///TAG format spec, remove dur/tag/shot fields
@@ -206,11 +202,11 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 - `CastFrameState` gained `prop_relations: dict[prop_id, PropRelation.value]` — mirror of `PropFrameState.interacting_cast`.
 - `StagingBeat` gained `prop_positions` and `prop_cast_relations` so the CC parser can pin scene-level prop blocking.
 
-**Mirror invariant** (`graph/frame_enricher.apply_frame_enrichment`):
+**Mirror invariant** (parser/loader contract):
 - `CastFrameState.prop_relations[prop_id] == PropFrameState.interacting_cast[cast_id]` for every (cast, prop) pair.
-- The enricher emits both sides; the loader fills in whichever side the model omitted so a reader pulling from either entity gets the same answer. Don't read one side without the other being kept in sync.
+- The loader fills in whichever side the writer output omitted so a reader pulling from either entity gets the same answer. Don't read one side without the other being kept in sync.
 
-**Enricher input** (`graph/frame_enricher._build_inputs`): `props_in_scene` now carries `previous_frame_state` per prop so the model can propagate "Lyra holding needle" forward instead of reinventing the relation each frame.
+**Parser input:** `props_in_scene` carries previous-frame state per prop so deterministic propagation can preserve relations such as "Lyra holding needle" instead of reinventing them each frame.
 
 **Prompt assembler** (`graph/api._build_blocking_lines`): renders cast lines with verb-grouped relations (`"holding needle | leaning on workbench"`) AND emits per-prop blocking lines (`"needle | at frame_center | held by Lyra, looked at by Kael"`). `_PROP_VERB_PASSIVE` flips active verbs to passive voice for the prop-anchored render.
 

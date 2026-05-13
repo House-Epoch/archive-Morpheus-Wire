@@ -19,9 +19,7 @@ graph TD
     graph_entity_enricher["graph.entity_enricher"]
     graph_entity_rep["graph.entity_rep"]
     graph_errors["graph.errors"]
-    graph_feature_flags["graph.feature_flags"]
     graph_field_provenance["graph.field_provenance"]
-    graph_frame_enricher["graph.frame_enricher"]
     graph_frame_position_rep["graph.frame_position_rep"]
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
     graph_grid_generate["graph.grid_generate"]
@@ -29,7 +27,6 @@ graph TD
     graph_manifest_parser_v3["graph.manifest_parser_v3"]
     graph_materializer["graph.materializer"]
     graph_phase2_node_rep["graph.phase2_node_rep"]
-    graph_position_blocks["graph.position_blocks"]
     graph_progress_markers["graph.progress_markers"]
     graph_prompt_assembler["graph.prompt_assembler"]
     graph_prompt_pair_validator["graph.prompt_pair_validator"]
@@ -115,6 +112,7 @@ graph TD
     tests_test_media_content_types["tests.test_media_content_types"]
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
+    tests_test_parser_tags["tests.test_parser_tags"]
     tests_test_phase1_frame_blueprint_normalization["tests.test_phase1_frame_blueprint_normalization"]
     tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
@@ -127,11 +125,13 @@ graph TD
     tests_test_queue_worker_origin["tests.test_queue_worker_origin"]
     tests_test_rep_video_prompt["tests.test_rep_video_prompt"]
     tests_test_run_pipeline_prerequisites["tests.test_run_pipeline_prerequisites"]
+    tests_test_schema_roundtrip["tests.test_schema_roundtrip"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
     tests_test_stale_running_repair["tests.test_stale_running_repair"]
     tests_test_storyboard_export["tests.test_storyboard_export"]
     tests_test_supabase_pipeline_jobs["tests.test_supabase_pipeline_jobs"]
+    tests_test_validators_unit["tests.test_validators_unit"]
     tests_test_video_bundle_planner["tests.test_video_bundle_planner"]
     tests_test_worker_claim_hardening["tests.test_worker_claim_hardening"]
     tests_test_worker_pipeline_command["tests.test_worker_pipeline_command"]
@@ -161,7 +161,6 @@ graph TD
     graph_cc_parser --> graph_api
     graph_cc_parser --> graph_field_provenance
     graph_cc_parser --> graph_manifest_parser_v3
-    graph_cc_parser --> graph_position_blocks
     graph_cc_parser --> graph_runtime_state
     graph_cc_parser --> graph_schema
     graph_cc_parser --> media_ffmpeg_runner
@@ -178,13 +177,6 @@ graph TD
     graph_entity_enricher --> llm_xai_client
     graph_entity_rep --> agent_prompts
     graph_entity_rep --> graph_field_provenance
-    graph_frame_enricher --> graph_api
-    graph_frame_enricher --> graph_continuity_validator
-    graph_frame_enricher --> graph_position_blocks
-    graph_frame_enricher --> graph_progress_markers
-    graph_frame_enricher --> graph_schema
-    graph_frame_enricher --> graph_store
-    graph_frame_enricher --> llm_xai_client
     graph_frame_position_rep --> agent_prompts
     graph_frame_position_rep --> graph_field_provenance
     graph_frame_prompt_refiner --> llm_xai_client
@@ -198,7 +190,6 @@ graph TD
     graph_phase2_node_rep --> graph_prompt_assembler
     graph_phase2_node_rep --> screenwire_contracts
     graph_prompt_assembler --> graph_api
-    graph_prompt_assembler --> graph_feature_flags
     graph_prompt_assembler --> graph_reference_collector
     graph_prompt_assembler --> graph_schema
     graph_prompt_assembler --> graph_store
@@ -213,12 +204,10 @@ graph TD
     graph_qa_agent --> graph_schema
     graph_qa_agent --> llm_xai_client
     graph_reference_collector --> graph_api
-    graph_reference_collector --> graph_feature_flags
     graph_reference_collector --> graph_schema
     graph_reference_collector --> graph_store
     graph_reference_collector --> handlers_location_grid
     graph_reference_collector --> telemetry
-    graph_rep_coordinator --> graph_frame_enricher
     graph_runtime_state --> graph_materializer
     graph_runtime_state --> graph_schema
     graph_runtime_state --> graph_store
@@ -311,8 +300,6 @@ graph TD
     run_pipeline --> graph_continuity_validator
     run_pipeline --> graph_entity_enricher
     run_pipeline --> graph_entity_rep
-    run_pipeline --> graph_feature_flags
-    run_pipeline --> graph_frame_enricher
     run_pipeline --> graph_frame_position_rep
     run_pipeline --> graph_frame_prompt_refiner
     run_pipeline --> graph_grid_generate
@@ -325,7 +312,6 @@ graph TD
     run_pipeline --> graph_prose_schema_counterwave
     run_pipeline --> graph_qa_agent
     run_pipeline --> graph_reference_collector
-    run_pipeline --> graph_rep_coordinator
     run_pipeline --> graph_runtime_state
     run_pipeline --> graph_scene_mapper
     run_pipeline --> graph_scene_pack_builder
@@ -354,7 +340,6 @@ graph TD
     scripts_generate_phase_comparison_report --> graph_schema
     scripts_sync_projects_to_supabase --> supabase_persistence
     server --> graph_api
-    server --> graph_frame_enricher
     server --> graph_frame_prompt_refiner
     server --> graph_prompt_assembler
     server --> graph_reference_collector
@@ -420,6 +405,8 @@ graph TD
     tests_test_morpheus_agent_tools --> tests_test_pipeline_smoke_e2e
     tests_test_morpheus_agent_tools --> workspace_api
     tests_test_outline_sections --> workspace_api
+    tests_test_parser_tags --> graph_cc_parser
+    tests_test_parser_tags --> graph_schema
     tests_test_phase1_frame_blueprint_normalization --> run_pipeline
     tests_test_phase2_graph_healer --> graph_prose_schema_counterwave
     tests_test_phase2_graph_healer --> run_pipeline
@@ -449,6 +436,8 @@ graph TD
     tests_test_rep_video_prompt --> tests_test_pipeline_smoke_e2e
     tests_test_rep_video_prompt --> video_prompt_projection
     tests_test_run_pipeline_prerequisites --> run_pipeline
+    tests_test_schema_roundtrip --> graph_schema
+    tests_test_schema_roundtrip --> graph_store
     tests_test_server_phase_gate_routing --> server
     tests_test_server_phase_gate_routing --> supabase_persistence
     tests_test_slash_outline_parser --> graph_cc_parser
@@ -456,6 +445,11 @@ graph TD
     tests_test_stale_running_repair --> workers_supabase_pipeline_worker
     tests_test_storyboard_export --> server
     tests_test_supabase_pipeline_jobs --> supabase_persistence
+    tests_test_validators_unit --> graph_continuity_validator
+    tests_test_validators_unit --> graph_dialogue_validator
+    tests_test_validators_unit --> graph_prompt_pair_validator
+    tests_test_validators_unit --> graph_schema
+    tests_test_validators_unit --> graph_store
     tests_test_video_bundle_planner --> graph_schema
     tests_test_video_bundle_planner --> graph_video_bundle_planner
     tests_test_video_bundle_planner --> media_paths

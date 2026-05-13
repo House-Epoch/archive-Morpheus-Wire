@@ -333,7 +333,7 @@ PROJECT_DIR = _ProjectDirProxy()
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
-SCREENWIRE_EXECUTION_MODE = "queue"
+QUEUE_EXECUTION_MODE_LABEL = "queue"
 THUMBNAIL_CACHE_DIR = ".cache/thumbnails"
 THUMBNAIL_SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 THUMBNAIL_FORMAT_MAP = {
@@ -533,7 +533,7 @@ def _extract_project_id_from_path(path: str) -> str | None:
 
 
 def _queue_execution_enabled() -> bool:
-    return SCREENWIRE_EXECUTION_MODE in {"queue", "worker", "supabase"} and get_supabase_persistence(http_client) is not None
+    return get_supabase_persistence(http_client) is not None
 
 
 def _service_build_revision() -> str:
@@ -1347,7 +1347,7 @@ async def lifespan(app: FastAPI):
         hosted_mode=HOSTED_MODE,
         projects_root=str(PROJECTS_ROOT),
         single_project_dir=str(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None,
-        execution_mode=SCREENWIRE_EXECUTION_MODE,
+        execution_mode=QUEUE_EXECUTION_MODE_LABEL,
     )
 
     if reconciler is not None:
@@ -6451,7 +6451,7 @@ async def health():
         "dependencies": {"supabase": supabase_status},
         # Legacy fields preserved for backward compatibility with existing callers.
         "mode": "hosted" if HOSTED_MODE else "single-project",
-        "executionMode": SCREENWIRE_EXECUTION_MODE,
+        "executionMode": QUEUE_EXECUTION_MODE_LABEL,
         "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(REPLICATE_API_TOKEN),
         "xaiConfigured": bool(XAI_API_KEY),
@@ -7042,15 +7042,12 @@ async def request_project_changes(project_id: str, req: UIChangeRequest, request
     # subsequent re-approval flow. Best-effort: cancel failures degrade
     # to "approval revoked but work continues" rather than 5xx-ing the
     # whole request-changes flow.
-    # The execution-mode gate (`_queue_execution_enabled`) is intentionally
-    # NOT consulted here. In production both the gateway and per-project
-    # sidecar boot with `SCREENWIRE_EXECUTION_MODE=queue`. The queue table is
-    # still populated by the worker (or by tests against the live Supabase),
-    # and a queue job we just orphaned by revoking its authorising approval
-    # needs to die regardless of which mode the sidecar happens to think it's
-    # in. `_active_queue_jobs` returns `None` (treated as `[]` here) when
-    # persistence is unavailable, so the lookup is a cheap no-op when there
-    # is genuinely nothing in the queue.
+    # The queue-enabled check is intentionally NOT consulted here. The queue
+    # table is still populated by the worker (or by tests against the live
+    # Supabase), and a queue job we just orphaned by revoking its authorising
+    # approval needs to die. `_active_queue_jobs` returns `None` (treated as
+    # `[]` here) when persistence is unavailable, so the lookup is a cheap
+    # no-op when there is genuinely nothing in the queue.
     threshold = _target_phase_threshold_for_gate_revoke(req.gate)
     if threshold is not None:
         try:

@@ -61,35 +61,24 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ---
 
 ## OBJ-010: CC parser `///PROP_RELATION` directive
-- **Status:** OPEN — schema landed, parser side missing
+- **Status:** SUPERSEDED — do not implement on the legacy sidecar schema
 - **Priority:** Medium
 - **Context:** `StagingBeat.prop_positions` and `StagingBeat.prop_cast_relations`
-  fields exist in `graph/schema.py` (commit `0617272`), and the frame_enricher
-  populates `PropFrameState.screen_position` + `interacting_cast` from the LLM
-  per frame. But the CC parser doesn't yet read a `///PROP_RELATION` line out
-  of the skeleton, so cast↔prop relations have no scene-level seed and the
-  enricher invents them from prose alone.
-- **Work:**
-  1. Add `///PROP_RELATION prop_id cast_id verb beat=start|mid|end` syntax
-     to `agent_prompts/creative_coordinator.md` skeleton spec.
-  2. Parse it in `graph/cc_parser.py` into `SceneNode.staging_plan[beat]
-     .prop_cast_relations`.
-  3. Plumb scene-level relations as a hint into the frame_enricher input
-     alongside `staging_anchor.by_cast` so the LLM has explicit guidance.
+  fields still exist in `graph/schema.py`, but the redesign plan deletes
+  `StagingBeat`, per-entity frame-state sidecars, and the legacy enrichment
+  path. Do not add new directives to the old shape; relation prose should land
+  directly on `FrameNode.interaction_document` during the Phase 3 collapse.
+- **Work:** No standalone work. Fold any surviving relation coverage into the
+  canonical FrameNode migration.
 
 ## OBJ-011: Prop-relation propagation across frames
-- **Status:** OPEN — partially mitigated by enricher prompt
+- **Status:** SUPERSEDED — covered by canonical FrameNode migration
 - **Priority:** Medium
-- **Context:** When the enricher's per-frame call sees Lyra holding the needle
-  in frame N's `previous_frame_state`, the system prompt instructs it to
-  default to "still holding" in N+1 unless prose breaks the relation. Works
-  most of the time but has no enforcement — a flaky model emit can drop
-  the relation silently.
-- **Work:** Add a deterministic propagation pass after frame_enricher returns:
-  if N has `cast_state.prop_relations[X] = "holding"` and N+1's enriched
-  state lacks `X` AND the prose has no explicit drop verb (sets, drops,
-  passes, places, releases), copy the relation forward. Mirror to
-  `PropFrameState.interacting_cast` to keep the bidirectional invariant
+- **Context:** The old propagation target was the per-entity frame-state
+  sidecar set. Those sidecars are scheduled for deletion; relation continuity
+  should be preserved as direct frame prose in `FrameNode.interaction_document`
+  and validated there.
+- **Work:** No standalone propagation pass against sidecar classes.
   (see REMEMBER.md → "Prop Blocking + Cast↔Prop Relations").
 
 ## OBJ-012: "Second loop" symptom audit
@@ -311,9 +300,10 @@ architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
 ### OBJ-001: CC-First Deterministic Graph Construction
 - **Status:** SHIPPED — fully implemented and live in production
 - **Spec:** `build_specs/cc_first_deterministic_spec.md` (1072 lines)
-- **Note:** All 10 implementation steps complete. The pipeline runs through
-  Phase 3a (cc_parser) → 3b (frame_enricher) → 3b.5 (deterministic cinematic tags) → 3c
-  (validators) → 3d (prompt_assembler/materializer) on every project run.
+- **Note:** All 10 implementation steps complete historically. The legacy
+  frame-enrichment step has since been removed by the redesign cleanup; current
+  Phase 3 runs parser → writer contract application → validators →
+  prompt_assembler/materializer.
   Refer to `REMEMBER.md` "ARCHITECTURAL DECISION: CC-First" for the
   current architecture overview.
 

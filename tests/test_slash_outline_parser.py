@@ -91,10 +91,10 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     assert "armored ranger suit" in zane.state_variants["transformed"].description
 
     location = graph.locations["loc_command_center"]
-    assert location.directions.north.description == "display wall"
-    sublocation = graph.locations["loc_command_center_viewing_alcove"]
+    assert location.northfacing == "display wall"
+    sublocation = graph.sublocations["loc_command_center_viewing_alcove"]
     assert sublocation.parent_location_id == "loc_command_center"
-    assert sublocation.directions.south.description == "main floor below"
+    assert sublocation.southfacing == "main floor below"
 
     prop = graph.props["prop_morpher"]
     assert prop.state_variants["active"].appearance == "lit faceplate with red energy"

@@ -22,9 +22,9 @@ import logging
 import math
 import os
 from dataclasses import dataclass, field
-from itertools import chain
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from PIL import Image, ImageOps
 
@@ -34,7 +34,7 @@ from .api import (
     get_frame_cell_image,
     get_frame_prop_state_models,
 )
-from .schema import CastBible, CastFrameRole, CastFrameState, CharacterSheet, NarrativeGraph, PoseState, Provenance
+from .schema import CastFrameRole, CastFrameState, NarrativeGraph, Provenance
 from .store import GraphStore
 from telemetry import current_run_id
 
@@ -88,13 +88,81 @@ def _screen_position_rank(value: str) -> int:
     return 4
 
 
+def _new_cast_bible(*, run_id: str = "", sequence_id: str = "") -> dict[str, Any]:
+    return {
+        "characters": {},
+        "locations": {},
+        "version": datetime.now(timezone.utc).isoformat(),
+        "run_id": run_id or None,
+        "sequence_id": sequence_id or None,
+    }
+
+
+def _new_character_sheet(
+    character_id: str,
+    *,
+    name: str = "",
+    description: str = "",
+    appearance_notes: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "character_id": character_id,
+        "name": name or character_id,
+        "description": description,
+        "current_pose": {
+            "pose": "standing_neutral",
+            "modifiers": [],
+            "frame_id": None,
+            "last_seen_frame": None,
+            "confidence": 1.0,
+        },
+        "pose_history": [],
+        "frame_poses": {},
+        "appearance_notes": dict(appearance_notes or {}),
+    }
+
+
+def _pose_frame_sequence(pose: dict[str, Any] | None) -> int:
+    if not pose:
+        return -1
+    seq = _sequence_number(str(pose.get("frame_id") or ""))
+    return seq if seq is not None else -1
+
+
+def _pose_for_frame(sheet: dict[str, Any], frame_id: str) -> dict[str, Any] | None:
+    frame_poses = sheet.get("frame_poses") or {}
+    exact = frame_poses.get(frame_id)
+    if isinstance(exact, dict):
+        return exact
+
+    target_seq = _sequence_number(frame_id)
+    if target_seq is None:
+        current = sheet.get("current_pose")
+        return current if isinstance(current, dict) else None
+
+    candidates: list[dict[str, Any]] = []
+    for pose in frame_poses.values():
+        if isinstance(pose, dict) and _pose_frame_sequence(pose) <= target_seq:
+            candidates.append(pose)
+    for pose in sheet.get("pose_history") or []:
+        if isinstance(pose, dict) and _pose_frame_sequence(pose) <= target_seq:
+            candidates.append(pose)
+    current = sheet.get("current_pose")
+    if isinstance(current, dict) and 0 <= _pose_frame_sequence(current) <= target_seq:
+        candidates.append(current)
+
+    if not candidates:
+        return current if isinstance(current, dict) else None
+    return max(candidates, key=_pose_frame_sequence)
+
+
 def pose_state_from_cast_state(
     cast_state: CastFrameState,
     *,
     frame_id: str = "",
     sequence_index: Optional[int] = None,
     frame_text: str = "",
-) -> PoseState:
+) -> dict[str, Any]:
     """Canonicalize a cast frame state into a prompt-safe pose lock."""
     frame_text_norm = _normalize_pose_token(frame_text)
     inferred_posture = ""
@@ -170,17 +238,17 @@ def pose_state_from_cast_state(
         confidence += 0.05
 
     resolved_frame_id = frame_id or cast_state.frame_id
-    return PoseState(
-        pose="_".join(part for part in pose_parts if part),
-        modifiers=modifiers,
-        frame_id=resolved_frame_id or None,
-        last_seen_frame=sequence_index if sequence_index is not None else _sequence_number(resolved_frame_id),
-        confidence=min(confidence, 1.0),
-    )
+    return {
+        "pose": "_".join(part for part in pose_parts if part),
+        "modifiers": modifiers,
+        "frame_id": resolved_frame_id or None,
+        "last_seen_frame": sequence_index if sequence_index is not None else _sequence_number(resolved_frame_id),
+        "confidence": min(confidence, 1.0),
+    }
 
 
 def cast_bible_snapshot_for_frame(
-    bible: Optional[CastBible],
+    bible: Optional[dict[str, Any]],
     graph: NarrativeGraph,
     frame_id: str,
     cast_ids: list[str] | None = None,
@@ -197,38 +265,36 @@ def cast_bible_snapshot_for_frame(
 
     characters: list[dict] = []
     for cast_id in visible_cast_ids:
-        sheet = bible.characters.get(cast_id)
+        sheet = (bible.get("characters") or {}).get(cast_id)
         if sheet is None:
             continue
-        pose = sheet.pose_for_frame(frame_id)
+        pose = _pose_for_frame(sheet, frame_id)
         if pose is None:
             continue
         target_sequence = _sequence_number(frame_id) or -1
         recent_candidates = [
             state
-            for state in chain(sheet.pose_history, sheet.frame_poses.values())
+            for state in list(sheet.get("pose_history") or []) + list((sheet.get("frame_poses") or {}).values())
             if (
-                state.frame_id
-                and (seq := _sequence_number(state.frame_id)) is not None
+                isinstance(state, dict)
+                and state.get("frame_id")
+                and (seq := _sequence_number(state.get("frame_id"))) is not None
                 and seq <= target_sequence
-                and state.frame_id != frame_id
+                and state.get("frame_id") != frame_id
             )
         ]
         recent_candidates.sort(
-            key=lambda state: _sequence_number(state.frame_id) or -1
+            key=lambda state: _sequence_number(state.get("frame_id")) or -1
         )
-        recent_history = [
-            state.model_dump()
-            for state in recent_candidates[-3:]
-        ]
+        recent_history = [dict(state) for state in recent_candidates[-3:]]
         characters.append(
             {
-                "character_id": sheet.character_id,
-                "name": sheet.name,
-                "description": sheet.description,
-                "pose": pose.model_dump(),
+                "character_id": sheet.get("character_id", cast_id),
+                "name": sheet.get("name", cast_id),
+                "description": sheet.get("description", ""),
+                "pose": dict(pose),
                 "recent_pose_history": recent_history,
-                "appearance_notes": dict(sheet.appearance_notes),
+                "appearance_notes": dict(sheet.get("appearance_notes") or {}),
             }
         )
 
@@ -236,9 +302,9 @@ def cast_bible_snapshot_for_frame(
         return None
 
     return {
-        "version": bible.version,
-        "run_id": bible.run_id,
-        "sequence_id": bible.sequence_id,
+        "version": bible.get("version"),
+        "run_id": bible.get("run_id"),
+        "sequence_id": bible.get("sequence_id"),
         "frame_id": frame_id,
         "characters": characters,
     }
@@ -463,17 +529,17 @@ class ReferenceImageCollector:
         *,
         run_id: str = "",
         sequence_id: str = "",
-    ) -> CastBible:
+    ) -> dict[str, Any]:
         """Build a full cast bible from the current graph state."""
         resolved_run_id = run_id or current_run_id("")
         resolved_sequence_id = sequence_id or getattr(self.graph.project, "project_id", "") or None
-        bible = CastBible(
-            run_id=resolved_run_id or None,
-            sequence_id=resolved_sequence_id,
+        bible = _new_cast_bible(
+            run_id=resolved_run_id or "",
+            sequence_id=resolved_sequence_id or "",
         )
 
         for location in self.graph.locations.values():
-            bible.locations[location.location_id] = {
+            bible.setdefault("locations", {})[location.location_id] = {
                 "name": location.name,
                 "description": location.description,
                 "atmosphere": location.atmosphere,
@@ -481,8 +547,8 @@ class ReferenceImageCollector:
             }
 
         for cast in self.graph.cast.values():
-            bible.characters[cast.cast_id] = CharacterSheet(
-                character_id=cast.cast_id,
+            bible.setdefault("characters", {})[cast.cast_id] = _new_character_sheet(
+                cast.cast_id,
                 name=cast.name,
                 description=(
                     cast.identity.physical_description
@@ -512,7 +578,7 @@ class ReferenceImageCollector:
         store: GraphStore | None = None,
         run_id: str = "",
         sequence_id: str = "",
-    ) -> CastBible:
+    ) -> dict[str, Any]:
         """Rebuild and persist the cast bible from the graph in one pass."""
         graph_store = store or GraphStore(self.project_dir)
         bible = self.build_cast_bible(run_id=run_id, sequence_id=sequence_id)
@@ -527,12 +593,12 @@ class ReferenceImageCollector:
         self,
         frame_id: str,
         *,
-        bible: CastBible | None = None,
+        bible: dict[str, Any] | None = None,
         store: GraphStore | None = None,
         persist: bool = True,
         run_id: str = "",
         sequence_id: str = "",
-    ) -> CastBible:
+    ) -> dict[str, Any]:
         """Update cast-bible pose locks from the canonical graph state for one frame."""
         frame = self.graph.frames.get(frame_id)
         if frame is None:
@@ -544,30 +610,28 @@ class ReferenceImageCollector:
         working = bible or graph_store.load_latest_cast_bible(
             run_id=resolved_run_id,
             sequence_id=resolved_sequence_id,
-        ) or CastBible(
-            run_id=resolved_run_id or None,
-            sequence_id=resolved_sequence_id or None,
-        )
+        ) or _new_cast_bible(run_id=resolved_run_id, sequence_id=resolved_sequence_id)
 
         if frame.location_id and frame.location_id in self.graph.locations:
             location = self.graph.locations[frame.location_id]
-            working.locations[frame.location_id] = {
+            working.setdefault("locations", {})[frame.location_id] = {
                 "name": location.name,
                 "description": location.description,
                 "atmosphere": location.atmosphere,
                 "primary_image_path": location.primary_image_path,
             }
 
+        characters = working.setdefault("characters", {})
         for cast_state in get_frame_cast_state_models(self.graph, frame_id):
             role = getattr(getattr(cast_state, "frame_role", None), "value", getattr(cast_state, "frame_role", None))
             if role == "referenced":
                 continue
 
             cast = self.graph.cast.get(cast_state.cast_id)
-            sheet = working.characters.get(cast_state.cast_id)
+            sheet = characters.get(cast_state.cast_id)
             if sheet is None:
-                sheet = CharacterSheet(
-                    character_id=cast_state.cast_id,
+                sheet = _new_character_sheet(
+                    cast_state.cast_id,
                     name=cast.name if cast else cast_state.cast_id,
                     description=(
                         cast.identity.physical_description
@@ -576,7 +640,7 @@ class ReferenceImageCollector:
                     ),
                     appearance_notes=self._appearance_notes(cast_state.cast_id),
                 )
-                working.characters[cast_state.cast_id] = sheet
+                characters[cast_state.cast_id] = sheet
 
             next_pose = pose_state_from_cast_state(
                 cast_state,
@@ -591,19 +655,20 @@ class ReferenceImageCollector:
                     if part
                 ),
             )
-            previous_pose = sheet.current_pose.model_copy(deep=True)
+            previous_pose = dict(sheet.get("current_pose") or {})
             if (
-                previous_pose.pose != next_pose.pose
-                or previous_pose.modifiers != next_pose.modifiers
-                or previous_pose.frame_id != next_pose.frame_id
+                previous_pose.get("pose") != next_pose.get("pose")
+                or previous_pose.get("modifiers") != next_pose.get("modifiers")
+                or previous_pose.get("frame_id") != next_pose.get("frame_id")
             ):
-                if previous_pose.frame_id or previous_pose.pose != "standing_neutral":
-                    sheet.pose_history.append(previous_pose)
-                    sheet.pose_history = sheet.pose_history[-5:]
+                if previous_pose.get("frame_id") or previous_pose.get("pose") != "standing_neutral":
+                    history = sheet.setdefault("pose_history", [])
+                    history.append(previous_pose)
+                    sheet["pose_history"] = history[-5:]
 
-            sheet.current_pose = next_pose
-            sheet.frame_poses[frame_id] = next_pose
-            sheet.appearance_notes.update(self._appearance_notes(cast_state.cast_id))
+            sheet["current_pose"] = dict(next_pose)
+            sheet.setdefault("frame_poses", {})[frame_id] = dict(next_pose)
+            sheet.setdefault("appearance_notes", {}).update(self._appearance_notes(cast_state.cast_id))
 
         if persist:
             graph_store.save_cast_bible(
