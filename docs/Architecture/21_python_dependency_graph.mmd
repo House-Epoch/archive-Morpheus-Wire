@@ -108,6 +108,8 @@ graph TD
     pipeline_llm_project_tools["pipeline.llm.project_tools"]
     pipeline_llm_xai_client["pipeline.llm.xai_client"]
     pipeline_orchestrator["pipeline.orchestrator"]
+    pipeline_phases["pipeline.phases"]
+    pipeline_phases_phase_0_onboard["pipeline.phases.phase_0_onboard"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
@@ -163,6 +165,7 @@ graph TD
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
     tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
     tests_test_phase6_export_readiness["tests.test_phase6_export_readiness"]
+    tests_test_phase_0_onboard["tests.test_phase_0_onboard"]
     tests_test_phase_3_simplified_contract_gate["tests.test_phase_3_simplified_contract_gate"]
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
     tests_test_pipeline_orchestrator["tests.test_pipeline_orchestrator"]
@@ -455,6 +458,7 @@ graph TD
     run_pipeline --> pipeline_graph_validators_prompt_pair
     run_pipeline --> pipeline_llm_project_tools
     run_pipeline --> pipeline_llm_xai_client
+    run_pipeline --> pipeline_phases_phase_0_onboard
     run_pipeline --> pipeline_whisper_check
     run_pipeline --> screenwire_contracts
     run_pipeline --> telemetry
@@ -578,6 +582,7 @@ graph TD
     tests_test_phase2_rep_round_budget --> run_pipeline
     tests_test_phase6_export_readiness --> run_pipeline
     tests_test_phase6_export_readiness --> workspace_api
+    tests_test_phase_0_onboard --> pipeline_phases_phase_0_onboard
     tests_test_phase_3_simplified_contract_gate --> run_pipeline
     tests_test_phase_resume_reuse --> run_pipeline
     tests_test_pipeline_orchestrator --> pipeline

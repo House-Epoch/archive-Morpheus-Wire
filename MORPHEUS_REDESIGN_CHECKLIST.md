@@ -277,7 +277,8 @@
 ### Pipeline Phase Modules
 - [x] **5.6a** Create `pipeline/orchestrator.py` shell
   - Added a package entrypoint that delegates to `run_pipeline.py` during phase extraction, with argv restoration coverage.
-- [ ] **5.6b** Extract `phase_0_onboard.py`
+- [x] **5.6b** Extract `phase_0_onboard.py`
+  - Moved scaffold/onboarding verification into `pipeline.phases.phase_0_onboard` behind a dependency-injected context; `run_pipeline.phase_0_verify` now delegates to it.
 - [ ] **5.6c** Extract `phase_1_outline.py`
 - [ ] **5.6d** Extract `phase_2_writer.py`
 - [ ] **5.6e** Extract `phase_3_graph.py`

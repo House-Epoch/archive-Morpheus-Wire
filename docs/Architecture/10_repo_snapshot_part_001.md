@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:42:22.104612+00:00`
+- Generated at: `2026-05-13T11:44:34.232944+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `620`
-- Text files embedded: `586`
+- Included files: `623`
+- Text files embedded: `589`
 - Binary files summarized: `34`
-- Total bytes scanned: `12424123`
+- Total bytes scanned: `12427794`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6861,7 +6861,8 @@ CMD ["/app/bin/start-service.sh"]
 ### Pipeline Phase Modules
 - [x] **5.6a** Create `pipeline/orchestrator.py` shell
   - Added a package entrypoint that delegates to `run_pipeline.py` during phase extraction, with argv restoration coverage.
-- [ ] **5.6b** Extract `phase_0_onboard.py`
+- [x] **5.6b** Extract `phase_0_onboard.py`
+  - Moved scaffold/onboarding verification into `pipeline.phases.phase_0_onboard` behind a dependency-injected context; `run_pipeline.phase_0_verify` now delegates to it.
 - [ ] **5.6c** Extract `phase_1_outline.py`
 - [ ] **5.6d** Extract `phase_2_writer.py`
 - [ ] **5.6e** Extract `phase_3_graph.py`
@@ -144917,6 +144918,111 @@ if __name__ == "__main__":
     main()
 ```
 
+## `pipeline/phases/__init__.py`
+
+```python
+"""Pipeline phase driver modules."""
+```
+
+## `pipeline/phases/phase_0_onboard.py`
+
+```python
+"""Phase 0 scaffold and onboarding verification."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
+
+
+@dataclass(frozen=True)
+class Phase0Context:
+    project_dir: Path
+    manifest_path: Path
+    read_manifest: Callable[[], dict[str, Any]]
+    fail: Callable[[str], NoReturn]
+    log_header: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    emit_substage: Callable[..., None]
+
+
+def run_phase_0(context: Phase0Context, *, dry_run: bool = False) -> dict[str, Any]:
+    """Verify scaffold output and onboarding source files."""
+    del dry_run
+    context.log_header("PHASE 0 -- Verify Scaffold")
+    context.emit_substage(phase=0, stage="0", label="Verifying project scaffold")
+
+    if not context.manifest_path.exists():
+        context.fail(f"project_manifest.json not found at {context.manifest_path}")
+    try:
+        manifest = context.read_manifest()
+    except json.JSONDecodeError as exc:
+        context.fail(f"project_manifest.json is not valid JSON: {exc}")
+
+    p0 = manifest.get("phases", {}).get("phase_0", {})
+    if p0.get("status") != "complete":
+        context.fail(
+            "Phase 0 is not marked complete in project_manifest.json. "
+            "Run the scaffold agent first."
+        )
+    context.log_ok("Phase 0 already complete -- scaffold verified")
+
+    onboarding = context.project_dir / "source_files" / "onboarding_config.json"
+    if not onboarding.exists():
+        context.fail(f"onboarding_config.json not found at {onboarding}")
+    try:
+        onboarding_cfg = json.loads(onboarding.read_text(encoding="utf-8"))
+        context.log_ok(f"onboarding_config.json valid ({onboarding.stat().st_size} bytes)")
+    except json.JSONDecodeError as exc:
+        context.fail(f"onboarding_config.json is not valid JSON: {exc}")
+
+    source = None
+    for source_file in onboarding_cfg.get("sourceFiles", []):
+        candidate = context.project_dir / source_file
+        if candidate.exists() and candidate.stat().st_size > 0:
+            source = candidate
+            break
+    if source is None:
+        for name in ("story_seed.txt", "pitch.md"):
+            candidate = context.project_dir / "source_files" / name
+            if candidate.exists() and candidate.stat().st_size > 0:
+                source = candidate
+                break
+    if source is None:
+        context.fail("No story source found -- add source files or check onboarding_config.json sourceFiles")
+    context.log_ok(f"{source.name} found ({source.stat().st_size} bytes)")
+
+    required_dirs = [
+        "cast",
+        "locations",
+        "props",
+        "creative_output",
+        "source_files",
+        "assets",
+        "frames",
+        "audio",
+        "video",
+        "logs",
+        "scripts",
+        "reports",
+    ]
+    for directory in required_dirs:
+        path = context.project_dir / directory
+        if not path.exists():
+            context.log_warn(f"Expected directory missing: {directory}/ -- scaffold may be incomplete")
+        else:
+            context.log_ok(f"Directory exists: {directory}/")
+
+    return manifest
+
+
+__all__ = ["Phase0Context", "run_phase_0"]
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -146470,6 +146576,7 @@ from pipeline.llm.xai_client import (
     build_prompt_cache_key,
     is_multi_agent_model,
 )
+from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -154287,65 +154394,19 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
 
 def phase_0_verify(dry_run: bool) -> dict:
     """Phase 0 -- Scaffold already complete. Verify structure."""
-    log_header("PHASE 0 -- Verify Scaffold")
-    emit_substage(phase=0, stage="0", label="Verifying project scaffold")
-
-    # Check manifest exists and is valid JSON
-    if not MANIFEST_PATH.exists():
-        fail(f"project_manifest.json not found at {MANIFEST_PATH}")
-    try:
-        manifest = read_manifest()
-    except json.JSONDecodeError as e:
-        fail(f"project_manifest.json is not valid JSON: {e}")
-
-    # Check phase_0 status
-    p0 = manifest.get("phases", {}).get("phase_0", {})
-    if p0.get("status") != "complete":
-        fail("Phase 0 is not marked complete in project_manifest.json. "
-             "Run the scaffold agent first.")
-    log_ok("Phase 0 already complete -- scaffold verified")
-
-    # Check onboarding_config.json exists
-    onboarding = PROJECT_DIR / "source_files" / "onboarding_config.json"
-    if not onboarding.exists():
-        fail(f"onboarding_config.json not found at {onboarding}")
-    try:
-        json.loads(onboarding.read_text())
-        log_ok(f"onboarding_config.json valid ({onboarding.stat().st_size} bytes)")
-    except json.JSONDecodeError as e:
-        fail(f"onboarding_config.json is not valid JSON: {e}")
-
-    # Verify story source exists — check onboarding sourceFiles, then fall back to defaults
-    onboarding_cfg = json.loads(onboarding.read_text())
-    source = None
-    for sf in onboarding_cfg.get("sourceFiles", []):
-        candidate = PROJECT_DIR / sf
-        if candidate.exists() and candidate.stat().st_size > 0:
-            source = candidate
-            break
-    if source is None:
-        # Legacy fallback
-        for name in ("story_seed.txt", "pitch.md"):
-            candidate = PROJECT_DIR / "source_files" / name
-            if candidate.exists() and candidate.stat().st_size > 0:
-                source = candidate
-                break
-    if source is None:
-        fail("No story source found — add source files or check onboarding_config.json sourceFiles")
-    log_ok(f"{source.name} found ({source.stat().st_size} bytes)")
-
-    # Check key subdirectories exist
-    required_dirs = ["cast", "locations", "props", "creative_output",
-                     "source_files", "assets", "frames", "audio", "video", "logs",
-                     "scripts", "reports"]
-    for d in required_dirs:
-        dp = PROJECT_DIR / d
-        if not dp.exists():
-            log_warn(f"Expected directory missing: {d}/ -- scaffold may be incomplete")
-        else:
-            log_ok(f"Directory exists: {d}/")
-
-    return manifest
+    return run_phase_0(
+        Phase0Context(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            read_manifest=read_manifest,
+            fail=fail,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            emit_substage=emit_substage,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
@@ -198502,6 +198563,84 @@ def test_phase_completion_state_reads_nested_project_export_path(tmp_path):
     _write_bytes(tmp_path / export_rel)
 
     assert phase_completion_state(tmp_path, manifest)[7] is True
+```
+
+## `tests/test_phase_0_onboard.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import NoReturn
+
+import pytest
+
+from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
+
+
+def _scaffold_phase_0_project(tmp_path: Path) -> Path:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"phases": {"phase_0": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "story.md").write_text("Story source", encoding="utf-8")
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"sourceFiles": ["source_files/story.md"]}),
+        encoding="utf-8",
+    )
+    for directory in (
+        "cast",
+        "locations",
+        "props",
+        "creative_output",
+        "assets",
+        "frames",
+        "audio",
+        "video",
+        "logs",
+        "scripts",
+        "reports",
+    ):
+        (tmp_path / directory).mkdir()
+    return tmp_path / "project_manifest.json"
+
+
+def _context(tmp_path: Path, manifest_path: Path, messages: list[str]) -> Phase0Context:
+    def fail(message: str) -> NoReturn:
+        raise RuntimeError(message)
+
+    return Phase0Context(
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        read_manifest=lambda: json.loads(manifest_path.read_text(encoding="utf-8")),
+        fail=fail,
+        log_header=messages.append,
+        log_ok=messages.append,
+        log_warn=messages.append,
+        emit_substage=lambda **_: None,
+    )
+
+
+def test_run_phase_0_accepts_declared_source_file(tmp_path: Path) -> None:
+    messages: list[str] = []
+    manifest_path = _scaffold_phase_0_project(tmp_path)
+
+    manifest = run_phase_0(_context(tmp_path, manifest_path, messages))
+
+    assert manifest["phases"]["phase_0"]["status"] == "complete"
+    assert any("story.md found" in message for message in messages)
+
+
+def test_run_phase_0_fails_without_story_source(tmp_path: Path) -> None:
+    messages: list[str] = []
+    manifest_path = _scaffold_phase_0_project(tmp_path)
+    (tmp_path / "source_files" / "story.md").unlink()
+
+    with pytest.raises(RuntimeError, match="No story source found"):
+        run_phase_0(_context(tmp_path, manifest_path, messages))
 ```
 
 ## `tests/test_phase_3_simplified_contract_gate.py`

@@ -64,6 +64,7 @@ from pipeline.llm.xai_client import (
     build_prompt_cache_key,
     is_multi_agent_model,
 )
+from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -7881,65 +7882,19 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
 
 def phase_0_verify(dry_run: bool) -> dict:
     """Phase 0 -- Scaffold already complete. Verify structure."""
-    log_header("PHASE 0 -- Verify Scaffold")
-    emit_substage(phase=0, stage="0", label="Verifying project scaffold")
-
-    # Check manifest exists and is valid JSON
-    if not MANIFEST_PATH.exists():
-        fail(f"project_manifest.json not found at {MANIFEST_PATH}")
-    try:
-        manifest = read_manifest()
-    except json.JSONDecodeError as e:
-        fail(f"project_manifest.json is not valid JSON: {e}")
-
-    # Check phase_0 status
-    p0 = manifest.get("phases", {}).get("phase_0", {})
-    if p0.get("status") != "complete":
-        fail("Phase 0 is not marked complete in project_manifest.json. "
-             "Run the scaffold agent first.")
-    log_ok("Phase 0 already complete -- scaffold verified")
-
-    # Check onboarding_config.json exists
-    onboarding = PROJECT_DIR / "source_files" / "onboarding_config.json"
-    if not onboarding.exists():
-        fail(f"onboarding_config.json not found at {onboarding}")
-    try:
-        json.loads(onboarding.read_text())
-        log_ok(f"onboarding_config.json valid ({onboarding.stat().st_size} bytes)")
-    except json.JSONDecodeError as e:
-        fail(f"onboarding_config.json is not valid JSON: {e}")
-
-    # Verify story source exists — check onboarding sourceFiles, then fall back to defaults
-    onboarding_cfg = json.loads(onboarding.read_text())
-    source = None
-    for sf in onboarding_cfg.get("sourceFiles", []):
-        candidate = PROJECT_DIR / sf
-        if candidate.exists() and candidate.stat().st_size > 0:
-            source = candidate
-            break
-    if source is None:
-        # Legacy fallback
-        for name in ("story_seed.txt", "pitch.md"):
-            candidate = PROJECT_DIR / "source_files" / name
-            if candidate.exists() and candidate.stat().st_size > 0:
-                source = candidate
-                break
-    if source is None:
-        fail("No story source found — add source files or check onboarding_config.json sourceFiles")
-    log_ok(f"{source.name} found ({source.stat().st_size} bytes)")
-
-    # Check key subdirectories exist
-    required_dirs = ["cast", "locations", "props", "creative_output",
-                     "source_files", "assets", "frames", "audio", "video", "logs",
-                     "scripts", "reports"]
-    for d in required_dirs:
-        dp = PROJECT_DIR / d
-        if not dp.exists():
-            log_warn(f"Expected directory missing: {d}/ -- scaffold may be incomplete")
-        else:
-            log_ok(f"Directory exists: {d}/")
-
-    return manifest
+    return run_phase_0(
+        Phase0Context(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            read_manifest=read_manifest,
+            fail=fail,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            emit_substage=emit_substage,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
