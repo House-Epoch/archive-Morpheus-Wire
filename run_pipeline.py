@@ -70,6 +70,7 @@ from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writ
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
+from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -12585,6 +12586,29 @@ def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, An
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
+    def graph_store_factory(*args, **kwargs):
+        from graph.store import GraphStore
+
+        return GraphStore(*args, **kwargs)
+
+    return run_phase_6_video(
+        Phase6VideoContext(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            phase_timers=phase_timers,
+            run_legacy_video_generation=_phase_6_video_generation_legacy,
+            timer_factory=Timer,
+            graph_store_factory=graph_store_factory,
+            advance_phase=advance_phase,
+            emit_substage=emit_substage,
+            log_header=log_header,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     """Phase 6 -- Pipelined video generation: REP prompt -> generate per frame.
 
     Each frame gets a phase-6-only REP video prompt from manifest context and

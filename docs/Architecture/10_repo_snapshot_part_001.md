@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T12:02:40.144879+00:00`
+- Generated at: `2026-05-13T17:47:33.384200+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `633`
-- Text files embedded: `599`
+- Included files: `635`
+- Text files embedded: `601`
 - Binary files summarized: `34`
-- Total bytes scanned: `12465489`
+- Total bytes scanned: `12471027`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -145770,6 +145770,65 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 __all__ = ["Phase5FramesContext", "run_phase_5_frames"]
 ```
 
+## `pipeline/phases/phase_6_video.py`
+
+```python
+"""Phase 6 video generation driver."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Phase6VideoContext:
+    project_dir: Path
+    manifest_path: Path
+    phase_timers: dict[str, Any]
+    run_legacy_video_generation: Callable[[bool, dict[str, Any]], None]
+    timer_factory: Callable[[], Any]
+    graph_store_factory: Callable[..., Any]
+    advance_phase: Callable[[int, int, bool], Any]
+    emit_substage: Callable[..., None]
+    log_header: Callable[[str], None]
+    log_warn: Callable[[str], None]
+
+
+def _frame_ids_from_graph_or_manifest(context: Phase6VideoContext) -> list[str]:
+    try:
+        store = context.graph_store_factory(str(context.project_dir))
+        graph = store.load()
+        return [frame_id for frame_id in graph.frame_order if frame_id in graph.frames]
+    except FileNotFoundError:
+        manifest = json.loads(context.manifest_path.read_text()) if context.manifest_path.exists() else {}
+        return [
+            str(frame.get("frameId", "")).strip()
+            for frame in manifest.get("frames", [])
+            if str(frame.get("frameId", "")).strip()
+        ]
+
+
+def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> None:
+    """Run Phase 6 video generation, delegating populated projects to the legacy body."""
+    frame_ids = _frame_ids_from_graph_or_manifest(context)
+    if frame_ids:
+        context.run_legacy_video_generation(dry_run, context.phase_timers)
+        return
+
+    context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
+    context.emit_substage(phase=6, stage="6", label="Generating video clips")
+    context.phase_timers["phase_6"] = context.timer_factory()
+    context.log_warn("No frames available for video generation -- nothing to generate")
+    context.advance_phase(6, 7, dry_run)
+
+
+__all__ = ["Phase6VideoContext", "run_phase_6_video"]
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -147329,6 +147388,7 @@ from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writ
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
+from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -159844,6 +159904,29 @@ def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, An
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
+    def graph_store_factory(*args, **kwargs):
+        from graph.store import GraphStore
+
+        return GraphStore(*args, **kwargs)
+
+    return run_phase_6_video(
+        Phase6VideoContext(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            phase_timers=phase_timers,
+            run_legacy_video_generation=_phase_6_video_generation_legacy,
+            timer_factory=Timer,
+            graph_store_factory=graph_store_factory,
+            advance_phase=advance_phase,
+            emit_substage=emit_substage,
+            log_header=log_header,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     """Phase 6 -- Pipelined video generation: REP prompt -> generate per frame.
 
     Each frame gets a phase-6-only REP video prompt from manifest context and
@@ -199773,6 +199856,94 @@ def test_run_phase_5_frames_does_not_advance_when_generation_fails(tmp_path: Pat
 
     assert ("generate", True) in calls
     assert not any(call[0] == "advance" for call in calls)
+```
+
+## `tests/test_phase_6_video.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
+
+
+class FakeTimer:
+    def elapsed_str(self) -> str:
+        return "0.6s"
+
+
+class FakeGraph:
+    def __init__(self, frame_order: list[str], frames: dict[str, object]) -> None:
+        self.frame_order = frame_order
+        self.frames = frames
+
+
+class FakeStore:
+    def __init__(self, graph: FakeGraph) -> None:
+        self._graph = graph
+
+    def load(self) -> FakeGraph:
+        return self._graph
+
+
+def _context(
+    tmp_path: Path,
+    calls: list[Any],
+    *,
+    graph: FakeGraph | None = None,
+    graph_missing: bool = False,
+) -> Phase6VideoContext:
+    def graph_store_factory(*_args: Any, **_kwargs: Any) -> FakeStore:
+        if graph_missing:
+            raise FileNotFoundError
+        return FakeStore(graph or FakeGraph([], {}))
+
+    return Phase6VideoContext(
+        project_dir=tmp_path,
+        manifest_path=tmp_path / "project_manifest.json",
+        phase_timers={},
+        run_legacy_video_generation=lambda dry_run, timers: calls.append(("legacy_video", dry_run, timers)),
+        timer_factory=FakeTimer,
+        graph_store_factory=graph_store_factory,
+        advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance", completed, next_phase, dry_run)),
+        emit_substage=lambda **kwargs: calls.append(("substage", kwargs)),
+        log_header=lambda message: calls.append(("header", message)),
+        log_warn=lambda message: calls.append(("warn", message)),
+    )
+
+
+def test_run_phase_6_video_delegates_when_graph_has_frames(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls, graph=FakeGraph(["f_001"], {"f_001": object()}))
+
+    run_phase_6_video(context, dry_run=False)
+
+    assert calls == [("legacy_video", False, context.phase_timers)]
+
+
+def test_run_phase_6_video_advances_empty_graph_without_legacy(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls, graph=FakeGraph([], {}))
+
+    run_phase_6_video(context, dry_run=True)
+
+    assert ("advance", 6, 7, True) in calls
+    assert "phase_6" in context.phase_timers
+    assert not any(call[0] == "legacy_video" for call in calls)
+
+
+def test_run_phase_6_video_delegates_when_manifest_has_frames(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls, graph_missing=True)
+    context.manifest_path.write_text(
+        '{"frames": [{"frameId": "f_001"}, {"frameId": ""}, {"frameId": "f_002"}]}'
+    )
+
+    run_phase_6_video(context, dry_run=False)
+
+    assert calls == [("legacy_video", False, context.phase_timers)]
 ```
 
 ## `tests/test_phase_resume_reuse.py`
