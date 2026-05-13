@@ -95,7 +95,7 @@ upload explicitly, then serve through Supabase rows/signed URLs.
 ## Active Pipeline (high level)
 
 ```
-Phase 0  Onboard                         run_pipeline.phase_0_verify
+Phase 0  Onboard                         pipeline.orchestrator → run_pipeline.phase_0_verify
 Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
 Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler

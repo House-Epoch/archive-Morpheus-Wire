@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:39:17.705336+00:00`
+- Generated at: `2026-05-13T11:42:22.104612+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `618`
-- Text files embedded: `584`
+- Included files: `620`
+- Text files embedded: `586`
 - Binary files summarized: `34`
-- Total bytes scanned: `12421839`
+- Total bytes scanned: `12424123`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3896,7 +3896,7 @@ upload explicitly, then serve through Supabase rows/signed URLs.
 ## Active Pipeline (high level)
 
 ```
-Phase 0  Onboard                         run_pipeline.phase_0_verify
+Phase 0  Onboard                         pipeline.orchestrator → run_pipeline.phase_0_verify
 Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
 Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
@@ -6859,7 +6859,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved parser, prompt assembler, prompt refiner, validators, and scene-map implementations into `pipeline.graph` subpackages; updated active imports while keeping root `graph.*` wrappers for backward compatibility.
 
 ### Pipeline Phase Modules
-- [ ] **5.6a** Create `pipeline/orchestrator.py` shell
+- [x] **5.6a** Create `pipeline/orchestrator.py` shell
+  - Added a package entrypoint that delegates to `run_pipeline.py` during phase extraction, with argv restoration coverage.
 - [ ] **5.6b** Extract `phase_0_onboard.py`
 - [ ] **5.6c** Extract `phase_1_outline.py`
 - [ ] **5.6d** Extract `phase_2_writer.py`
@@ -85423,7 +85424,10 @@ Phase 3+ so `cc_parser.parse_cc_output()` rehydrates the graph from text.
 Build a Python script that drives the full pipeline from Phase 0→7 without any human input. This is the test harness that proves the pipeline works end-to-end.
 
 ## Location
-$APP_DIR/run_pipeline.py
+$APP_DIR/pipeline/orchestrator.py (package shell)
+
+`run_pipeline.py` remains the delegated legacy runner until the phase modules
+are fully extracted.
 
 ## What It Does
 
@@ -85572,7 +85576,7 @@ cd "$APP_DIR"
 # Start server in background first:
 # python3 server.py &
 # Then run pipeline:
-python3 run_pipeline.py
+python3 -m pipeline.orchestrator
 ```
 
 Or it can start the server itself as a subprocess.
@@ -144857,6 +144861,62 @@ class SyncXAIClient(_BaseXAIClient):
         )
 ```
 
+## `pipeline/orchestrator.py`
+
+```python
+"""Pipeline orchestration entrypoint.
+
+This shell is the stable package entrypoint for the pipeline while the legacy
+`run_pipeline.py` module is split into phase modules. Until those phase modules
+own dispatch directly, the shell delegates to the legacy runner.
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from types import ModuleType
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LEGACY_RUNNER_PATH = REPO_ROOT / "run_pipeline.py"
+
+
+def _load_legacy_runner() -> ModuleType:
+    """Import the legacy runner with the repository root on sys.path."""
+    repo_root = str(REPO_ROOT)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    return importlib.import_module("run_pipeline")
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Run the pipeline through the legacy runner.
+
+    `run_pipeline.parse_args()` reads `sys.argv` directly, so explicit argv
+    values are temporarily projected into the legacy shape.
+    """
+    runner = _load_legacy_runner()
+    if argv is None:
+        runner.main()
+        return
+
+    original_argv = sys.argv[:]
+    sys.argv = [str(LEGACY_RUNNER_PATH), *argv]
+    try:
+        runner.main()
+    finally:
+        sys.argv = original_argv
+
+
+__all__ = ["LEGACY_RUNNER_PATH", "REPO_ROOT", "main"]
+
+
+if __name__ == "__main__":
+    main()
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -198648,6 +198708,32 @@ def test_phase2_reuse_requires_manifest_even_when_legacy_outputs_exist(tmp_path)
     issues = run_pipeline._phase_2_reuse_issues(tmp_path)
 
     assert issues == ["creative_output/manifest.md missing"]
+```
+
+## `tests/test_pipeline_orchestrator.py`
+
+```python
+from __future__ import annotations
+
+import sys
+from types import SimpleNamespace
+
+from pipeline import orchestrator
+
+
+def test_orchestrator_delegates_explicit_argv(monkeypatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_main() -> None:
+        calls.append(sys.argv[:])
+
+    monkeypatch.setitem(sys.modules, "run_pipeline", SimpleNamespace(main=fake_main))
+    original_argv = sys.argv[:]
+
+    orchestrator.main(["--project", "project-test", "--phase", "3"])
+
+    assert calls == [[str(orchestrator.LEGACY_RUNNER_PATH), "--project", "project-test", "--phase", "3"]]
+    assert sys.argv == original_argv
 ```
 
 ## `tests/test_pipeline_smoke_e2e.py`

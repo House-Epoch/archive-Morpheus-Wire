@@ -7,7 +7,10 @@
 Build a Python script that drives the full pipeline from Phase 0→7 without any human input. This is the test harness that proves the pipeline works end-to-end.
 
 ## Location
-$APP_DIR/run_pipeline.py
+$APP_DIR/pipeline/orchestrator.py (package shell)
+
+`run_pipeline.py` remains the delegated legacy runner until the phase modules
+are fully extracted.
 
 ## What It Does
 
@@ -156,7 +159,7 @@ cd "$APP_DIR"
 # Start server in background first:
 # python3 server.py &
 # Then run pipeline:
-python3 run_pipeline.py
+python3 -m pipeline.orchestrator
 ```
 
 Or it can start the server itself as a subprocess.
