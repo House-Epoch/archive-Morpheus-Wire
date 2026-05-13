@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from llm.xai_client import XAI_BASE_URL
+from pipeline.llm.xai_client import XAI_BASE_URL
 
 from .base import BaseHandler, _tail_text, _trace_fields
 from .models import XAIImageInput, XAIImageOutput

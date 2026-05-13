@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-logger = logging.getLogger("llm.xai_client")
+logger = logging.getLogger("pipeline.llm.xai_client")
 
 # Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
 # Strip these before handing the payload to json.loads.

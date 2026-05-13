@@ -471,7 +471,7 @@ class BaseHandler(ABC):
         # can be reconstructed here. Without this fallback every Replicate
         # row landed with project_id=team_id=user_id=NULL and the Team
         # Console couldn't roll Phase-4 image-gen spend up to anyone.
-        # Mirrors the same pattern already in llm/xai_client._track_xai_usage.
+        # Mirrors the same pattern already in pipeline.llm.xai_client._track_xai_usage.
         if not project_id:
             project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
         if not user_id:

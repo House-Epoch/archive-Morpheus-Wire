@@ -12,7 +12,7 @@ the opening ate the budget" failure.
 
 Caching
 -------
-The call uses :func:`llm.xai_client.build_prompt_cache_key` with
+The call uses :func:`pipeline.llm.xai_client.build_prompt_cache_key` with
 ``(project_id, sha256(source_text)[:16])`` so a rerun within the
 Grok prompt cache TTL is billed only for the diff. The coordinator's
 own agent invocation still reads the full source via tools — but the
@@ -34,7 +34,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from llm.xai_client import DEFAULT_STAGE1_REASONING_MODEL, XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import DEFAULT_STAGE1_REASONING_MODEL, XAIClient, build_prompt_cache_key
 from screenwire_contracts import normalize_frame_budget
 
 logger = logging.getLogger(__name__)

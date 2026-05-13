@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from llm.xai_client import (
+from pipeline.llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
@@ -17,7 +17,7 @@ from llm.xai_client import (
     is_multi_agent_model,
     resolve_model_alias,
 )
-from llm.project_tools import build_project_tools, make_project_tool_executor
+from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
 
 
 def _resolve_cache_key(default_key: str) -> str:
@@ -81,7 +81,7 @@ def _run_print_mode(args: argparse.Namespace) -> int:
         return 2
     client = SyncXAIClient()
     project_dir_raw = os.environ.get("PROJECT_DIR", "")
-    repo_root = Path(__file__).resolve().parent.parent
+    repo_root = Path(__file__).resolve().parents[2]
     use_project_tools = bool(project_dir_raw) and _should_enable_project_tools(task_hint, system_prompt)
 
     if use_project_tools:

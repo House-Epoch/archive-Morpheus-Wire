@@ -2428,7 +2428,7 @@ async def _run_claimed_job_with_usage(
     target_phase: int,
 ) -> None:
     # Activate the usage context for this async task before any tracker
-    # calls fire. _track_xai_usage in llm/xai_client.py reads project /
+    # calls fire. _track_xai_usage in pipeline/llm/xai_client.py reads project /
     # user / team from this ContextVar; without it, screenwire_token_usage
     # rows land with NULL attribution (what Dana's audit flagged as the
     # biggest data-quality bug). The with-block scopes the context to

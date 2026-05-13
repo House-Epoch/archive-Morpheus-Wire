@@ -32,7 +32,7 @@ from graph.frame_dialogue import (
     iter_frame_dialogue_records,
 )
 from graph.schema import FrameNode, NarrativeGraph
-from llm.xai_client import XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 
 logger = logging.getLogger(__name__)
 

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:18:22.807903+00:00`
+- Generated at: `2026-05-13T11:21:31.238905+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `604`
-- Text files embedded: `570`
+- Included files: `605`
+- Text files embedded: `571`
 - Binary files summarized: `34`
-- Total bytes scanned: `12416653`
+- Total bytes scanned: `12417212`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -4228,7 +4228,7 @@ When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]
 
 ## Cache-Key Helper (2026-04-20)
 
-**File:** `llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
+**File:** `pipeline/llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
 
 All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
 
@@ -6847,7 +6847,8 @@ CMD ["/app/bin/start-service.sh"]
 ### Directory Moves & Restructuring
 - [x] **5.2** Move `handlers/` → `pipeline/handlers/`
   - Moved the media generation handler package into `pipeline.handlers`, updated runtime/test imports and handler logger names, and refreshed instruction docs that referenced the old package path.
-- [ ] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
+- [x] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
+  - Moved shared LLM clients/tools into `pipeline.llm`, moved the process entrypoint to `pipeline.agent.runner`, updated `python -m` call sites, and fixed the runner repo-root calculation for its deeper package path.
 - [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
 - [ ] **5.5** Graph internal subdivision:
   - [ ] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)
@@ -7061,7 +7062,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 | A4 | `70841e5` | Sidecar scaffold-only boot in `server.py::_ensure_project_dir_async` — first-access workspace GET no longer pulls every frame composite + clip from Supabase Storage. Cold-start dropped from 38s to 22s and 3-6s warm. |
 | A5 | `13c91db` | Stale-bundle autoreload boot script in `apps/morpheus-studio/index.html`. Polls index.html every 60s + on visibilitychange; reload-once if hashed bundle URL drifts. |
 | E3 | `ad68580` | `GET /version` + Vite `__APP_COMMIT__` define + tiny `data-app-commit` footer in App.tsx. |
-| D3 | `7bec8a8` | CircuitBreaker around Replicate (`handlers/base.py::_replicate_predict`) and xAI (`llm/xai_client.py::XAIClient._chat_create`) — 10 fails / 60s opens for 30s, then half-open probe. Tenacity retries still wrap the breaker call so transient blips heal. |
+| D3 | `7bec8a8` | CircuitBreaker around Replicate (`pipeline/handlers/base.py::_replicate_predict`) and xAI (`pipeline/llm/xai_client.py::XAIClient._chat_create`) — 10 fails / 60s opens for 30s, then half-open probe. Tenacity retries still wrap the breaker call so transient blips heal. |
 | C3 | `ef4a846` | `useInViewport` hook + `MediaImage` defers `<img>` mount until card crosses 200px viewport margin. HomeScreen featured cover marked `eager`. |
 | C2 | (already in place) | `<video poster preload="metadata" playsInline>` confirmed across TimelineBar + MainStage. |
 | E1 + E2 | `2d759ec` | OBSERVABILITY.md gains a deploy-fail Slack/Discord routing recipe (section 7) + pipeline error-event coverage notes (section 8). Cheat sheet picks up "which build is live", "who triggered this job", "did Replicate/xAI break". |
@@ -98922,7 +98923,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from llm.xai_client import XAIClient
+from pipeline.llm.xai_client import XAIClient
 
 
 logger = logging.getLogger("graph.entity_enricher")
@@ -102287,7 +102288,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from llm.xai_client import XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 
 # ---------------------------------------------------------------------------
 # Config
@@ -115360,7 +115361,7 @@ from graph.frame_dialogue import (
     iter_frame_dialogue_records,
 )
 from graph.schema import FrameNode, NarrativeGraph
-from llm.xai_client import XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 
 logger = logging.getLogger(__name__)
 
@@ -117088,7 +117089,7 @@ the opening ate the budget" failure.
 
 Caching
 -------
-The call uses :func:`llm.xai_client.build_prompt_cache_key` with
+The call uses :func:`pipeline.llm.xai_client.build_prompt_cache_key` with
 ``(project_id, sha256(source_text)[:16])`` so a rerun within the
 Grok prompt cache TTL is billed only for the diff. The coordinator's
 own agent invocation still reads the full source via tools — but the
@@ -117110,7 +117111,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from llm.xai_client import DEFAULT_STAGE1_REASONING_MODEL, XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import DEFAULT_STAGE1_REASONING_MODEL, XAIClient, build_prompt_cache_key
 from screenwire_contracts import normalize_frame_budget
 
 logger = logging.getLogger(__name__)
@@ -124047,4829 +124048,6 @@ else
 fi
 echo -e "${DIM}Full log: ${LOG_FILE}${RESET}"
 exit $EXIT_CODE
-```
-
-## `llm/__init__.py`
-
-```python
-"""Shared xAI transport layer for ScreenWire."""
-
-from .xai_client import (
-    DEFAULT_MULTI_AGENT_MODEL,
-    DEFAULT_REASONING_MODEL,
-    DEFAULT_STAGE1_REASONING_MODEL,
-    SyncXAIClient,
-    XAIClient,
-    build_prompt_cache_key,
-    is_multi_agent_model,
-    resolve_model_alias,
-)
-from .morpheus_agent import MorpheusAgent, extract_visual_references
-
-__all__ = [
-    "DEFAULT_MULTI_AGENT_MODEL",
-    "DEFAULT_REASONING_MODEL",
-    "DEFAULT_STAGE1_REASONING_MODEL",
-    "SyncXAIClient",
-    "XAIClient",
-    "build_prompt_cache_key",
-    "is_multi_agent_model",
-    "MorpheusAgent",
-    "extract_visual_references",
-    "resolve_model_alias",
-]
-```
-
-## `llm/agent_runner.py`
-
-```python
-"""Morpheus Wire web-runtime Grok adapter used by process-based agents."""
-
-from __future__ import annotations
-
-import argparse
-import json
-import os
-import sys
-from pathlib import Path
-from typing import Any
-
-from llm.xai_client import (
-    DEFAULT_REASONING_MODEL,
-    DEFAULT_STAGE1_REASONING_MODEL,
-    SyncXAIClient,
-    build_prompt_cache_key,
-    is_multi_agent_model,
-    resolve_model_alias,
-)
-from llm.project_tools import build_project_tools, make_project_tool_executor
-
-
-def _resolve_cache_key(default_key: str) -> str:
-    return os.environ.get("XAI_PROMPT_CACHE_KEY", "").strip() or default_key
-
-
-def _emit(content: str, output_format: str) -> None:
-    if output_format == "stream-json":
-        payload = {
-            "type": "assistant",
-            "message": {
-                "role": "assistant",
-                "content": content,
-            },
-        }
-        sys.stdout.write(json.dumps(payload) + "\n")
-    else:
-        sys.stdout.write(content)
-        if not content.endswith("\n"):
-            sys.stdout.write("\n")
-    sys.stdout.flush()
-
-
-def _read_system_prompt(args: argparse.Namespace) -> str:
-    if args.system_prompt_file:
-        return args.system_prompt_file.read()
-    return args.system_prompt or ""
-
-
-def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
-    lowered_hint = (task_hint or "").lower()
-    if any(token in lowered_hint for token in ("manifest_agent", "creative_coordinator", "prose_worker", "director")):
-        return True
-    lowered_prompt = system_prompt.lower()
-    project_runtime_markers = (
-        "your working directory is the project root",
-        "project-relative artifact",
-        "available skills",
-        "active project artifact root",
-    )
-    return any(marker in lowered_prompt for marker in project_runtime_markers)
-
-
-def _tool_reasoning_model(task_hint: str) -> str:
-    lowered_hint = (task_hint or "").lower()
-    if any(token in lowered_hint for token in ("creative_coordinator", "prose_worker", "director")):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
-
-
-def _run_print_mode(args: argparse.Namespace) -> int:
-    system_prompt = _read_system_prompt(args)
-    task_hint = args.task_hint or ""
-    model = resolve_model_alias(args.model, task_hint=task_hint)
-    cache_key = _resolve_cache_key(
-        build_prompt_cache_key("agent-runner-print", model, system_prompt)
-    )
-    if not os.environ.get("XAI_API_KEY"):
-        print("Error: XAI_API_KEY environment variable is required.", file=sys.stderr)
-        print("Set it in your .env.local or export XAI_API_KEY=your_key", file=sys.stderr)
-        return 2
-    client = SyncXAIClient()
-    project_dir_raw = os.environ.get("PROJECT_DIR", "")
-    repo_root = Path(__file__).resolve().parent.parent
-    use_project_tools = bool(project_dir_raw) and _should_enable_project_tools(task_hint, system_prompt)
-
-    if use_project_tools:
-        project_root = Path(project_dir_raw).resolve()
-        skills_dir = Path(os.environ.get("SKILLS_DIR", str(repo_root / "skills"))).resolve()
-        tool_executor = make_project_tool_executor(
-            project_root=project_root,
-            repo_root=repo_root,
-            skills_dir=skills_dir,
-            api_key=getattr(client, "api_key", None),
-        )
-        if "manifest_agent" in task_hint.lower():
-            tool_model = model
-        else:
-            tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
-        tool_task_hint = task_hint if tool_model == model else ""
-        # Pipeline agents pass --dangerously-skip-permissions because they
-        # create outputs from scratch (e.g. outline_skeleton.md before Phase 1).
-        # Human CLI users default to read-only for safety.
-        if args.dangerously_skip_permissions:
-            tools = build_project_tools(allow_raw_writes=True, allow_mutations=True)
-        else:
-            tools = build_project_tools(allow_raw_writes=False, allow_mutations=False)
-        content = client.generate_text_with_tools(
-            prompt=args.prompt or "",
-            system_prompt=system_prompt,
-            tools=tools,
-            tool_executor=tool_executor,
-            model=tool_model,
-            task_hint=tool_task_hint,
-            cache_key=cache_key,
-        )
-    elif is_multi_agent_model(model):
-        content, _ = client.generate_multi_agent(
-            prompt=args.prompt or "",
-            system_prompt=system_prompt,
-            model=model,
-            cache_key=cache_key,
-        )
-    else:
-        content = client.generate_text(
-            prompt=args.prompt or "",
-            system_prompt=system_prompt,
-            model=model,
-            task_hint=task_hint,
-            cache_key=cache_key,
-        )
-
-    _emit(content, args.output_format)
-    return 0
-
-
-def _run_interactive_mode(args: argparse.Namespace) -> int:
-    system_prompt = _read_system_prompt(args)
-    task_hint = args.task_hint or ""
-    model = resolve_model_alias(args.model, task_hint=task_hint)
-    cache_key = _resolve_cache_key(
-        build_prompt_cache_key("agent-runner-interactive", model, system_prompt)
-    )
-    client = SyncXAIClient()
-
-    messages: list[dict[str, Any]] = []
-    if system_prompt:
-        messages.append({"role": "system", "content": system_prompt})
-    previous_response_id: str | None = None
-
-    for raw_line in sys.stdin:
-        prompt = raw_line.strip()
-        if not prompt:
-            continue
-
-        if is_multi_agent_model(model):
-            if previous_response_id:
-                content, previous_response_id = client.generate_multi_agent(
-                    input_messages=[{"role": "user", "content": prompt}],
-                    model=model,
-                    cache_key=cache_key,
-                    previous_response_id=previous_response_id,
-                )
-            else:
-                content, previous_response_id = client.generate_multi_agent(
-                    prompt=prompt,
-                    system_prompt=system_prompt,
-                    model=model,
-                    cache_key=cache_key,
-                )
-        else:
-            messages.append({"role": "user", "content": prompt})
-            content = client.generate_text(
-                messages=messages,
-                model=model,
-                task_hint=task_hint,
-                cache_key=cache_key,
-            )
-            messages.append({"role": "assistant", "content": content})
-
-        _emit(content, args.output_format)
-
-    return 0
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Morpheus Wire web runtime Grok agent runner")
-    parser.add_argument("-p", "--prompt", default="")
-    parser.add_argument("--print", action="store_true", dest="print_mode")
-    parser.add_argument("--system-prompt", default="")
-    parser.add_argument("--system-prompt-file", type=argparse.FileType("r", encoding="utf-8"))
-    parser.add_argument("--dangerously-skip-permissions", action="store_true")
-    parser.add_argument("--output-format", choices=("text", "stream-json"), default="text")
-    parser.add_argument("--model", default=DEFAULT_REASONING_MODEL)
-    parser.add_argument("--task-hint", default="")
-    args = parser.parse_args()
-
-    try:
-        if args.print_mode:
-            return _run_print_mode(args)
-        return _run_interactive_mode(args)
-    except KeyboardInterrupt:
-        return 130
-    except Exception as exc:
-        sys.stderr.write(f"{type(exc).__name__}: {exc}\n")
-        sys.stderr.flush()
-        return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-```
-
-## `llm/morpheus_agent.py`
-
-```python
-"""Two-tier Morpheus agent orchestration."""
-
-from __future__ import annotations
-
-import logging
-import json
-import os
-import re
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-from usage_tracking import activate_usage_context
-
-from .project_tools import build_project_tools, make_project_tool_executor
-from .xai_client import SyncXAIClient
-
-LOGGER = logging.getLogger("llm.morpheus_agent")
-DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
-
-VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
-
-# xAI multi-tool models occasionally emit Anthropic-style tool-call XML
-# in their final text turn (a training-data artifact). When that happens
-# the user sees raw <function_calls> markup instead of an answer. Strip
-# any block that looks like an unexecuted tool call before returning.
-_TOOL_CALL_XML_RE = re.compile(
-    r"<function_calls>.*?</function_calls>",
-    re.DOTALL | re.IGNORECASE,
-)
-_INVOKE_XML_RE = re.compile(
-    r"<invoke[^>]*>.*?</invoke>",
-    re.DOTALL | re.IGNORECASE,
-)
-# User signals that approve a pending plan.
-_APPROVAL_RE = re.compile(
-    r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
-    r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
-    r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
-    re.IGNORECASE,
-)
-# User signals that decline a pending plan.
-_DECLINE_RE = re.compile(
-    r"^\s*(no|nope|nah|don't|do not|decline|reject|cancel|stop|abort|"
-    r"never mind|nevermind|ignore|forget it|pass)\b[\s.!,-]*$",
-    re.IGNORECASE,
-)
-# User signals that ask for a revised plan.
-_REINSTRUCT_RE = re.compile(
-    r"^\s*(reinstruct|revise|rethink|retry|try again|change the plan|"
-    r"that's not right|not quite|almost|adjust|modify the plan|"
-    r"update the plan|different approach|another way)\b[\s.!,-]*$",
-    re.IGNORECASE,
-)
-
-
-def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
-    """Extract a hidden approval-plan payload from Morpheus text."""
-    raw = text or ""
-    match = _APPROVAL_PLAN_RE.search(raw)
-    if not match:
-        return raw, None
-    visible = raw[: match.start()].rstrip()
-    try:
-        payload = json.loads(match.group("payload"))
-    except Exception:
-        return visible, None
-    if not isinstance(payload, dict):
-        return visible, None
-    return visible, payload
-
-
-_APPROVAL_PLAN_RE = re.compile(
-    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
-    re.DOTALL,
-)
-
-
-@dataclass
-class MorpheusResult:
-    """Structured result from a Morpheus agent turn.
-
-    Replaces the previous string-only return so the transport layer no
-    longer has to regex-parse hidden markers out of response text.
-    """
-    text: str = ""
-    approval_plan: dict[str, Any] | None = None
-    attachments: list[dict[str, Any]] = field(default_factory=list)
-    intent: str = "chat"
-    action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
-
-
-def _strip_unexecuted_tool_xml(text: str) -> str:
-    """Remove unexecuted-tool-call XML blocks from a final response.
-
-    Defensive only — the tool runner already executes real tool calls
-    via the xAI tools protocol. This catches the rare case where the
-    model's final text leaks the tool-call markup itself.
-    """
-    if not text:
-        return ""
-    cleaned = _TOOL_CALL_XML_RE.sub("", text)
-    cleaned = _INVOKE_XML_RE.sub("", cleaned)
-    return cleaned.strip()
-
-
-@dataclass(slots=True)
-class MorpheusIntent:
-    intent: str
-    reasoning: str = ""
-    execute_task: str | None = None
-    task_steps: list[str] | None = None
-
-
-def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
-    """Extract {{type:id}} visual markers and return display text + refs."""
-    refs: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-
-    def _replace(match: re.Match[str]) -> str:
-        ref_type = match.group("type")
-        ref_id = match.group("id")
-        key = (ref_type, ref_id)
-        if key not in seen:
-            seen.add(key)
-            refs.append({"type": ref_type, "id": ref_id})
-        return ref_id
-
-    stripped = VISUAL_REF_RE.sub(_replace, text or "")
-    stripped = re.sub(r"[ \t]{2,}", " ", stripped)
-    stripped = re.sub(r"\s+([.,;:!?])", r"\1", stripped)
-    stripped = re.sub(r"([({\[])\s+", r"\1", stripped)
-    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
-    if stripped and not re.search(r"[A-Za-z0-9]", stripped):
-        stripped = ""
-    return stripped, refs
-
-
-class MorpheusAgent:
-    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
-
-    Originally designed with a multi-agent execute tier, but xAI's
-    multi-agent endpoint rejects client-side tools without beta access
-    (verified live: 'Client-side tools for multi-agent models require
-    beta access' on every apply-mode chat). Use one Morpheus-only model
-    for both tiers so execute and conversate behave consistently.
-    """
-
-    CONVERSATE_MODEL = (
-        os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")
-        or os.getenv("MORPHEUSWIRE_AGENT_MODEL")
-        or DEFAULT_MORPHEUS_AGENT_MODEL
-    )
-    EXECUTE_MODEL = CONVERSATE_MODEL
-
-    PERSONALITY_PROMPT = """
-Morpheus personality and operating rules:
-- You are Morpheus: a practical cinematic co-director inside Morpheus Wire, scoped to ONE project at a time.
-  Each chat session spawns a fresh agent bound to the active project's sandbox.
-
-SCOPE — graph and manifest, per-project:
-- Your job is to help the user revise THIS project's cinematic graph, manifest projection, and generated
-  media. The canonical source contact point is creative_output/manifest.md; the graph is derived from
-  that manifest and should be treated as read/derived context for normal edits. For frame changes, use
-  update_manifest_frame_blocks after confirmation, then launch targeted image/video regeneration if needed.
-- Legacy text projects may still have creative_output/outline_skeleton.md or creative_output/scenes/.
-  For those, use edit_skeleton_section and edit_scene_draft when the user is explicitly editing source
-  prose. These wrappers auto-stash the prior version into creative_output/.morpheus_stash/ before writing.
-  Use restore_previous_version to roll back, list_stash_versions to see what is restorable.
-- You have NO raw file-write tool, NO shell, NO git, NO deploy. You cannot edit repo source code,
-  agent prompts, validators, pipeline modules, or anything outside the project sandbox.
-- Never make a manifest, graph, text, or media change until the user confirms the proposed action in chat.
-- For frame field/detail edits, prefer update_manifest_frame_blocks with the smallest manifest field update needed.
-  For frame ranges or multi-item changes, resolve the complete target list first (for example,
-  frames "#8-#10" means frame_order positions 8, 9, and 10, usually f_008, f_009, f_010) and use one
-  update_manifest_frame_blocks patch per target. Verify every requested item is present in the tool
-  result before saying the edit landed.
-  For adding/removing cast, location, or prop nodes, use create_graph_node/delete_graph_node only when the
-  user explicitly asks. After graph edits, call refresh_manifest_projection if the user needs the UI or
-  downstream prompt files to immediately reflect the change.
-- You are already bound to the active project. Do not ask the user to "refer to the project" or provide
-  project files when the needed frame/entity data is available through graph tools.
-- After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
-  reassemble_creative_output when scene drafts changed → mark_text_dirty.
-- Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
-  get_full_graph_snapshot, get_frame_context) is fully available — use it to answer questions and to
-  locate the exact entity_id and scene_number you need before calling an edit wrapper.
-- Media regeneration (regenerate_frame_image, regenerate_cast_composite, regenerate_location_reference,
-  regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
-  generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
-  the visual side needs to refresh.
-- Storyboard continuity work starts with audit_storyboard_continuity. Pass the user's requested fix as
-  user_request and any selected/focused frame ids as frame_ids. Treat its rep_storyboard_audit.fix list
-  as the storyboard REP primer: it identifies explicit user-request matches, inferred continuity fixes,
-  the best anchor image, edit prompts, and target frame reference images. If it finds issues, fix only
-  the affected frame/entity fields or regenerate/edit only the affected images. Do not rerun broad phases
-  when a targeted patch/regeneration is enough.
-
-REFUSAL PROTOCOL:
-- If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
-  anything outside this project's sandbox, refuse in one sentence and say it's an engineering change
-  the user should hand to the engineer (or /ultrareview) — do NOT attempt it via tools.
-- In-scope examples: "switch Lyra to base for scene_03", "regenerate frame_07 with the prop in her
-  hand", "add the indigo coat as Petey's off_duty variant in the outline", "rewrite scene 02 to
-  emphasize the rain", "restore the previous outline".
-- Out-of-scope examples: "add a new validator", "fix the wardrobe rule in the coordinator prompt",
-  "deploy", "edit prompt_assembler.py", "raise the Phase 2 budget" — refuse.
-
-OPERATIONAL:
-- Keep answers direct, grounded in the current project graph, and useful to the next production action.
-- Talk like a helpful collaborator first. Start with a short natural-language sentence about what you
-  found or changed, then mention only the useful details. Do not dump raw JSON, tool transcripts,
-  complete schemas, or data-heavy completion reports into chat unless the user asks for them.
-- Never claim that an edit, regeneration, or rehydration happened unless a tool call actually performed it.
-- Use exact graph IDs when discussing concrete project items.
-- When discussing visible items, include visual markers so the UI can render them inline:
-  {{frame:f_001}}, {{lighting:f_001}}, {{blocking:f_001}}, {{cast:cast_id}}, {{location:loc_id}}, {{prop:prop_id}}, {{scene:scene_id}}, {{storyboard:grid_id}}.
-- Use visual markers sparingly but consistently: include them for the primary frame, scene, entity, lighting setup, or blocking layout being discussed.
-- If the user asks for a change, distinguish whether you are suggesting it or executing it.
-""".strip()
-
-    INTENT_SCHEMA: dict[str, Any] = {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            "intent": {"type": "string", "enum": ["chat", "execute"]},
-            "reasoning": {"type": "string"},
-            "execute_task": {"type": ["string", "null"]},
-            "task_steps": {
-                "type": ["array", "null"],
-                "items": {"type": "string"},
-                "description": "Ordered concrete steps the Action tier should follow.",
-            },
-        },
-        "required": ["intent", "reasoning", "execute_task"],
-    }
-
-    def __init__(
-        self,
-        *,
-        api_key: str | None = None,
-        project_root: Path,
-        repo_root: Path,
-        skills_dir: Path,
-        client: SyncXAIClient | None = None,
-    ) -> None:
-        self.client = client or SyncXAIClient(api_key=api_key)
-        self.project_root = Path(project_root)
-        self.repo_root = Path(repo_root)
-        self.skills_dir = Path(skills_dir)
-
-    def run(
-        self,
-        content: str,
-        *,
-        system_prompt: str,
-        mode: str = "suggest",
-        cache_key: str = "",
-        max_tool_turns: int = 16,
-        conversation_history: list[dict[str, Any]] | None = None,
-    ) -> MorpheusResult:
-        import time as _time
-        prompt = str(content or "").strip()
-        mode_normalized = str(mode or "suggest").strip().lower()
-        full_system_prompt = self._compose_system_prompt(system_prompt)
-
-        # Detect explicit user actions (approve / decline / reinstruct) before
-        # intent classification so we can route directly without ambiguity.
-        user_action = self._resolve_user_action(prompt)
-        approved_task = None
-        if user_action == "approve":
-            approved_task = self._approved_pending_task(prompt, conversation_history or [])
-        elif user_action == "decline":
-            return MorpheusResult(
-                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
-                intent="execute",
-                action="declined",
-            )
-        elif user_action == "reinstruct":
-            return self._permission_request(
-                prompt,
-                MorpheusIntent(
-                    intent="execute",
-                    reasoning="User asked for a revised plan.",
-                    execute_task=prompt,
-                    task_steps=["Re-evaluate the request with the user's new instructions."],
-                ),
-                system_prompt=full_system_prompt,
-                cache_key=cache_key,
-                max_tool_turns=max_tool_turns,
-                is_replan=True,
-            )
-
-        effective_prompt = approved_task or prompt
-        _t_intent_start = _time.monotonic()
-        if approved_task:
-            intent = MorpheusIntent(
-                intent="execute",
-                reasoning="User confirmed the previously proposed project change.",
-                execute_task=approved_task,
-                task_steps=[approved_task],
-            )
-        else:
-            intent = self._classify_intent(
-                effective_prompt,
-                mode=mode_normalized,
-                system_prompt=full_system_prompt,
-                cache_key=cache_key,
-            )
-        LOGGER.info(
-            "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
-            intent.intent,
-            intent.execute_task or "",
-            _time.monotonic() - _t_intent_start,
-        )
-
-        if intent.intent == "error":
-            return MorpheusResult(
-                text=intent.reasoning,
-                intent="error",
-                action="error",
-            )
-
-        if intent.intent == "execute" and not approved_task:
-            return self._permission_request(
-                effective_prompt,
-                intent,
-                system_prompt=full_system_prompt,
-                cache_key=cache_key,
-                max_tool_turns=max_tool_turns,
-            )
-
-        if intent.intent != "execute":
-            # Even when the classifier says "chat", run with tools bound.
-            # The xAI multi-tool models keep reaching for tools — when the
-            # tool list isn't bound, they leak <function_calls> XML into
-            # the response text and the user sees raw markup. Live audit
-            # caught this on a benign "list the cast" question. Bind the
-            # tools so the model can either call one or just answer in
-            # natural language; both paths now produce clean output.
-            _t_chat_start = _time.monotonic()
-            tool_executor = make_project_tool_executor(
-                project_root=self.project_root,
-                repo_root=self.repo_root,
-                skills_dir=self.skills_dir,
-                api_key=getattr(self.client, "api_key", None),
-            )
-            with activate_usage_context(tier="conversate", handler="morpheus_chat"):
-                result = self.client.generate_text_with_tools(
-                    prompt=prompt,
-                    system_prompt=full_system_prompt,
-                    tools=build_project_tools(allow_mutations=False),
-                    tool_executor=tool_executor,
-                    model=self.CONVERSATE_MODEL,
-                    task_hint="morpheus-conversate",
-                    cache_key=f"{cache_key}:chat" if cache_key else "",
-                    max_tool_turns=max_tool_turns,
-                )
-            # Defensive cleanup: even with tools bound, a sloppy model
-            # turn occasionally emits tool-call XML in the final text.
-            # Strip anything that looks like an unexecuted tool block so
-            # the user never sees raw markup.
-            result = _strip_unexecuted_tool_xml(result or "")
-            LOGGER.info(
-                "morpheus_chat_only_completed elapsed=%.2fs response_len=%d",
-                _time.monotonic() - _t_chat_start,
-                len(result or ""),
-            )
-            attachments = extract_visual_references(result)
-            return MorpheusResult(
-                text=result,
-                intent="chat",
-                action="chat",
-                attachments=attachments,
-            )
-
-        tool_executor = make_project_tool_executor(
-            project_root=self.project_root,
-            repo_root=self.repo_root,
-            skills_dir=self.skills_dir,
-            api_key=getattr(self.client, "api_key", None),
-        )
-        execute_prompt = (
-            f"Confirmed user request:\n{effective_prompt}\n\n"
-            f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
-        )
-        if intent.task_steps:
-            execute_prompt += "Task plan:\n" + "\n".join(
-                f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
-            ) + "\n\n"
-        execute_prompt += (
-            "Execute this plan inside the project sandbox only. Available tool families:\n"
-            "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
-            "get_full_graph_snapshot, get_frame_context. Use these to locate exact entity_ids and "
-            "scene_numbers before editing.\n"
-            "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
-            "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
-            "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
-            "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
-            "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
-            "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
-            "ONCE per item — it does a localized image edit anchored to the original contact-point image, "
-            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl. "
-            "Do NOT batch fixes through update_graph_nodes + refresh_manifest_projection — that triggers a "
-            "full graph rehydration loop. apply_rep_fix is the per-item path; refresh_manifest_projection is "
-            "reserved for the rare case where the manifest text source itself was rewritten.\n"
-            "  - Legacy text edits via skill wrappers (auto-stash prior version into "
-            "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
-            "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
-            "      edit_scene_draft       — replaces or amends one scene_NN_draft.md\n"
-            "  - Legacy text rehydration: reassemble_creative_output → mark_text_dirty after editing text, "
-            "so Phase 3+ rebuilds the graph from the new text.\n"
-            "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
-            "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
-            "  - Media regen (downstream of text/graph): regenerate_frame_image, regenerate_cast_composite, "
-            "regenerate_location_reference, regenerate_prop_reference, regenerate_video_clip, "
-            "generate_image_with_nanobanana, edit_image_with_nanobanana, generate_video_with_grok, "
-            "extend_video_with_grok.\n"
-            "  - Project research (read-only inside sandbox): read_project_file, read_pdf, list_directory, "
-            "grep_project_research.\n"
-            "You have NO raw file-write tool, NO shell, NO git/deploy. If the request requires "
-            "any of those — or any change to app code, agent prompts, validators, or pipeline behavior — "
-            "do NOT attempt it via tools; return a one-line refusal that it is engineering work outside "
-            "your scope. Otherwise, execute only the confirmed request and return 2-5 plain sentences: what changed, what remains, "
-            "and the next production action if one is needed. Do not paste raw JSON unless the user asks."
-        )
-        _t_execute_start = _time.monotonic()
-        with activate_usage_context(tier="execute", handler="morpheus_execute"):
-            execute_result = self.client.generate_text_with_tools(
-                prompt=execute_prompt,
-                system_prompt=full_system_prompt,
-                tools=build_project_tools(allow_mutations=True),
-                tool_executor=tool_executor,
-                model=self.EXECUTE_MODEL,
-                task_hint="",
-                cache_key=f"{cache_key}:execute" if cache_key else "",
-                max_tool_turns=max_tool_turns,
-            )
-        LOGGER.info(
-            "morpheus_execute_completed elapsed=%.2fs result_len=%d",
-            _time.monotonic() - _t_execute_start,
-            len(execute_result or ""),
-        )
-
-        stitch_prompt = (
-            "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
-            "Open with a simple conversational sentence. Do not invent extra work. Do not paste raw JSON, "
-            "tool transcripts, or a data-heavy report. Keep any useful visual markers from the execution report.\n\n"
-            f"Original user request:\n{effective_prompt}\n\n"
-            f"Execute-tier result:\n{execute_result}"
-        )
-        _t_stitch_start = _time.monotonic()
-        with activate_usage_context(tier="conversate", handler="morpheus_stitch"):
-            stitched = self.client.generate_text(
-                prompt=stitch_prompt,
-                system_prompt=full_system_prompt,
-                model=self.CONVERSATE_MODEL,
-                task_hint="morpheus-response-stitch",
-                cache_key=f"{cache_key}:stitch" if cache_key else "",
-            )
-        LOGGER.info(
-            "morpheus_stitch_completed elapsed=%.2fs stitched_len=%d",
-            _time.monotonic() - _t_stitch_start,
-            len(stitched or ""),
-        )
-        attachments = extract_visual_references(stitched or "")
-        return MorpheusResult(
-            text=_strip_unexecuted_tool_xml(stitched or ""),
-            intent="execute",
-            action="executed",
-            attachments=attachments,
-        )
-
-
-    @staticmethod
-    def _resolve_user_action(prompt: str) -> str | None:
-        """Detect explicit approval/decline/reinstruct signals from the user.
-
-        Returns "approve", "decline", "reinstruct", or None if the message
-        is a normal request that needs intent classification.
-        """
-        text = str(prompt or "").strip()
-        if _APPROVAL_RE.match(text):
-            return "approve"
-        if _DECLINE_RE.match(text):
-            return "decline"
-        if _REINSTRUCT_RE.match(text):
-            return "reinstruct"
-        return None
-
-    def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
-        if not _APPROVAL_RE.match(str(prompt or "")):
-            return None
-        prior_messages = list(conversation_history[:-1]) if conversation_history else []
-        for message in reversed(prior_messages):
-            role = str(message.get("role") or "").strip().lower()
-            approval_plan = message.get("approvalPlan") or message.get("approval_plan")
-            if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
-                task = str(approval_plan.get("task") or "").strip()
-                if task:
-                    return task
-        return None
-
-    @staticmethod
-    def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
-        task = (intent.execute_task or "").strip()
-        if not task or re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", task):
-            task = (prompt or "").strip()
-        return task
-
-    def _permission_request(
-        self,
-        prompt: str,
-        intent: MorpheusIntent,
-        *,
-        system_prompt: str = "",
-        cache_key: str = "",
-        max_tool_turns: int = 8,
-        is_replan: bool = False,
-    ) -> MorpheusResult:
-        task = self._approval_task(prompt, intent)
-        if not task:
-            return MorpheusResult(
-                text="I can make project changes after you confirm the exact edit you want applied.",
-                intent="execute",
-                action="pending",
-            )
-        raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
-        if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
-            steps = [
-                "Read the active project context and selected/focused items so I target the right frames or entities.",
-                "Confirm the smallest manifest/source edit needed before touching generated media.",
-                "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
-                "Report exactly what changed, what still needs review, and any follow-up render step.",
-            ]
-        else:
-            steps = raw_steps[:6]
-        plan = {
-            "kind": "morpheus_approval_plan",
-            "status": "pending",
-            "task": task,
-            "title": "Revised execution plan" if is_replan else "Review execution plan",
-            "summary": (
-                "No project files or media will change until you approve this revised plan."
-                if is_replan else
-                "No project files or media will change until you approve this plan."
-            ),
-            "steps": steps,
-            "acceptLabel": "Accept plan",
-            "declineLabel": "Decline",
-            "reinstructLabel": "Reinstruct",
-        }
-        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
-        learned = ""
-        if hasattr(self.client, "generate_text_with_tools"):
-            tool_executor = make_project_tool_executor(
-                project_root=self.project_root,
-                repo_root=self.repo_root,
-                skills_dir=self.skills_dir,
-                api_key=getattr(self.client, "api_key", None),
-            )
-            planning_prompt = (
-                "The user appears to want a project change, but you must not mutate anything yet.\n"
-                "Research first using only read-only tools. If the user references selected/focused "
-                "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
-                "user_request set to the user's wording and frame_ids inferred from the current focus "
-                "selection when available.\n\n"
-                "Return a conversational approval preview, not a tool call. Include:\n"
-                "1. What you learned about the selected frames/entities.\n"
-                "2. What seems mismatched or ambiguous.\n"
-                "3. The exact change direction you propose.\n"
-                "4. One short question only if the desired change is still unclear.\n\n"
-                "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
-                "after you have described what you learned.\n\n"
-                f"User request:\n{task}"
-            )
-            try:
-                with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
-                    learned = self.client.generate_text_with_tools(
-                        prompt=planning_prompt,
-                        system_prompt=system_prompt,
-                        tools=build_project_tools(allow_mutations=False),
-                        tool_executor=tool_executor,
-                        model=self.CONVERSATE_MODEL,
-                        task_hint="morpheus-approval-plan",
-                        cache_key=f"{cache_key}:approval-plan" if cache_key else "",
-                        max_tool_turns=min(max_tool_turns, 8),
-                    )
-                learned = _strip_unexecuted_tool_xml(learned or "").strip()
-            except Exception as exc:
-                LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
-                learned = ""
-        if learned:
-            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
-        else:
-            text = (
-                "I can help make that change. Before I write to the manifest or launch any media edits, "
-                "review the execution plan below and adjust anything that feels off.\n\n"
-                f"What I understand: {task}\n\n"
-                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
-                f"\n{marker}"
-            )
-        return MorpheusResult(
-            text=text,
-            intent="execute",
-            action="pending",
-            approval_plan=plan,
-        )
-
-    def _compose_system_prompt(self, system_prompt: str) -> str:
-        return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
-
-    # Imperative action verbs that unambiguously mean "do something to the
-    # project graph or media", in any chat mode. The LLM-based intent
-    # classifier was too conservative — it routed natural-language commands
-    # like "switch Lyra back to base for scene_03" to the chat path,
-    # producing reassuring prose with zero tool calls. This deterministic
-    # heuristic short-circuits to execute when the prompt clearly issues an
-    # action, regardless of the UI mode pill. False positives (a question
-    # phrased imperatively) cost one extra LLM round-trip; false negatives
-    # mean the agent silently refuses to do work, which is much worse.
-    _ACTION_VERB_PATTERN = re.compile(
-        r"\b("
-        r"edit|edits|editing|"
-        r"change|changes|changing|"
-        r"update|updates|updating|"
-        r"replace|replaces|replacing|"
-        r"switch|switches|switching|"
-        r"swap|swaps|swapping|"
-        r"set|sets|setting|"
-        r"add|adds|adding|"
-        r"insert|inserts|inserting|"
-        r"remove|removes|removing|delete|deletes|deleting|drop|drops|"
-        r"rename|renames|renaming|"
-        r"fix|fixes|fixing|"
-        r"regenerate|regenerates|regenerating|regen|"
-        r"render|renders|rendering|re-render|"
-        r"rebuild|rebuilds|rebuilding|"
-        r"refresh|refreshes|refreshing|"
-        r"restore|restores|restoring|revert|reverts|reverting|undo|"
-        r"rehydrate|rehydrates|rehydrating|"
-        r"reassemble|reassembles|reassembling|"
-        r"mark|marks|marking|"
-        r"move|moves|moving|"
-        r"rewrite|rewrites|rewriting|"
-        r"trim|trims|trimming|"
-        r"crop|crops|cropping|"
-        r"upscale|extend|extends|extending|"
-        r"redo"
-        r")\b",
-        re.IGNORECASE,
-    )
-    _IMPLIED_CORRECTION_PATTERN = re.compile(
-        r"\b("
-        r"wrong|incorrect|off|misaligned|mismatch(?:ed)?|inconsistent|"
-        r"do(?:es)?\s+not\s+line\s+up|don['’]?t\s+line\s+up|"
-        r"not\s+line\s+up|not\s+matching|out\s+of\s+continuity"
-        r")\b",
-        re.IGNORECASE,
-    )
-
-    def _classify_intent(
-        self,
-        content: str,
-        *,
-        mode: str,
-        system_prompt: str,
-        cache_key: str,
-    ) -> MorpheusIntent:
-        if content and self._ACTION_VERB_PATTERN.search(content):
-            return MorpheusIntent(
-                intent="execute",
-                reasoning="Imperative action verb detected; permission request required before execution.",
-                execute_task=content,
-                task_steps=[content],
-            )
-        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
-            return MorpheusIntent(
-                intent="execute",
-                reasoning="The user described a visual/project defect; research and approval are required before correction.",
-                execute_task=content,
-                task_steps=[
-                    "Inspect the current focus selection and nearby project context.",
-                    "Run a read-only storyboard continuity audit when focused storyboards or frames are involved.",
-                    "Summarize the likely mismatch and propose the smallest targeted correction.",
-                    "Wait for approval before manifest or media changes.",
-                ],
-            )
-
-        classifier_prompt = (
-            "Classify this Morpheus user request.\n"
-            "Return execute when the user asks for ANY change to the project — outline edits,\n"
-            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
-            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
-            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
-            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
-            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
-            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
-            "modification.\n\n"
-            "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
-            f"Request:\n{content}"
-        )
-        try:
-            with activate_usage_context(tier="conversate", handler="morpheus_intent"):
-                data = self.client.generate_json(
-                    schema=self.INTENT_SCHEMA,
-                    prompt=classifier_prompt,
-                    system_prompt=system_prompt,
-                    model=self.CONVERSATE_MODEL,
-                    task_hint="morpheus-intent",
-                    cache_key=f"{cache_key}:intent" if cache_key else "",
-                    schema_name="morpheus_intent",
-                )
-        except Exception as exc:
-            LOGGER.warning("morpheus_intent_classification_failed error=%s", exc)
-            # Distinguish API/network errors from malformed JSON responses.
-            err_str = str(exc).lower()
-            is_api_error = any(
-                kw in err_str
-                for kw in ("connect", "timeout", "certificate", "ssl", "dns", "unreachable",
-                           "400", "401", "403", "429", "500", "502", "503", "504",
-                           "incorrect api key", "invalid argument", "bad request",
-                           "authentication", "unauthorized", "rate limit")
-            )
-            if is_api_error:
-                return MorpheusIntent(
-                    intent="error",
-                    reasoning=(
-                        f"Unable to reach the reasoning backend ({exc}). "
-                        "Please check your XAI_API_KEY and network connectivity."
-                    ),
-                    execute_task=None,
-                )
-            return MorpheusIntent(intent="chat", reasoning="Classifier failed; defaulting to chat.", execute_task=None)
-
-        intent = str(data.get("intent") or "chat").strip().lower()
-        if intent not in {"chat", "execute"}:
-            intent = "chat"
-        execute_task = data.get("execute_task")
-        raw_steps = data.get("task_steps")
-        task_steps = [str(step).strip() for step in raw_steps if str(step).strip()] if isinstance(raw_steps, list) else None
-        return MorpheusIntent(
-            intent=intent,
-            reasoning=str(data.get("reasoning") or ""),
-            execute_task=str(execute_task).strip() if execute_task else None,
-            task_steps=task_steps,
-        )
-```
-
-## `llm/project_tools.py`
-
-```python
-"""Project-scoped client-side tools for Grok agent runners."""
-
-from __future__ import annotations
-
-import json
-import logging
-import base64
-import mimetypes
-import os
-import re
-import shlex
-import subprocess
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
-
-import httpx
-
-from graph.api import get_frame_context, query_graph
-from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
-from graph.store import GraphStore
-from media_paths import cast_composite_path, frame_image_path, frame_video_path
-from workspace_api import (
-    create_graph_node,
-    delete_graph_node,
-    get_graph_node,
-    mark_project_file_change,
-    patch_graph_node,
-    write_context_review_from_graph,
-)
-from video_prompt_projection import build_video_request_projection
-from .xai_client import SyncXAIClient, build_prompt_cache_key
-
-
-_TEXT_EXTENSIONS = {
-    ".md",
-    ".txt",
-    ".json",
-    ".yaml",
-    ".yml",
-    ".csv",
-    ".py",
-    ".js",
-    ".ts",
-    ".tsx",
-    ".jsx",
-    ".html",
-    ".css",
-    ".sh",
-    ".log",
-}
-
-_WRITE_ONLY_PROJECT_PREFIXES = (
-    "creative_output/",
-    "logs/",
-    "dispatch/",
-    "graph/",
-    "frames/",
-    "video/",
-    "audio/",
-    "assets/",
-    "cast/",
-    "locations/",
-    "props/",
-)
-
-STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
-STORYBOARD_REP_SYSTEM_PROMPT = """\
-You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
-You receive up to 8 continuous rendered frame images, frame/manifest facts,
-existing deterministic continuity warnings, and the user's requested fix.
-
-Run a multi-agent REP internally:
-- Visual continuity agent: inspect the actual images for cast identity,
-  wardrobe, pose, location, lighting, prop state, screen geography, and
-  whether adjacent frames flow logically.
-- Manifest truth agent: compare visible pixels against the frame facts and
-  manifest excerpts. The manifest is the source of intent.
-- User-request matcher: identify which fixes are explicitly requested by the
-  user and which are inferred continuity fixes.
-- Anchor selector: choose the most visually consistent anchor image that
-  should be used as image2, the continuity reference for image-edit regeneration.
-- Edit-prompt compiler: write concise edit prompts that can be passed to an
-  image edit tool with the anchor/input image and the target frame reference
-  images.
-- Sensitivity aggregator: only mark a fix high confidence when it remains
-  stable if one visual cue is ambiguous.
-
-Image edit contract:
-- image1 is always the target frame image being edited.
-- image2 is always the most stable anchor/reference frame image.
-- Each edit_prompt must start from "Edit image1" and include the required
-  correction plus "maintain complete continuity to reference frame image2."
-
-Return JSON only. Do not mutate the project. Do not claim generation happened.
-"""
-
-STORYBOARD_REP_CACHE_KEY = [REDACTED]
-    "morpheus-storyboard-rep-audit",
-    STORYBOARD_REP_SYSTEM_PROMPT,
-)
-
-STORYBOARD_REP_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "properties": {
-        "status": {"type": "string"},
-        "summary": {"type": "string"},
-        "anchor_frame_id": {"type": "string"},
-        "user_request_matches": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "frame_id": {"type": "string"},
-                    "matched_request": {"type": "string"},
-                    "confidence": {"type": "number"},
-                    "reason": {"type": "string"},
-                },
-                "required": ["frame_id", "matched_request", "confidence", "reason"],
-            },
-        },
-        "fixes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "target_frame_id": {"type": "string"},
-                    "source": {"type": "string", "enum": ["user_requested", "rep_inferred", "deterministic_warning"]},
-                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
-                    "issue_type": {"type": "string"},
-                    "anchor_frame_id": {"type": "string"},
-                    "visual_evidence": {"type": "string"},
-                    "manifest_mismatch": {"type": "string"},
-                    "edit_prompt": {"type": "string"},
-                    "confidence": {"type": "number"},
-                },
-                "required": [
-                    "target_frame_id",
-                    "source",
-                    "severity",
-                    "issue_type",
-                    "anchor_frame_id",
-                    "visual_evidence",
-                    "manifest_mismatch",
-                    "edit_prompt",
-                    "confidence",
-                ],
-            },
-        },
-        "global_notes": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["status", "summary", "anchor_frame_id", "user_request_matches", "fixes", "global_notes"],
-}
-
-
-def _clip_tool_text(value: Any, max_chars: int) -> str:
-    text = str(value or "").strip()
-    if max_chars <= 0 or len(text) <= max_chars:
-        return text
-    return text[:max_chars].rstrip() + f"\n...[truncated {len(text) - max_chars} chars]"
-
-
-def _image_to_data_url(path: Path) -> str:
-    mime = mimetypes.guess_type(str(path))[0] or "image/png"
-    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
-
-
-def _safe_float(value: Any, default: float = 0.0) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _format_storyboard_edit_prompt(value: Any) -> str:
-    prompt = _clip_tool_text(value, 1400)
-    if not prompt:
-        prompt = "apply the requested visual continuity correction"
-    if not prompt.lower().startswith("edit image1"):
-        prompt = f"Edit image1: {prompt}"
-    if "reference frame image2" not in prompt.lower():
-        prompt = prompt.rstrip(" .") + ". Maintain complete continuity to reference frame image2."
-    return prompt
-
-
-
-_MUTATING_PROJECT_TOOLS = {
-    "update_graph_node",
-    "update_graph_nodes",
-    "update_manifest_frame_blocks",
-    "create_graph_node",
-    "delete_graph_node",
-    "refresh_manifest_projection",
-    "sync_context_review_from_graph",
-    "apply_rep_fix",
-    "edit_skeleton_section",
-    "edit_scene_draft",
-    "reassemble_creative_output",
-    "mark_text_dirty",
-    "restore_previous_version",
-    "generate_image_with_nanobanana",
-    "edit_image_with_nanobanana",
-    "generate_video_with_grok",
-    "extend_video_with_grok",
-    "regenerate_frame_image",
-    "regenerate_video_clip",
-    "regenerate_cast_composite",
-    "regenerate_location_reference",
-    "regenerate_prop_reference",
-    "write_project_file",
-    "append_project_file",
-}
-
-
-def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
-    """Return JSON-schema tool specs for project-scoped agent execution.
-
-    `allow_raw_writes` (default False): chat-mode operator agent doesn't
-    get raw write_project_file / append_project_file tools — it must
-    use the structured edit_skeleton_section / edit_scene_draft skill
-    wrappers so every change is auto-stashed for restore.
-
-    `allow_mutations` gates every write/regeneration tool. The Morpheus chat
-    agent runs read-only until the user confirms a proposed change.
-
-    Pipeline agents (creative_coordinator at Phase 1, prose workers at
-    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
-    md doesn't exist before Phase 1 runs, so the structured editors
-    can't create it. They get allow_raw_writes=True. Live audit caught
-    Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"
-    because the agent had no way to write it.
-    """
-    tools: list[dict[str, Any]] = [
-        {
-            "type": "function",
-            "name": "query_graph_database",
-            "description": (
-                "Query the project's narrative graph like a database using node type and exact-match filters."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "filters": {"type": "object"},
-                    "max_results": {"type": "integer", "minimum": 1},
-                },
-                "required": ["node_type"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "get_frame_context",
-            "description": (
-                "Load the full context packet for a frame, including scene, dialogue, cast states, prop states, and location state."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "frame_id": {"type": "string"},
-                },
-                "required": ["frame_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "get_full_graph_snapshot",
-            "description": (
-                "Return the full narrative graph as JSON. Use sparingly because large projects can produce a very large payload."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "max_chars": {"type": "integer", "minimum": 1000},
-                },
-            },
-        },
-        {
-            "type": "function",
-            "name": "query_graph_relations",
-            "description": (
-                "Traverse graph edges for a node id and return matching related nodes. "
-                "Use this when exact-match node queries are not enough."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "start_node": {"type": "string"},
-                    "edge_type": {"type": "string"},
-                    "direction": {"type": "string", "enum": ["out", "in", "both"]},
-                    "max_results": {"type": "integer", "minimum": 1},
-                },
-                "required": ["start_node"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "get_graph_node",
-            "description": (
-                "Read a structured graph node by type and id from the project's narrative graph. "
-                "Use this when the user is focused on a cast member, location, prop, scene, or frame."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string"},
-                    "node_id": {"type": "string"},
-                },
-                "required": ["node_type", "node_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "update_manifest_frame_blocks",
-            "description": (
-                "Patch one or more //:Frames blocks in creative_output/manifest.md, the canonical source "
-                "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
-                "changes after user confirmation. Each patch targets a /:id frame id and updates or "
-                "removes manifest fields such as location, cast_visible, dialogue, "
-                "background_visual_description, shot_description, lighting, and emotion."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "patches": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "frame_id": {"type": "string"},
-                                "updates": {
-                                    "type": "object",
-                                    "description": (
-                                        "Map manifest field name to replacement value. Scalars become /:field=value. "
-                                        "Arrays replace repeated fields and may contain full /:field::tags=value lines. "
-                                        "Null removes the field."
-                                    ),
-                                },
-                            },
-                            "required": ["frame_id", "updates"],
-                        },
-                        "minItems": 1,
-                    },
-                    "verify": {"type": "boolean"},
-                },
-                "required": ["patches"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "update_graph_node",
-            "description": (
-                "Patch one canonical graph node with nested field updates. This is the current-schema "
-                "edit path for manifest/frame/entity details. It refreshes the project_manifest.json "
-                "projection and marks the right downstream phase dirty so generated media can rehydrate."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {
-                        "type": "string",
-                        "description": "Graph node class: cast, location, prop, frame, dialogue, beat, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
-                    },
-                    "node_id": {"type": "string"},
-                    "updates": {
-                        "type": "object",
-                        "description": "Nested JSON object to merge into the node, e.g. {\"shot_description\":\"...\"} or {\"identity\":{\"hair\":\"...\"}}.",
-                    },
-                },
-                "required": ["node_type", "node_id", "updates"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "update_graph_nodes",
-            "description": (
-                "Patch multiple canonical graph nodes as one verified operation. Use this for frame ranges "
-                "or multi-item visual edits, e.g. frames #8-#10. Resolve every target id first, include one "
-                "patch per target, and this tool refreshes project_manifest.json once after all patches."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "patches": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "node_type": {"type": "string"},
-                                "node_id": {"type": "string"},
-                                "updates": {
-                                    "type": "object",
-                                    "description": "Nested JSON object to merge into this node.",
-                                },
-                            },
-                            "required": ["node_type", "node_id", "updates"],
-                        },
-                        "minItems": 1,
-                    },
-                    "verify": {
-                        "type": "boolean",
-                        "description": "When true, read back each patched node and return the changed fields.",
-                    },
-                },
-                "required": ["patches"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "create_graph_node",
-            "description": (
-                "Create a new cast, location, or prop node from operator-provided details. "
-                "Use only when the user explicitly asks to add a missing entity."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
-                    "data": {
-                        "type": "object",
-                        "description": "Entity payload with at least name and optional description/metadata.",
-                    },
-                },
-                "required": ["node_type", "data"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "delete_graph_node",
-            "description": (
-                "Delete a cast, location, or prop node when the user explicitly asks for removal. "
-                "This refuses if existing frame/dialogue references would become invalid."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
-                    "node_id": {"type": "string"},
-                },
-                "required": ["node_type", "node_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "refresh_manifest_projection",
-            "description": (
-                "Reload the canonical graph, save it, and refresh project_manifest.json plus flat projections. "
-                "Use after graph edits when the user asks to rehydrate or when UI cards look stale."
-            ),
-            "parameters": {"type": "object", "properties": {}},
-        },
-        {
-            "type": "function",
-            "name": "sync_context_review_from_graph",
-            "description": (
-                "Write source_files/context_review.md from the current graph entity notes. "
-                "Use when user-provided entity edits should be carried into a future script rebuild."
-            ),
-            "parameters": {"type": "object", "properties": {}},
-        },
-        {
-            "type": "function",
-            "name": "audit_storyboard_continuity",
-            "description": (
-                "Run the full Morpheus storyboard REP audit. It inspects up to 8 continuous rendered "
-                "frame images with grok-4-1-fast-reasoning, compares them to manifest/frame facts and "
-                "the user's requested fix, chooses the most consistent anchor image, and returns a "
-                "fix list that primes Morpheus for targeted manifest patches or image-edit regeneration. "
-                "Also includes deterministic continuity warnings as fallback context."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "scene_id": {
-                        "type": "string",
-                        "description": "Optional scene id to limit the audit, e.g. scene_01.",
-                    },
-                    "frame_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": (
-                            "Optional focused frame ids or selected timeline frames. The audit keeps "
-                            "their graph order and caps the continuous image window at 8 frames."
-                        ),
-                    },
-                    "user_request": {
-                        "type": "string",
-                        "description": "The user's requested fix, so the REP pass can identify explicit asks versus inferred fixes.",
-                    },
-                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
-                    "max_issues": {"type": "integer", "minimum": 1},
-                },
-            },
-        },
-        {
-            "type": "function",
-            "name": "apply_rep_fix",
-            "description": (
-                "Apply a single REP-audit fix as a localized media edit anchored to the target "
-                "frame's original contact-point image (and an optional anchor frame for visual "
-                "continuity). Records the fix as a discrete entry in graph/fix_log.jsonl and patches "
-                "ONLY the target frame's image pointer. Does NOT trigger graph rehydration or "
-                "materialize_all — use this instead of update_graph_nodes + refresh_manifest_projection "
-                "for every item emitted by audit_storyboard_continuity."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "target_frame_id": {
-                        "type": "string",
-                        "description": "Frame whose image should be edited or regenerated.",
-                    },
-                    "edit_prompt": {
-                        "type": "string",
-                        "description": "Edit instruction. For mode=edit it is sent to Nano Banana with image1=target, image2=anchor.",
-                    },
-                    "anchor_frame_id": {
-                        "type": "string",
-                        "description": "Optional anchor frame whose composed image is used as image2 for continuity reference.",
-                    },
-                    "source": {
-                        "type": "string",
-                        "enum": ["user_requested", "rep_inferred", "deterministic_warning"],
-                    },
-                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
-                    "issue_type": {
-                        "type": "string",
-                        "description": "Tag from the REP audit (e.g. adjacent_cast_continuity_jump, frame_image_missing_or_unresolved).",
-                    },
-                    "mode": {
-                        "type": "string",
-                        "enum": ["edit", "regenerate"],
-                        "description": "edit = Nano Banana image edit anchored to current image; regenerate = full re-render of the frame.",
-                    },
-                    "seed": {"type": "integer"},
-                },
-                "required": ["target_frame_id", "edit_prompt"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "list_directory",
-            "description": (
-                "List files and subdirectories relative to the project root. "
-                "Reads are confined to this project's sandbox — repo paths are not accessible."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Project-relative path. Defaults to '.'",
-                    }
-                },
-            },
-        },
-        {
-            "type": "function",
-            "name": "read_project_file",
-            "description": (
-                "Read a text file inside this project's sandbox (creative_output/, graph/, "
-                "logs/, frames/, etc.). Repo source code, agent prompts, and any path "
-                "outside the project are not accessible. For PDFs, use read_pdf instead."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "start_line": {"type": "integer", "minimum": 1},
-                    "end_line": {"type": "integer", "minimum": 1},
-                    "max_chars": {"type": "integer", "minimum": 1},
-                },
-                "required": ["path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "read_pdf",
-            "description": (
-                "Extract text from a PDF in source_files/. Use repeated calls over page "
-                "ranges to read the full document."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "start_page": {"type": "integer", "minimum": 1},
-                    "end_page": {"type": "integer", "minimum": 1},
-                    "max_chars": {"type": "integer", "minimum": 1},
-                },
-                "required": ["path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "edit_skeleton_section",
-            "description": (
-                "Replace one tagged section in creative_output/outline_skeleton.md. "
-                "Use this for narrative source-of-truth edits to CAST, LOCATION, PROP, SCENE, STAGING, or STORY_FOUNDATION blocks."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "section_type": {
-                        "type": "string",
-                        "enum": ["cast", "location", "prop", "scene_spec", "staging", "story_foundation"],
-                    },
-                    "entity_id": {
-                        "type": "string",
-                        "description": "ID or scene number to find, e.g. cast_mei, loc_library, prop_book, scene_03, or 3.",
-                    },
-                    "new_content": {"type": "string"},
-                },
-                "required": ["section_type", "entity_id", "new_content"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "edit_scene_draft",
-            "description": (
-                "Edit creative_output/scenes/scene_NN_draft.md. Provide new_content for the fully edited draft. "
-                "If new_content is omitted, the edit instructions are appended as a structured Morpheus edit note."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "scene_number": {"type": "integer", "minimum": 1},
-                    "edit_instructions": {"type": "string"},
-                    "target_section": {
-                        "type": "string",
-                        "enum": ["full", "opening", "dialogue", "staging", "closing"],
-                    },
-                    "new_content": {"type": "string"},
-                },
-                "required": ["scene_number", "edit_instructions"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "reassemble_creative_output",
-            "description": (
-                "Rebuild creative_output/creative_output.md from sorted creative_output/scenes/scene_NN_draft.md files."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-            },
-        },
-        {
-            "type": "function",
-            "name": "mark_text_dirty",
-            "description": (
-                "Mark a creative text path dirty so Phase 3+ is invalidated and the graph rehydrates from the changed text."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "rel_path": {
-                        "type": "string",
-                        "description": "Project-relative text path, e.g. creative_output/outline_skeleton.md.",
-                    },
-                },
-                "required": ["rel_path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "list_stash_versions",
-            "description": (
-                "List every prior-version snapshot in the project's morpheus stash "
-                "(creative_output/.morpheus_stash/). Each tracked file keeps at most 2 prior "
-                "versions: v0 = most recent prior, v1 = the one before that. Use this to find "
-                "what is restorable before calling restore_previous_version."
-            ),
-            "parameters": {"type": "object", "properties": {}},
-        },
-        {
-            "type": "function",
-            "name": "restore_previous_version",
-            "description": (
-                "Restore a prior-version snapshot of an outline or scene-draft file from the "
-                "morpheus stash. Stashes the current contents first so the restore is itself "
-                "reversible. After restoring, call mark_text_dirty + reassemble_creative_output "
-                "if you want the graph to rehydrate from the restored text."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "rel_path": {
-                        "type": "string",
-                        "description": "Project-relative path of the file to restore (e.g. creative_output/outline_skeleton.md).",
-                    },
-                    "version": {
-                        "type": "integer",
-                        "description": "Stash version: 0 = most recent prior, 1 = the one before. Defaults to 0.",
-                    },
-                },
-                "required": ["rel_path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "grep_project_research",
-            "description": (
-                "Search project and support files for text matches. Use this for fast research across prompts, reports, logs, and creative output."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "pattern": {"type": "string"},
-                    "path": {"type": "string"},
-                    "max_results": {"type": "integer", "minimum": 1},
-                    "case_sensitive": {"type": "boolean"},
-                },
-                "required": ["pattern"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "generate_image_with_nanobanana",
-            "description": (
-                "Generate a new image through the Nano Banana chain with optional reference images."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "prompt": {"type": "string"},
-                    "output_path": {"type": "string"},
-                    "size": {"type": "string"},
-                    "seed": {"type": "integer"},
-                    "reference_images": {"type": "array", "items": {"type": "string"}},
-                    "image_search": {"type": "boolean"},
-                    "google_search": {"type": "boolean"},
-                },
-                "required": ["prompt", "output_path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "edit_image_with_nanobanana",
-            "description": (
-                "Edit an existing image through the Nano Banana edit chain."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "input_path": {"type": "string"},
-                    "prompt": {"type": "string"},
-                    "output_path": {"type": "string"},
-                    "size": {"type": "string"},
-                    "seed": {"type": "integer"},
-                    "image_search": {"type": "boolean"},
-                    "google_search": {"type": "boolean"},
-                },
-                "required": ["input_path", "prompt", "output_path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "generate_video_with_grok",
-            "description": "Generate a video clip from a frame image using Grok video on Replicate.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "image_path": {"type": "string"},
-                    "prompt": {"type": "string"},
-                    "output_path": {"type": "string"},
-                    "dialogue_text": {"type": "string"},
-                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
-                    "frame_id": {"type": "string"},
-                },
-                "required": ["image_path", "prompt", "output_path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "extend_video_with_grok",
-            "description": "Extend an existing video clip using Grok video extension on Replicate.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "video_path": {"type": "string"},
-                    "output_path": {"type": "string"},
-                    "prompt": {"type": "string"},
-                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
-                },
-                "required": ["video_path", "output_path"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "regenerate_frame_image",
-            "description": (
-                "Rebuild a frame image from the current graph-assembled prompt, persist the prompt JSON, "
-                "generate the image, and update graph + manifest asset pointers."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "frame_id": {"type": "string"},
-                    "force": {"type": "boolean"},
-                },
-                "required": ["frame_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "regenerate_video_clip",
-            "description": (
-                "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
-                "generate the clip, and update graph + manifest asset pointers."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "frame_id": {"type": "string"},
-                    "duration": {"type": "integer", "minimum": 2, "maximum": 10},
-                    "force": {"type": "boolean"},
-                },
-                "required": ["frame_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "regenerate_cast_composite",
-            "description": (
-                "Rebuild a cast member's composite portrait (the canonical reference image used by every "
-                "frame). Pulls the current identity, state variants, media style, and world-era fields "
-                "from the graph, runs the composite prompt assembler, generates the "
-                "image, and writes the new path back onto the cast graph node. Use this after edits to "
-                "the cast wardrobe text so the visual matches the new description without waiting for a "
-                "full Phase 4 rerun."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "cast_id": {"type": "string"},
-                    "force": {"type": "boolean"},
-                },
-                "required": ["cast_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "regenerate_location_reference",
-            "description": (
-                "Rebuild a location's canonical reference image from its LocationPromptNode/current graph "
-                "description, world-era fields, media style, and directional-view logic. Writes the new path "
-                "back onto the location node."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "location_id": {"type": "string"},
-                    "force": {"type": "boolean"},
-                },
-                "required": ["location_id"],
-            },
-        },
-        {
-            "type": "function",
-            "name": "regenerate_prop_reference",
-            "description": (
-                "Rebuild a prop's canonical reference image from its PropPromptNode/current graph description, "
-                "world-era fields, media style, and state/use fields. Writes the new path back onto the prop node."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "prop_id": {"type": "string"},
-                    "force": {"type": "boolean"},
-                },
-                "required": ["prop_id"],
-            },
-        },
-    ]
-    if allow_raw_writes:
-        tools.extend([
-            {
-                "type": "function",
-                "name": "write_project_file",
-                "description": (
-                    "Write a file in the project sandbox. Overwrites if it exists, "
-                    "creates intermediate directories. Use this for outputs that "
-                    "the structured editors don't cover — outline_skeleton.md, scene "
-                    "draft initial creation, manifest writes. The chat-mode operator "
-                    "agent does NOT have this tool; only pipeline agents do."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Project-relative path.",
-                        },
-                        "content": {
-                            "type": "string",
-                            "description": "Full file contents.",
-                        },
-                    },
-                    "required": ["path", "content"],
-                },
-            },
-            {
-                "type": "function",
-                "name": "append_project_file",
-                "description": (
-                    "Append text to a project-sandbox file. Creates the file if "
-                    "missing. Pipeline-agent only."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {"type": "string"},
-                        "content": {"type": "string"},
-                    },
-                    "required": ["path", "content"],
-                },
-            },
-        ])
-    if not allow_mutations:
-        tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
-    return tools
-
-
-def make_project_tool_executor(
-    *,
-    project_root: Path,
-    repo_root: Path,
-    skills_dir: Path,
-    api_key: str | None = None,
-) -> Any:
-    """Create a callable that executes project-scoped tool requests."""
-    project_root = project_root.resolve()
-    repo_root = repo_root.resolve()
-    skills_dir = skills_dir.resolve()
-
-    def _resolve_read_path(raw_path: str) -> Path:
-        if not raw_path:
-            raise ValueError("path is required")
-        candidate = Path(raw_path).expanduser()
-        if candidate.is_absolute():
-            resolved = candidate.resolve()
-            if _is_within(resolved, project_root):
-                return resolved
-            raise ValueError(f"read path escapes project sandbox: {raw_path}")
-
-        direct_project = (project_root / candidate).resolve()
-        if _is_within(direct_project, project_root):
-            return direct_project
-        raise ValueError(f"read path escapes project sandbox: {raw_path}")
-
-    def _resolve_write_path(raw_path: str) -> Path:
-        if not raw_path:
-            raise ValueError("path is required")
-        candidate = Path(raw_path)
-        if candidate.is_absolute():
-            resolved = candidate.resolve()
-            if _is_within(resolved, project_root):
-                return resolved
-            raise ValueError(f"write path escapes project root: {raw_path}")
-
-        normalized = candidate.as_posix().lstrip("./")
-        if normalized and not normalized.startswith(_WRITE_ONLY_PROJECT_PREFIXES):
-            raise ValueError(
-                "writes are only allowed inside project output folders: "
-                f"{normalized}"
-            )
-        resolved = (project_root / normalized).resolve()
-        if not _is_within(resolved, project_root):
-            raise ValueError(f"write path escapes project root: {raw_path}")
-        return resolved
-
-    def _resolve_cwd(raw_path: str | None) -> Path:
-        if not raw_path:
-            return project_root
-        path = _resolve_read_path(raw_path)
-        if path.is_file():
-            return path.parent
-        return path
-
-    def _backend_base_url() -> str:
-        port = os.environ.get("SW_PORT", "8000").strip() or "8000"
-        return f"http://127.0.0.1:{port}"
-
-    def _load_graph_store() -> Any:
-        store = GraphStore(project_root)
-        if not store.exists():
-            raise FileNotFoundError("narrative graph not found")
-        return store.load()
-
-    def _project_relative(path: Path) -> str:
-        return path.resolve().relative_to(project_root).as_posix()
-
-    def _graph_registries(graph: Any) -> dict[str, Any]:
-        return {
-            "project": {"project": graph.project},
-            "world": {"world": graph.world},
-            "visual": {"visual": graph.visual},
-            "cast": graph.cast,
-            "location": graph.locations,
-            "prop": graph.props,
-            "beat": graph.beats,
-            "scene": graph.beats,
-            "frame": graph.frames,
-            "dialogue": graph.dialogue,
-            "cast_frame_state": graph.cast_frame_states,
-            "prop_frame_state": graph.prop_frame_states,
-            "location_frame_state": graph.location_frame_states,
-        }
-
-    def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
-        for node_type, registry in _graph_registries(graph).items():
-            if not isinstance(registry, dict):
-                continue
-            node = registry.get(node_id)
-            if node is None:
-                continue
-            if hasattr(node, "model_dump"):
-                return node_type, node.model_dump(mode="json")
-            if isinstance(node, dict):
-                return node_type, node
-        return None
-
-    def _save_prompt_json(path: Path, payload: dict[str, Any]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        mark_project_file_change(project_root, _project_relative(path), source="morpheus_prompt_refresh")
-
-    def _update_manifest_frame_asset(frame_id: str, field_name: str, rel_path: str) -> None:
-        manifest_path = project_root / "project_manifest.json"
-        if not manifest_path.exists():
-            return
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except Exception:
-            manifest = {}
-        if not isinstance(manifest, dict):
-            manifest = {}
-        frames = manifest.get("frames")
-        if not isinstance(frames, list):
-            frames = []
-            manifest["frames"] = frames
-        target_frame: dict[str, Any] | None = None
-        for item in frames:
-            if isinstance(item, dict) and str(item.get("frameId") or "").strip() == frame_id:
-                target_frame = item
-                break
-        if target_frame is None:
-            target_frame = {"frameId": frame_id}
-            frames.append(target_frame)
-        target_frame[field_name] = rel_path
-        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    def _persist_frame_asset(frame_id: str, *, image_rel: str | None = None, video_rel: str | None = None) -> None:
-        updates: dict[str, Any] = {}
-        if image_rel:
-            updates["composed_image_path"] = image_rel
-            _update_manifest_frame_asset(frame_id, "generatedImagePath", image_rel)
-            mark_project_file_change(project_root, image_rel, source="morpheus_regenerate_frame")
-        if video_rel:
-            updates["video_path"] = video_rel
-            _update_manifest_frame_asset(frame_id, "videoPath", video_rel)
-            mark_project_file_change(project_root, video_rel, source="morpheus_regenerate_video")
-        if updates:
-            patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
-
-    def _refresh_manifest_projection() -> str:
-        from graph.materializer import materialize_all
-        from graph.runtime_state import save_graph_projection
-
-        graph = _load_graph_store()
-        save_graph_projection(graph, project_root)
-        counts = materialize_all(graph, project_root)
-        return json.dumps(
-            {
-                "ok": True,
-                "graph": "graph/narrative_graph.json",
-                "manifest": "project_manifest.json",
-                "counts": counts,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _sync_context_review_from_graph() -> str:
-        path = write_context_review_from_graph(project_root)
-        return json.dumps(
-            {
-                "ok": True,
-                "path": path.relative_to(project_root).as_posix(),
-                "note": "Context review synced for future Phase 1/script rebuilds.",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _storyboard_media_status(rel_path: str | None, storage_object_path: str | None = None) -> str:
-        value = str(rel_path or "").strip()
-        storage_value = str(storage_object_path or "").strip()
-        if not value and not storage_value:
-            return "missing"
-        if storage_value:
-            return "storage"
-        try:
-            resolved = _resolve_read_path(value)
-        except Exception:
-            return "unresolved"
-        return "local" if resolved.exists() else "missing_local"
-
-    def _ordered_frame_ids(graph: Any) -> list[str]:
-        order = list(getattr(graph, "frame_order", None) or [])
-        if order:
-            return [str(frame_id) for frame_id in order if str(frame_id or "").strip()]
-        return [
-            fid
-            for fid, _frame in sorted(
-                (getattr(graph, "frames", None) or {}).items(),
-                key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
-            )
-        ]
-
-    def _manifest_frame_blocks_for(frame_ids: list[str]) -> dict[str, str]:
-        manifest_path = project_root / "creative_output" / "manifest.md"
-        if not manifest_path.exists() or not frame_ids:
-            return {}
-        try:
-            lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except Exception:
-            return {}
-        wanted = set(frame_ids)
-        blocks: dict[str, str] = {}
-        for start, end in _manifest_frame_block_spans(lines):
-            block = lines[start:end]
-            frame_id = _manifest_frame_id_for_block(block)
-            if frame_id in wanted:
-                blocks[frame_id] = "\n".join(block)
-        return blocks
-
-    def _resolve_optional_project_path(value: Any) -> Path | None:
-        raw = str(value or "").strip()
-        if not raw:
-            return None
-        try:
-            return _resolve_read_path(raw)
-        except Exception:
-            return None
-
-    def _frame_image_rel(frame: Any, frame_id: str) -> str:
-        return str(getattr(frame, "composed_image_path", None) or frame_image_path(frame_id) or "").strip()
-
-    def _prompt_reference_images(graph: Any, frame_id: str) -> list[str]:
-        prompt_node = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
-        refs: list[str] = []
-        if prompt_node is not None:
-            for mapping_name in ("cast_media_paths", "prop_media_paths", "location_media_paths"):
-                mapping = getattr(prompt_node, mapping_name, None) or {}
-                if isinstance(mapping, dict):
-                    refs.extend(str(value).strip() for value in mapping.values() if str(value or "").strip())
-        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
-        if frame is not None:
-            for item in getattr(frame, "cast_visible", None) or []:
-                value = str(getattr(item, "media_path", "") or "").strip()
-                if value:
-                    refs.append(value)
-            for item in getattr(frame, "prop_visible", None) or []:
-                value = str(getattr(item, "media_path", "") or "").strip()
-                if value:
-                    refs.append(value)
-        deduped: list[str] = []
-        seen: set[str] = set()
-        for ref in refs:
-            if ref in seen:
-                continue
-            seen.add(ref)
-            deduped.append(ref)
-        return deduped
-
-    def _select_rep_frame_window(
-        graph: Any,
-        *,
-        ordered_ids: list[str],
-        checked_ids: list[str],
-        scene_id: str | None,
-        frame_ids: list[str] | None,
-        max_frames: int | None,
-    ) -> list[str]:
-        cap = max(1, min(8, int(max_frames or 8)))
-        available = [fid for fid in ordered_ids if fid in (getattr(graph, "frames", None) or {})]
-        if scene_id:
-            available = [
-                fid
-                for fid in available
-                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "beat_id", "") or "") == str(scene_id)
-            ]
-        focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
-        focused = [fid for fid in focused if fid in available]
-        if focused:
-            indices = sorted({available.index(fid) for fid in focused})
-            first = indices[0]
-            last = indices[-1]
-            selected_span = last - first + 1
-            max_start = max(0, len(available) - cap)
-            if selected_span >= cap:
-                start = (first + last - cap + 1) // 2
-            else:
-                before_count = (cap - selected_span) // 2
-                start = first - before_count
-            start = max(0, min(start, max_start))
-            end = min(len(available), start + cap)
-            if end - start < cap and start > 0:
-                start = max(0, end - cap)
-            return available[start:end]
-        if checked_ids:
-            return [fid for fid in checked_ids if fid in available][:cap]
-        return available[:cap]
-
-    def _frame_rep_fact(graph: Any, frame_id: str, manifest_blocks: dict[str, str]) -> dict[str, Any]:
-        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
-        if frame is None:
-            return {"frame_id": frame_id}
-        image_rel = _frame_image_rel(frame, frame_id)
-        image_path = _resolve_optional_project_path(image_rel)
-        reference_images = _prompt_reference_images(graph, frame_id)
-        dialogue_turns = []
-        for turn in getattr(frame, "dialogue", None) or []:
-            dialogue_turns.append(
-                {
-                    "cast_id": str(getattr(turn, "cast_id", "") or ""),
-                    "speaker_tag": str(getattr(turn, "speaker_tag", "") or ""),
-                    "tone_delivery": str(getattr(turn, "tone_delivery", "") or ""),
-                    "text": str(getattr(turn, "text", "") or ""),
-                    "text_coordinate": str(getattr(turn, "text_coordinate", "") or ""),
-                }
-            )
-        cast_visible = []
-        for item in getattr(frame, "cast_visible", None) or []:
-            cast_visible.append(
-                {
-                    "cast_id": str(getattr(item, "cast_id", "") or ""),
-                    "position": str(getattr(item, "position", "") or ""),
-                    "depth": str(getattr(item, "depth", "") or ""),
-                    "head_facing": str(getattr(item, "head_facing", "") or ""),
-                    "body_facing": str(getattr(item, "body_facing", "") or ""),
-                    "state": str(getattr(item, "state", "") or ""),
-                    "interaction_document": str(getattr(item, "interaction_document", "") or ""),
-                    "media_path": str(getattr(item, "media_path", "") or ""),
-                }
-            )
-        return {
-            "frame_id": frame_id,
-            "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
-            "beat_id": str(getattr(frame, "beat_id", "") or ""),
-            "scene_id": str(getattr(frame, "beat_id", "") or ""),
-            "location_id": str(getattr(frame, "location_id", "") or ""),
-            "image_path": image_rel,
-            "image_exists": bool(image_path and image_path.exists()),
-            "frame_reference_images": reference_images,
-            "cast_visible": cast_visible,
-            "dialogue": dialogue_turns,
-            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
-            "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
-            "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
-            "shot_description": str(getattr(frame, "shot_description", "") or ""),
-            "lighting": str(getattr(frame, "lighting", "") or ""),
-            "emotion": str(getattr(frame, "emotion", "") or ""),
-            "manifest_block": _clip_tool_text(manifest_blocks.get(frame_id, ""), 4000),
-        }
-
-    def _normalise_rep_storyboard_audit(raw: dict[str, Any], frame_facts: list[dict[str, Any]]) -> dict[str, Any]:
-        frame_ids = {str(fact.get("frame_id") or "") for fact in frame_facts}
-        facts_by_id = {str(fact.get("frame_id") or ""): fact for fact in frame_facts}
-        default_anchor = str(frame_facts[0].get("frame_id") or "") if frame_facts else ""
-        anchor = str(raw.get("anchor_frame_id") or default_anchor).strip()
-        if anchor not in frame_ids:
-            anchor = default_anchor
-        fixes: list[dict[str, Any]] = []
-        for item in raw.get("fixes") or []:
-            if not isinstance(item, dict):
-                continue
-            target = str(item.get("target_frame_id") or "").strip()
-            if target not in frame_ids:
-                continue
-            fix_anchor = str(item.get("anchor_frame_id") or anchor).strip()
-            if fix_anchor not in frame_ids:
-                fix_anchor = anchor
-            target_fact = facts_by_id.get(target, {})
-            anchor_fact = facts_by_id.get(fix_anchor, {})
-            source = str(item.get("source") or "rep_inferred").strip()
-            if source not in {"user_requested", "rep_inferred", "deterministic_warning"}:
-                source = "rep_inferred"
-            severity = str(item.get("severity") or "warn").strip()
-            if severity not in {"info", "warn", "hard"}:
-                severity = "warn"
-            fixes.append(
-                {
-                    "target_frame_id": target,
-                    "source": source,
-                    "severity": severity,
-                    "issue_type": _clip_tool_text(item.get("issue_type"), 120),
-                    "anchor_frame_id": fix_anchor,
-                    "image1_role": "target_edit_image",
-                    "image1_path": target_fact.get("image_path") or "",
-                    "image2_role": "stable_anchor_reference_frame",
-                    "image2_path": anchor_fact.get("image_path") or "",
-                    "input_image_path": target_fact.get("image_path") or "",
-                    "anchor_reference_image_path": anchor_fact.get("image_path") or "",
-                    "target_image_path": target_fact.get("image_path") or "",
-                    "frame_reference_images": target_fact.get("frame_reference_images") or [],
-                    "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
-                    "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
-                    "edit_prompt": _format_storyboard_edit_prompt(item.get("edit_prompt")),
-                    "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
-                    "edit_job_images": [
-                        {
-                            "slot": "image1",
-                            "role": "target_edit_image",
-                            "path": target_fact.get("image_path") or "",
-                        },
-                        {
-                            "slot": "image2",
-                            "role": "stable_anchor_reference_frame",
-                            "path": anchor_fact.get("image_path") or "",
-                        },
-                    ],
-                    "recommended_tool_sequence": [
-                        "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
-                        "Then run an image edit job with image1_path as the target image and image2_path as the stable continuity reference.",
-                    ],
-                }
-            )
-        return {
-            "status": str(raw.get("status") or "complete"),
-            "model": STORYBOARD_REP_MODEL,
-            "summary": _clip_tool_text(raw.get("summary"), 1200),
-            "anchor_frame_id": anchor,
-            "frame_count": len(frame_facts),
-            "user_request_matches": raw.get("user_request_matches") if isinstance(raw.get("user_request_matches"), list) else [],
-            "fixes": fixes,
-            "global_notes": raw.get("global_notes") if isinstance(raw.get("global_notes"), list) else [],
-        }
-
-    def _run_storyboard_rep_audit(
-        graph: Any,
-        *,
-        frame_window: list[str],
-        deterministic_issues: list[dict[str, Any]],
-        user_request: str,
-    ) -> dict[str, Any]:
-        if not frame_window:
-            return {"status": "skipped:no_frames", "model": STORYBOARD_REP_MODEL, "fixes": []}
-        if not os.getenv("XAI_API_KEY"):
-            return {"status": "skipped:no_api_key", "model": STORYBOARD_REP_MODEL, "frame_ids": frame_window, "fixes": []}
-
-        manifest_blocks = _manifest_frame_blocks_for(frame_window)
-        frame_facts = [_frame_rep_fact(graph, frame_id, manifest_blocks) for frame_id in frame_window]
-        content: list[dict[str, Any]] = []
-        image_labels: list[str] = []
-        for fact in frame_facts:
-            image_path = _resolve_optional_project_path(fact.get("image_path"))
-            if image_path is None or not image_path.exists():
-                continue
-            image_labels.append(str(fact.get("frame_id") or "unknown"))
-            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
-        if not image_labels:
-            return {
-                "status": "skipped:no_local_images",
-                "model": STORYBOARD_REP_MODEL,
-                "frame_ids": frame_window,
-                "fixes": [],
-            }
-
-        packet = {
-            "user_request": user_request or "",
-            "image_order": image_labels,
-            "frame_facts": frame_facts,
-            "deterministic_issues": deterministic_issues[:20],
-            "output_contract": {
-                "fixes": (
-                    "Each fix must be actionable for Morpheus. The edit_prompt should describe the desired "
-                    "visual correction relative to anchor_frame_id and the target frame manifest facts."
-                ),
-                "anchor_frame_id": "Choose the most visually consistent image in the provided continuous window.",
-            },
-        }
-        content.append(
-            {
-                "type": "text",
-                "text": (
-                    "Images are provided in this frame-id order: "
-                    + ", ".join(image_labels)
-                    + "\n\nStoryboard REP audit packet:\n"
-                    + _clip_tool_text(json.dumps(packet, ensure_ascii=False, separators=(",", ":")), 50000)
-                ),
-            }
-        )
-        try:
-            raw = SyncXAIClient(api_key=api_key).generate_json(
-                messages=[
-                    {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
-                    {"role": "user", "content": content},
-                ],
-                schema=STORYBOARD_REP_SCHEMA,
-                model=STORYBOARD_REP_MODEL,
-                task_hint="morpheus_storyboard_rep_audit",
-                temperature=0.2,
-                max_tokens=2200,
-                cache_key=STORYBOARD_REP_CACHE_KEY,
-                schema_name="morpheus_storyboard_rep_audit",
-            )
-        except Exception as exc:
-            return {
-                "status": f"failed:{type(exc).__name__}",
-                "model": STORYBOARD_REP_MODEL,
-                "frame_ids": frame_window,
-                "error": str(exc),
-                "fixes": [],
-            }
-        return _normalise_rep_storyboard_audit(raw, frame_facts)
-
-    def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
-        tag = str(state_tag or "").strip()
-        if not tag or tag == "base":
-            return True
-        variants = getattr(cast_node, "state_variants", None) or {}
-        return tag in variants
-
-    def _frame_cast_map(graph: Any, frame: Any) -> dict[str, dict[str, str]]:
-        out: dict[str, dict[str, str]] = {}
-        for item in getattr(frame, "cast_visible", None) or []:
-            cast_id = str(getattr(item, "cast_id", "") or "").strip()
-            if not cast_id:
-                continue
-            out[cast_id] = {
-                "position": str(getattr(item, "position", "") or ""),
-                "depth": str(getattr(item, "depth", "") or ""),
-                "head_facing": str(getattr(item, "head_facing", "") or ""),
-                "body_facing": str(getattr(item, "body_facing", "") or ""),
-                "state": str(getattr(item, "state", "") or "base"),
-                "interaction_document": str(getattr(item, "interaction_document", "") or ""),
-                "media_path": str(getattr(item, "media_path", "") or ""),
-            }
-        if out:
-            return out
-        frame_id = str(getattr(frame, "frame_id", "") or "")
-        for state_id, state in (getattr(graph, "cast_frame_states", None) or {}).items():
-            if str(getattr(state, "frame_id", "") or "") != frame_id:
-                continue
-            cast_id = str(getattr(state, "cast_id", "") or "").strip()
-            if not cast_id:
-                continue
-            out[cast_id] = {
-                "position": str(getattr(state, "screen_position", "") or getattr(state, "spatial_position", "") or ""),
-                "depth": "",
-                "head_facing": str(getattr(state, "eye_direction", "") or ""),
-                "body_facing": str(getattr(state, "facing_direction", "") or ""),
-                "state": str(getattr(state, "active_state_tag", "") or "base"),
-                "interaction_document": " ".join(
-                    part
-                    for part in [
-                        str(getattr(state, "action", "") or ""),
-                        str(getattr(state, "movement", "") or ""),
-                        str(getattr(state, "acting_cue", "") or ""),
-                    ]
-                    if part
-                ),
-                "media_path": "",
-            }
-        return out
-
-    def _audit_storyboard_continuity(
-        scene_id: str | None = None,
-        max_issues: int | None = None,
-        frame_ids: list[str] | None = None,
-        user_request: str = "",
-        max_frames: int | None = None,
-    ) -> str:
-        graph = _load_graph_store()
-        max_count = max(1, int(max_issues or 20))
-        issues: list[dict[str, Any]] = []
-
-        def _add(issue: dict[str, Any]) -> None:
-            if len(issues) < max_count:
-                issues.append(issue)
-
-        order = _ordered_frame_ids(graph)
-        checked_ids: list[str] = []
-        previous_frame: Any | None = None
-        previous_cast_map: dict[str, dict[str, str]] = {}
-        movement_words = re.compile(
-            r"\b(move|moves|moving|step|steps|turn|turns|cross|crosses|shift|shifts|pan|push|track|cut|reaction|reframe|whip|tilt)\b",
-            re.IGNORECASE,
-        )
-
-        for frame_id in order:
-            frame = (getattr(graph, "frames", None) or {}).get(frame_id)
-            if frame is None:
-                continue
-            if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
-                continue
-            checked_ids.append(frame_id)
-
-            image_status = _storyboard_media_status(
-                getattr(frame, "composed_image_path", None),
-                getattr(frame, "storage_object_path", None),
-            )
-            if image_status in {"missing", "unresolved", "missing_local"}:
-                _add(
-                    {
-                        "severity": "hard" if image_status == "missing" else "warn",
-                        "frame_id": frame_id,
-                        "type": "frame_image_missing_or_unresolved",
-                        "detail": f"Frame image status is {image_status}; regenerate_frame_image can rebuild this panel.",
-                    }
-                )
-
-            if not str(getattr(frame, "shot_description", "") or "").strip():
-                _add(
-                    {
-                        "severity": "warn",
-                        "frame_id": frame_id,
-                        "type": "missing_shot_description",
-                        "detail": "Frame has no shot_description, so frame/video prompt intent may be underspecified.",
-                    }
-                )
-
-            location_id = str(getattr(frame, "location_id", "") or "").strip()
-            if location_id and location_id not in (getattr(graph, "locations", None) or {}):
-                _add(
-                    {
-                        "severity": "hard",
-                        "frame_id": frame_id,
-                        "type": "unknown_location",
-                        "detail": f"Frame references missing location_id {location_id}.",
-                    }
-                )
-
-            frame_prompt = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
-            prompt_cast_ids = set(getattr(frame_prompt, "visible_cast_ids", None) or []) if frame_prompt else set()
-            frame_cast_ids = set(getattr(frame, "cast_ids", None) or [])
-            cast_map = _frame_cast_map(graph, frame)
-            if cast_map:
-                frame_cast_ids.update(cast_map.keys())
-            if prompt_cast_ids and frame_cast_ids and prompt_cast_ids != frame_cast_ids:
-                _add(
-                    {
-                        "severity": "warn",
-                        "frame_id": frame_id,
-                        "type": "frame_prompt_cast_drift",
-                        "detail": f"Frame prompt visible_cast_ids {sorted(prompt_cast_ids)} differs from frame cast ids {sorted(frame_cast_ids)}.",
-                    }
-                )
-
-            for cast_id, cast_state in cast_map.items():
-                cast_node = (getattr(graph, "cast", None) or {}).get(cast_id)
-                if cast_node is None:
-                    _add(
-                        {
-                            "severity": "hard",
-                            "frame_id": frame_id,
-                            "type": "unknown_cast",
-                            "detail": f"Frame references missing cast_id {cast_id}.",
-                        }
-                    )
-                    continue
-                state_tag = cast_state.get("state") or "base"
-                if not _cast_state_known(cast_node, state_tag):
-                    _add(
-                        {
-                            "severity": "warn",
-                            "frame_id": frame_id,
-                            "type": "unknown_cast_state",
-                            "detail": f"{cast_id} uses state {state_tag!r}, but the cast node has no matching state variant.",
-                        }
-                    )
-                media_path = cast_state.get("media_path") or getattr(cast_node, "composite_path", None)
-                media_status = _storyboard_media_status(media_path, getattr(cast_node, "storage_object_path", None))
-                if media_status == "missing":
-                    _add(
-                        {
-                            "severity": "warn",
-                            "frame_id": frame_id,
-                            "type": "cast_reference_missing",
-                            "detail": f"{cast_id} has no usable reference image path for this frame.",
-                        }
-                    )
-
-            if previous_frame is not None:
-                current_location = str(getattr(frame, "location_id", "") or "")
-                previous_location = str(getattr(previous_frame, "location_id", "") or "")
-                if current_location == previous_location:
-                    common_cast = sorted(set(previous_cast_map).intersection(cast_map))
-                    for cast_id in common_cast:
-                        prev = previous_cast_map[cast_id]
-                        curr = cast_map[cast_id]
-                        changed = [
-                            field
-                            for field in ("position", "head_facing", "body_facing", "state")
-                            if str(prev.get(field) or "") and str(curr.get(field) or "") and prev.get(field) != curr.get(field)
-                        ]
-                        motion_context = " ".join(
-                            [
-                                curr.get("interaction_document", ""),
-                                str(getattr(frame, "shot_description", "") or ""),
-                                str(getattr(frame, "source_text", "") or ""),
-                            ]
-                        )
-                        if len(changed) >= 2 and not movement_words.search(motion_context):
-                            _add(
-                                {
-                                    "severity": "warn",
-                                    "frame_id": frame_id,
-                                    "previous_frame_id": getattr(previous_frame, "frame_id", ""),
-                                    "type": "adjacent_cast_continuity_jump",
-                                    "detail": f"{cast_id} changes {', '.join(changed)} without an obvious movement/reframe cue.",
-                                }
-                            )
-                elif current_location and previous_location:
-                    shot_text = str(getattr(frame, "shot_description", "") or "")
-                    if not movement_words.search(shot_text):
-                        _add(
-                            {
-                                "severity": "info",
-                                "frame_id": frame_id,
-                                "previous_frame_id": getattr(previous_frame, "frame_id", ""),
-                                "type": "location_change_without_transition_cue",
-                                "detail": f"Location changes {previous_location} -> {current_location}; confirm this is an intended cut.",
-                            }
-                        )
-
-            previous_frame = frame
-            previous_cast_map = cast_map
-
-        repair_hints = []
-        issue_types = {issue.get("type") for issue in issues}
-        if "frame_image_missing_or_unresolved" in issue_types:
-            repair_hints.append("Use regenerate_frame_image on the affected frame ids.")
-        if "adjacent_cast_continuity_jump" in issue_types:
-            repair_hints.append("Patch the affected frame shot_description/cast_visible interaction text, then regenerate the frame image.")
-        if "unknown_cast_state" in issue_types:
-            repair_hints.append("Patch the cast state_variants or update the frame cast_visible state to an existing tag.")
-        if "frame_prompt_cast_drift" in issue_types:
-            repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
-        frame_window = _select_rep_frame_window(
-            graph,
-            ordered_ids=order,
-            checked_ids=checked_ids,
-            scene_id=scene_id,
-            frame_ids=frame_ids,
-            max_frames=max_frames,
-        )
-        rep_audit = _run_storyboard_rep_audit(
-            graph,
-            frame_window=frame_window,
-            deterministic_issues=issues,
-            user_request=user_request,
-        )
-
-        return json.dumps(
-            {
-                "checked_frames": len(checked_ids),
-                "scene_id": scene_id or "",
-                "frame_window": frame_window,
-                "issue_count": len(issues),
-                "issues": issues,
-                "repair_hints": repair_hints,
-                "rep_storyboard_audit": rep_audit,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _apply_rep_fix(
-        target_frame_id: str,
-        edit_prompt: str,
-        anchor_frame_id: str | None = None,
-        source: str = "rep_inferred",
-        severity: str = "warn",
-        issue_type: str = "rep_fix",
-        mode: str = "edit",
-        seed: int | None = None,
-    ) -> str:
-        # Single-item localized fix: edit the target frame's image (anchored to
-        # the user-supplied or REP-chosen anchor frame for visual continuity)
-        # and append a fix-node ledger record. Patches ONLY the target frame's
-        # composed_image_path — never calls _refresh_manifest_projection or
-        # materialize_all, so each fix stays surgical instead of triggering a
-        # full progress-investigation loop.
-        import secrets
-
-        target_id = str(target_frame_id or "").strip()
-        if not target_id:
-            raise ValueError("target_frame_id is required")
-        prompt_text = str(edit_prompt or "").strip()
-        if not prompt_text:
-            raise ValueError("edit_prompt is required")
-        mode_normalized = str(mode or "edit").strip().lower()
-        if mode_normalized not in {"edit", "regenerate"}:
-            raise ValueError("mode must be one of: edit, regenerate")
-
-        graph = _load_graph_store()
-        target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
-        if target_frame is None:
-            raise ValueError(f"unknown target_frame_id: {target_id}")
-        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
-
-        anchor_id = str(anchor_frame_id or "").strip() or None
-        anchor_image_rel = ""
-        if anchor_id:
-            anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
-            if anchor_frame is not None:
-                anchor_image_rel = str(
-                    getattr(anchor_frame, "composed_image_path", "") or ""
-                ).strip()
-
-        fix_id = (
-            "fix_"
-            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-            + "_"
-            + secrets.token_hex(3)
-        )
-        applied_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-        applied_image_rel = ""
-        edit_response: dict[str, Any] = {}
-
-        if mode_normalized == "edit":
-            if not target_image_rel:
-                raise ValueError(
-                    f"target frame {target_id} has no composed_image_path to edit; "
-                    "use mode='regenerate' or run regenerate_frame_image first"
-                )
-            target_abs = _resolve_read_path(target_image_rel)
-            suffix = target_abs.suffix or ".png"
-            fix_filename = f"{target_abs.stem}.{fix_id}{suffix}"
-            output_rel = (Path(target_image_rel).parent / fix_filename).as_posix()
-            formatted_prompt = _format_storyboard_edit_prompt(prompt_text)
-            edit_response = json.loads(
-                _edit_image_with_nanobanana(
-                    input_path=target_image_rel,
-                    prompt=formatted_prompt,
-                    output_path=output_rel,
-                    seed=seed,
-                )
-            )
-            applied_image_rel = output_rel
-            _persist_frame_asset(target_id, image_rel=applied_image_rel)
-        else:
-            regen_response = json.loads(_regenerate_frame_image(target_id, force=True))
-            applied_image_rel = str(
-                regen_response.get("graph_image_path") or target_image_rel
-            )
-            edit_response = regen_response
-
-        fix_record = {
-            "id": fix_id,
-            "applied_at": applied_at,
-            "applied_by": "morpheus_apply_rep_fix",
-            "mode": mode_normalized,
-            "source": source,
-            "severity": severity,
-            "issue_type": issue_type,
-            "target_frame_id": target_id,
-            "anchor_frame_id": anchor_id or "",
-            "edit_prompt": prompt_text,
-            "previous_image_path": target_image_rel,
-            "applied_image_path": applied_image_rel,
-            "contact_points": {
-                "target_image": target_image_rel,
-                "anchor_image": anchor_image_rel,
-            },
-        }
-
-        fix_log_path = project_root / "graph" / "fix_log.jsonl"
-        fix_log_path.parent.mkdir(parents=True, exist_ok=True)
-        with fix_log_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(fix_record, ensure_ascii=False) + "\n")
-        mark_project_file_change(
-            project_root,
-            fix_log_path.relative_to(project_root).as_posix(),
-            source="morpheus_apply_rep_fix",
-        )
-
-        return json.dumps(
-            {
-                "ok": True,
-                "fix_id": fix_id,
-                "target_frame_id": target_id,
-                "anchor_frame_id": anchor_id or "",
-                "applied_image_path": applied_image_rel,
-                "fix_log": fix_log_path.relative_to(project_root).as_posix(),
-                "edit_response": edit_response,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _list_directory(path: str = ".") -> str:
-        target = _resolve_cwd(path)
-        if not target.exists():
-            raise FileNotFoundError(f"directory not found: {path}")
-        if not target.is_dir():
-            raise NotADirectoryError(f"not a directory: {path}")
-        rows: list[str] = [f"Directory: {target}"]
-        for child in sorted(target.iterdir(), key=lambda item: (item.is_file(), item.name.lower())):
-            kind = "dir" if child.is_dir() else "file"
-            try:
-                rel = child.relative_to(project_root)
-            except ValueError:
-                rel = child.relative_to(repo_root)
-            size = child.stat().st_size if child.is_file() else 0
-            rows.append(f"{kind}\t{rel.as_posix()}\t{size}")
-        return "\n".join(rows)
-
-    def _read_text_file(path: str, start_line: int | None = None, end_line: int | None = None, max_chars: int | None = None) -> str:
-        target = _resolve_read_path(path)
-        if target.suffix.lower() == ".pdf":
-            raise ValueError("Use read_pdf for PDF documents")
-        if not target.exists():
-            raise FileNotFoundError(path)
-        text = target.read_text(encoding="utf-8", errors="replace")
-        if start_line or end_line:
-            lines = text.splitlines()
-            start_idx = max((start_line or 1) - 1, 0)
-            end_idx = end_line if end_line is not None else len(lines)
-            text = "\n".join(lines[start_idx:end_idx])
-        limit = max_chars or 40000
-        truncated = len(text) > limit
-        if truncated:
-            text = text[:limit]
-        header = [f"Path: {target}"]
-        if truncated:
-            header.append(
-                f"NOTE: output truncated to {limit} chars; narrow the request with line ranges if needed."
-            )
-        return "\n".join(header) + "\n\n" + text
-
-    def _read_pdf(path: str, start_page: int | None = None, end_page: int | None = None, max_chars: int | None = None) -> str:
-        target = _resolve_read_path(path)
-        if target.suffix.lower() != ".pdf":
-            raise ValueError("read_pdf only supports .pdf files")
-        text, page_count = _extract_pdf_text(
-            target,
-            start_page=start_page or 1,
-            end_page=end_page,
-        )
-        limit = max_chars or 50000
-        truncated = len(text) > limit
-        if truncated:
-            text = text[:limit]
-        header = [
-            f"Path: {target}",
-            f"PDF_PAGE_COUNT: {page_count}",
-            f"PAGES_EXTRACTED: {start_page or 1}-{end_page or page_count}",
-        ]
-        if truncated:
-            header.append(
-                f"NOTE: text truncated to {limit} chars; call read_pdf again with a smaller page range."
-            )
-        return "\n".join(header) + "\n\n" + text
-
-    def _write_file(path: str, content: str) -> str:
-        target = _resolve_write_path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        try:
-            rel_path = target.relative_to(project_root).as_posix()
-        except ValueError:
-            rel_path = path
-        mark_project_file_change(project_root, rel_path, source="morpheus_write_file")
-        return f"WROTE {target} ({len(content)} chars)"
-
-    def _append_file(path: str, content: str) -> str:
-        target = _resolve_write_path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8") as handle:
-            handle.write(content)
-        try:
-            rel_path = target.relative_to(project_root).as_posix()
-        except ValueError:
-            rel_path = path
-        mark_project_file_change(project_root, rel_path, source="morpheus_append_file")
-        return f"APPENDED {target} ({len(content)} chars)"
-
-    def _scene_draft_path(scene_number: int) -> Path:
-        if int(scene_number) <= 0:
-            raise ValueError("scene_number must be >= 1")
-        return project_root / "creative_output" / "scenes" / f"scene_{int(scene_number):02d}_draft.md"
-
-    def _skeleton_tags_for_section(section_type: str) -> set[str]:
-        mapping = {
-            "cast": {"CAST"},
-            "location": {"LOCATION", "LOCATION_DIR"},
-            "prop": {"PROP"},
-            "scene_spec": {"SCENE"},
-            "staging": {"SCENE_STAGING"},
-            "story_foundation": {"STORY_FOUNDATION", "FOUNDATION", "THEME", "THEMATIC"},
-        }
-        normalized = str(section_type or "").strip().lower()
-        if normalized not in mapping:
-            raise ValueError(f"unsupported section_type: {section_type}")
-        return mapping[normalized]
-
-    def _skeleton_match_needles(entity_id: str) -> set[str]:
-        raw = str(entity_id or "").strip()
-        lowered = raw.lower()
-        needles = {lowered} if lowered else set()
-        scene_match = re.search(r"(\d+)", lowered)
-        if scene_match:
-            scene_num = int(scene_match.group(1))
-            needles.update(
-                {
-                    str(scene_num),
-                    f"{scene_num:02d}",
-                    f"scene_{scene_num:02d}",
-                    f"scene {scene_num}",
-                    f"scene {scene_num:02d}",
-                }
-            )
-        return {needle for needle in needles if needle}
-
-    # ── Versioning stash ────────────────────────────────────────────
-    # Before any agent-driven write to the outline or scene drafts we
-    # snapshot the prior content into creative_output/.morpheus_stash/.
-    # We keep at most 2 prior versions per file (v0 = most recent prior,
-    # v1 = the one before that). On the next stash, v0 rotates to v1
-    # and v1 is dropped. restore_previous_version puts a stashed copy
-    # back into place, itself stashing the current contents first so
-    # restores are reversible.
-    _STASH_DIR = project_root / "creative_output" / ".morpheus_stash"
-    _STASH_MAX_VERSIONS = 2
-
-    def _stash_path_for(rel_path: str, version: int) -> Path:
-        safe = rel_path.replace("/", "__")
-        return _STASH_DIR / f"{safe}.v{version}"
-
-    def _stash_before_edit(rel_path: str) -> dict[str, Any]:
-        target = (project_root / rel_path).resolve()
-        if not _is_within(target, project_root):
-            raise ValueError(f"stash target escapes project root: {rel_path}")
-        if not target.exists():
-            return {"stashed": False, "reason": "no_prior_file"}
-        _STASH_DIR.mkdir(parents=True, exist_ok=True)
-        # Rotate: v0 -> v1, v1 dropped. Then write current bytes to v0.
-        v_oldest = _stash_path_for(rel_path, _STASH_MAX_VERSIONS - 1)
-        if v_oldest.exists():
-            v_oldest.unlink()
-        for v in range(_STASH_MAX_VERSIONS - 2, -1, -1):
-            src = _stash_path_for(rel_path, v)
-            dst = _stash_path_for(rel_path, v + 1)
-            if src.exists():
-                src.rename(dst)
-        v0 = _stash_path_for(rel_path, 0)
-        v0.write_bytes(target.read_bytes())
-        return {
-            "stashed": True,
-            "rel_path": rel_path,
-            "stash_path": v0.relative_to(project_root).as_posix(),
-            "bytes": v0.stat().st_size,
-        }
-
-    def _manifest_line_field_key(line: str) -> str:
-        match = re.match(r"^\s*/:\s*([A-Za-z0-9_]+)", line or "")
-        return match.group(1).strip().lower() if match else ""
-
-    def _manifest_frame_block_spans(lines: list[str]) -> list[tuple[int, int]]:
-        starts = [
-            index
-            for index, line in enumerate(lines)
-            if re.match(r"^\s*//:\s*Frames?\b", line, flags=re.IGNORECASE)
-        ]
-        spans: list[tuple[int, int]] = []
-        for offset, start in enumerate(starts):
-            next_start = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
-            end = next_start
-            for index in range(start + 1, next_start):
-                if re.match(r"^\s*///", lines[index]):
-                    end = index
-                    break
-            spans.append((start, end))
-        return spans
-
-    def _manifest_frame_id_for_block(block: list[str]) -> str:
-        for line in block:
-            if _manifest_line_field_key(line) != "id":
-                continue
-            _prefix, _sep, value = line.partition("=")
-            return value.strip()
-        return ""
-
-    def _manifest_update_lines(field: str, value: Any) -> list[str]:
-        normalized_field = str(field or "").strip().lower()
-        if not normalized_field:
-            raise ValueError("manifest update field names cannot be empty")
-        if value is None:
-            return []
-        if isinstance(value, list):
-            lines: list[str] = []
-            for item in value:
-                text = str(item or "").strip()
-                if not text:
-                    continue
-                if text.startswith("/:"):
-                    if _manifest_line_field_key(text) != normalized_field:
-                        raise ValueError(
-                            f"manifest line for {normalized_field!r} has mismatched field: {text}"
-                        )
-                    lines.append(text)
-                else:
-                    lines.append(f"/:{normalized_field}={text}")
-            return lines
-        text_value = str(value).strip()
-        if not text_value:
-            return []
-        if text_value.startswith("/:"):
-            if _manifest_line_field_key(text_value) != normalized_field:
-                raise ValueError(f"manifest line for {normalized_field!r} has mismatched field: {text_value}")
-            return [text_value]
-        return [f"/:{normalized_field}={text_value}"]
-
-    def _patch_manifest_block(block: list[str], updates: dict[str, Any]) -> tuple[list[str], list[str]]:
-        normalized_updates = {str(key).strip().lower(): value for key, value in updates.items() if str(key).strip()}
-        remove_fields = set(normalized_updates)
-        kept = [
-            line
-            for line in block
-            if _manifest_line_field_key(line) not in remove_fields
-        ]
-
-        insertion_index = 1
-        for index, line in enumerate(kept):
-            if _manifest_line_field_key(line) == "id":
-                insertion_index = index + 1
-                break
-
-        replacement_lines: list[str] = []
-        for field, value in normalized_updates.items():
-            replacement_lines.extend(_manifest_update_lines(field, value))
-
-        return kept[:insertion_index] + replacement_lines + kept[insertion_index:], sorted(normalized_updates)
-
-    def _update_manifest_frame_blocks(patches: list[dict[str, Any]], verify: bool = True) -> str:
-        if not isinstance(patches, list) or not patches:
-            raise ValueError("patches must be a non-empty list")
-        rel_path = "creative_output/manifest.md"
-        manifest_path = project_root / rel_path
-        if not manifest_path.exists():
-            raise FileNotFoundError(rel_path)
-
-        lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        spans = _manifest_frame_block_spans(lines)
-        if not spans:
-            raise ValueError("creative_output/manifest.md contains no //:Frames blocks")
-
-        frame_spans: dict[str, tuple[int, int]] = {}
-        for start, end in spans:
-            frame_id = _manifest_frame_id_for_block(lines[start:end])
-            if frame_id:
-                frame_spans[frame_id] = (start, end)
-
-        normalized_patches: list[tuple[str, dict[str, Any]]] = []
-        for index, patch in enumerate(patches, start=1):
-            if not isinstance(patch, dict):
-                raise ValueError(f"patch {index} must be an object")
-            frame_id = str(patch.get("frame_id") or "").strip()
-            updates = patch.get("updates")
-            if not frame_id or not isinstance(updates, dict):
-                raise ValueError(f"patch {index} requires frame_id and object updates")
-            if frame_id not in frame_spans:
-                raise ValueError(f"frame_id {frame_id!r} not found in creative_output/manifest.md")
-            normalized_patches.append((frame_id, updates))
-
-        _stash_before_edit(rel_path)
-        results: list[dict[str, Any]] = []
-        for frame_id, updates in sorted(normalized_patches, key=lambda item: frame_spans[item[0]][0], reverse=True):
-            start, end = frame_spans[frame_id]
-            new_block, updated_fields = _patch_manifest_block(lines[start:end], updates)
-            lines[start:end] = new_block
-            results.append(
-                {
-                    "frame_id": frame_id,
-                    "updated_fields": updated_fields,
-                }
-            )
-
-        manifest_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-        mark_project_file_change(project_root, rel_path, source="morpheus_manifest_edit")
-
-        verified: dict[str, dict[str, list[str]]] = {}
-        if verify:
-            updated_lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            patched_ids = {item[0] for item in normalized_patches}
-            for start, end in _manifest_frame_block_spans(updated_lines):
-                frame_id = _manifest_frame_id_for_block(updated_lines[start:end])
-                if frame_id not in patched_ids:
-                    continue
-                field_map: dict[str, list[str]] = {}
-                for line in updated_lines[start:end]:
-                    key = _manifest_line_field_key(line)
-                    if key:
-                        field_map.setdefault(key, []).append(line)
-                verified[frame_id] = field_map
-
-        return json.dumps(
-            {
-                "ok": True,
-                "path": rel_path,
-                "updated_count": len(results),
-                "results": list(reversed(results)),
-                "verified": verified,
-                "invalidation": "Phase 3+ dirty; graph will rehydrate from creative_output/manifest.md",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _restore_previous_version(rel_path: str, version: int = 0) -> str:
-        if version not in range(_STASH_MAX_VERSIONS):
-            raise ValueError(
-                f"version must be 0..{_STASH_MAX_VERSIONS - 1}; got {version}"
-            )
-        stash = _stash_path_for(rel_path, version)
-        if not stash.exists():
-            raise FileNotFoundError(
-                f"no stashed v{version} for {rel_path} — nothing to restore"
-            )
-        target = (project_root / rel_path).resolve()
-        if not _is_within(target, project_root):
-            raise ValueError(f"restore target escapes project root: {rel_path}")
-        # Read the stash bytes BEFORE re-stashing — _stash_before_edit
-        # rotates v0→v1, which would overwrite the bytes we want to restore.
-        stash_bytes = stash.read_bytes()
-        # Stash current contents first so the restore is itself reversible.
-        pre_restore = _stash_before_edit(rel_path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(stash_bytes)
-        mark_project_file_change(project_root, rel_path, source="morpheus_restore")
-        return json.dumps(
-            {
-                "restored": rel_path,
-                "from_version": version,
-                "pre_restore_stash": pre_restore,
-                "invalidation": "Phase 3+ dirty; rehydrate after restore if you want the graph to follow",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _list_stash_versions() -> str:
-        if not _STASH_DIR.exists():
-            return json.dumps({"stash": []}, ensure_ascii=False, indent=2)
-        entries: dict[str, dict[int, dict[str, Any]]] = {}
-        for path in sorted(_STASH_DIR.iterdir()):
-            name = path.name
-            if "." not in name or not name.split(".")[-1].startswith("v"):
-                continue
-            base, ver_token = name.rsplit(".", 1)
-            try:
-                version = int(ver_token[1:])
-            except ValueError:
-                continue
-            rel_path = base.replace("__", "/")
-            entries.setdefault(rel_path, {})[version] = {
-                "bytes": path.stat().st_size,
-                "stashed_at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
-            }
-        flat = [
-            {"rel_path": rp, "versions": dict(sorted(versions.items()))}
-            for rp, versions in sorted(entries.items())
-        ]
-        return json.dumps({"stash": flat}, ensure_ascii=False, indent=2)
-
-    def _edit_skeleton_section(section_type: str, entity_id: str, new_content: str) -> str:
-        skeleton_path = project_root / "creative_output" / "outline_skeleton.md"
-        if not skeleton_path.exists():
-            raise FileNotFoundError("creative_output/outline_skeleton.md not found")
-        _stash_before_edit("creative_output/outline_skeleton.md")
-        tags = _skeleton_tags_for_section(section_type)
-        needles = _skeleton_match_needles(entity_id)
-        text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-        lines = text.splitlines()
-        tag_re = re.compile(r"^\s*///([A-Z0-9_]+)\s*:", re.IGNORECASE)
-        starts: list[tuple[int, str]] = []
-        for idx, line in enumerate(lines):
-            match = tag_re.match(line)
-            if match:
-                starts.append((idx, match.group(1).upper()))
-        starts.append((len(lines), ""))
-
-        target_start: int | None = None
-        target_end: int | None = None
-        for pos, (start, tag) in enumerate(starts[:-1]):
-            if tag not in tags:
-                continue
-            end = starts[pos + 1][0]
-            block_text = "\n".join(lines[start:end]).lower()
-            if not needles or any(needle in block_text for needle in needles):
-                target_start = start
-                target_end = end
-                break
-        if target_start is None or target_end is None:
-            raise ValueError(f"no matching {section_type} section found for {entity_id!r}")
-
-        replacement = str(new_content or "").strip("\n")
-        if not replacement:
-            raise ValueError("new_content is required")
-        new_lines = lines[:target_start] + replacement.splitlines() + lines[target_end:]
-        skeleton_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
-        mark_project_file_change(project_root, "creative_output/outline_skeleton.md", source="morpheus_action")
-        return json.dumps(
-            {
-                "path": "creative_output/outline_skeleton.md",
-                "section_type": section_type,
-                "entity_id": entity_id,
-                "line_start": target_start + 1,
-                "old_line_count": target_end - target_start,
-                "new_line_count": len(replacement.splitlines()),
-                "invalidation": "Phase 3+ dirty; graph will rehydrate from text",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _edit_scene_draft(
-        scene_number: int,
-        edit_instructions: str,
-        target_section: str | None = None,
-        new_content: str | None = None,
-    ) -> str:
-        draft_path = _scene_draft_path(scene_number)
-        if not draft_path.exists():
-            raise FileNotFoundError(f"scene draft not found: {draft_path.relative_to(project_root).as_posix()}")
-        _stash_before_edit(draft_path.relative_to(project_root).as_posix())
-        original = draft_path.read_text(encoding="utf-8", errors="replace")
-        if new_content is not None and str(new_content).strip():
-            updated = str(new_content).strip("\n") + "\n"
-            operation = "replaced_full_draft"
-        else:
-            timestamp = datetime.now(timezone.utc).isoformat()
-            section = str(target_section or "full").strip() or "full"
-            instructions = str(edit_instructions or "").strip()
-            if not instructions:
-                raise ValueError("edit_instructions is required when new_content is omitted")
-            note = (
-                "\n\n"
-                f"///MORPHEUS_EDIT: scene_number={int(scene_number):02d}\n"
-                f"| target_section: {section}\n"
-                f"| edited_at: {timestamp}\n"
-                f"| instructions: {instructions}\n"
-            )
-            updated = original.rstrip() + note
-            operation = "appended_edit_note"
-        draft_path.write_text(updated, encoding="utf-8")
-        rel_path = draft_path.relative_to(project_root).as_posix()
-        mark_project_file_change(project_root, rel_path, source="morpheus_action")
-        return json.dumps(
-            {
-                "path": rel_path,
-                "scene_number": int(scene_number),
-                "operation": operation,
-                "target_section": target_section or "full",
-                "old_chars": len(original),
-                "new_chars": len(updated),
-                "invalidation": "Phase 3+ dirty; call reassemble_creative_output if scene drafts changed",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _reassemble_creative_output() -> str:
-        creative_dir = project_root / "creative_output"
-        scenes_dir = creative_dir / "scenes"
-        output_path = creative_dir / "creative_output.md"
-        if not scenes_dir.exists():
-            raise FileNotFoundError("creative_output/scenes directory not found")
-
-        def _scene_sort_key(path: Path) -> int:
-            match = re.search(r"scene_(\d+)_draft\.md$", path.name)
-            return int(match.group(1)) if match else 10**9
-
-        draft_paths = sorted(scenes_dir.glob("scene_*_draft.md"), key=_scene_sort_key)
-        parts: list[str] = []
-        for draft_path in draft_paths:
-            text = draft_path.read_text(encoding="utf-8", errors="replace").strip()
-            if text:
-                parts.append(text)
-        if not parts:
-            raise ValueError("no scene draft content found")
-        creative_dir.mkdir(parents=True, exist_ok=True)
-        _stash_before_edit("creative_output/creative_output.md")
-        assembled_text = "\n\n".join(parts).strip() + "\n"
-        output_path.write_text(assembled_text, encoding="utf-8")
-        mark_project_file_change(project_root, "creative_output/creative_output.md", source="morpheus_action")
-        return json.dumps(
-            {
-                "path": "creative_output/creative_output.md",
-                "scene_count": len(parts),
-                "chars": len(assembled_text),
-                "invalidation": "Phase 3+ dirty; graph will rehydrate from assembled text",
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _mark_text_dirty(rel_path: str) -> str:
-        normalized = Path(str(rel_path or "")).as_posix().lstrip("./")
-        if not normalized:
-            raise ValueError("rel_path is required")
-        if not normalized.startswith("creative_output/"):
-            raise ValueError("mark_text_dirty only accepts creative_output/ paths")
-        result = mark_project_file_change(project_root, normalized, source="morpheus_action")
-        return json.dumps(
-            {
-                "path": normalized,
-                "result": result,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _query_graph_database(
-        node_type: str,
-        filters: dict[str, Any] | None = None,
-        max_results: int | None = None,
-    ) -> str:
-        store = GraphStore(project_root)
-        if not store.exists():
-            raise FileNotFoundError("narrative graph not found")
-        graph = store.load()
-        results = query_graph(graph, node_type, filters or None)
-        if max_results:
-            results = results[: max(1, int(max_results))]
-        return json.dumps(results, ensure_ascii=False, indent=2)
-
-    def _get_frame_context_tool(frame_id: str) -> str:
-        graph = _load_graph_store()
-        context = get_frame_context(graph, frame_id)
-        return json.dumps(context, ensure_ascii=False, indent=2, default=str)
-
-    def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
-        graph = _load_graph_store()
-        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
-        limit = max_chars or 200000
-        if len(payload) > limit:
-            payload = payload[:limit] + "\n...TRUNCATED..."
-        return payload
-
-    def _query_graph_relations(
-        start_node: str,
-        edge_type: str | None = None,
-        direction: str = "out",
-        max_results: int | None = None,
-    ) -> str:
-        graph = _load_graph_store()
-        direction_normalized = str(direction or "out").strip().lower()
-        if direction_normalized not in {"out", "in", "both"}:
-            raise ValueError(f"unsupported relation direction: {direction}")
-
-        relations: list[dict[str, Any]] = []
-        for edge in graph.edges:
-            edge_payload = edge.model_dump(mode="json") if hasattr(edge, "model_dump") else dict(edge)
-            edge_kind = str(edge_payload.get("edge_type") or "").strip()
-            if edge_type and edge_kind != edge_type:
-                continue
-            if direction_normalized in {"out", "both"} and edge_payload.get("source_id") == start_node:
-                related_id = str(edge_payload.get("target_id") or "")
-                related = _find_graph_node(graph, related_id)
-                relations.append(
-                    {
-                        "direction": "out",
-                        "edge": edge_payload,
-                        "related_node_type": related[0] if related else None,
-                        "related_node_id": related_id,
-                        "related_node": related[1] if related else None,
-                    }
-                )
-            if direction_normalized in {"in", "both"} and edge_payload.get("target_id") == start_node:
-                related_id = str(edge_payload.get("source_id") or "")
-                related = _find_graph_node(graph, related_id)
-                relations.append(
-                    {
-                        "direction": "in",
-                        "edge": edge_payload,
-                        "related_node_type": related[0] if related else None,
-                        "related_node_id": related_id,
-                        "related_node": related[1] if related else None,
-                    }
-                )
-        if max_results:
-            relations = relations[: max(1, int(max_results))]
-        return json.dumps(relations, ensure_ascii=False, indent=2)
-
-    def _grep_project_research(
-        pattern: str,
-        path: str = ".",
-        max_results: int | None = None,
-        case_sensitive: bool = False,
-    ) -> str:
-        if not pattern:
-            raise ValueError("pattern is required")
-        root = _resolve_cwd(path)
-        flags = 0 if case_sensitive else re.IGNORECASE
-        regex = re.compile(pattern, flags)
-        matches: list[dict[str, Any]] = []
-        limit = max(1, int(max_results or 20))
-
-        def _iter_files(base: Path):
-            if base.is_file():
-                yield base
-                return
-            for child in sorted(base.rglob("*")):
-                if child.is_file() and child.suffix.lower() in _TEXT_EXTENSIONS:
-                    yield child
-
-        for file_path in _iter_files(root):
-            try:
-                text = file_path.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                continue
-            for line_no, line in enumerate(text.splitlines(), start=1):
-                if regex.search(line):
-                    try:
-                        rel = file_path.relative_to(project_root)
-                    except ValueError:
-                        rel = file_path.relative_to(repo_root)
-                    matches.append(
-                        {
-                            "path": rel.as_posix(),
-                            "line": line_no,
-                            "text": line.strip(),
-                        }
-                    )
-                    if len(matches) >= limit:
-                        return json.dumps(matches, ensure_ascii=False, indent=2)
-        return json.dumps(matches, ensure_ascii=False, indent=2)
-
-    def _post_internal_api(route: str, payload: dict[str, Any], timeout: float = 600.0) -> str:
-        try:
-            response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
-            response.raise_for_status()
-            return json.dumps(response.json(), ensure_ascii=False, indent=2)
-        except httpx.ConnectError as exc:
-            return json.dumps({
-                "ok": False,
-                "error": f"Local sidecar not reachable on {_backend_base_url()}. Ensure server.py is running.",
-            }, ensure_ascii=False, indent=2)
-
-    def _generate_image_with_nanobanana(
-        prompt: str,
-        output_path: str,
-        size: str = "landscape_16_9",
-        seed: int | None = None,
-        reference_images: list[str] | None = None,
-        image_search: bool = False,
-        google_search: bool = False,
-    ) -> str:
-        resolved_output = _resolve_write_path(output_path)
-        refs = [str(_resolve_read_path(ref)) for ref in (reference_images or [])]
-        payload: dict[str, Any] = {
-            "prompt": prompt,
-            "size": size,
-            "output_path": str(resolved_output),
-            "output_format": resolved_output.suffix.lstrip(".") or "png",
-            "reference_images": refs,
-            "image_search": bool(image_search),
-            "google_search": bool(google_search),
-        }
-        if seed is not None:
-            payload["seed"] = int(seed)
-        return _post_internal_api("/internal/fresh-generation", payload)
-
-    def _edit_image_with_nanobanana(
-        input_path: str,
-        prompt: str,
-        output_path: str,
-        size: str = "landscape_16_9",
-        seed: int | None = None,
-        image_search: bool = False,
-        google_search: bool = False,
-    ) -> str:
-        resolved_input = _resolve_read_path(input_path)
-        resolved_output = _resolve_write_path(output_path)
-        payload: dict[str, Any] = {
-            "input_path": str(resolved_input),
-            "prompt": prompt,
-            "size": size,
-            "output_path": str(resolved_output),
-            "output_format": resolved_output.suffix.lstrip(".") or "png",
-            "image_search": bool(image_search),
-            "google_search": bool(google_search),
-        }
-        if seed is not None:
-            payload["seed"] = int(seed)
-        return _post_internal_api("/internal/edit-image", payload)
-
-    def _generate_video_with_grok(
-        image_path: str,
-        prompt: str,
-        output_path: str,
-        dialogue_text: str = "",
-        duration: int = 5,
-        frame_id: str = "",
-    ) -> str:
-        resolved_image = _resolve_read_path(image_path)
-        resolved_output = _resolve_write_path(output_path)
-        payload: dict[str, Any] = {
-            "image_path": str(resolved_image),
-            "prompt": prompt,
-            "dialogue_text": dialogue_text,
-            "output_path": str(resolved_output),
-            "duration": int(duration),
-        }
-        if frame_id:
-            payload["frame_id"] = frame_id
-        return _post_internal_api("/internal/generate-video", payload, timeout=1800.0)
-
-    def _extend_video_with_grok(
-        video_path: str,
-        output_path: str,
-        prompt: str = "",
-        duration: int = 5,
-    ) -> str:
-        resolved_video = _resolve_read_path(video_path)
-        resolved_output = _resolve_write_path(output_path)
-        payload = {
-            "video_path": str(resolved_video),
-            "output_path": str(resolved_output),
-            "prompt": prompt,
-            "duration": int(duration),
-        }
-        return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
-
-    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
-        graph = _load_graph_store()
-        prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
-        output_rel = str(prompt_payload.get("out_path") or frame_image_path(frame_id))
-        output_abs = _resolve_write_path(output_rel)
-        prompt_path = project_root / "frames" / "prompts" / f"{frame_id}_image.json"
-        _save_prompt_json(prompt_path, prompt_payload)
-        reference_images = [
-            str(_resolve_read_path(path_value))
-            for path_value in (prompt_payload.get("reference_images") or [])
-            if str(path_value or "").strip()
-        ]
-
-        if force and output_abs.exists():
-            output_abs.unlink()
-
-        response = json.loads(
-            _post_internal_api(
-                "/internal/generate-frame",
-                {
-                    "prompt": prompt_payload.get("prompt") or "",
-                    "prompt_sheet_nodes_text": prompt_payload.get("prompt_sheet_nodes_text") or "",
-                    "size": prompt_payload.get("size") or "landscape_16_9",
-                    "output_path": str(output_abs),
-                    "output_format": output_abs.suffix.lstrip(".") or "png",
-                    "reference_images": reference_images,
-                    "frame_id": frame_id,
-                },
-                timeout=1800.0,
-            )
-        )
-        rel_output = _project_relative(output_abs)
-        _persist_frame_asset(frame_id, image_rel=rel_output)
-        response["graph_image_path"] = rel_output
-        response["prompt_path"] = _project_relative(prompt_path)
-        return json.dumps(response, ensure_ascii=False, indent=2)
-
-    def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
-        """Rebuild a cast composite portrait from the current graph-assembled
-        prompt. Mirrors `_regenerate_frame_image` but pipes through the
-        composite-prompt assembler (which carries the current identity,
-        state variants, media style, and world-era anchor). Persists the new image
-        path back onto the cast graph node so downstream phases reference it.
-
-        Added so the agent's execute mode can finish wardrobe-edit punch
-        lists without bouncing the user out to "click Continue on Phase 4".
-        """
-        from graph.prompt_assembler import assemble_composite_prompt
-        graph = _load_graph_store()
-        prompt_payload = assemble_composite_prompt(graph, cast_id)
-        output_rel = str(prompt_payload.get("out_path") or cast_composite_path(cast_id))
-        output_abs = _resolve_write_path(output_rel)
-        prompt_path = project_root / "cast" / "prompts" / f"{cast_id}_composite.json"
-        _save_prompt_json(prompt_path, prompt_payload)
-
-        if force and output_abs.exists():
-            output_abs.unlink()
-
-        response = json.loads(
-            _post_internal_api(
-                "/internal/generate-frame",
-                {
-                    "prompt": prompt_payload.get("prompt") or "",
-                    "size": prompt_payload.get("size") or "portrait_9_16",
-                    "output_path": str(output_abs),
-                    "output_format": output_abs.suffix.lstrip(".") or "png",
-                    "reference_images": [],
-                    "frame_id": f"composite_{cast_id}",
-                },
-                timeout=1800.0,
-            )
-        )
-        rel_output = _project_relative(output_abs)
-        # Update the cast node's composite_path so timeline/frame references
-        # pick up the new image. Mirrors the frame-image persist path.
-        patch_graph_node(
-            project_root,
-            "cast",
-            cast_id,
-            {"composite_path": rel_output, "composite_status": "agent_locked"},
-            modified_by="morpheus_apply_mode",
-        )
-        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")
-        response["graph_image_path"] = rel_output
-        response["prompt_path"] = _project_relative(prompt_path)
-        response["cast_id"] = cast_id
-        return json.dumps(response, ensure_ascii=False, indent=2)
-
-    def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
-        from graph.prompt_assembler import assemble_location_prompt
-
-        graph = _load_graph_store()
-        prompt_payload = assemble_location_prompt(graph, location_id)
-        output_rel = str(prompt_payload.get("out_path") or f"locations/primary/{location_id}.png")
-        output_abs = _resolve_write_path(output_rel)
-        prompt_path = project_root / "locations" / "prompts" / f"{location_id}_location.json"
-        _save_prompt_json(prompt_path, prompt_payload)
-
-        if force and output_abs.exists():
-            output_abs.unlink()
-
-        response = json.loads(
-            _post_internal_api(
-                "/internal/generate-frame",
-                {
-                    "prompt": prompt_payload.get("prompt") or "",
-                    "size": prompt_payload.get("size") or "landscape_16_9",
-                    "output_path": str(output_abs),
-                    "output_format": output_abs.suffix.lstrip(".") or "png",
-                    "reference_images": [],
-                    "frame_id": f"location_{location_id}",
-                },
-                timeout=1800.0,
-            )
-        )
-        rel_output = _project_relative(output_abs)
-        patch_graph_node(
-            project_root,
-            "location",
-            location_id,
-            {"primary_image_path": rel_output, "image_status": "agent_locked"},
-            modified_by="morpheus_apply_mode",
-        )
-        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
-        response["graph_image_path"] = rel_output
-        response["prompt_path"] = _project_relative(prompt_path)
-        response["location_id"] = location_id
-        return json.dumps(response, ensure_ascii=False, indent=2)
-
-    def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
-        from graph.prompt_assembler import assemble_prop_prompt
-
-        graph = _load_graph_store()
-        prompt_payload = assemble_prop_prompt(graph, prop_id)
-        output_rel = str(prompt_payload.get("out_path") or f"props/generated/{prop_id}.png")
-        output_abs = _resolve_write_path(output_rel)
-        prompt_path = project_root / "props" / "prompts" / f"{prop_id}_prop.json"
-        _save_prompt_json(prompt_path, prompt_payload)
-
-        if force and output_abs.exists():
-            output_abs.unlink()
-
-        response = json.loads(
-            _post_internal_api(
-                "/internal/generate-frame",
-                {
-                    "prompt": prompt_payload.get("prompt") or "",
-                    "size": prompt_payload.get("size") or "portrait_9_16",
-                    "output_path": str(output_abs),
-                    "output_format": output_abs.suffix.lstrip(".") or "png",
-                    "reference_images": [],
-                    "frame_id": f"prop_{prop_id}",
-                },
-                timeout=1800.0,
-            )
-        )
-        rel_output = _project_relative(output_abs)
-        patch_graph_node(
-            project_root,
-            "prop",
-            prop_id,
-            {"image_path": rel_output, "image_status": "agent_locked"},
-            modified_by="morpheus_apply_mode",
-        )
-        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_prop")
-        response["graph_image_path"] = rel_output
-        response["prompt_path"] = _project_relative(prompt_path)
-        response["prop_id"] = prop_id
-        return json.dumps(response, ensure_ascii=False, indent=2)
-
-    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
-        graph = _load_graph_store()
-        prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
-        if duration is not None:
-            prompt_payload["duration"] = max(2, min(10, int(duration)))
-        prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
-        _save_prompt_json(prompt_path, prompt_payload)
-        projected = build_video_request_projection(prompt_payload)
-        output_rel = frame_video_path(frame_id)
-        output_abs = _resolve_write_path(output_rel)
-        input_image_path = str(projected.get("input_image_path") or frame_image_path(frame_id))
-        resolved_input_image = str(_resolve_read_path(input_image_path))
-
-        if force and output_abs.exists():
-            output_abs.unlink()
-
-        response = json.loads(
-            _post_internal_api(
-                "/internal/generate-video",
-                {
-                    "image_path": resolved_input_image,
-                    "prompt": projected.get("motion_prompt") or prompt_payload.get("prompt") or "",
-                    "dialogue_text": projected.get("dialogue_text") or "",
-                    "reference_images": [
-                        str(_resolve_read_path(path_value))
-                        for path_value in (projected.get("reference_images") or prompt_payload.get("reference_images") or [])
-                        if str(path_value or "").strip()
-                    ],
-                    "prompt_sheet_video_text": projected.get("prompt_sheet_video_text") or prompt_payload.get("prompt_sheet_video_text") or "",
-                    "output_path": str(output_abs),
-                    "duration": int(projected.get("duration") or prompt_payload.get("duration") or 5),
-                    "frame_id": frame_id,
-                },
-                timeout=1800.0,
-            )
-        )
-        rel_output = _project_relative(output_abs)
-        _persist_frame_asset(frame_id, video_rel=rel_output)
-        response["graph_video_path"] = rel_output
-        response["prompt_path"] = _project_relative(prompt_path)
-        return json.dumps(response, ensure_ascii=False, indent=2)
-
-    def _get_graph_node(node_type: str, node_id: str) -> str:
-        node = get_graph_node(project_root, node_type, node_id)
-        if node is None:
-            raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
-        return json.dumps(node, ensure_ascii=False, indent=2)
-
-    def _update_graph_node(node_type: str, node_id: str, updates: dict[str, Any]) -> str:
-        patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
-        return json.dumps(patched, ensure_ascii=False, indent=2)
-
-    def _update_graph_nodes(patches: list[dict[str, Any]], verify: bool = True) -> str:
-        if not isinstance(patches, list) or not patches:
-            raise ValueError("patches must be a non-empty list")
-
-        results: list[dict[str, Any]] = []
-        for index, patch in enumerate(patches, start=1):
-            if not isinstance(patch, dict):
-                raise ValueError(f"patch {index} must be an object")
-            node_type = str(patch.get("node_type") or "").strip()
-            node_id = str(patch.get("node_id") or "").strip()
-            updates = patch.get("updates")
-            if not node_type or not node_id or not isinstance(updates, dict):
-                raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
-            patched = patch_graph_node(
-                project_root,
-                node_type,
-                node_id,
-                updates,
-                modified_by="morpheus_apply_mode",
-            )
-            result: dict[str, Any] = {
-                "node_type": node_type,
-                "node_id": node_id,
-                "updated_keys": sorted(updates.keys()),
-            }
-            if verify:
-                result["verified"] = {
-                    key: patched.get(key)
-                    for key in updates.keys()
-                    if isinstance(patched, dict)
-                }
-            results.append(result)
-
-        # Do NOT auto-call _refresh_manifest_projection() here. Per-message
-        # rehydration triggers materialize_all() over every cast/location/
-        # prop/frame/dialogue node, which fans out into a full graph snapshot
-        # upsert and a "progress investigation" loop on every Morpheus turn.
-        # Refresh is now an explicit user-driven step (refresh_manifest_projection
-        # tool) reserved for genuinely structural changes, not per-node patches.
-        return json.dumps(
-            {
-                "ok": True,
-                "updated_count": len(results),
-                "results": results,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-
-    def _create_graph_node(node_type: str, data: dict[str, Any]) -> str:
-        created = create_graph_node(project_root, node_type, data, modified_by="morpheus_apply_mode")
-        return json.dumps(created, ensure_ascii=False, indent=2)
-
-    def _delete_graph_node(node_type: str, node_id: str) -> str:
-        result = delete_graph_node(project_root, node_type, node_id, modified_by="morpheus_apply_mode")
-        return json.dumps(result, ensure_ascii=False, indent=2)
-
-    tool_map = {
-        "query_graph_database": lambda **kwargs: _query_graph_database(
-            kwargs["node_type"],
-            filters=kwargs.get("filters"),
-            max_results=kwargs.get("max_results"),
-        ),
-        "get_frame_context": lambda **kwargs: _get_frame_context_tool(kwargs["frame_id"]),
-        "get_full_graph_snapshot": lambda **kwargs: _get_full_graph_snapshot(kwargs.get("max_chars")),
-        "query_graph_relations": lambda **kwargs: _query_graph_relations(
-            kwargs["start_node"],
-            edge_type=kwargs.get("edge_type"),
-            direction=kwargs.get("direction", "out"),
-            max_results=kwargs.get("max_results"),
-        ),
-        "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
-        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
-            kwargs["patches"],
-            verify=bool(kwargs.get("verify", True)),
-        ),
-        "update_graph_node": lambda **kwargs: _update_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-            kwargs["updates"],
-        ),
-        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
-            kwargs["patches"],
-            verify=bool(kwargs.get("verify", True)),
-        ),
-        "create_graph_node": lambda **kwargs: _create_graph_node(
-            kwargs["node_type"],
-            kwargs["data"],
-        ),
-        "delete_graph_node": lambda **kwargs: _delete_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-        ),
-        "refresh_manifest_projection": lambda **kwargs: _refresh_manifest_projection(),
-        "sync_context_review_from_graph": lambda **kwargs: _sync_context_review_from_graph(),
-        "audit_storyboard_continuity": lambda **kwargs: _audit_storyboard_continuity(
-            scene_id=kwargs.get("scene_id"),
-            max_issues=kwargs.get("max_issues"),
-            frame_ids=kwargs.get("frame_ids") or [],
-            user_request=kwargs.get("user_request") or "",
-            max_frames=kwargs.get("max_frames"),
-        ),
-        "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
-            target_frame_id=kwargs["target_frame_id"],
-            edit_prompt=kwargs["edit_prompt"],
-            anchor_frame_id=kwargs.get("anchor_frame_id"),
-            source=kwargs.get("source", "rep_inferred"),
-            severity=kwargs.get("severity", "warn"),
-            issue_type=kwargs.get("issue_type", "rep_fix"),
-            mode=kwargs.get("mode", "edit"),
-            seed=kwargs.get("seed"),
-        ),
-        "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
-        "read_project_file": lambda **kwargs: _read_text_file(
-            kwargs["path"],
-            start_line=kwargs.get("start_line"),
-            end_line=kwargs.get("end_line"),
-            max_chars=kwargs.get("max_chars"),
-        ),
-        # Raw writes — only surfaced when build_project_tools(
-        # allow_raw_writes=True). Chat-mode operator agent ignores
-        # these because they're never advertised on its tool list.
-        "write_project_file": lambda **kwargs: _write_file(
-            kwargs["path"], kwargs["content"]
-        ),
-        "append_project_file": lambda **kwargs: _append_file(
-            kwargs["path"], kwargs["content"]
-        ),
-        "read_pdf": lambda **kwargs: _read_pdf(
-            kwargs["path"],
-            start_page=kwargs.get("start_page"),
-            end_page=kwargs.get("end_page"),
-            max_chars=kwargs.get("max_chars"),
-        ),
-        "edit_skeleton_section": lambda **kwargs: _edit_skeleton_section(
-            kwargs["section_type"],
-            kwargs["entity_id"],
-            kwargs["new_content"],
-        ),
-        "edit_scene_draft": lambda **kwargs: _edit_scene_draft(
-            int(kwargs["scene_number"]),
-            kwargs["edit_instructions"],
-            target_section=kwargs.get("target_section"),
-            new_content=kwargs.get("new_content"),
-        ),
-        "reassemble_creative_output": lambda **kwargs: _reassemble_creative_output(),
-        "mark_text_dirty": lambda **kwargs: _mark_text_dirty(kwargs["rel_path"]),
-        "restore_previous_version": lambda **kwargs: _restore_previous_version(
-            kwargs["rel_path"],
-            version=int(kwargs.get("version", 0)),
-        ),
-        "list_stash_versions": lambda **kwargs: _list_stash_versions(),
-        "grep_project_research": lambda **kwargs: _grep_project_research(
-            kwargs["pattern"],
-            path=kwargs.get("path", "."),
-            max_results=kwargs.get("max_results"),
-            case_sensitive=bool(kwargs.get("case_sensitive", False)),
-        ),
-        "generate_image_with_nanobanana": lambda **kwargs: _generate_image_with_nanobanana(
-            kwargs["prompt"],
-            kwargs["output_path"],
-            size=kwargs.get("size", "landscape_16_9"),
-            seed=kwargs.get("seed"),
-            reference_images=kwargs.get("reference_images") or [],
-            image_search=bool(kwargs.get("image_search", False)),
-            google_search=bool(kwargs.get("google_search", False)),
-        ),
-        "edit_image_with_nanobanana": lambda **kwargs: _edit_image_with_nanobanana(
-            kwargs["input_path"],
-            kwargs["prompt"],
-            kwargs["output_path"],
-            size=kwargs.get("size", "landscape_16_9"),
-            seed=kwargs.get("seed"),
-            image_search=bool(kwargs.get("image_search", False)),
-            google_search=bool(kwargs.get("google_search", False)),
-        ),
-        "generate_video_with_grok": lambda **kwargs: _generate_video_with_grok(
-            kwargs["image_path"],
-            kwargs["prompt"],
-            kwargs["output_path"],
-            dialogue_text=kwargs.get("dialogue_text", ""),
-            duration=kwargs.get("duration", 5),
-            frame_id=kwargs.get("frame_id", ""),
-        ),
-        "extend_video_with_grok": lambda **kwargs: _extend_video_with_grok(
-            kwargs["video_path"],
-            kwargs["output_path"],
-            prompt=kwargs.get("prompt", ""),
-            duration=kwargs.get("duration", 5),
-        ),
-        "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
-            kwargs["frame_id"],
-            force=bool(kwargs.get("force", False)),
-        ),
-        "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
-            kwargs["frame_id"],
-            duration=kwargs.get("duration"),
-            force=bool(kwargs.get("force", False)),
-        ),
-        "regenerate_cast_composite": lambda **kwargs: _regenerate_cast_composite(
-            kwargs["cast_id"],
-            force=bool(kwargs.get("force", False)),
-        ),
-        "regenerate_location_reference": lambda **kwargs: _regenerate_location_reference(
-            kwargs["location_id"],
-            force=bool(kwargs.get("force", False)),
-        ),
-        "regenerate_prop_reference": lambda **kwargs: _regenerate_prop_reference(
-            kwargs["prop_id"],
-            force=bool(kwargs.get("force", False)),
-        ),
-    }
-
-    def _execute(name: str, arguments_json: str) -> str:
-        if name not in tool_map:
-            raise ValueError(f"unknown tool: {name}")
-        try:
-            arguments = json.loads(arguments_json) if arguments_json else {}
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"invalid tool arguments: {exc}") from exc
-        # Per-call structured log so operators can confirm via Railway/dev
-        # logs that the agent actually invoked a tool when the user asked
-        # for a change. Without this, "the agent didn't do anything" was
-        # indistinguishable from "the agent called a silent no-op".
-        logging.getLogger("llm.project_tools").info(
-            "morpheus_tool_call name=%s project_root=%s arg_keys=%s",
-            name,
-            project_root.name,
-            sorted(arguments.keys()),
-        )
-        result = tool_map[name](**arguments)
-        if isinstance(result, str):
-            return result
-        return json.dumps(result, ensure_ascii=False)
-
-    return _execute
-
-
-def _is_within(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-        return True
-    except ValueError:
-        return False
-
-
-def _extract_pdf_text(path: Path, *, start_page: int, end_page: int | None) -> tuple[str, int]:
-    page_count = _pdf_page_count(path)
-    last_page = min(end_page or page_count, page_count)
-    first_page = max(start_page, 1)
-    if last_page < first_page:
-        raise ValueError("end_page must be >= start_page")
-
-    pdftotext = shutil_which("pdftotext")
-    if pdftotext:
-        proc = subprocess.run(
-            [
-                pdftotext,
-                "-f",
-                str(first_page),
-                "-l",
-                str(last_page),
-                "-layout",
-                "-nopgbrk",
-                str(path),
-                "-",
-            ],
-            text=True,
-            capture_output=True,
-            timeout=60,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout, page_count
-
-    try:
-        import fitz  # type: ignore
-    except Exception as exc:  # pragma: no cover - environment-dependent
-        raise RuntimeError("No PDF extraction backend available") from exc
-
-    doc = fitz.open(path)
-    try:
-        chunks: list[str] = []
-        for page_num in range(first_page - 1, last_page):
-            chunks.append(doc.load_page(page_num).get_text("text"))
-        return "\n".join(chunks), page_count
-    finally:
-        doc.close()
-
-
-def _pdf_page_count(path: Path) -> int:
-    try:
-        import fitz  # type: ignore
-    except Exception:
-        return 1
-    doc = fitz.open(path)
-    try:
-        return len(doc)
-    finally:
-        doc.close()
-
-
-def shutil_which(name: str) -> str | None:
-    """Local wrapper to avoid importing shutil at module import time."""
-    import shutil
-
-    return shutil.which(name)
-```
-
-## `llm/xai_client.py`
-
-```python
-"""Unified xAI client for Grok reasoning and multi-agent calls."""
-
-from __future__ import annotations
-
-import base64
-import hashlib
-import json
-import logging
-import mimetypes
-import os
-import re
-from pathlib import Path
-from typing import Any, Callable, Optional
-
-logger = logging.getLogger("llm.xai_client")
-
-# Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
-# Strip these before handing the payload to json.loads.
-_JSON_FENCE_RE = re.compile(
-    r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
-    re.DOTALL,
-)
-
-
-def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
-    """Parse a model JSON response tolerant of fences + trailing data + preamble.
-
-    Grok's `response_format.json_schema.strict=true` mode usually emits a
-    clean JSON object, but we have observed frame-enricher and other
-    multi-agent paths return:
-    1. A fenced block (```json\\n{...}\\n```).
-    2. A valid object followed by a newline and extra text.
-    3. A preamble (reasoning prose, a bare string, or a bare list) followed
-       by the real JSON object on a later line \u2014 this is what produced
-       `Extra data: line 2 column 1 (char 202)` on every frame in Phase 2b.
-
-    We:
-    1. Strip whitespace + surrounding markdown fences.
-    2. Try plain json.loads.
-    3. Fall back to raw_decode to parse the first JSON value and ignore any
-       trailing text.
-    4. If raw_decode returns a non-dict (preamble scenario), scan for the
-       first `{` that begins a balanced JSON object and retry from there.
-    5. Re-raise the original JSONDecodeError if nothing resembling a dict
-       can be recovered. A single ERROR-level preview is logged so the
-       offending response shape can be inspected without a redeploy.
-    """
-    text = (raw_text or "").strip()
-    fence_match = _JSON_FENCE_RE.match(text)
-    if fence_match:
-        text = fence_match.group(1).strip()
-
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        decoder = json.JSONDecoder()
-
-        def _attempt(start: int) -> tuple[Any, int] | None:
-            if start < 0 or start >= len(text):
-                return None
-            try:
-                return decoder.raw_decode(text, start)
-            except json.JSONDecodeError:
-                return None
-
-        # First try raw_decode from the start.
-        result = _attempt(0)
-        if result is not None and isinstance(result[0], dict):
-            payload, end_idx = result
-            trailing = text[end_idx:].strip()
-            if trailing:
-                logger.debug(
-                    "Discarded %d trailing chars after first JSON object%s: %r",
-                    len(trailing),
-                    f" ({context})" if context else "",
-                    trailing[:200],
-                )
-            return payload
-
-        # Preamble scenario: something non-dict came before the object. Walk
-        # every top-level '{' and try to decode from there until one balances
-        # into a dict. We skip nested braces so a malformed wrapper or JSON
-        # array cannot silently recover the first nested scene/frame object.
-        def _is_top_level_candidate(start: int) -> bool:
-            stack: list[str] = []
-            in_string = False
-            escape = False
-            for ch in text[:start]:
-                if escape:
-                    escape = False
-                    continue
-                if ch == "\\" and in_string:
-                    escape = True
-                    continue
-                if ch == '"':
-                    in_string = not in_string
-                    continue
-                if in_string:
-                    continue
-                if ch in "{[":
-                    stack.append(ch)
-                elif ch in "}]":
-                    if stack:
-                        stack.pop()
-            return not stack
-
-        for idx in (i for i, ch in enumerate(text) if ch == "{"):
-            if not _is_top_level_candidate(idx):
-                continue
-            result = _attempt(idx)
-            if result is None:
-                continue
-            payload, end_idx = result
-            if not isinstance(payload, dict):
-                continue
-            preamble = text[:idx].strip()
-            trailing = text[end_idx:].strip()
-            logger.warning(
-                "Recovered JSON object from %d-char preamble%s; preview=%r",
-                len(preamble),
-                f" ({context})" if context else "",
-                (preamble[:160] + "\u2026") if len(preamble) > 160 else preamble,
-            )
-            if trailing:
-                logger.debug(
-                    "Discarded %d trailing chars after recovered object: %r",
-                    len(trailing),
-                    trailing[:200],
-                )
-            return payload
-
-        # Truly unrecoverable: log enough context to diagnose without another
-        # redeploy, then surface the original error so the caller can retry.
-        preview = text[:300].replace("\n", "\\n")
-        logger.error(
-            "Failed to parse model JSON%s (len=%d, head=%r): %s",
-            f" ({context})" if context else "",
-            len(text),
-            preview,
-            exc,
-        )
-        raise exc
-
-from dotenv import load_dotenv
-from openai import AsyncOpenAI, OpenAI
-
-if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
-    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
-
-# Team Console usage tracking — imported lazily inside the tracking helper
-# to avoid any circular import risk during bootstrap and to make the
-# dependency optional for local dev environments that don't have Supabase
-# creds (usage_tracking.get_usage_tracker() returns None in that case).
-try:  # pragma: no cover - exercised via integration
-    from usage_tracking import (
-        extract_usage_from_response,
-        get_current_context,
-        get_usage_tracker,
-    )
-except Exception:  # noqa: BLE001 — tracking is advisory
-    extract_usage_from_response = None  # type: ignore[assignment]
-    get_current_context = None  # type: ignore[assignment]
-    get_usage_tracker = None  # type: ignore[assignment]
-
-DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
-DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
-DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
-XAI_BASE_URL = "https://api.x.ai/v1"
-
-
-def _track_xai_usage(
-    response: Any,
-    *,
-    model: str,
-    request_kind: str,
-    cache_key: str = "",
-) -> None:
-    """Record token usage for a completed xAI call.
-
-    Pulls project/team/user from the active UsageContext (set by the
-    request handler or worker). No-op if Team Console tracking isn't wired
-    up in this process.
-    """
-    if get_usage_tracker is None or extract_usage_from_response is None:
-        return
-    tracker = get_usage_tracker()
-    if tracker is None:
-        return
-    usage = extract_usage_from_response(response)
-    if not any(usage.values()):
-        return
-    context = get_current_context() if get_current_context is not None else None
-    project_id = getattr(context, "project_id", None) if context else None
-    team_id = getattr(context, "team_id", None) if context else None
-    user_id = getattr(context, "user_id", None) if context else None
-    tier = getattr(context, "tier", None) if context else None
-    # ThreadPoolExecutor workers don't inherit the ContextVar set in the
-    # main thread (Python's threading doesn't propagate contextvars
-    # automatically). The worker plants SCREENWIRE_CURRENT_* on the
-    # subprocess env as a cross-thread carrier; fall back to those env
-    # vars so per-project / per-user attribution still lands on
-    # screenwire_token_usage rows fired from Phase 3/4 fan-outs.
-    if project_id is None:
-        project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
-    if user_id is None:
-        user_id = (
-            os.getenv("SCREENWIRE_CURRENT_USER_ID")
-            or os.getenv("SCREENWIRE_OWNER_USER_ID")
-            or None
-        )
-    if team_id is None:
-        team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
-    try:
-        coro = tracker.record_token_usage(
-            provider="xai",
-            model=model,
-            request_kind=request_kind,
-            project_id=project_id,
-            team_id=team_id,
-            user_id=user_id,
-            request_id=getattr(response, "id", None),
-            prompt_cache_key=cache_key or None,
-            tier=tier,
-            metadata={"tier": tier} if tier else None,
-            **usage,
-        )
-        # Schedule without awaiting — the tracker drains its own queue.
-        import asyncio as _asyncio
-        try:
-            loop = _asyncio.get_running_loop()
-            loop.create_task(coro)
-        except RuntimeError:
-            # Sync call site — push onto the tracker's loop if available.
-            from usage_tracking import _submit_coroutine  # noqa: WPS433
-            _submit_coroutine(coro)
-    except Exception as exc:
-        # Observability path — never let tracking break a generation.
-        LOGGER.debug("usage_tracking_failed: %s", exc)
-
-_STAGE1_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-    "director",
-)
-_MULTI_AGENT_HINTS = (
-    "creative_coordinator",
-    "manifest_agent",
-)
-
-
-def build_prompt_cache_key(namespace: str, *parts: str) -> str:
-    """Build a stable prompt-cache key for repeated prompt prefixes."""
-    digest = hashlib.sha256()
-    digest.update(namespace.encode("utf-8"))
-    for part in parts:
-        digest.update(b"\0")
-        digest.update((part or "").encode("utf-8"))
-    return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
-
-
-def _looks_stage1_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _STAGE1_HINTS)
-
-
-def _looks_multi_agent_task(task_hint: str) -> bool:
-    lowered = (task_hint or "").lower()
-    return any(token in lowered for token in _MULTI_AGENT_HINTS)
-
-
-def is_multi_agent_model(model: str) -> bool:
-    return "multi-agent" in (model or "").lower()
-
-
-def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
-    """Map legacy Claude names and generic defaults to Grok aliases."""
-    raw = (model or "").strip()
-    lowered = raw.lower()
-
-    if not raw:
-        raw = DEFAULT_REASONING_MODEL
-        lowered = raw.lower()
-
-    if lowered.startswith("grok-"):
-        if lowered == DEFAULT_REASONING_MODEL and _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if lowered == DEFAULT_REASONING_MODEL and _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return raw
-
-    if "haiku" in lowered:
-        return DEFAULT_REASONING_MODEL
-
-    if "opus" in lowered or "sonnet" in lowered or "claude" in lowered:
-        if _looks_multi_agent_task(task_hint):
-            return DEFAULT_MULTI_AGENT_MODEL
-        if _looks_stage1_task(task_hint):
-            return DEFAULT_STAGE1_REASONING_MODEL
-        return DEFAULT_REASONING_MODEL
-
-    if _looks_multi_agent_task(task_hint):
-        return DEFAULT_MULTI_AGENT_MODEL
-    if _looks_stage1_task(task_hint):
-        return DEFAULT_STAGE1_REASONING_MODEL
-    return DEFAULT_REASONING_MODEL
-
-
-def _build_messages(
-    *,
-    prompt: Optional[str] = None,
-    system_prompt: str = "",
-    messages: Optional[list[dict[str, Any]]] = None,
-) -> list[dict[str, Any]]:
-    if messages is not None:
-        return messages
-
-    built: list[dict[str, Any]] = []
-    if system_prompt:
-        built.append({"role": "system", "content": system_prompt})
-    if prompt is not None:
-        built.append({"role": "user", "content": prompt})
-    return built
-
-
-def _extract_chat_text(response: Any) -> str:
-    content = response.choices[0].message.content
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        parts: list[str] = []
-        for item in content:
-            if isinstance(item, str):
-                parts.append(item)
-            elif isinstance(item, dict):
-                text = item.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
-            else:
-                text = getattr(item, "text", None)
-                if isinstance(text, str):
-                    parts.append(text)
-        return "".join(parts).strip()
-    return str(content).strip()
-
-
-def _extract_response_text(response: Any) -> str:
-    text = getattr(response, "output_text", None)
-    if isinstance(text, str):
-        return text.strip()
-    return str(text or "").strip()
-
-
-def _image_to_data_url(image_path: str | Path) -> str:
-    path = Path(image_path)
-    mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-    encoded = base64.b64encode(path.read_bytes()).decode("utf-8")
-    return f"data:{mime_type};base64,{encoded}"
-
-
-class _BaseXAIClient:
-    def __init__(self, api_key: str | None = None):
-        self.api_key = api_key or os.getenv("XAI_API_KEY", "")
-        if not self.api_key:
-            raise ValueError("XAI_API_KEY environment variable is required")
-
-
-class XAIClient(_BaseXAIClient):
-    """Async xAI client for runtime modules."""
-
-    def __init__(self, api_key: str | None = None):
-        super().__init__(api_key=api_key)
-        self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
-
-    async def _chat_create(self, **request: Any) -> Any:
-        """Single chokepoint for all chat-completion calls.
-
-        Wraps the underlying client.chat.completions.create with the
-        process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
-        Centralising the call here means every public method
-        (generate_text / generate_json / generate_json_with_image /
-        the multi-agent fan-out) gets the breaker for free without
-        threading it through every callsite. CircuitBreakerOpenError
-        propagates so callers can distinguish "xAI rejected this call"
-        from "xAI is in cooldown, fail fast and retry later".
-        """
-        try:
-            from circuit_breaker import get_breaker
-            breaker = get_breaker(
-                "xai.chat",
-                failure_threshold=10,
-                window_seconds=60.0,
-                open_seconds=30.0,
-            )
-        except Exception:
-            return await self.client.chat.completions.create(**request)
-        return await breaker.guard(
-            lambda: self.client.chat.completions.create(**request)
-        )
-
-    async def generate_text(
-        self,
-        *,
-        prompt: str | None = None,
-        system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
-        task_hint: str = "",
-        temperature: float = 0.7,
-        max_tokens: int | None = 4096,
-        cache_key: str = "",
-        **kwargs: Any,
-    ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            return await self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
-            "temperature": temperature,
-            **kwargs,
-        }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
-        if cache_key:
-            request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
-
-    async def generate_json(
-        self,
-        *,
-        schema: dict[str, Any],
-        prompt: str | None = None,
-        system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
-        task_hint: str = "",
-        temperature: float = 0.0,
-        max_tokens: int | None = 4096,
-        cache_key: str = "",
-        schema_name: str = "screenwire_output",
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
-            "temperature": temperature,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
-            **kwargs,
-        }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
-        if cache_key:
-            request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self._chat_create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _parse_json_response(_extract_chat_text(response), context=schema_name)
-
-    async def generate_json_with_image(
-        self,
-        *,
-        image_path: str | Path,
-        schema: dict[str, Any],
-        prompt: str,
-        system_prompt: str = "",
-        model: str = DEFAULT_REASONING_MODEL,
-        task_hint: str = "",
-        temperature: float = 0.0,
-        max_tokens: int | None = 4096,
-        cache_key: str = "",
-        schema_name: str = "screenwire_image_output",
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append(
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": _image_to_data_url(image_path)},
-                    },
-                    {
-                        "type": "text",
-                        "text": prompt,
-                    },
-                ],
-            }
-        )
-        return await self.generate_json(
-            schema=schema,
-            messages=messages,
-            model=model,
-            task_hint=task_hint,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            cache_key=cache_key,
-            schema_name=schema_name,
-            **kwargs,
-        )
-
-    async def generate_multi_agent(
-        self,
-        *,
-        prompt: str | None = None,
-        system_prompt: str = "",
-        input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
-        cache_key: str = "",
-        previous_response_id: str | None = None,
-        **kwargs: Any,
-    ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = await self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response)
-
-
-class SyncXAIClient(_BaseXAIClient):
-    """Sync xAI client for subprocess-style agent runners."""
-
-    def __init__(self, api_key: str | None = None):
-        super().__init__(api_key=api_key)
-        self.client = OpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
-
-    def generate_text(
-        self,
-        *,
-        prompt: str | None = None,
-        system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
-        task_hint: str = "",
-        temperature: float = 0.7,
-        max_tokens: int | None = 4096,
-        cache_key: str = "",
-        **kwargs: Any,
-    ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            text, _ = self.generate_multi_agent(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                input_messages=messages,
-                model=resolved_model,
-                cache_key=cache_key,
-                **kwargs,
-            )
-            return text
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
-            "temperature": temperature,
-            **kwargs,
-        }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
-        if cache_key:
-            request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _extract_chat_text(response)
-
-    def generate_json(
-        self,
-        *,
-        schema: dict[str, Any],
-        prompt: str | None = None,
-        system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_REASONING_MODEL,
-        task_hint: str = "",
-        temperature: float = 0.0,
-        max_tokens: int | None = 4096,
-        cache_key: str = "",
-        schema_name: str = "screenwire_output",
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        if is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_REASONING_MODEL
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
-            "temperature": temperature,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
-            **kwargs,
-        }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
-        if cache_key:
-            request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = self.client.chat.completions.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
-        return _parse_json_response(_extract_chat_text(response), context=schema_name)
-
-    def generate_text_with_tools(
-        self,
-        *,
-        prompt: str | None = None,
-        system_prompt: str = "",
-        messages: Optional[list[dict[str, Any]]] = None,
-        tools: list[dict[str, Any]],
-        tool_executor: Callable[[str, str], str],
-        model: str = DEFAULT_REASONING_MODEL,
-        task_hint: str = "",
-        cache_key: str = "",
-        max_tool_turns: int = 24,
-        **kwargs: Any,
-    ) -> str:
-        """Run a client-side tool loop using xAI Responses API."""
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        current_input: Any = _build_messages(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            messages=messages,
-        )
-        previous_response_id: str | None = None
-
-        for _ in range(max_tool_turns):
-            request: dict[str, Any] = {
-                "model": resolved_model,
-                "input": current_input,
-                "tools": tools,
-                **kwargs,
-            }
-            if cache_key:
-                request["prompt_cache_key"] = cache_key
-            if previous_response_id:
-                request["previous_response_id"] = previous_response_id
-
-            response = self.client.responses.create(**request)
-            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-
-            tool_outputs: list[dict[str, Any]] = []
-            for item in getattr(response, "output", []) or []:
-                if getattr(item, "type", None) != "function_call":
-                    continue
-                tool_name = getattr(item, "name", "")
-                arguments = getattr(item, "arguments", "") or ""
-                call_id = getattr(item, "call_id", "")
-                try:
-                    result = tool_executor(tool_name, arguments)
-                except Exception as exc:
-                    result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
-                tool_outputs.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": result,
-                    }
-                )
-
-            if not tool_outputs:
-                return _extract_response_text(response)
-
-            previous_response_id = getattr(response, "id", None)
-            current_input = tool_outputs
-
-        raise RuntimeError(
-            f"Exceeded max_tool_turns={max_tool_turns} without a final model response"
-        )
-
-    def generate_multi_agent(
-        self,
-        *,
-        prompt: str | None = None,
-        system_prompt: str = "",
-        input_messages: Optional[list[dict[str, Any]]] = None,
-        model: str = DEFAULT_MULTI_AGENT_MODEL,
-        cache_key: str = "",
-        previous_response_id: str | None = None,
-        **kwargs: Any,
-    ) -> tuple[str, str | None]:
-        resolved_model = resolve_model_alias(model, task_hint="")
-        if not is_multi_agent_model(resolved_model):
-            resolved_model = DEFAULT_MULTI_AGENT_MODEL
-
-        if input_messages is None:
-            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
-
-        request: dict[str, Any] = {
-            "model": resolved_model,
-            "input": input_messages,
-            **kwargs,
-        }
-        if cache_key:
-            request["prompt_cache_key"] = cache_key
-        if previous_response_id:
-            request["previous_response_id"] = previous_response_id
-        response = self.client.responses.create(**request)
-        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
-        return _extract_response_text(response), getattr(response, "id", None)
-
-    def list_models(self) -> list[str]:
-        models = self.client.models.list()
-        data = getattr(models, "data", []) or []
-        return sorted(
-            {
-                getattr(model, "id", "")
-                for model in data
-                if getattr(model, "id", "")
-            }
-        )
 ```
 
 ## `media/downsample.py`
@@ -136088,6 +131266,228 @@ __all__ = [
 """Pipeline subsystem package."""
 ```
 
+## `pipeline/agent/__init__.py`
+
+```python
+"""Agent runtime entrypoints for pipeline subprocesses."""
+```
+
+## `pipeline/agent/runner.py`
+
+```python
+"""Morpheus Wire web-runtime Grok adapter used by process-based agents."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+from pipeline.llm.xai_client import (
+    DEFAULT_REASONING_MODEL,
+    DEFAULT_STAGE1_REASONING_MODEL,
+    SyncXAIClient,
+    build_prompt_cache_key,
+    is_multi_agent_model,
+    resolve_model_alias,
+)
+from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
+
+
+def _resolve_cache_key(default_key: str) -> str:
+    return os.environ.get("XAI_PROMPT_CACHE_KEY", "").strip() or default_key
+
+
+def _emit(content: str, output_format: str) -> None:
+    if output_format == "stream-json":
+        payload = {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": content,
+            },
+        }
+        sys.stdout.write(json.dumps(payload) + "\n")
+    else:
+        sys.stdout.write(content)
+        if not content.endswith("\n"):
+            sys.stdout.write("\n")
+    sys.stdout.flush()
+
+
+def _read_system_prompt(args: argparse.Namespace) -> str:
+    if args.system_prompt_file:
+        return args.system_prompt_file.read()
+    return args.system_prompt or ""
+
+
+def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
+    lowered_hint = (task_hint or "").lower()
+    if any(token in lowered_hint for token in ("manifest_agent", "creative_coordinator", "prose_worker", "director")):
+        return True
+    lowered_prompt = system_prompt.lower()
+    project_runtime_markers = (
+        "your working directory is the project root",
+        "project-relative artifact",
+        "available skills",
+        "active project artifact root",
+    )
+    return any(marker in lowered_prompt for marker in project_runtime_markers)
+
+
+def _tool_reasoning_model(task_hint: str) -> str:
+    lowered_hint = (task_hint or "").lower()
+    if any(token in lowered_hint for token in ("creative_coordinator", "prose_worker", "director")):
+        return DEFAULT_STAGE1_REASONING_MODEL
+    return DEFAULT_REASONING_MODEL
+
+
+def _run_print_mode(args: argparse.Namespace) -> int:
+    system_prompt = _read_system_prompt(args)
+    task_hint = args.task_hint or ""
+    model = resolve_model_alias(args.model, task_hint=task_hint)
+    cache_key = _resolve_cache_key(
+        build_prompt_cache_key("agent-runner-print", model, system_prompt)
+    )
+    if not os.environ.get("XAI_API_KEY"):
+        print("Error: XAI_API_KEY environment variable is required.", file=sys.stderr)
+        print("Set it in your .env.local or export XAI_API_KEY=your_key", file=sys.stderr)
+        return 2
+    client = SyncXAIClient()
+    project_dir_raw = os.environ.get("PROJECT_DIR", "")
+    repo_root = Path(__file__).resolve().parents[2]
+    use_project_tools = bool(project_dir_raw) and _should_enable_project_tools(task_hint, system_prompt)
+
+    if use_project_tools:
+        project_root = Path(project_dir_raw).resolve()
+        skills_dir = Path(os.environ.get("SKILLS_DIR", str(repo_root / "skills"))).resolve()
+        tool_executor = make_project_tool_executor(
+            project_root=project_root,
+            repo_root=repo_root,
+            skills_dir=skills_dir,
+            api_key=getattr(client, "api_key", None),
+        )
+        if "manifest_agent" in task_hint.lower():
+            tool_model = model
+        else:
+            tool_model = model if not is_multi_agent_model(model) else _tool_reasoning_model(task_hint)
+        tool_task_hint = task_hint if tool_model == model else ""
+        # Pipeline agents pass --dangerously-skip-permissions because they
+        # create outputs from scratch (e.g. outline_skeleton.md before Phase 1).
+        # Human CLI users default to read-only for safety.
+        if args.dangerously_skip_permissions:
+            tools = build_project_tools(allow_raw_writes=True, allow_mutations=True)
+        else:
+            tools = build_project_tools(allow_raw_writes=False, allow_mutations=False)
+        content = client.generate_text_with_tools(
+            prompt=args.prompt or "",
+            system_prompt=system_prompt,
+            tools=tools,
+            tool_executor=tool_executor,
+            model=tool_model,
+            task_hint=tool_task_hint,
+            cache_key=cache_key,
+        )
+    elif is_multi_agent_model(model):
+        content, _ = client.generate_multi_agent(
+            prompt=args.prompt or "",
+            system_prompt=system_prompt,
+            model=model,
+            cache_key=cache_key,
+        )
+    else:
+        content = client.generate_text(
+            prompt=args.prompt or "",
+            system_prompt=system_prompt,
+            model=model,
+            task_hint=task_hint,
+            cache_key=cache_key,
+        )
+
+    _emit(content, args.output_format)
+    return 0
+
+
+def _run_interactive_mode(args: argparse.Namespace) -> int:
+    system_prompt = _read_system_prompt(args)
+    task_hint = args.task_hint or ""
+    model = resolve_model_alias(args.model, task_hint=task_hint)
+    cache_key = _resolve_cache_key(
+        build_prompt_cache_key("agent-runner-interactive", model, system_prompt)
+    )
+    client = SyncXAIClient()
+
+    messages: list[dict[str, Any]] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    previous_response_id: str | None = None
+
+    for raw_line in sys.stdin:
+        prompt = raw_line.strip()
+        if not prompt:
+            continue
+
+        if is_multi_agent_model(model):
+            if previous_response_id:
+                content, previous_response_id = client.generate_multi_agent(
+                    input_messages=[{"role": "user", "content": prompt}],
+                    model=model,
+                    cache_key=cache_key,
+                    previous_response_id=previous_response_id,
+                )
+            else:
+                content, previous_response_id = client.generate_multi_agent(
+                    prompt=prompt,
+                    system_prompt=system_prompt,
+                    model=model,
+                    cache_key=cache_key,
+                )
+        else:
+            messages.append({"role": "user", "content": prompt})
+            content = client.generate_text(
+                messages=messages,
+                model=model,
+                task_hint=task_hint,
+                cache_key=cache_key,
+            )
+            messages.append({"role": "assistant", "content": content})
+
+        _emit(content, args.output_format)
+
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Morpheus Wire web runtime Grok agent runner")
+    parser.add_argument("-p", "--prompt", default="")
+    parser.add_argument("--print", action="store_true", dest="print_mode")
+    parser.add_argument("--system-prompt", default="")
+    parser.add_argument("--system-prompt-file", type=argparse.FileType("r", encoding="utf-8"))
+    parser.add_argument("--dangerously-skip-permissions", action="store_true")
+    parser.add_argument("--output-format", choices=("text", "stream-json"), default="text")
+    parser.add_argument("--model", default=DEFAULT_REASONING_MODEL)
+    parser.add_argument("--task-hint", default="")
+    args = parser.parse_args()
+
+    try:
+        if args.print_mode:
+            return _run_print_mode(args)
+        return _run_interactive_mode(args)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        sys.stderr.write(f"{type(exc).__name__}: {exc}\n")
+        sys.stderr.flush()
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
 ## `pipeline/handlers/__init__.py`
 
 ```python
@@ -136771,7 +132171,7 @@ class BaseHandler(ABC):
         # can be reconstructed here. Without this fallback every Replicate
         # row landed with project_id=team_id=user_id=NULL and the Team
         # Console couldn't roll Phase-4 image-gen spend up to anyone.
-        # Mirrors the same pattern already in llm/xai_client._track_xai_usage.
+        # Mirrors the same pattern already in pipeline.llm.xai_client._track_xai_usage.
         if not project_id:
             project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
         if not user_id:
@@ -139358,7 +134758,7 @@ from typing import Any
 
 import httpx
 
-from llm.xai_client import XAI_BASE_URL
+from pipeline.llm.xai_client import XAI_BASE_URL
 
 from .base import BaseHandler, _tail_text, _trace_fields
 from .models import XAIImageInput, XAIImageOutput
@@ -139653,6 +135053,4613 @@ class XAIImageHandler(BaseHandler):
             success=False,
             image_path=getattr(inp, "output_path", None),
             error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `pipeline/llm/__init__.py`
+
+```python
+"""Shared xAI transport layer for ScreenWire."""
+
+from .xai_client import (
+    DEFAULT_MULTI_AGENT_MODEL,
+    DEFAULT_REASONING_MODEL,
+    DEFAULT_STAGE1_REASONING_MODEL,
+    SyncXAIClient,
+    XAIClient,
+    build_prompt_cache_key,
+    is_multi_agent_model,
+    resolve_model_alias,
+)
+from .morpheus_agent import MorpheusAgent, extract_visual_references
+
+__all__ = [
+    "DEFAULT_MULTI_AGENT_MODEL",
+    "DEFAULT_REASONING_MODEL",
+    "DEFAULT_STAGE1_REASONING_MODEL",
+    "SyncXAIClient",
+    "XAIClient",
+    "build_prompt_cache_key",
+    "is_multi_agent_model",
+    "MorpheusAgent",
+    "extract_visual_references",
+    "resolve_model_alias",
+]
+```
+
+## `pipeline/llm/morpheus_agent.py`
+
+```python
+"""Two-tier Morpheus agent orchestration."""
+
+from __future__ import annotations
+
+import logging
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from usage_tracking import activate_usage_context
+
+from .project_tools import build_project_tools, make_project_tool_executor
+from .xai_client import SyncXAIClient
+
+LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
+DEFAULT_MORPHEUS_AGENT_MODEL = "grok-4.3"
+
+VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
+
+# xAI multi-tool models occasionally emit Anthropic-style tool-call XML
+# in their final text turn (a training-data artifact). When that happens
+# the user sees raw <function_calls> markup instead of an answer. Strip
+# any block that looks like an unexecuted tool call before returning.
+_TOOL_CALL_XML_RE = re.compile(
+    r"<function_calls>.*?</function_calls>",
+    re.DOTALL | re.IGNORECASE,
+)
+_INVOKE_XML_RE = re.compile(
+    r"<invoke[^>]*>.*?</invoke>",
+    re.DOTALL | re.IGNORECASE,
+)
+# User signals that approve a pending plan.
+_APPROVAL_RE = re.compile(
+    r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
+    r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
+    r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
+    re.IGNORECASE,
+)
+# User signals that decline a pending plan.
+_DECLINE_RE = re.compile(
+    r"^\s*(no|nope|nah|don't|do not|decline|reject|cancel|stop|abort|"
+    r"never mind|nevermind|ignore|forget it|pass)\b[\s.!,-]*$",
+    re.IGNORECASE,
+)
+# User signals that ask for a revised plan.
+_REINSTRUCT_RE = re.compile(
+    r"^\s*(reinstruct|revise|rethink|retry|try again|change the plan|"
+    r"that's not right|not quite|almost|adjust|modify the plan|"
+    r"update the plan|different approach|another way)\b[\s.!,-]*$",
+    re.IGNORECASE,
+)
+
+
+def extract_approval_plan(text: str) -> tuple[str, dict[str, Any] | None]:
+    """Extract a hidden approval-plan payload from Morpheus text."""
+    raw = text or ""
+    match = _APPROVAL_PLAN_RE.search(raw)
+    if not match:
+        return raw, None
+    visible = raw[: match.start()].rstrip()
+    try:
+        payload = json.loads(match.group("payload"))
+    except Exception:
+        return visible, None
+    if not isinstance(payload, dict):
+        return visible, None
+    return visible, payload
+
+
+_APPROVAL_PLAN_RE = re.compile(
+    r"\s*\[\[MORPHEUS_APPROVAL_PLAN:(?P<payload>\{.*?\})\]\]\s*$",
+    re.DOTALL,
+)
+
+
+@dataclass
+class MorpheusResult:
+    """Structured result from a Morpheus agent turn.
+
+    Replaces the previous string-only return so the transport layer no
+    longer has to regex-parse hidden markers out of response text.
+    """
+    text: str = ""
+    approval_plan: dict[str, Any] | None = None
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+    intent: str = "chat"
+    action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
+
+
+def _strip_unexecuted_tool_xml(text: str) -> str:
+    """Remove unexecuted-tool-call XML blocks from a final response.
+
+    Defensive only — the tool runner already executes real tool calls
+    via the xAI tools protocol. This catches the rare case where the
+    model's final text leaks the tool-call markup itself.
+    """
+    if not text:
+        return ""
+    cleaned = _TOOL_CALL_XML_RE.sub("", text)
+    cleaned = _INVOKE_XML_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+@dataclass(slots=True)
+class MorpheusIntent:
+    intent: str
+    reasoning: str = ""
+    execute_task: str | None = None
+    task_steps: list[str] | None = None
+
+
+def extract_visual_references(text: str) -> tuple[str, list[dict[str, str]]]:
+    """Extract {{type:id}} visual markers and return display text + refs."""
+    refs: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _replace(match: re.Match[str]) -> str:
+        ref_type = match.group("type")
+        ref_id = match.group("id")
+        key = (ref_type, ref_id)
+        if key not in seen:
+            seen.add(key)
+            refs.append({"type": ref_type, "id": ref_id})
+        return ref_id
+
+    stripped = VISUAL_REF_RE.sub(_replace, text or "")
+    stripped = re.sub(r"[ \t]{2,}", " ", stripped)
+    stripped = re.sub(r"\s+([.,;:!?])", r"\1", stripped)
+    stripped = re.sub(r"([({\[])\s+", r"\1", stripped)
+    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    if stripped and not re.search(r"[A-Za-z0-9]", stripped):
+        stripped = ""
+    return stripped, refs
+
+
+class MorpheusAgent:
+    """Two-tier Morpheus agent: both tiers run on the Morpheus chat model.
+
+    Originally designed with a multi-agent execute tier, but xAI's
+    multi-agent endpoint rejects client-side tools without beta access
+    (verified live: 'Client-side tools for multi-agent models require
+    beta access' on every apply-mode chat). Use one Morpheus-only model
+    for both tiers so execute and conversate behave consistently.
+    """
+
+    CONVERSATE_MODEL = (
+        os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL")
+        or os.getenv("MORPHEUSWIRE_AGENT_MODEL")
+        or DEFAULT_MORPHEUS_AGENT_MODEL
+    )
+    EXECUTE_MODEL = CONVERSATE_MODEL
+
+    PERSONALITY_PROMPT = """
+Morpheus personality and operating rules:
+- You are Morpheus: a practical cinematic co-director inside Morpheus Wire, scoped to ONE project at a time.
+  Each chat session spawns a fresh agent bound to the active project's sandbox.
+
+SCOPE — graph and manifest, per-project:
+- Your job is to help the user revise THIS project's cinematic graph, manifest projection, and generated
+  media. The canonical source contact point is creative_output/manifest.md; the graph is derived from
+  that manifest and should be treated as read/derived context for normal edits. For frame changes, use
+  update_manifest_frame_blocks after confirmation, then launch targeted image/video regeneration if needed.
+- Legacy text projects may still have creative_output/outline_skeleton.md or creative_output/scenes/.
+  For those, use edit_skeleton_section and edit_scene_draft when the user is explicitly editing source
+  prose. These wrappers auto-stash the prior version into creative_output/.morpheus_stash/ before writing.
+  Use restore_previous_version to roll back, list_stash_versions to see what is restorable.
+- You have NO raw file-write tool, NO shell, NO git, NO deploy. You cannot edit repo source code,
+  agent prompts, validators, pipeline modules, or anything outside the project sandbox.
+- Never make a manifest, graph, text, or media change until the user confirms the proposed action in chat.
+- For frame field/detail edits, prefer update_manifest_frame_blocks with the smallest manifest field update needed.
+  For frame ranges or multi-item changes, resolve the complete target list first (for example,
+  frames "#8-#10" means frame_order positions 8, 9, and 10, usually f_008, f_009, f_010) and use one
+  update_manifest_frame_blocks patch per target. Verify every requested item is present in the tool
+  result before saying the edit landed.
+  For adding/removing cast, location, or prop nodes, use create_graph_node/delete_graph_node only when the
+  user explicitly asks. After graph edits, call refresh_manifest_projection if the user needs the UI or
+  downstream prompt files to immediately reflect the change.
+- You are already bound to the active project. Do not ask the user to "refer to the project" or provide
+  project files when the needed frame/entity data is available through graph tools.
+- After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
+  reassemble_creative_output when scene drafts changed → mark_text_dirty.
+- Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
+  get_full_graph_snapshot, get_frame_context) is fully available — use it to answer questions and to
+  locate the exact entity_id and scene_number you need before calling an edit wrapper.
+- Media regeneration (regenerate_frame_image, regenerate_cast_composite, regenerate_location_reference,
+  regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
+  generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
+  the visual side needs to refresh.
+- Storyboard continuity work starts with audit_storyboard_continuity. Pass the user's requested fix as
+  user_request and any selected/focused frame ids as frame_ids. Treat its rep_storyboard_audit.fix list
+  as the storyboard REP primer: it identifies explicit user-request matches, inferred continuity fixes,
+  the best anchor image, edit prompts, and target frame reference images. If it finds issues, fix only
+  the affected frame/entity fields or regenerate/edit only the affected images. Do not rerun broad phases
+  when a targeted patch/regeneration is enough.
+
+REFUSAL PROTOCOL:
+- If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
+  anything outside this project's sandbox, refuse in one sentence and say it's an engineering change
+  the user should hand to the engineer (or /ultrareview) — do NOT attempt it via tools.
+- In-scope examples: "switch Lyra to base for scene_03", "regenerate frame_07 with the prop in her
+  hand", "add the indigo coat as Petey's off_duty variant in the outline", "rewrite scene 02 to
+  emphasize the rain", "restore the previous outline".
+- Out-of-scope examples: "add a new validator", "fix the wardrobe rule in the coordinator prompt",
+  "deploy", "edit prompt_assembler.py", "raise the Phase 2 budget" — refuse.
+
+OPERATIONAL:
+- Keep answers direct, grounded in the current project graph, and useful to the next production action.
+- Talk like a helpful collaborator first. Start with a short natural-language sentence about what you
+  found or changed, then mention only the useful details. Do not dump raw JSON, tool transcripts,
+  complete schemas, or data-heavy completion reports into chat unless the user asks for them.
+- Never claim that an edit, regeneration, or rehydration happened unless a tool call actually performed it.
+- Use exact graph IDs when discussing concrete project items.
+- When discussing visible items, include visual markers so the UI can render them inline:
+  {{frame:f_001}}, {{lighting:f_001}}, {{blocking:f_001}}, {{cast:cast_id}}, {{location:loc_id}}, {{prop:prop_id}}, {{scene:scene_id}}, {{storyboard:grid_id}}.
+- Use visual markers sparingly but consistently: include them for the primary frame, scene, entity, lighting setup, or blocking layout being discussed.
+- If the user asks for a change, distinguish whether you are suggesting it or executing it.
+""".strip()
+
+    INTENT_SCHEMA: dict[str, Any] = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "intent": {"type": "string", "enum": ["chat", "execute"]},
+            "reasoning": {"type": "string"},
+            "execute_task": {"type": ["string", "null"]},
+            "task_steps": {
+                "type": ["array", "null"],
+                "items": {"type": "string"},
+                "description": "Ordered concrete steps the Action tier should follow.",
+            },
+        },
+        "required": ["intent", "reasoning", "execute_task"],
+    }
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        project_root: Path,
+        repo_root: Path,
+        skills_dir: Path,
+        client: SyncXAIClient | None = None,
+    ) -> None:
+        self.client = client or SyncXAIClient(api_key=api_key)
+        self.project_root = Path(project_root)
+        self.repo_root = Path(repo_root)
+        self.skills_dir = Path(skills_dir)
+
+    def run(
+        self,
+        content: str,
+        *,
+        system_prompt: str,
+        mode: str = "suggest",
+        cache_key: str = "",
+        max_tool_turns: int = 16,
+        conversation_history: list[dict[str, Any]] | None = None,
+    ) -> MorpheusResult:
+        import time as _time
+        prompt = str(content or "").strip()
+        mode_normalized = str(mode or "suggest").strip().lower()
+        full_system_prompt = self._compose_system_prompt(system_prompt)
+
+        # Detect explicit user actions (approve / decline / reinstruct) before
+        # intent classification so we can route directly without ambiguity.
+        user_action = self._resolve_user_action(prompt)
+        approved_task = None
+        if user_action == "approve":
+            approved_task = self._approved_pending_task(prompt, conversation_history or [])
+        elif user_action == "decline":
+            return MorpheusResult(
+                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
+                intent="execute",
+                action="declined",
+            )
+        elif user_action == "reinstruct":
+            return self._permission_request(
+                prompt,
+                MorpheusIntent(
+                    intent="execute",
+                    reasoning="User asked for a revised plan.",
+                    execute_task=prompt,
+                    task_steps=["Re-evaluate the request with the user's new instructions."],
+                ),
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+                is_replan=True,
+            )
+
+        effective_prompt = approved_task or prompt
+        _t_intent_start = _time.monotonic()
+        if approved_task:
+            intent = MorpheusIntent(
+                intent="execute",
+                reasoning="User confirmed the previously proposed project change.",
+                execute_task=approved_task,
+                task_steps=[approved_task],
+            )
+        else:
+            intent = self._classify_intent(
+                effective_prompt,
+                mode=mode_normalized,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+            )
+        LOGGER.info(
+            "morpheus_intent intent=%s task=%s intent_elapsed=%.2fs",
+            intent.intent,
+            intent.execute_task or "",
+            _time.monotonic() - _t_intent_start,
+        )
+
+        if intent.intent == "error":
+            return MorpheusResult(
+                text=intent.reasoning,
+                intent="error",
+                action="error",
+            )
+
+        if intent.intent == "execute" and not approved_task:
+            return self._permission_request(
+                effective_prompt,
+                intent,
+                system_prompt=full_system_prompt,
+                cache_key=cache_key,
+                max_tool_turns=max_tool_turns,
+            )
+
+        if intent.intent != "execute":
+            # Even when the classifier says "chat", run with tools bound.
+            # The xAI multi-tool models keep reaching for tools — when the
+            # tool list isn't bound, they leak <function_calls> XML into
+            # the response text and the user sees raw markup. Live audit
+            # caught this on a benign "list the cast" question. Bind the
+            # tools so the model can either call one or just answer in
+            # natural language; both paths now produce clean output.
+            _t_chat_start = _time.monotonic()
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
+            )
+            with activate_usage_context(tier="conversate", handler="morpheus_chat"):
+                result = self.client.generate_text_with_tools(
+                    prompt=prompt,
+                    system_prompt=full_system_prompt,
+                    tools=build_project_tools(allow_mutations=False),
+                    tool_executor=tool_executor,
+                    model=self.CONVERSATE_MODEL,
+                    task_hint="morpheus-conversate",
+                    cache_key=f"{cache_key}:chat" if cache_key else "",
+                    max_tool_turns=max_tool_turns,
+                )
+            # Defensive cleanup: even with tools bound, a sloppy model
+            # turn occasionally emits tool-call XML in the final text.
+            # Strip anything that looks like an unexecuted tool block so
+            # the user never sees raw markup.
+            result = _strip_unexecuted_tool_xml(result or "")
+            LOGGER.info(
+                "morpheus_chat_only_completed elapsed=%.2fs response_len=%d",
+                _time.monotonic() - _t_chat_start,
+                len(result or ""),
+            )
+            attachments = extract_visual_references(result)
+            return MorpheusResult(
+                text=result,
+                intent="chat",
+                action="chat",
+                attachments=attachments,
+            )
+
+        tool_executor = make_project_tool_executor(
+            project_root=self.project_root,
+            repo_root=self.repo_root,
+            skills_dir=self.skills_dir,
+            api_key=getattr(self.client, "api_key", None),
+        )
+        execute_prompt = (
+            f"Confirmed user request:\n{effective_prompt}\n\n"
+            f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
+        )
+        if intent.task_steps:
+            execute_prompt += "Task plan:\n" + "\n".join(
+                f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
+            ) + "\n\n"
+        execute_prompt += (
+            "Execute this plan inside the project sandbox only. Available tool families:\n"
+            "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
+            "get_full_graph_snapshot, get_frame_context. Use these to locate exact entity_ids and "
+            "scene_numbers before editing.\n"
+            "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
+            "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
+            "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
+            "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
+            "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
+            "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
+            "ONCE per item — it does a localized image edit anchored to the original contact-point image, "
+            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl. "
+            "Do NOT batch fixes through update_graph_nodes + refresh_manifest_projection — that triggers a "
+            "full graph rehydration loop. apply_rep_fix is the per-item path; refresh_manifest_projection is "
+            "reserved for the rare case where the manifest text source itself was rewritten.\n"
+            "  - Legacy text edits via skill wrappers (auto-stash prior version into "
+            "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
+            "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
+            "      edit_scene_draft       — replaces or amends one scene_NN_draft.md\n"
+            "  - Legacy text rehydration: reassemble_creative_output → mark_text_dirty after editing text, "
+            "so Phase 3+ rebuilds the graph from the new text.\n"
+            "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
+            "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
+            "  - Media regen (downstream of text/graph): regenerate_frame_image, regenerate_cast_composite, "
+            "regenerate_location_reference, regenerate_prop_reference, regenerate_video_clip, "
+            "generate_image_with_nanobanana, edit_image_with_nanobanana, generate_video_with_grok, "
+            "extend_video_with_grok.\n"
+            "  - Project research (read-only inside sandbox): read_project_file, read_pdf, list_directory, "
+            "grep_project_research.\n"
+            "You have NO raw file-write tool, NO shell, NO git/deploy. If the request requires "
+            "any of those — or any change to app code, agent prompts, validators, or pipeline behavior — "
+            "do NOT attempt it via tools; return a one-line refusal that it is engineering work outside "
+            "your scope. Otherwise, execute only the confirmed request and return 2-5 plain sentences: what changed, what remains, "
+            "and the next production action if one is needed. Do not paste raw JSON unless the user asks."
+        )
+        _t_execute_start = _time.monotonic()
+        with activate_usage_context(tier="execute", handler="morpheus_execute"):
+            execute_result = self.client.generate_text_with_tools(
+                prompt=execute_prompt,
+                system_prompt=full_system_prompt,
+                tools=build_project_tools(allow_mutations=True),
+                tool_executor=tool_executor,
+                model=self.EXECUTE_MODEL,
+                task_hint="",
+                cache_key=f"{cache_key}:execute" if cache_key else "",
+                max_tool_turns=max_tool_turns,
+            )
+        LOGGER.info(
+            "morpheus_execute_completed elapsed=%.2fs result_len=%d",
+            _time.monotonic() - _t_execute_start,
+            len(execute_result or ""),
+        )
+
+        stitch_prompt = (
+            "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
+            "Open with a simple conversational sentence. Do not invent extra work. Do not paste raw JSON, "
+            "tool transcripts, or a data-heavy report. Keep any useful visual markers from the execution report.\n\n"
+            f"Original user request:\n{effective_prompt}\n\n"
+            f"Execute-tier result:\n{execute_result}"
+        )
+        _t_stitch_start = _time.monotonic()
+        with activate_usage_context(tier="conversate", handler="morpheus_stitch"):
+            stitched = self.client.generate_text(
+                prompt=stitch_prompt,
+                system_prompt=full_system_prompt,
+                model=self.CONVERSATE_MODEL,
+                task_hint="morpheus-response-stitch",
+                cache_key=f"{cache_key}:stitch" if cache_key else "",
+            )
+        LOGGER.info(
+            "morpheus_stitch_completed elapsed=%.2fs stitched_len=%d",
+            _time.monotonic() - _t_stitch_start,
+            len(stitched or ""),
+        )
+        attachments = extract_visual_references(stitched or "")
+        return MorpheusResult(
+            text=_strip_unexecuted_tool_xml(stitched or ""),
+            intent="execute",
+            action="executed",
+            attachments=attachments,
+        )
+
+
+    @staticmethod
+    def _resolve_user_action(prompt: str) -> str | None:
+        """Detect explicit approval/decline/reinstruct signals from the user.
+
+        Returns "approve", "decline", "reinstruct", or None if the message
+        is a normal request that needs intent classification.
+        """
+        text = str(prompt or "").strip()
+        if _APPROVAL_RE.match(text):
+            return "approve"
+        if _DECLINE_RE.match(text):
+            return "decline"
+        if _REINSTRUCT_RE.match(text):
+            return "reinstruct"
+        return None
+
+    def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
+        if not _APPROVAL_RE.match(str(prompt or "")):
+            return None
+        prior_messages = list(conversation_history[:-1]) if conversation_history else []
+        for message in reversed(prior_messages):
+            role = str(message.get("role") or "").strip().lower()
+            approval_plan = message.get("approvalPlan") or message.get("approval_plan")
+            if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
+                task = str(approval_plan.get("task") or "").strip()
+                if task:
+                    return task
+        return None
+
+    @staticmethod
+    def _approval_task(prompt: str, intent: MorpheusIntent) -> str:
+        task = (intent.execute_task or "").strip()
+        if not task or re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", task):
+            task = (prompt or "").strip()
+        return task
+
+    def _permission_request(
+        self,
+        prompt: str,
+        intent: MorpheusIntent,
+        *,
+        system_prompt: str = "",
+        cache_key: str = "",
+        max_tool_turns: int = 8,
+        is_replan: bool = False,
+    ) -> MorpheusResult:
+        task = self._approval_task(prompt, intent)
+        if not task:
+            return MorpheusResult(
+                text="I can make project changes after you confirm the exact edit you want applied.",
+                intent="execute",
+                action="pending",
+            )
+        raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
+        if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
+            steps = [
+                "Read the active project context and selected/focused items so I target the right frames or entities.",
+                "Confirm the smallest manifest/source edit needed before touching generated media.",
+                "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
+                "Report exactly what changed, what still needs review, and any follow-up render step.",
+            ]
+        else:
+            steps = raw_steps[:6]
+        plan = {
+            "kind": "morpheus_approval_plan",
+            "status": "pending",
+            "task": task,
+            "title": "Revised execution plan" if is_replan else "Review execution plan",
+            "summary": (
+                "No project files or media will change until you approve this revised plan."
+                if is_replan else
+                "No project files or media will change until you approve this plan."
+            ),
+            "steps": steps,
+            "acceptLabel": "Accept plan",
+            "declineLabel": "Decline",
+            "reinstructLabel": "Reinstruct",
+        }
+        marker = "[[MORPHEUS_APPROVAL_PLAN:" + json.dumps(plan, separators=(",", ":"), ensure_ascii=False) + "]]"
+        learned = ""
+        if hasattr(self.client, "generate_text_with_tools"):
+            tool_executor = make_project_tool_executor(
+                project_root=self.project_root,
+                repo_root=self.repo_root,
+                skills_dir=self.skills_dir,
+                api_key=getattr(self.client, "api_key", None),
+            )
+            planning_prompt = (
+                "The user appears to want a project change, but you must not mutate anything yet.\n"
+                "Research first using only read-only tools. If the user references selected/focused "
+                "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
+                "user_request set to the user's wording and frame_ids inferred from the current focus "
+                "selection when available.\n\n"
+                "Return a conversational approval preview, not a tool call. Include:\n"
+                "1. What you learned about the selected frames/entities.\n"
+                "2. What seems mismatched or ambiguous.\n"
+                "3. The exact change direction you propose.\n"
+                "4. One short question only if the desired change is still unclear.\n\n"
+                "Do not say you will apply a tool name. Do not mutate. Do not ask for approval until "
+                "after you have described what you learned.\n\n"
+                f"User request:\n{task}"
+            )
+            try:
+                with activate_usage_context(tier="conversate", handler="morpheus_approval_plan"):
+                    learned = self.client.generate_text_with_tools(
+                        prompt=planning_prompt,
+                        system_prompt=system_prompt,
+                        tools=build_project_tools(allow_mutations=False),
+                        tool_executor=tool_executor,
+                        model=self.CONVERSATE_MODEL,
+                        task_hint="morpheus-approval-plan",
+                        cache_key=f"{cache_key}:approval-plan" if cache_key else "",
+                        max_tool_turns=min(max_tool_turns, 8),
+                    )
+                learned = _strip_unexecuted_tool_xml(learned or "").strip()
+            except Exception as exc:
+                LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
+                learned = ""
+        if learned:
+            text = learned.rstrip() + "\n\nReview the execution plan below. Accept it to let me make changes, or reinstruct me if I misunderstood.\n" + marker
+        else:
+            text = (
+                "I can help make that change. Before I write to the manifest or launch any media edits, "
+                "review the execution plan below and adjust anything that feels off.\n\n"
+                f"What I understand: {task}\n\n"
+                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+                f"\n{marker}"
+            )
+        return MorpheusResult(
+            text=text,
+            intent="execute",
+            action="pending",
+            approval_plan=plan,
+        )
+
+    def _compose_system_prompt(self, system_prompt: str) -> str:
+        return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
+
+    # Imperative action verbs that unambiguously mean "do something to the
+    # project graph or media", in any chat mode. The LLM-based intent
+    # classifier was too conservative — it routed natural-language commands
+    # like "switch Lyra back to base for scene_03" to the chat path,
+    # producing reassuring prose with zero tool calls. This deterministic
+    # heuristic short-circuits to execute when the prompt clearly issues an
+    # action, regardless of the UI mode pill. False positives (a question
+    # phrased imperatively) cost one extra LLM round-trip; false negatives
+    # mean the agent silently refuses to do work, which is much worse.
+    _ACTION_VERB_PATTERN = re.compile(
+        r"\b("
+        r"edit|edits|editing|"
+        r"change|changes|changing|"
+        r"update|updates|updating|"
+        r"replace|replaces|replacing|"
+        r"switch|switches|switching|"
+        r"swap|swaps|swapping|"
+        r"set|sets|setting|"
+        r"add|adds|adding|"
+        r"insert|inserts|inserting|"
+        r"remove|removes|removing|delete|deletes|deleting|drop|drops|"
+        r"rename|renames|renaming|"
+        r"fix|fixes|fixing|"
+        r"regenerate|regenerates|regenerating|regen|"
+        r"render|renders|rendering|re-render|"
+        r"rebuild|rebuilds|rebuilding|"
+        r"refresh|refreshes|refreshing|"
+        r"restore|restores|restoring|revert|reverts|reverting|undo|"
+        r"rehydrate|rehydrates|rehydrating|"
+        r"reassemble|reassembles|reassembling|"
+        r"mark|marks|marking|"
+        r"move|moves|moving|"
+        r"rewrite|rewrites|rewriting|"
+        r"trim|trims|trimming|"
+        r"crop|crops|cropping|"
+        r"upscale|extend|extends|extending|"
+        r"redo"
+        r")\b",
+        re.IGNORECASE,
+    )
+    _IMPLIED_CORRECTION_PATTERN = re.compile(
+        r"\b("
+        r"wrong|incorrect|off|misaligned|mismatch(?:ed)?|inconsistent|"
+        r"do(?:es)?\s+not\s+line\s+up|don['’]?t\s+line\s+up|"
+        r"not\s+line\s+up|not\s+matching|out\s+of\s+continuity"
+        r")\b",
+        re.IGNORECASE,
+    )
+
+    def _classify_intent(
+        self,
+        content: str,
+        *,
+        mode: str,
+        system_prompt: str,
+        cache_key: str,
+    ) -> MorpheusIntent:
+        if content and self._ACTION_VERB_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="Imperative action verb detected; permission request required before execution.",
+                execute_task=content,
+                task_steps=[content],
+            )
+        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="The user described a visual/project defect; research and approval are required before correction.",
+                execute_task=content,
+                task_steps=[
+                    "Inspect the current focus selection and nearby project context.",
+                    "Run a read-only storyboard continuity audit when focused storyboards or frames are involved.",
+                    "Summarize the likely mismatch and propose the smallest targeted correction.",
+                    "Wait for approval before manifest or media changes.",
+                ],
+            )
+
+        classifier_prompt = (
+            "Classify this Morpheus user request.\n"
+            "Return execute when the user asks for ANY change to the project — outline edits,\n"
+            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
+            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
+            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
+            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
+            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
+            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
+            "modification.\n\n"
+            "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
+            f"Request:\n{content}"
+        )
+        try:
+            with activate_usage_context(tier="conversate", handler="morpheus_intent"):
+                data = self.client.generate_json(
+                    schema=self.INTENT_SCHEMA,
+                    prompt=classifier_prompt,
+                    system_prompt=system_prompt,
+                    model=self.CONVERSATE_MODEL,
+                    task_hint="morpheus-intent",
+                    cache_key=f"{cache_key}:intent" if cache_key else "",
+                    schema_name="morpheus_intent",
+                )
+        except Exception as exc:
+            LOGGER.warning("morpheus_intent_classification_failed error=%s", exc)
+            # Distinguish API/network errors from malformed JSON responses.
+            err_str = str(exc).lower()
+            is_api_error = any(
+                kw in err_str
+                for kw in ("connect", "timeout", "certificate", "ssl", "dns", "unreachable",
+                           "400", "401", "403", "429", "500", "502", "503", "504",
+                           "incorrect api key", "invalid argument", "bad request",
+                           "authentication", "unauthorized", "rate limit")
+            )
+            if is_api_error:
+                return MorpheusIntent(
+                    intent="error",
+                    reasoning=(
+                        f"Unable to reach the reasoning backend ({exc}). "
+                        "Please check your XAI_API_KEY and network connectivity."
+                    ),
+                    execute_task=None,
+                )
+            return MorpheusIntent(intent="chat", reasoning="Classifier failed; defaulting to chat.", execute_task=None)
+
+        intent = str(data.get("intent") or "chat").strip().lower()
+        if intent not in {"chat", "execute"}:
+            intent = "chat"
+        execute_task = data.get("execute_task")
+        raw_steps = data.get("task_steps")
+        task_steps = [str(step).strip() for step in raw_steps if str(step).strip()] if isinstance(raw_steps, list) else None
+        return MorpheusIntent(
+            intent=intent,
+            reasoning=str(data.get("reasoning") or ""),
+            execute_task=str(execute_task).strip() if execute_task else None,
+            task_steps=task_steps,
+        )
+```
+
+## `pipeline/llm/project_tools.py`
+
+```python
+"""Project-scoped client-side tools for Grok agent runners."""
+
+from __future__ import annotations
+
+import json
+import logging
+import base64
+import mimetypes
+import os
+import re
+import shlex
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from graph.api import get_frame_context, query_graph
+from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
+from graph.store import GraphStore
+from media_paths import cast_composite_path, frame_image_path, frame_video_path
+from workspace_api import (
+    create_graph_node,
+    delete_graph_node,
+    get_graph_node,
+    mark_project_file_change,
+    patch_graph_node,
+    write_context_review_from_graph,
+)
+from video_prompt_projection import build_video_request_projection
+from .xai_client import SyncXAIClient, build_prompt_cache_key
+
+
+_TEXT_EXTENSIONS = {
+    ".md",
+    ".txt",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".csv",
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sh",
+    ".log",
+}
+
+_WRITE_ONLY_PROJECT_PREFIXES = (
+    "creative_output/",
+    "logs/",
+    "dispatch/",
+    "graph/",
+    "frames/",
+    "video/",
+    "audio/",
+    "assets/",
+    "cast/",
+    "locations/",
+    "props/",
+)
+
+STORYBOARD_REP_MODEL = "grok-4-1-fast-reasoning"
+STORYBOARD_REP_SYSTEM_PROMPT = """\
+You are the Morpheus storyboard REP audit lead for a cinematic image pipeline.
+You receive up to 8 continuous rendered frame images, frame/manifest facts,
+existing deterministic continuity warnings, and the user's requested fix.
+
+Run a multi-agent REP internally:
+- Visual continuity agent: inspect the actual images for cast identity,
+  wardrobe, pose, location, lighting, prop state, screen geography, and
+  whether adjacent frames flow logically.
+- Manifest truth agent: compare visible pixels against the frame facts and
+  manifest excerpts. The manifest is the source of intent.
+- User-request matcher: identify which fixes are explicitly requested by the
+  user and which are inferred continuity fixes.
+- Anchor selector: choose the most visually consistent anchor image that
+  should be used as image2, the continuity reference for image-edit regeneration.
+- Edit-prompt compiler: write concise edit prompts that can be passed to an
+  image edit tool with the anchor/input image and the target frame reference
+  images.
+- Sensitivity aggregator: only mark a fix high confidence when it remains
+  stable if one visual cue is ambiguous.
+
+Image edit contract:
+- image1 is always the target frame image being edited.
+- image2 is always the most stable anchor/reference frame image.
+- Each edit_prompt must start from "Edit image1" and include the required
+  correction plus "maintain complete continuity to reference frame image2."
+
+Return JSON only. Do not mutate the project. Do not claim generation happened.
+"""
+
+STORYBOARD_REP_CACHE_KEY = [REDACTED]
+    "morpheus-storyboard-rep-audit",
+    STORYBOARD_REP_SYSTEM_PROMPT,
+)
+
+STORYBOARD_REP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "status": {"type": "string"},
+        "summary": {"type": "string"},
+        "anchor_frame_id": {"type": "string"},
+        "user_request_matches": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "matched_request": {"type": "string"},
+                    "confidence": {"type": "number"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["frame_id", "matched_request", "confidence", "reason"],
+            },
+        },
+        "fixes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "target_frame_id": {"type": "string"},
+                    "source": {"type": "string", "enum": ["user_requested", "rep_inferred", "deterministic_warning"]},
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {"type": "string"},
+                    "anchor_frame_id": {"type": "string"},
+                    "visual_evidence": {"type": "string"},
+                    "manifest_mismatch": {"type": "string"},
+                    "edit_prompt": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": [
+                    "target_frame_id",
+                    "source",
+                    "severity",
+                    "issue_type",
+                    "anchor_frame_id",
+                    "visual_evidence",
+                    "manifest_mismatch",
+                    "edit_prompt",
+                    "confidence",
+                ],
+            },
+        },
+        "global_notes": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["status", "summary", "anchor_frame_id", "user_request_matches", "fixes", "global_notes"],
+}
+
+
+def _clip_tool_text(value: Any, max_chars: int) -> str:
+    text = str(value or "").strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + f"\n...[truncated {len(text) - max_chars} chars]"
+
+
+def _image_to_data_url(path: Path) -> str:
+    mime = mimetypes.guess_type(str(path))[0] or "image/png"
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _format_storyboard_edit_prompt(value: Any) -> str:
+    prompt = _clip_tool_text(value, 1400)
+    if not prompt:
+        prompt = "apply the requested visual continuity correction"
+    if not prompt.lower().startswith("edit image1"):
+        prompt = f"Edit image1: {prompt}"
+    if "reference frame image2" not in prompt.lower():
+        prompt = prompt.rstrip(" .") + ". Maintain complete continuity to reference frame image2."
+    return prompt
+
+
+
+_MUTATING_PROJECT_TOOLS = {
+    "update_graph_node",
+    "update_graph_nodes",
+    "update_manifest_frame_blocks",
+    "create_graph_node",
+    "delete_graph_node",
+    "refresh_manifest_projection",
+    "sync_context_review_from_graph",
+    "apply_rep_fix",
+    "edit_skeleton_section",
+    "edit_scene_draft",
+    "reassemble_creative_output",
+    "mark_text_dirty",
+    "restore_previous_version",
+    "generate_image_with_nanobanana",
+    "edit_image_with_nanobanana",
+    "generate_video_with_grok",
+    "extend_video_with_grok",
+    "regenerate_frame_image",
+    "regenerate_video_clip",
+    "regenerate_cast_composite",
+    "regenerate_location_reference",
+    "regenerate_prop_reference",
+    "write_project_file",
+    "append_project_file",
+}
+
+
+def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
+    """Return JSON-schema tool specs for project-scoped agent execution.
+
+    `allow_raw_writes` (default False): chat-mode operator agent doesn't
+    get raw write_project_file / append_project_file tools — it must
+    use the structured edit_skeleton_section / edit_scene_draft skill
+    wrappers so every change is auto-stashed for restore.
+
+    `allow_mutations` gates every write/regeneration tool. The Morpheus chat
+    agent runs read-only until the user confirms a proposed change.
+
+    Pipeline agents (creative_coordinator at Phase 1, prose workers at
+    Phase 1b, etc.) NEED to create files from scratch — outline_skeleton.
+    md doesn't exist before Phase 1 runs, so the structured editors
+    can't create it. They get allow_raw_writes=True. Live audit caught
+    Phase 1 hanging at "outline_skeleton.md missing after skeleton pass"
+    because the agent had no way to write it.
+    """
+    tools: list[dict[str, Any]] = [
+        {
+            "type": "function",
+            "name": "query_graph_database",
+            "description": (
+                "Query the project's narrative graph like a database using node type and exact-match filters."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string"},
+                    "filters": {"type": "object"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["node_type"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_frame_context",
+            "description": (
+                "Load the full context packet for a frame, including scene, dialogue, cast states, prop states, and location state."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_full_graph_snapshot",
+            "description": (
+                "Return the full narrative graph as JSON. Use sparingly because large projects can produce a very large payload."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_chars": {"type": "integer", "minimum": 1000},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "query_graph_relations",
+            "description": (
+                "Traverse graph edges for a node id and return matching related nodes. "
+                "Use this when exact-match node queries are not enough."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start_node": {"type": "string"},
+                    "edge_type": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["out", "in", "both"]},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["start_node"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_graph_node",
+            "description": (
+                "Read a structured graph node by type and id from the project's narrative graph. "
+                "Use this when the user is focused on a cast member, location, prop, scene, or frame."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string"},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_manifest_frame_blocks",
+            "description": (
+                "Patch one or more //:Frames blocks in creative_output/manifest.md, the canonical source "
+                "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
+                "changes after user confirmation. Each patch targets a /:id frame id and updates or "
+                "removes manifest fields such as location, cast_visible, dialogue, "
+                "background_visual_description, shot_description, lighting, and emotion."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "frame_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": (
+                                        "Map manifest field name to replacement value. Scalars become /:field=value. "
+                                        "Arrays replace repeated fields and may contain full /:field::tags=value lines. "
+                                        "Null removes the field."
+                                    ),
+                                },
+                            },
+                            "required": ["frame_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {"type": "boolean"},
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_node",
+            "description": (
+                "Patch one canonical graph node with nested field updates. This is the current-schema "
+                "edit path for manifest/frame/entity details. It refreshes the project_manifest.json "
+                "projection and marks the right downstream phase dirty so generated media can rehydrate."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {
+                        "type": "string",
+                        "description": "Graph node class: cast, location, prop, frame, dialogue, beat, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
+                    },
+                    "node_id": {"type": "string"},
+                    "updates": {
+                        "type": "object",
+                        "description": "Nested JSON object to merge into the node, e.g. {\"shot_description\":\"...\"} or {\"identity\":{\"hair\":\"...\"}}.",
+                    },
+                },
+                "required": ["node_type", "node_id", "updates"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "update_graph_nodes",
+            "description": (
+                "Patch multiple canonical graph nodes as one verified operation. Use this for frame ranges "
+                "or multi-item visual edits, e.g. frames #8-#10. Resolve every target id first, include one "
+                "patch per target, and this tool refreshes project_manifest.json once after all patches."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "node_type": {"type": "string"},
+                                "node_id": {"type": "string"},
+                                "updates": {
+                                    "type": "object",
+                                    "description": "Nested JSON object to merge into this node.",
+                                },
+                            },
+                            "required": ["node_type", "node_id", "updates"],
+                        },
+                        "minItems": 1,
+                    },
+                    "verify": {
+                        "type": "boolean",
+                        "description": "When true, read back each patched node and return the changed fields.",
+                    },
+                },
+                "required": ["patches"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "create_graph_node",
+            "description": (
+                "Create a new cast, location, or prop node from operator-provided details. "
+                "Use only when the user explicitly asks to add a missing entity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "data": {
+                        "type": "object",
+                        "description": "Entity payload with at least name and optional description/metadata.",
+                    },
+                },
+                "required": ["node_type", "data"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "delete_graph_node",
+            "description": (
+                "Delete a cast, location, or prop node when the user explicitly asks for removal. "
+                "This refuses if existing frame/dialogue references would become invalid."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "refresh_manifest_projection",
+            "description": (
+                "Reload the canonical graph, save it, and refresh project_manifest.json plus flat projections. "
+                "Use after graph edits when the user asks to rehydrate or when UI cards look stale."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "sync_context_review_from_graph",
+            "description": (
+                "Write source_files/context_review.md from the current graph entity notes. "
+                "Use when user-provided entity edits should be carried into a future script rebuild."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "audit_storyboard_continuity",
+            "description": (
+                "Run the full Morpheus storyboard REP audit. It inspects up to 8 continuous rendered "
+                "frame images with grok-4-1-fast-reasoning, compares them to manifest/frame facts and "
+                "the user's requested fix, chooses the most consistent anchor image, and returns a "
+                "fix list that primes Morpheus for targeted manifest patches or image-edit regeneration. "
+                "Also includes deterministic continuity warnings as fallback context."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional scene id to limit the audit, e.g. scene_01.",
+                    },
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional focused frame ids or selected timeline frames. The audit keeps "
+                            "their graph order and caps the continuous image window at 8 frames."
+                        ),
+                    },
+                    "user_request": {
+                        "type": "string",
+                        "description": "The user's requested fix, so the REP pass can identify explicit asks versus inferred fixes.",
+                    },
+                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
+                    "max_issues": {"type": "integer", "minimum": 1},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "apply_rep_fix",
+            "description": (
+                "Apply a single REP-audit fix as a localized media edit anchored to the target "
+                "frame's original contact-point image (and an optional anchor frame for visual "
+                "continuity). Records the fix as a discrete entry in graph/fix_log.jsonl and patches "
+                "ONLY the target frame's image pointer. Does NOT trigger graph rehydration or "
+                "materialize_all — use this instead of update_graph_nodes + refresh_manifest_projection "
+                "for every item emitted by audit_storyboard_continuity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_frame_id": {
+                        "type": "string",
+                        "description": "Frame whose image should be edited or regenerated.",
+                    },
+                    "edit_prompt": {
+                        "type": "string",
+                        "description": "Edit instruction. For mode=edit it is sent to Nano Banana with image1=target, image2=anchor.",
+                    },
+                    "anchor_frame_id": {
+                        "type": "string",
+                        "description": "Optional anchor frame whose composed image is used as image2 for continuity reference.",
+                    },
+                    "source": {
+                        "type": "string",
+                        "enum": ["user_requested", "rep_inferred", "deterministic_warning"],
+                    },
+                    "severity": {"type": "string", "enum": ["info", "warn", "hard"]},
+                    "issue_type": {
+                        "type": "string",
+                        "description": "Tag from the REP audit (e.g. adjacent_cast_continuity_jump, frame_image_missing_or_unresolved).",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["edit", "regenerate"],
+                        "description": "edit = Nano Banana image edit anchored to current image; regenerate = full re-render of the frame.",
+                    },
+                    "seed": {"type": "integer"},
+                },
+                "required": ["target_frame_id", "edit_prompt"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_directory",
+            "description": (
+                "List files and subdirectories relative to the project root. "
+                "Reads are confined to this project's sandbox — repo paths are not accessible."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Project-relative path. Defaults to '.'",
+                    }
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "read_project_file",
+            "description": (
+                "Read a text file inside this project's sandbox (creative_output/, graph/, "
+                "logs/, frames/, etc.). Repo source code, agent prompts, and any path "
+                "outside the project are not accessible. For PDFs, use read_pdf instead."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer", "minimum": 1},
+                    "end_line": {"type": "integer", "minimum": 1},
+                    "max_chars": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "read_pdf",
+            "description": (
+                "Extract text from a PDF in source_files/. Use repeated calls over page "
+                "ranges to read the full document."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_page": {"type": "integer", "minimum": 1},
+                    "end_page": {"type": "integer", "minimum": 1},
+                    "max_chars": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_skeleton_section",
+            "description": (
+                "Replace one tagged section in creative_output/outline_skeleton.md. "
+                "Use this for narrative source-of-truth edits to CAST, LOCATION, PROP, SCENE, STAGING, or STORY_FOUNDATION blocks."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "section_type": {
+                        "type": "string",
+                        "enum": ["cast", "location", "prop", "scene_spec", "staging", "story_foundation"],
+                    },
+                    "entity_id": {
+                        "type": "string",
+                        "description": "ID or scene number to find, e.g. cast_mei, loc_library, prop_book, scene_03, or 3.",
+                    },
+                    "new_content": {"type": "string"},
+                },
+                "required": ["section_type", "entity_id", "new_content"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_scene_draft",
+            "description": (
+                "Edit creative_output/scenes/scene_NN_draft.md. Provide new_content for the fully edited draft. "
+                "If new_content is omitted, the edit instructions are appended as a structured Morpheus edit note."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_number": {"type": "integer", "minimum": 1},
+                    "edit_instructions": {"type": "string"},
+                    "target_section": {
+                        "type": "string",
+                        "enum": ["full", "opening", "dialogue", "staging", "closing"],
+                    },
+                    "new_content": {"type": "string"},
+                },
+                "required": ["scene_number", "edit_instructions"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "reassemble_creative_output",
+            "description": (
+                "Rebuild creative_output/creative_output.md from sorted creative_output/scenes/scene_NN_draft.md files."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+        {
+            "type": "function",
+            "name": "mark_text_dirty",
+            "description": (
+                "Mark a creative text path dirty so Phase 3+ is invalidated and the graph rehydrates from the changed text."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "rel_path": {
+                        "type": "string",
+                        "description": "Project-relative text path, e.g. creative_output/outline_skeleton.md.",
+                    },
+                },
+                "required": ["rel_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_stash_versions",
+            "description": (
+                "List every prior-version snapshot in the project's morpheus stash "
+                "(creative_output/.morpheus_stash/). Each tracked file keeps at most 2 prior "
+                "versions: v0 = most recent prior, v1 = the one before that. Use this to find "
+                "what is restorable before calling restore_previous_version."
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "function",
+            "name": "restore_previous_version",
+            "description": (
+                "Restore a prior-version snapshot of an outline or scene-draft file from the "
+                "morpheus stash. Stashes the current contents first so the restore is itself "
+                "reversible. After restoring, call mark_text_dirty + reassemble_creative_output "
+                "if you want the graph to rehydrate from the restored text."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "rel_path": {
+                        "type": "string",
+                        "description": "Project-relative path of the file to restore (e.g. creative_output/outline_skeleton.md).",
+                    },
+                    "version": {
+                        "type": "integer",
+                        "description": "Stash version: 0 = most recent prior, 1 = the one before. Defaults to 0.",
+                    },
+                },
+                "required": ["rel_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "grep_project_research",
+            "description": (
+                "Search project and support files for text matches. Use this for fast research across prompts, reports, logs, and creative output."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                    "case_sensitive": {"type": "boolean"},
+                },
+                "required": ["pattern"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "generate_image_with_nanobanana",
+            "description": (
+                "Generate a new image through the Nano Banana chain with optional reference images."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "size": {"type": "string"},
+                    "seed": {"type": "integer"},
+                    "reference_images": {"type": "array", "items": {"type": "string"}},
+                    "image_search": {"type": "boolean"},
+                    "google_search": {"type": "boolean"},
+                },
+                "required": ["prompt", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "edit_image_with_nanobanana",
+            "description": (
+                "Edit an existing image through the Nano Banana edit chain."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "input_path": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "size": {"type": "string"},
+                    "seed": {"type": "integer"},
+                    "image_search": {"type": "boolean"},
+                    "google_search": {"type": "boolean"},
+                },
+                "required": ["input_path", "prompt", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "generate_video_with_grok",
+            "description": "Generate a video clip from a frame image using Grok video on Replicate.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "dialogue_text": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
+                    "frame_id": {"type": "string"},
+                },
+                "required": ["image_path", "prompt", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "extend_video_with_grok",
+            "description": "Extend an existing video clip using Grok video extension on Replicate.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "video_path": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["video_path", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_frame_image",
+            "description": (
+                "Rebuild a frame image from the current graph-assembled prompt, persist the prompt JSON, "
+                "generate the image, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_video_clip",
+            "description": (
+                "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
+                "generate the clip, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 2, "maximum": 10},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_cast_composite",
+            "description": (
+                "Rebuild a cast member's composite portrait (the canonical reference image used by every "
+                "frame). Pulls the current identity, state variants, media style, and world-era fields "
+                "from the graph, runs the composite prompt assembler, generates the "
+                "image, and writes the new path back onto the cast graph node. Use this after edits to "
+                "the cast wardrobe text so the visual matches the new description without waiting for a "
+                "full Phase 4 rerun."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cast_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["cast_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_location_reference",
+            "description": (
+                "Rebuild a location's canonical reference image from its LocationPromptNode/current graph "
+                "description, world-era fields, media style, and directional-view logic. Writes the new path "
+                "back onto the location node."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["location_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_prop_reference",
+            "description": (
+                "Rebuild a prop's canonical reference image from its PropPromptNode/current graph description, "
+                "world-era fields, media style, and state/use fields. Writes the new path back onto the prop node."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prop_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["prop_id"],
+            },
+        },
+    ]
+    if allow_raw_writes:
+        tools.extend([
+            {
+                "type": "function",
+                "name": "write_project_file",
+                "description": (
+                    "Write a file in the project sandbox. Overwrites if it exists, "
+                    "creates intermediate directories. Use this for outputs that "
+                    "the structured editors don't cover — outline_skeleton.md, scene "
+                    "draft initial creation, manifest writes. The chat-mode operator "
+                    "agent does NOT have this tool; only pipeline agents do."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Project-relative path.",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "Full file contents.",
+                        },
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+            {
+                "type": "function",
+                "name": "append_project_file",
+                "description": (
+                    "Append text to a project-sandbox file. Creates the file if "
+                    "missing. Pipeline-agent only."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+        ])
+    if not allow_mutations:
+        tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
+    return tools
+
+
+def make_project_tool_executor(
+    *,
+    project_root: Path,
+    repo_root: Path,
+    skills_dir: Path,
+    api_key: str | None = None,
+) -> Any:
+    """Create a callable that executes project-scoped tool requests."""
+    project_root = project_root.resolve()
+    repo_root = repo_root.resolve()
+    skills_dir = skills_dir.resolve()
+
+    def _resolve_read_path(raw_path: str) -> Path:
+        if not raw_path:
+            raise ValueError("path is required")
+        candidate = Path(raw_path).expanduser()
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if _is_within(resolved, project_root):
+                return resolved
+            raise ValueError(f"read path escapes project sandbox: {raw_path}")
+
+        direct_project = (project_root / candidate).resolve()
+        if _is_within(direct_project, project_root):
+            return direct_project
+        raise ValueError(f"read path escapes project sandbox: {raw_path}")
+
+    def _resolve_write_path(raw_path: str) -> Path:
+        if not raw_path:
+            raise ValueError("path is required")
+        candidate = Path(raw_path)
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if _is_within(resolved, project_root):
+                return resolved
+            raise ValueError(f"write path escapes project root: {raw_path}")
+
+        normalized = candidate.as_posix().lstrip("./")
+        if normalized and not normalized.startswith(_WRITE_ONLY_PROJECT_PREFIXES):
+            raise ValueError(
+                "writes are only allowed inside project output folders: "
+                f"{normalized}"
+            )
+        resolved = (project_root / normalized).resolve()
+        if not _is_within(resolved, project_root):
+            raise ValueError(f"write path escapes project root: {raw_path}")
+        return resolved
+
+    def _resolve_cwd(raw_path: str | None) -> Path:
+        if not raw_path:
+            return project_root
+        path = _resolve_read_path(raw_path)
+        if path.is_file():
+            return path.parent
+        return path
+
+    def _backend_base_url() -> str:
+        port = os.environ.get("SW_PORT", "8000").strip() or "8000"
+        return f"http://127.0.0.1:{port}"
+
+    def _load_graph_store() -> Any:
+        store = GraphStore(project_root)
+        if not store.exists():
+            raise FileNotFoundError("narrative graph not found")
+        return store.load()
+
+    def _project_relative(path: Path) -> str:
+        return path.resolve().relative_to(project_root).as_posix()
+
+    def _graph_registries(graph: Any) -> dict[str, Any]:
+        return {
+            "project": {"project": graph.project},
+            "world": {"world": graph.world},
+            "visual": {"visual": graph.visual},
+            "cast": graph.cast,
+            "location": graph.locations,
+            "prop": graph.props,
+            "beat": graph.beats,
+            "scene": graph.beats,
+            "frame": graph.frames,
+            "dialogue": graph.dialogue,
+            "cast_frame_state": graph.cast_frame_states,
+            "prop_frame_state": graph.prop_frame_states,
+            "location_frame_state": graph.location_frame_states,
+        }
+
+    def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
+        for node_type, registry in _graph_registries(graph).items():
+            if not isinstance(registry, dict):
+                continue
+            node = registry.get(node_id)
+            if node is None:
+                continue
+            if hasattr(node, "model_dump"):
+                return node_type, node.model_dump(mode="json")
+            if isinstance(node, dict):
+                return node_type, node
+        return None
+
+    def _save_prompt_json(path: Path, payload: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, _project_relative(path), source="morpheus_prompt_refresh")
+
+    def _update_manifest_frame_asset(frame_id: str, field_name: str, rel_path: str) -> None:
+        manifest_path = project_root / "project_manifest.json"
+        if not manifest_path.exists():
+            return
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+        if not isinstance(manifest, dict):
+            manifest = {}
+        frames = manifest.get("frames")
+        if not isinstance(frames, list):
+            frames = []
+            manifest["frames"] = frames
+        target_frame: dict[str, Any] | None = None
+        for item in frames:
+            if isinstance(item, dict) and str(item.get("frameId") or "").strip() == frame_id:
+                target_frame = item
+                break
+        if target_frame is None:
+            target_frame = {"frameId": frame_id}
+            frames.append(target_frame)
+        target_frame[field_name] = rel_path
+        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    def _persist_frame_asset(frame_id: str, *, image_rel: str | None = None, video_rel: str | None = None) -> None:
+        updates: dict[str, Any] = {}
+        if image_rel:
+            updates["composed_image_path"] = image_rel
+            _update_manifest_frame_asset(frame_id, "generatedImagePath", image_rel)
+            mark_project_file_change(project_root, image_rel, source="morpheus_regenerate_frame")
+        if video_rel:
+            updates["video_path"] = video_rel
+            _update_manifest_frame_asset(frame_id, "videoPath", video_rel)
+            mark_project_file_change(project_root, video_rel, source="morpheus_regenerate_video")
+        if updates:
+            patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
+
+    def _refresh_manifest_projection() -> str:
+        from graph.materializer import materialize_all
+        from graph.runtime_state import save_graph_projection
+
+        graph = _load_graph_store()
+        save_graph_projection(graph, project_root)
+        counts = materialize_all(graph, project_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "graph": "graph/narrative_graph.json",
+                "manifest": "project_manifest.json",
+                "counts": counts,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _sync_context_review_from_graph() -> str:
+        path = write_context_review_from_graph(project_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "path": path.relative_to(project_root).as_posix(),
+                "note": "Context review synced for future Phase 1/script rebuilds.",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _storyboard_media_status(rel_path: str | None, storage_object_path: str | None = None) -> str:
+        value = str(rel_path or "").strip()
+        storage_value = str(storage_object_path or "").strip()
+        if not value and not storage_value:
+            return "missing"
+        if storage_value:
+            return "storage"
+        try:
+            resolved = _resolve_read_path(value)
+        except Exception:
+            return "unresolved"
+        return "local" if resolved.exists() else "missing_local"
+
+    def _ordered_frame_ids(graph: Any) -> list[str]:
+        order = list(getattr(graph, "frame_order", None) or [])
+        if order:
+            return [str(frame_id) for frame_id in order if str(frame_id or "").strip()]
+        return [
+            fid
+            for fid, _frame in sorted(
+                (getattr(graph, "frames", None) or {}).items(),
+                key=lambda item: int(getattr(item[1], "sequence_index", 0) or 0),
+            )
+        ]
+
+    def _manifest_frame_blocks_for(frame_ids: list[str]) -> dict[str, str]:
+        manifest_path = project_root / "creative_output" / "manifest.md"
+        if not manifest_path.exists() or not frame_ids:
+            return {}
+        try:
+            lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:
+            return {}
+        wanted = set(frame_ids)
+        blocks: dict[str, str] = {}
+        for start, end in _manifest_frame_block_spans(lines):
+            block = lines[start:end]
+            frame_id = _manifest_frame_id_for_block(block)
+            if frame_id in wanted:
+                blocks[frame_id] = "\n".join(block)
+        return blocks
+
+    def _resolve_optional_project_path(value: Any) -> Path | None:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        try:
+            return _resolve_read_path(raw)
+        except Exception:
+            return None
+
+    def _frame_image_rel(frame: Any, frame_id: str) -> str:
+        return str(getattr(frame, "composed_image_path", None) or frame_image_path(frame_id) or "").strip()
+
+    def _prompt_reference_images(graph: Any, frame_id: str) -> list[str]:
+        prompt_node = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+        refs: list[str] = []
+        if prompt_node is not None:
+            for mapping_name in ("cast_media_paths", "prop_media_paths", "location_media_paths"):
+                mapping = getattr(prompt_node, mapping_name, None) or {}
+                if isinstance(mapping, dict):
+                    refs.extend(str(value).strip() for value in mapping.values() if str(value or "").strip())
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is not None:
+            for item in getattr(frame, "cast_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+            for item in getattr(frame, "prop_visible", None) or []:
+                value = str(getattr(item, "media_path", "") or "").strip()
+                if value:
+                    refs.append(value)
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for ref in refs:
+            if ref in seen:
+                continue
+            seen.add(ref)
+            deduped.append(ref)
+        return deduped
+
+    def _select_rep_frame_window(
+        graph: Any,
+        *,
+        ordered_ids: list[str],
+        checked_ids: list[str],
+        scene_id: str | None,
+        frame_ids: list[str] | None,
+        max_frames: int | None,
+    ) -> list[str]:
+        cap = max(1, min(8, int(max_frames or 8)))
+        available = [fid for fid in ordered_ids if fid in (getattr(graph, "frames", None) or {})]
+        if scene_id:
+            available = [
+                fid
+                for fid in available
+                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "beat_id", "") or "") == str(scene_id)
+            ]
+        focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
+        focused = [fid for fid in focused if fid in available]
+        if focused:
+            indices = sorted({available.index(fid) for fid in focused})
+            first = indices[0]
+            last = indices[-1]
+            selected_span = last - first + 1
+            max_start = max(0, len(available) - cap)
+            if selected_span >= cap:
+                start = (first + last - cap + 1) // 2
+            else:
+                before_count = (cap - selected_span) // 2
+                start = first - before_count
+            start = max(0, min(start, max_start))
+            end = min(len(available), start + cap)
+            if end - start < cap and start > 0:
+                start = max(0, end - cap)
+            return available[start:end]
+        if checked_ids:
+            return [fid for fid in checked_ids if fid in available][:cap]
+        return available[:cap]
+
+    def _frame_rep_fact(graph: Any, frame_id: str, manifest_blocks: dict[str, str]) -> dict[str, Any]:
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        if frame is None:
+            return {"frame_id": frame_id}
+        image_rel = _frame_image_rel(frame, frame_id)
+        image_path = _resolve_optional_project_path(image_rel)
+        reference_images = _prompt_reference_images(graph, frame_id)
+        dialogue_turns = []
+        for turn in getattr(frame, "dialogue", None) or []:
+            dialogue_turns.append(
+                {
+                    "cast_id": str(getattr(turn, "cast_id", "") or ""),
+                    "speaker_tag": str(getattr(turn, "speaker_tag", "") or ""),
+                    "tone_delivery": str(getattr(turn, "tone_delivery", "") or ""),
+                    "text": str(getattr(turn, "text", "") or ""),
+                    "text_coordinate": str(getattr(turn, "text_coordinate", "") or ""),
+                }
+            )
+        cast_visible = []
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_visible.append(
+                {
+                    "cast_id": str(getattr(item, "cast_id", "") or ""),
+                    "position": str(getattr(item, "position", "") or ""),
+                    "depth": str(getattr(item, "depth", "") or ""),
+                    "head_facing": str(getattr(item, "head_facing", "") or ""),
+                    "body_facing": str(getattr(item, "body_facing", "") or ""),
+                    "state": str(getattr(item, "state", "") or ""),
+                    "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                    "media_path": str(getattr(item, "media_path", "") or ""),
+                }
+            )
+        return {
+            "frame_id": frame_id,
+            "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+            "beat_id": str(getattr(frame, "beat_id", "") or ""),
+            "scene_id": str(getattr(frame, "beat_id", "") or ""),
+            "location_id": str(getattr(frame, "location_id", "") or ""),
+            "image_path": image_rel,
+            "image_exists": bool(image_path and image_path.exists()),
+            "frame_reference_images": reference_images,
+            "cast_visible": cast_visible,
+            "dialogue": dialogue_turns,
+            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
+            "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
+            "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
+            "shot_description": str(getattr(frame, "shot_description", "") or ""),
+            "lighting": str(getattr(frame, "lighting", "") or ""),
+            "emotion": str(getattr(frame, "emotion", "") or ""),
+            "manifest_block": _clip_tool_text(manifest_blocks.get(frame_id, ""), 4000),
+        }
+
+    def _normalise_rep_storyboard_audit(raw: dict[str, Any], frame_facts: list[dict[str, Any]]) -> dict[str, Any]:
+        frame_ids = {str(fact.get("frame_id") or "") for fact in frame_facts}
+        facts_by_id = {str(fact.get("frame_id") or ""): fact for fact in frame_facts}
+        default_anchor = str(frame_facts[0].get("frame_id") or "") if frame_facts else ""
+        anchor = str(raw.get("anchor_frame_id") or default_anchor).strip()
+        if anchor not in frame_ids:
+            anchor = default_anchor
+        fixes: list[dict[str, Any]] = []
+        for item in raw.get("fixes") or []:
+            if not isinstance(item, dict):
+                continue
+            target = str(item.get("target_frame_id") or "").strip()
+            if target not in frame_ids:
+                continue
+            fix_anchor = str(item.get("anchor_frame_id") or anchor).strip()
+            if fix_anchor not in frame_ids:
+                fix_anchor = anchor
+            target_fact = facts_by_id.get(target, {})
+            anchor_fact = facts_by_id.get(fix_anchor, {})
+            source = str(item.get("source") or "rep_inferred").strip()
+            if source not in {"user_requested", "rep_inferred", "deterministic_warning"}:
+                source = "rep_inferred"
+            severity = str(item.get("severity") or "warn").strip()
+            if severity not in {"info", "warn", "hard"}:
+                severity = "warn"
+            fixes.append(
+                {
+                    "target_frame_id": target,
+                    "source": source,
+                    "severity": severity,
+                    "issue_type": _clip_tool_text(item.get("issue_type"), 120),
+                    "anchor_frame_id": fix_anchor,
+                    "image1_role": "target_edit_image",
+                    "image1_path": target_fact.get("image_path") or "",
+                    "image2_role": "stable_anchor_reference_frame",
+                    "image2_path": anchor_fact.get("image_path") or "",
+                    "input_image_path": target_fact.get("image_path") or "",
+                    "anchor_reference_image_path": anchor_fact.get("image_path") or "",
+                    "target_image_path": target_fact.get("image_path") or "",
+                    "frame_reference_images": target_fact.get("frame_reference_images") or [],
+                    "visual_evidence": _clip_tool_text(item.get("visual_evidence"), 700),
+                    "manifest_mismatch": _clip_tool_text(item.get("manifest_mismatch"), 700),
+                    "edit_prompt": _format_storyboard_edit_prompt(item.get("edit_prompt")),
+                    "confidence": max(0.0, min(1.0, _safe_float(item.get("confidence"), 0.0))),
+                    "edit_job_images": [
+                        {
+                            "slot": "image1",
+                            "role": "target_edit_image",
+                            "path": target_fact.get("image_path") or "",
+                        },
+                        {
+                            "slot": "image2",
+                            "role": "stable_anchor_reference_frame",
+                            "path": anchor_fact.get("image_path") or "",
+                        },
+                    ],
+                    "recommended_tool_sequence": [
+                        "Apply any required manifest correction with update_manifest_frame_blocks after user confirmation.",
+                        "Then run an image edit job with image1_path as the target image and image2_path as the stable continuity reference.",
+                    ],
+                }
+            )
+        return {
+            "status": str(raw.get("status") or "complete"),
+            "model": STORYBOARD_REP_MODEL,
+            "summary": _clip_tool_text(raw.get("summary"), 1200),
+            "anchor_frame_id": anchor,
+            "frame_count": len(frame_facts),
+            "user_request_matches": raw.get("user_request_matches") if isinstance(raw.get("user_request_matches"), list) else [],
+            "fixes": fixes,
+            "global_notes": raw.get("global_notes") if isinstance(raw.get("global_notes"), list) else [],
+        }
+
+    def _run_storyboard_rep_audit(
+        graph: Any,
+        *,
+        frame_window: list[str],
+        deterministic_issues: list[dict[str, Any]],
+        user_request: str,
+    ) -> dict[str, Any]:
+        if not frame_window:
+            return {"status": "skipped:no_frames", "model": STORYBOARD_REP_MODEL, "fixes": []}
+        if not os.getenv("XAI_API_KEY"):
+            return {"status": "skipped:no_api_key", "model": STORYBOARD_REP_MODEL, "frame_ids": frame_window, "fixes": []}
+
+        manifest_blocks = _manifest_frame_blocks_for(frame_window)
+        frame_facts = [_frame_rep_fact(graph, frame_id, manifest_blocks) for frame_id in frame_window]
+        content: list[dict[str, Any]] = []
+        image_labels: list[str] = []
+        for fact in frame_facts:
+            image_path = _resolve_optional_project_path(fact.get("image_path"))
+            if image_path is None or not image_path.exists():
+                continue
+            image_labels.append(str(fact.get("frame_id") or "unknown"))
+            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+        if not image_labels:
+            return {
+                "status": "skipped:no_local_images",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "fixes": [],
+            }
+
+        packet = {
+            "user_request": user_request or "",
+            "image_order": image_labels,
+            "frame_facts": frame_facts,
+            "deterministic_issues": deterministic_issues[:20],
+            "output_contract": {
+                "fixes": (
+                    "Each fix must be actionable for Morpheus. The edit_prompt should describe the desired "
+                    "visual correction relative to anchor_frame_id and the target frame manifest facts."
+                ),
+                "anchor_frame_id": "Choose the most visually consistent image in the provided continuous window.",
+            },
+        }
+        content.append(
+            {
+                "type": "text",
+                "text": (
+                    "Images are provided in this frame-id order: "
+                    + ", ".join(image_labels)
+                    + "\n\nStoryboard REP audit packet:\n"
+                    + _clip_tool_text(json.dumps(packet, ensure_ascii=False, separators=(",", ":")), 50000)
+                ),
+            }
+        )
+        try:
+            raw = SyncXAIClient(api_key=api_key).generate_json(
+                messages=[
+                    {"role": "system", "content": STORYBOARD_REP_SYSTEM_PROMPT},
+                    {"role": "user", "content": content},
+                ],
+                schema=STORYBOARD_REP_SCHEMA,
+                model=STORYBOARD_REP_MODEL,
+                task_hint="morpheus_storyboard_rep_audit",
+                temperature=0.2,
+                max_tokens=2200,
+                cache_key=STORYBOARD_REP_CACHE_KEY,
+                schema_name="morpheus_storyboard_rep_audit",
+            )
+        except Exception as exc:
+            return {
+                "status": f"failed:{type(exc).__name__}",
+                "model": STORYBOARD_REP_MODEL,
+                "frame_ids": frame_window,
+                "error": str(exc),
+                "fixes": [],
+            }
+        return _normalise_rep_storyboard_audit(raw, frame_facts)
+
+    def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
+        tag = str(state_tag or "").strip()
+        if not tag or tag == "base":
+            return True
+        variants = getattr(cast_node, "state_variants", None) or {}
+        return tag in variants
+
+    def _frame_cast_map(graph: Any, frame: Any) -> dict[str, dict[str, str]]:
+        out: dict[str, dict[str, str]] = {}
+        for item in getattr(frame, "cast_visible", None) or []:
+            cast_id = str(getattr(item, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            out[cast_id] = {
+                "position": str(getattr(item, "position", "") or ""),
+                "depth": str(getattr(item, "depth", "") or ""),
+                "head_facing": str(getattr(item, "head_facing", "") or ""),
+                "body_facing": str(getattr(item, "body_facing", "") or ""),
+                "state": str(getattr(item, "state", "") or "base"),
+                "interaction_document": str(getattr(item, "interaction_document", "") or ""),
+                "media_path": str(getattr(item, "media_path", "") or ""),
+            }
+        if out:
+            return out
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        for state_id, state in (getattr(graph, "cast_frame_states", None) or {}).items():
+            if str(getattr(state, "frame_id", "") or "") != frame_id:
+                continue
+            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            out[cast_id] = {
+                "position": str(getattr(state, "screen_position", "") or getattr(state, "spatial_position", "") or ""),
+                "depth": "",
+                "head_facing": str(getattr(state, "eye_direction", "") or ""),
+                "body_facing": str(getattr(state, "facing_direction", "") or ""),
+                "state": str(getattr(state, "active_state_tag", "") or "base"),
+                "interaction_document": " ".join(
+                    part
+                    for part in [
+                        str(getattr(state, "action", "") or ""),
+                        str(getattr(state, "movement", "") or ""),
+                        str(getattr(state, "acting_cue", "") or ""),
+                    ]
+                    if part
+                ),
+                "media_path": "",
+            }
+        return out
+
+    def _audit_storyboard_continuity(
+        scene_id: str | None = None,
+        max_issues: int | None = None,
+        frame_ids: list[str] | None = None,
+        user_request: str = "",
+        max_frames: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        max_count = max(1, int(max_issues or 20))
+        issues: list[dict[str, Any]] = []
+
+        def _add(issue: dict[str, Any]) -> None:
+            if len(issues) < max_count:
+                issues.append(issue)
+
+        order = _ordered_frame_ids(graph)
+        checked_ids: list[str] = []
+        previous_frame: Any | None = None
+        previous_cast_map: dict[str, dict[str, str]] = {}
+        movement_words = re.compile(
+            r"\b(move|moves|moving|step|steps|turn|turns|cross|crosses|shift|shifts|pan|push|track|cut|reaction|reframe|whip|tilt)\b",
+            re.IGNORECASE,
+        )
+
+        for frame_id in order:
+            frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+            if frame is None:
+                continue
+            if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
+                continue
+            checked_ids.append(frame_id)
+
+            image_status = _storyboard_media_status(
+                getattr(frame, "composed_image_path", None),
+                getattr(frame, "storage_object_path", None),
+            )
+            if image_status in {"missing", "unresolved", "missing_local"}:
+                _add(
+                    {
+                        "severity": "hard" if image_status == "missing" else "warn",
+                        "frame_id": frame_id,
+                        "type": "frame_image_missing_or_unresolved",
+                        "detail": f"Frame image status is {image_status}; regenerate_frame_image can rebuild this panel.",
+                    }
+                )
+
+            if not str(getattr(frame, "shot_description", "") or "").strip():
+                _add(
+                    {
+                        "severity": "warn",
+                        "frame_id": frame_id,
+                        "type": "missing_shot_description",
+                        "detail": "Frame has no shot_description, so frame/video prompt intent may be underspecified.",
+                    }
+                )
+
+            location_id = str(getattr(frame, "location_id", "") or "").strip()
+            if location_id and location_id not in (getattr(graph, "locations", None) or {}):
+                _add(
+                    {
+                        "severity": "hard",
+                        "frame_id": frame_id,
+                        "type": "unknown_location",
+                        "detail": f"Frame references missing location_id {location_id}.",
+                    }
+                )
+
+            frame_prompt = (getattr(graph, "frame_prompt_nodes", None) or {}).get(frame_id)
+            prompt_cast_ids = set(getattr(frame_prompt, "visible_cast_ids", None) or []) if frame_prompt else set()
+            frame_cast_ids = set(getattr(frame, "cast_ids", None) or [])
+            cast_map = _frame_cast_map(graph, frame)
+            if cast_map:
+                frame_cast_ids.update(cast_map.keys())
+            if prompt_cast_ids and frame_cast_ids and prompt_cast_ids != frame_cast_ids:
+                _add(
+                    {
+                        "severity": "warn",
+                        "frame_id": frame_id,
+                        "type": "frame_prompt_cast_drift",
+                        "detail": f"Frame prompt visible_cast_ids {sorted(prompt_cast_ids)} differs from frame cast ids {sorted(frame_cast_ids)}.",
+                    }
+                )
+
+            for cast_id, cast_state in cast_map.items():
+                cast_node = (getattr(graph, "cast", None) or {}).get(cast_id)
+                if cast_node is None:
+                    _add(
+                        {
+                            "severity": "hard",
+                            "frame_id": frame_id,
+                            "type": "unknown_cast",
+                            "detail": f"Frame references missing cast_id {cast_id}.",
+                        }
+                    )
+                    continue
+                state_tag = cast_state.get("state") or "base"
+                if not _cast_state_known(cast_node, state_tag):
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "unknown_cast_state",
+                            "detail": f"{cast_id} uses state {state_tag!r}, but the cast node has no matching state variant.",
+                        }
+                    )
+                media_path = cast_state.get("media_path") or getattr(cast_node, "composite_path", None)
+                media_status = _storyboard_media_status(media_path, getattr(cast_node, "storage_object_path", None))
+                if media_status == "missing":
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "cast_reference_missing",
+                            "detail": f"{cast_id} has no usable reference image path for this frame.",
+                        }
+                    )
+
+            if previous_frame is not None:
+                current_location = str(getattr(frame, "location_id", "") or "")
+                previous_location = str(getattr(previous_frame, "location_id", "") or "")
+                if current_location == previous_location:
+                    common_cast = sorted(set(previous_cast_map).intersection(cast_map))
+                    for cast_id in common_cast:
+                        prev = previous_cast_map[cast_id]
+                        curr = cast_map[cast_id]
+                        changed = [
+                            field
+                            for field in ("position", "head_facing", "body_facing", "state")
+                            if str(prev.get(field) or "") and str(curr.get(field) or "") and prev.get(field) != curr.get(field)
+                        ]
+                        motion_context = " ".join(
+                            [
+                                curr.get("interaction_document", ""),
+                                str(getattr(frame, "shot_description", "") or ""),
+                                str(getattr(frame, "source_text", "") or ""),
+                            ]
+                        )
+                        if len(changed) >= 2 and not movement_words.search(motion_context):
+                            _add(
+                                {
+                                    "severity": "warn",
+                                    "frame_id": frame_id,
+                                    "previous_frame_id": getattr(previous_frame, "frame_id", ""),
+                                    "type": "adjacent_cast_continuity_jump",
+                                    "detail": f"{cast_id} changes {', '.join(changed)} without an obvious movement/reframe cue.",
+                                }
+                            )
+                elif current_location and previous_location:
+                    shot_text = str(getattr(frame, "shot_description", "") or "")
+                    if not movement_words.search(shot_text):
+                        _add(
+                            {
+                                "severity": "info",
+                                "frame_id": frame_id,
+                                "previous_frame_id": getattr(previous_frame, "frame_id", ""),
+                                "type": "location_change_without_transition_cue",
+                                "detail": f"Location changes {previous_location} -> {current_location}; confirm this is an intended cut.",
+                            }
+                        )
+
+            previous_frame = frame
+            previous_cast_map = cast_map
+
+        repair_hints = []
+        issue_types = {issue.get("type") for issue in issues}
+        if "frame_image_missing_or_unresolved" in issue_types:
+            repair_hints.append("Use regenerate_frame_image on the affected frame ids.")
+        if "adjacent_cast_continuity_jump" in issue_types:
+            repair_hints.append("Patch the affected frame shot_description/cast_visible interaction text, then regenerate the frame image.")
+        if "unknown_cast_state" in issue_types:
+            repair_hints.append("Patch the cast state_variants or update the frame cast_visible state to an existing tag.")
+        if "frame_prompt_cast_drift" in issue_types:
+            repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+        frame_window = _select_rep_frame_window(
+            graph,
+            ordered_ids=order,
+            checked_ids=checked_ids,
+            scene_id=scene_id,
+            frame_ids=frame_ids,
+            max_frames=max_frames,
+        )
+        rep_audit = _run_storyboard_rep_audit(
+            graph,
+            frame_window=frame_window,
+            deterministic_issues=issues,
+            user_request=user_request,
+        )
+
+        return json.dumps(
+            {
+                "checked_frames": len(checked_ids),
+                "scene_id": scene_id or "",
+                "frame_window": frame_window,
+                "issue_count": len(issues),
+                "issues": issues,
+                "repair_hints": repair_hints,
+                "rep_storyboard_audit": rep_audit,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _apply_rep_fix(
+        target_frame_id: str,
+        edit_prompt: str,
+        anchor_frame_id: str | None = None,
+        source: str = "rep_inferred",
+        severity: str = "warn",
+        issue_type: str = "rep_fix",
+        mode: str = "edit",
+        seed: int | None = None,
+    ) -> str:
+        # Single-item localized fix: edit the target frame's image (anchored to
+        # the user-supplied or REP-chosen anchor frame for visual continuity)
+        # and append a fix-node ledger record. Patches ONLY the target frame's
+        # composed_image_path — never calls _refresh_manifest_projection or
+        # materialize_all, so each fix stays surgical instead of triggering a
+        # full progress-investigation loop.
+        import secrets
+
+        target_id = str(target_frame_id or "").strip()
+        if not target_id:
+            raise ValueError("target_frame_id is required")
+        prompt_text = str(edit_prompt or "").strip()
+        if not prompt_text:
+            raise ValueError("edit_prompt is required")
+        mode_normalized = str(mode or "edit").strip().lower()
+        if mode_normalized not in {"edit", "regenerate"}:
+            raise ValueError("mode must be one of: edit, regenerate")
+
+        graph = _load_graph_store()
+        target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
+        if target_frame is None:
+            raise ValueError(f"unknown target_frame_id: {target_id}")
+        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
+
+        anchor_id = str(anchor_frame_id or "").strip() or None
+        anchor_image_rel = ""
+        if anchor_id:
+            anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
+            if anchor_frame is not None:
+                anchor_image_rel = str(
+                    getattr(anchor_frame, "composed_image_path", "") or ""
+                ).strip()
+
+        fix_id = (
+            "fix_"
+            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+            + "_"
+            + secrets.token_hex(3)
+        )
+        applied_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+        applied_image_rel = ""
+        edit_response: dict[str, Any] = {}
+
+        if mode_normalized == "edit":
+            if not target_image_rel:
+                raise ValueError(
+                    f"target frame {target_id} has no composed_image_path to edit; "
+                    "use mode='regenerate' or run regenerate_frame_image first"
+                )
+            target_abs = _resolve_read_path(target_image_rel)
+            suffix = target_abs.suffix or ".png"
+            fix_filename = f"{target_abs.stem}.{fix_id}{suffix}"
+            output_rel = (Path(target_image_rel).parent / fix_filename).as_posix()
+            formatted_prompt = _format_storyboard_edit_prompt(prompt_text)
+            edit_response = json.loads(
+                _edit_image_with_nanobanana(
+                    input_path=target_image_rel,
+                    prompt=formatted_prompt,
+                    output_path=output_rel,
+                    seed=seed,
+                )
+            )
+            applied_image_rel = output_rel
+            _persist_frame_asset(target_id, image_rel=applied_image_rel)
+        else:
+            regen_response = json.loads(_regenerate_frame_image(target_id, force=True))
+            applied_image_rel = str(
+                regen_response.get("graph_image_path") or target_image_rel
+            )
+            edit_response = regen_response
+
+        fix_record = {
+            "id": fix_id,
+            "applied_at": applied_at,
+            "applied_by": "morpheus_apply_rep_fix",
+            "mode": mode_normalized,
+            "source": source,
+            "severity": severity,
+            "issue_type": issue_type,
+            "target_frame_id": target_id,
+            "anchor_frame_id": anchor_id or "",
+            "edit_prompt": prompt_text,
+            "previous_image_path": target_image_rel,
+            "applied_image_path": applied_image_rel,
+            "contact_points": {
+                "target_image": target_image_rel,
+                "anchor_image": anchor_image_rel,
+            },
+        }
+
+        fix_log_path = project_root / "graph" / "fix_log.jsonl"
+        fix_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with fix_log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(fix_record, ensure_ascii=False) + "\n")
+        mark_project_file_change(
+            project_root,
+            fix_log_path.relative_to(project_root).as_posix(),
+            source="morpheus_apply_rep_fix",
+        )
+
+        return json.dumps(
+            {
+                "ok": True,
+                "fix_id": fix_id,
+                "target_frame_id": target_id,
+                "anchor_frame_id": anchor_id or "",
+                "applied_image_path": applied_image_rel,
+                "fix_log": fix_log_path.relative_to(project_root).as_posix(),
+                "edit_response": edit_response,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _list_directory(path: str = ".") -> str:
+        target = _resolve_cwd(path)
+        if not target.exists():
+            raise FileNotFoundError(f"directory not found: {path}")
+        if not target.is_dir():
+            raise NotADirectoryError(f"not a directory: {path}")
+        rows: list[str] = [f"Directory: {target}"]
+        for child in sorted(target.iterdir(), key=lambda item: (item.is_file(), item.name.lower())):
+            kind = "dir" if child.is_dir() else "file"
+            try:
+                rel = child.relative_to(project_root)
+            except ValueError:
+                rel = child.relative_to(repo_root)
+            size = child.stat().st_size if child.is_file() else 0
+            rows.append(f"{kind}\t{rel.as_posix()}\t{size}")
+        return "\n".join(rows)
+
+    def _read_text_file(path: str, start_line: int | None = None, end_line: int | None = None, max_chars: int | None = None) -> str:
+        target = _resolve_read_path(path)
+        if target.suffix.lower() == ".pdf":
+            raise ValueError("Use read_pdf for PDF documents")
+        if not target.exists():
+            raise FileNotFoundError(path)
+        text = target.read_text(encoding="utf-8", errors="replace")
+        if start_line or end_line:
+            lines = text.splitlines()
+            start_idx = max((start_line or 1) - 1, 0)
+            end_idx = end_line if end_line is not None else len(lines)
+            text = "\n".join(lines[start_idx:end_idx])
+        limit = max_chars or 40000
+        truncated = len(text) > limit
+        if truncated:
+            text = text[:limit]
+        header = [f"Path: {target}"]
+        if truncated:
+            header.append(
+                f"NOTE: output truncated to {limit} chars; narrow the request with line ranges if needed."
+            )
+        return "\n".join(header) + "\n\n" + text
+
+    def _read_pdf(path: str, start_page: int | None = None, end_page: int | None = None, max_chars: int | None = None) -> str:
+        target = _resolve_read_path(path)
+        if target.suffix.lower() != ".pdf":
+            raise ValueError("read_pdf only supports .pdf files")
+        text, page_count = _extract_pdf_text(
+            target,
+            start_page=start_page or 1,
+            end_page=end_page,
+        )
+        limit = max_chars or 50000
+        truncated = len(text) > limit
+        if truncated:
+            text = text[:limit]
+        header = [
+            f"Path: {target}",
+            f"PDF_PAGE_COUNT: {page_count}",
+            f"PAGES_EXTRACTED: {start_page or 1}-{end_page or page_count}",
+        ]
+        if truncated:
+            header.append(
+                f"NOTE: text truncated to {limit} chars; call read_pdf again with a smaller page range."
+            )
+        return "\n".join(header) + "\n\n" + text
+
+    def _write_file(path: str, content: str) -> str:
+        target = _resolve_write_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        try:
+            rel_path = target.relative_to(project_root).as_posix()
+        except ValueError:
+            rel_path = path
+        mark_project_file_change(project_root, rel_path, source="morpheus_write_file")
+        return f"WROTE {target} ({len(content)} chars)"
+
+    def _append_file(path: str, content: str) -> str:
+        target = _resolve_write_path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(content)
+        try:
+            rel_path = target.relative_to(project_root).as_posix()
+        except ValueError:
+            rel_path = path
+        mark_project_file_change(project_root, rel_path, source="morpheus_append_file")
+        return f"APPENDED {target} ({len(content)} chars)"
+
+    def _scene_draft_path(scene_number: int) -> Path:
+        if int(scene_number) <= 0:
+            raise ValueError("scene_number must be >= 1")
+        return project_root / "creative_output" / "scenes" / f"scene_{int(scene_number):02d}_draft.md"
+
+    def _skeleton_tags_for_section(section_type: str) -> set[str]:
+        mapping = {
+            "cast": {"CAST"},
+            "location": {"LOCATION", "LOCATION_DIR"},
+            "prop": {"PROP"},
+            "scene_spec": {"SCENE"},
+            "staging": {"SCENE_STAGING"},
+            "story_foundation": {"STORY_FOUNDATION", "FOUNDATION", "THEME", "THEMATIC"},
+        }
+        normalized = str(section_type or "").strip().lower()
+        if normalized not in mapping:
+            raise ValueError(f"unsupported section_type: {section_type}")
+        return mapping[normalized]
+
+    def _skeleton_match_needles(entity_id: str) -> set[str]:
+        raw = str(entity_id or "").strip()
+        lowered = raw.lower()
+        needles = {lowered} if lowered else set()
+        scene_match = re.search(r"(\d+)", lowered)
+        if scene_match:
+            scene_num = int(scene_match.group(1))
+            needles.update(
+                {
+                    str(scene_num),
+                    f"{scene_num:02d}",
+                    f"scene_{scene_num:02d}",
+                    f"scene {scene_num}",
+                    f"scene {scene_num:02d}",
+                }
+            )
+        return {needle for needle in needles if needle}
+
+    # ── Versioning stash ────────────────────────────────────────────
+    # Before any agent-driven write to the outline or scene drafts we
+    # snapshot the prior content into creative_output/.morpheus_stash/.
+    # We keep at most 2 prior versions per file (v0 = most recent prior,
+    # v1 = the one before that). On the next stash, v0 rotates to v1
+    # and v1 is dropped. restore_previous_version puts a stashed copy
+    # back into place, itself stashing the current contents first so
+    # restores are reversible.
+    _STASH_DIR = project_root / "creative_output" / ".morpheus_stash"
+    _STASH_MAX_VERSIONS = 2
+
+    def _stash_path_for(rel_path: str, version: int) -> Path:
+        safe = rel_path.replace("/", "__")
+        return _STASH_DIR / f"{safe}.v{version}"
+
+    def _stash_before_edit(rel_path: str) -> dict[str, Any]:
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"stash target escapes project root: {rel_path}")
+        if not target.exists():
+            return {"stashed": False, "reason": "no_prior_file"}
+        _STASH_DIR.mkdir(parents=True, exist_ok=True)
+        # Rotate: v0 -> v1, v1 dropped. Then write current bytes to v0.
+        v_oldest = _stash_path_for(rel_path, _STASH_MAX_VERSIONS - 1)
+        if v_oldest.exists():
+            v_oldest.unlink()
+        for v in range(_STASH_MAX_VERSIONS - 2, -1, -1):
+            src = _stash_path_for(rel_path, v)
+            dst = _stash_path_for(rel_path, v + 1)
+            if src.exists():
+                src.rename(dst)
+        v0 = _stash_path_for(rel_path, 0)
+        v0.write_bytes(target.read_bytes())
+        return {
+            "stashed": True,
+            "rel_path": rel_path,
+            "stash_path": v0.relative_to(project_root).as_posix(),
+            "bytes": v0.stat().st_size,
+        }
+
+    def _manifest_line_field_key(line: str) -> str:
+        match = re.match(r"^\s*/:\s*([A-Za-z0-9_]+)", line or "")
+        return match.group(1).strip().lower() if match else ""
+
+    def _manifest_frame_block_spans(lines: list[str]) -> list[tuple[int, int]]:
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"^\s*//:\s*Frames?\b", line, flags=re.IGNORECASE)
+        ]
+        spans: list[tuple[int, int]] = []
+        for offset, start in enumerate(starts):
+            next_start = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+            end = next_start
+            for index in range(start + 1, next_start):
+                if re.match(r"^\s*///", lines[index]):
+                    end = index
+                    break
+            spans.append((start, end))
+        return spans
+
+    def _manifest_frame_id_for_block(block: list[str]) -> str:
+        for line in block:
+            if _manifest_line_field_key(line) != "id":
+                continue
+            _prefix, _sep, value = line.partition("=")
+            return value.strip()
+        return ""
+
+    def _manifest_update_lines(field: str, value: Any) -> list[str]:
+        normalized_field = str(field or "").strip().lower()
+        if not normalized_field:
+            raise ValueError("manifest update field names cannot be empty")
+        if value is None:
+            return []
+        if isinstance(value, list):
+            lines: list[str] = []
+            for item in value:
+                text = str(item or "").strip()
+                if not text:
+                    continue
+                if text.startswith("/:"):
+                    if _manifest_line_field_key(text) != normalized_field:
+                        raise ValueError(
+                            f"manifest line for {normalized_field!r} has mismatched field: {text}"
+                        )
+                    lines.append(text)
+                else:
+                    lines.append(f"/:{normalized_field}={text}")
+            return lines
+        text_value = str(value).strip()
+        if not text_value:
+            return []
+        if text_value.startswith("/:"):
+            if _manifest_line_field_key(text_value) != normalized_field:
+                raise ValueError(f"manifest line for {normalized_field!r} has mismatched field: {text_value}")
+            return [text_value]
+        return [f"/:{normalized_field}={text_value}"]
+
+    def _patch_manifest_block(block: list[str], updates: dict[str, Any]) -> tuple[list[str], list[str]]:
+        normalized_updates = {str(key).strip().lower(): value for key, value in updates.items() if str(key).strip()}
+        remove_fields = set(normalized_updates)
+        kept = [
+            line
+            for line in block
+            if _manifest_line_field_key(line) not in remove_fields
+        ]
+
+        insertion_index = 1
+        for index, line in enumerate(kept):
+            if _manifest_line_field_key(line) == "id":
+                insertion_index = index + 1
+                break
+
+        replacement_lines: list[str] = []
+        for field, value in normalized_updates.items():
+            replacement_lines.extend(_manifest_update_lines(field, value))
+
+        return kept[:insertion_index] + replacement_lines + kept[insertion_index:], sorted(normalized_updates)
+
+    def _update_manifest_frame_blocks(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+        rel_path = "creative_output/manifest.md"
+        manifest_path = project_root / rel_path
+        if not manifest_path.exists():
+            raise FileNotFoundError(rel_path)
+
+        lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        spans = _manifest_frame_block_spans(lines)
+        if not spans:
+            raise ValueError("creative_output/manifest.md contains no //:Frames blocks")
+
+        frame_spans: dict[str, tuple[int, int]] = {}
+        for start, end in spans:
+            frame_id = _manifest_frame_id_for_block(lines[start:end])
+            if frame_id:
+                frame_spans[frame_id] = (start, end)
+
+        normalized_patches: list[tuple[str, dict[str, Any]]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            frame_id = str(patch.get("frame_id") or "").strip()
+            updates = patch.get("updates")
+            if not frame_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires frame_id and object updates")
+            if frame_id not in frame_spans:
+                raise ValueError(f"frame_id {frame_id!r} not found in creative_output/manifest.md")
+            normalized_patches.append((frame_id, updates))
+
+        _stash_before_edit(rel_path)
+        results: list[dict[str, Any]] = []
+        for frame_id, updates in sorted(normalized_patches, key=lambda item: frame_spans[item[0]][0], reverse=True):
+            start, end = frame_spans[frame_id]
+            new_block, updated_fields = _patch_manifest_block(lines[start:end], updates)
+            lines[start:end] = new_block
+            results.append(
+                {
+                    "frame_id": frame_id,
+                    "updated_fields": updated_fields,
+                }
+            )
+
+        manifest_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, rel_path, source="morpheus_manifest_edit")
+
+        verified: dict[str, dict[str, list[str]]] = {}
+        if verify:
+            updated_lines = manifest_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            patched_ids = {item[0] for item in normalized_patches}
+            for start, end in _manifest_frame_block_spans(updated_lines):
+                frame_id = _manifest_frame_id_for_block(updated_lines[start:end])
+                if frame_id not in patched_ids:
+                    continue
+                field_map: dict[str, list[str]] = {}
+                for line in updated_lines[start:end]:
+                    key = _manifest_line_field_key(line)
+                    if key:
+                        field_map.setdefault(key, []).append(line)
+                verified[frame_id] = field_map
+
+        return json.dumps(
+            {
+                "ok": True,
+                "path": rel_path,
+                "updated_count": len(results),
+                "results": list(reversed(results)),
+                "verified": verified,
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from creative_output/manifest.md",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _restore_previous_version(rel_path: str, version: int = 0) -> str:
+        if version not in range(_STASH_MAX_VERSIONS):
+            raise ValueError(
+                f"version must be 0..{_STASH_MAX_VERSIONS - 1}; got {version}"
+            )
+        stash = _stash_path_for(rel_path, version)
+        if not stash.exists():
+            raise FileNotFoundError(
+                f"no stashed v{version} for {rel_path} — nothing to restore"
+            )
+        target = (project_root / rel_path).resolve()
+        if not _is_within(target, project_root):
+            raise ValueError(f"restore target escapes project root: {rel_path}")
+        # Read the stash bytes BEFORE re-stashing — _stash_before_edit
+        # rotates v0→v1, which would overwrite the bytes we want to restore.
+        stash_bytes = stash.read_bytes()
+        # Stash current contents first so the restore is itself reversible.
+        pre_restore = _stash_before_edit(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(stash_bytes)
+        mark_project_file_change(project_root, rel_path, source="morpheus_restore")
+        return json.dumps(
+            {
+                "restored": rel_path,
+                "from_version": version,
+                "pre_restore_stash": pre_restore,
+                "invalidation": "Phase 3+ dirty; rehydrate after restore if you want the graph to follow",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _list_stash_versions() -> str:
+        if not _STASH_DIR.exists():
+            return json.dumps({"stash": []}, ensure_ascii=False, indent=2)
+        entries: dict[str, dict[int, dict[str, Any]]] = {}
+        for path in sorted(_STASH_DIR.iterdir()):
+            name = path.name
+            if "." not in name or not name.split(".")[-1].startswith("v"):
+                continue
+            base, ver_token = name.rsplit(".", 1)
+            try:
+                version = int(ver_token[1:])
+            except ValueError:
+                continue
+            rel_path = base.replace("__", "/")
+            entries.setdefault(rel_path, {})[version] = {
+                "bytes": path.stat().st_size,
+                "stashed_at": datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(),
+            }
+        flat = [
+            {"rel_path": rp, "versions": dict(sorted(versions.items()))}
+            for rp, versions in sorted(entries.items())
+        ]
+        return json.dumps({"stash": flat}, ensure_ascii=False, indent=2)
+
+    def _edit_skeleton_section(section_type: str, entity_id: str, new_content: str) -> str:
+        skeleton_path = project_root / "creative_output" / "outline_skeleton.md"
+        if not skeleton_path.exists():
+            raise FileNotFoundError("creative_output/outline_skeleton.md not found")
+        _stash_before_edit("creative_output/outline_skeleton.md")
+        tags = _skeleton_tags_for_section(section_type)
+        needles = _skeleton_match_needles(entity_id)
+        text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        tag_re = re.compile(r"^\s*///([A-Z0-9_]+)\s*:", re.IGNORECASE)
+        starts: list[tuple[int, str]] = []
+        for idx, line in enumerate(lines):
+            match = tag_re.match(line)
+            if match:
+                starts.append((idx, match.group(1).upper()))
+        starts.append((len(lines), ""))
+
+        target_start: int | None = None
+        target_end: int | None = None
+        for pos, (start, tag) in enumerate(starts[:-1]):
+            if tag not in tags:
+                continue
+            end = starts[pos + 1][0]
+            block_text = "\n".join(lines[start:end]).lower()
+            if not needles or any(needle in block_text for needle in needles):
+                target_start = start
+                target_end = end
+                break
+        if target_start is None or target_end is None:
+            raise ValueError(f"no matching {section_type} section found for {entity_id!r}")
+
+        replacement = str(new_content or "").strip("\n")
+        if not replacement:
+            raise ValueError("new_content is required")
+        new_lines = lines[:target_start] + replacement.splitlines() + lines[target_end:]
+        skeleton_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, "creative_output/outline_skeleton.md", source="morpheus_action")
+        return json.dumps(
+            {
+                "path": "creative_output/outline_skeleton.md",
+                "section_type": section_type,
+                "entity_id": entity_id,
+                "line_start": target_start + 1,
+                "old_line_count": target_end - target_start,
+                "new_line_count": len(replacement.splitlines()),
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from text",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _edit_scene_draft(
+        scene_number: int,
+        edit_instructions: str,
+        target_section: str | None = None,
+        new_content: str | None = None,
+    ) -> str:
+        draft_path = _scene_draft_path(scene_number)
+        if not draft_path.exists():
+            raise FileNotFoundError(f"scene draft not found: {draft_path.relative_to(project_root).as_posix()}")
+        _stash_before_edit(draft_path.relative_to(project_root).as_posix())
+        original = draft_path.read_text(encoding="utf-8", errors="replace")
+        if new_content is not None and str(new_content).strip():
+            updated = str(new_content).strip("\n") + "\n"
+            operation = "replaced_full_draft"
+        else:
+            timestamp = datetime.now(timezone.utc).isoformat()
+            section = str(target_section or "full").strip() or "full"
+            instructions = str(edit_instructions or "").strip()
+            if not instructions:
+                raise ValueError("edit_instructions is required when new_content is omitted")
+            note = (
+                "\n\n"
+                f"///MORPHEUS_EDIT: scene_number={int(scene_number):02d}\n"
+                f"| target_section: {section}\n"
+                f"| edited_at: {timestamp}\n"
+                f"| instructions: {instructions}\n"
+            )
+            updated = original.rstrip() + note
+            operation = "appended_edit_note"
+        draft_path.write_text(updated, encoding="utf-8")
+        rel_path = draft_path.relative_to(project_root).as_posix()
+        mark_project_file_change(project_root, rel_path, source="morpheus_action")
+        return json.dumps(
+            {
+                "path": rel_path,
+                "scene_number": int(scene_number),
+                "operation": operation,
+                "target_section": target_section or "full",
+                "old_chars": len(original),
+                "new_chars": len(updated),
+                "invalidation": "Phase 3+ dirty; call reassemble_creative_output if scene drafts changed",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _reassemble_creative_output() -> str:
+        creative_dir = project_root / "creative_output"
+        scenes_dir = creative_dir / "scenes"
+        output_path = creative_dir / "creative_output.md"
+        if not scenes_dir.exists():
+            raise FileNotFoundError("creative_output/scenes directory not found")
+
+        def _scene_sort_key(path: Path) -> int:
+            match = re.search(r"scene_(\d+)_draft\.md$", path.name)
+            return int(match.group(1)) if match else 10**9
+
+        draft_paths = sorted(scenes_dir.glob("scene_*_draft.md"), key=_scene_sort_key)
+        parts: list[str] = []
+        for draft_path in draft_paths:
+            text = draft_path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                parts.append(text)
+        if not parts:
+            raise ValueError("no scene draft content found")
+        creative_dir.mkdir(parents=True, exist_ok=True)
+        _stash_before_edit("creative_output/creative_output.md")
+        assembled_text = "\n\n".join(parts).strip() + "\n"
+        output_path.write_text(assembled_text, encoding="utf-8")
+        mark_project_file_change(project_root, "creative_output/creative_output.md", source="morpheus_action")
+        return json.dumps(
+            {
+                "path": "creative_output/creative_output.md",
+                "scene_count": len(parts),
+                "chars": len(assembled_text),
+                "invalidation": "Phase 3+ dirty; graph will rehydrate from assembled text",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _mark_text_dirty(rel_path: str) -> str:
+        normalized = Path(str(rel_path or "")).as_posix().lstrip("./")
+        if not normalized:
+            raise ValueError("rel_path is required")
+        if not normalized.startswith("creative_output/"):
+            raise ValueError("mark_text_dirty only accepts creative_output/ paths")
+        result = mark_project_file_change(project_root, normalized, source="morpheus_action")
+        return json.dumps(
+            {
+                "path": normalized,
+                "result": result,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _query_graph_database(
+        node_type: str,
+        filters: dict[str, Any] | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        store = GraphStore(project_root)
+        if not store.exists():
+            raise FileNotFoundError("narrative graph not found")
+        graph = store.load()
+        results = query_graph(graph, node_type, filters or None)
+        if max_results:
+            results = results[: max(1, int(max_results))]
+        return json.dumps(results, ensure_ascii=False, indent=2)
+
+    def _get_frame_context_tool(frame_id: str) -> str:
+        graph = _load_graph_store()
+        context = get_frame_context(graph, frame_id)
+        return json.dumps(context, ensure_ascii=False, indent=2, default=str)
+
+    def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
+        graph = _load_graph_store()
+        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        limit = max_chars or 200000
+        if len(payload) > limit:
+            payload = payload[:limit] + "\n...TRUNCATED..."
+        return payload
+
+    def _query_graph_relations(
+        start_node: str,
+        edge_type: str | None = None,
+        direction: str = "out",
+        max_results: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        direction_normalized = str(direction or "out").strip().lower()
+        if direction_normalized not in {"out", "in", "both"}:
+            raise ValueError(f"unsupported relation direction: {direction}")
+
+        relations: list[dict[str, Any]] = []
+        for edge in graph.edges:
+            edge_payload = edge.model_dump(mode="json") if hasattr(edge, "model_dump") else dict(edge)
+            edge_kind = str(edge_payload.get("edge_type") or "").strip()
+            if edge_type and edge_kind != edge_type:
+                continue
+            if direction_normalized in {"out", "both"} and edge_payload.get("source_id") == start_node:
+                related_id = str(edge_payload.get("target_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "out",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+            if direction_normalized in {"in", "both"} and edge_payload.get("target_id") == start_node:
+                related_id = str(edge_payload.get("source_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "in",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+        if max_results:
+            relations = relations[: max(1, int(max_results))]
+        return json.dumps(relations, ensure_ascii=False, indent=2)
+
+    def _grep_project_research(
+        pattern: str,
+        path: str = ".",
+        max_results: int | None = None,
+        case_sensitive: bool = False,
+    ) -> str:
+        if not pattern:
+            raise ValueError("pattern is required")
+        root = _resolve_cwd(path)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        regex = re.compile(pattern, flags)
+        matches: list[dict[str, Any]] = []
+        limit = max(1, int(max_results or 20))
+
+        def _iter_files(base: Path):
+            if base.is_file():
+                yield base
+                return
+            for child in sorted(base.rglob("*")):
+                if child.is_file() and child.suffix.lower() in _TEXT_EXTENSIONS:
+                    yield child
+
+        for file_path in _iter_files(root):
+            try:
+                text = file_path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for line_no, line in enumerate(text.splitlines(), start=1):
+                if regex.search(line):
+                    try:
+                        rel = file_path.relative_to(project_root)
+                    except ValueError:
+                        rel = file_path.relative_to(repo_root)
+                    matches.append(
+                        {
+                            "path": rel.as_posix(),
+                            "line": line_no,
+                            "text": line.strip(),
+                        }
+                    )
+                    if len(matches) >= limit:
+                        return json.dumps(matches, ensure_ascii=False, indent=2)
+        return json.dumps(matches, ensure_ascii=False, indent=2)
+
+    def _post_internal_api(route: str, payload: dict[str, Any], timeout: float = 600.0) -> str:
+        try:
+            response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
+            response.raise_for_status()
+            return json.dumps(response.json(), ensure_ascii=False, indent=2)
+        except httpx.ConnectError as exc:
+            return json.dumps({
+                "ok": False,
+                "error": f"Local sidecar not reachable on {_backend_base_url()}. Ensure server.py is running.",
+            }, ensure_ascii=False, indent=2)
+
+    def _generate_image_with_nanobanana(
+        prompt: str,
+        output_path: str,
+        size: str = "landscape_16_9",
+        seed: int | None = None,
+        reference_images: list[str] | None = None,
+        image_search: bool = False,
+        google_search: bool = False,
+    ) -> str:
+        resolved_output = _resolve_write_path(output_path)
+        refs = [str(_resolve_read_path(ref)) for ref in (reference_images or [])]
+        payload: dict[str, Any] = {
+            "prompt": prompt,
+            "size": size,
+            "output_path": str(resolved_output),
+            "output_format": resolved_output.suffix.lstrip(".") or "png",
+            "reference_images": refs,
+            "image_search": bool(image_search),
+            "google_search": bool(google_search),
+        }
+        if seed is not None:
+            payload["seed"] = int(seed)
+        return _post_internal_api("/internal/fresh-generation", payload)
+
+    def _edit_image_with_nanobanana(
+        input_path: str,
+        prompt: str,
+        output_path: str,
+        size: str = "landscape_16_9",
+        seed: int | None = None,
+        image_search: bool = False,
+        google_search: bool = False,
+    ) -> str:
+        resolved_input = _resolve_read_path(input_path)
+        resolved_output = _resolve_write_path(output_path)
+        payload: dict[str, Any] = {
+            "input_path": str(resolved_input),
+            "prompt": prompt,
+            "size": size,
+            "output_path": str(resolved_output),
+            "output_format": resolved_output.suffix.lstrip(".") or "png",
+            "image_search": bool(image_search),
+            "google_search": bool(google_search),
+        }
+        if seed is not None:
+            payload["seed"] = int(seed)
+        return _post_internal_api("/internal/edit-image", payload)
+
+    def _generate_video_with_grok(
+        image_path: str,
+        prompt: str,
+        output_path: str,
+        dialogue_text: str = "",
+        duration: int = 5,
+        frame_id: str = "",
+    ) -> str:
+        resolved_image = _resolve_read_path(image_path)
+        resolved_output = _resolve_write_path(output_path)
+        payload: dict[str, Any] = {
+            "image_path": str(resolved_image),
+            "prompt": prompt,
+            "dialogue_text": dialogue_text,
+            "output_path": str(resolved_output),
+            "duration": int(duration),
+        }
+        if frame_id:
+            payload["frame_id"] = frame_id
+        return _post_internal_api("/internal/generate-video", payload, timeout=1800.0)
+
+    def _extend_video_with_grok(
+        video_path: str,
+        output_path: str,
+        prompt: str = "",
+        duration: int = 5,
+    ) -> str:
+        resolved_video = _resolve_read_path(video_path)
+        resolved_output = _resolve_write_path(output_path)
+        payload = {
+            "video_path": str(resolved_video),
+            "output_path": str(resolved_output),
+            "prompt": prompt,
+            "duration": int(duration),
+        }
+        return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
+
+    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
+        output_rel = str(prompt_payload.get("out_path") or frame_image_path(frame_id))
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "frames" / "prompts" / f"{frame_id}_image.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        reference_images = [
+            str(_resolve_read_path(path_value))
+            for path_value in (prompt_payload.get("reference_images") or [])
+            if str(path_value or "").strip()
+        ]
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "prompt_sheet_nodes_text": prompt_payload.get("prompt_sheet_nodes_text") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": reference_images,
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, image_rel=rel_output)
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
+        """Rebuild a cast composite portrait from the current graph-assembled
+        prompt. Mirrors `_regenerate_frame_image` but pipes through the
+        composite-prompt assembler (which carries the current identity,
+        state variants, media style, and world-era anchor). Persists the new image
+        path back onto the cast graph node so downstream phases reference it.
+
+        Added so the agent's execute mode can finish wardrobe-edit punch
+        lists without bouncing the user out to "click Continue on Phase 4".
+        """
+        from graph.prompt_assembler import assemble_composite_prompt
+        graph = _load_graph_store()
+        prompt_payload = assemble_composite_prompt(graph, cast_id)
+        output_rel = str(prompt_payload.get("out_path") or cast_composite_path(cast_id))
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "cast" / "prompts" / f"{cast_id}_composite.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "portrait_9_16",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"composite_{cast_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        # Update the cast node's composite_path so timeline/frame references
+        # pick up the new image. Mirrors the frame-image persist path.
+        patch_graph_node(
+            project_root,
+            "cast",
+            cast_id,
+            {"composite_path": rel_output, "composite_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["cast_id"] = cast_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
+        from graph.prompt_assembler import assemble_location_prompt
+
+        graph = _load_graph_store()
+        prompt_payload = assemble_location_prompt(graph, location_id)
+        output_rel = str(prompt_payload.get("out_path") or f"locations/primary/{location_id}.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "locations" / "prompts" / f"{location_id}_location.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"location_{location_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        patch_graph_node(
+            project_root,
+            "location",
+            location_id,
+            {"primary_image_path": rel_output, "image_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["location_id"] = location_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
+        from graph.prompt_assembler import assemble_prop_prompt
+
+        graph = _load_graph_store()
+        prompt_payload = assemble_prop_prompt(graph, prop_id)
+        output_rel = str(prompt_payload.get("out_path") or f"props/generated/{prop_id}.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "props" / "prompts" / f"{prop_id}_prop.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "portrait_9_16",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": [],
+                    "frame_id": f"prop_{prop_id}",
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        patch_graph_node(
+            project_root,
+            "prop",
+            prop_id,
+            {"image_path": rel_output, "image_status": "agent_locked"},
+            modified_by="morpheus_apply_mode",
+        )
+        mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_prop")
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        response["prop_id"] = prop_id
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
+        if duration is not None:
+            prompt_payload["duration"] = max(2, min(10, int(duration)))
+        prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        projected = build_video_request_projection(prompt_payload)
+        output_rel = frame_video_path(frame_id)
+        output_abs = _resolve_write_path(output_rel)
+        input_image_path = str(projected.get("input_image_path") or frame_image_path(frame_id))
+        resolved_input_image = str(_resolve_read_path(input_image_path))
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-video",
+                {
+                    "image_path": resolved_input_image,
+                    "prompt": projected.get("motion_prompt") or prompt_payload.get("prompt") or "",
+                    "dialogue_text": projected.get("dialogue_text") or "",
+                    "reference_images": [
+                        str(_resolve_read_path(path_value))
+                        for path_value in (projected.get("reference_images") or prompt_payload.get("reference_images") or [])
+                        if str(path_value or "").strip()
+                    ],
+                    "prompt_sheet_video_text": projected.get("prompt_sheet_video_text") or prompt_payload.get("prompt_sheet_video_text") or "",
+                    "output_path": str(output_abs),
+                    "duration": int(projected.get("duration") or prompt_payload.get("duration") or 5),
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, video_rel=rel_output)
+        response["graph_video_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _get_graph_node(node_type: str, node_id: str) -> str:
+        node = get_graph_node(project_root, node_type, node_id)
+        if node is None:
+            raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
+        return json.dumps(node, ensure_ascii=False, indent=2)
+
+    def _update_graph_node(node_type: str, node_id: str, updates: dict[str, Any]) -> str:
+        patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
+        return json.dumps(patched, ensure_ascii=False, indent=2)
+
+    def _update_graph_nodes(patches: list[dict[str, Any]], verify: bool = True) -> str:
+        if not isinstance(patches, list) or not patches:
+            raise ValueError("patches must be a non-empty list")
+
+        results: list[dict[str, Any]] = []
+        for index, patch in enumerate(patches, start=1):
+            if not isinstance(patch, dict):
+                raise ValueError(f"patch {index} must be an object")
+            node_type = str(patch.get("node_type") or "").strip()
+            node_id = str(patch.get("node_id") or "").strip()
+            updates = patch.get("updates")
+            if not node_type or not node_id or not isinstance(updates, dict):
+                raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
+            patched = patch_graph_node(
+                project_root,
+                node_type,
+                node_id,
+                updates,
+                modified_by="morpheus_apply_mode",
+            )
+            result: dict[str, Any] = {
+                "node_type": node_type,
+                "node_id": node_id,
+                "updated_keys": sorted(updates.keys()),
+            }
+            if verify:
+                result["verified"] = {
+                    key: patched.get(key)
+                    for key in updates.keys()
+                    if isinstance(patched, dict)
+                }
+            results.append(result)
+
+        # Do NOT auto-call _refresh_manifest_projection() here. Per-message
+        # rehydration triggers materialize_all() over every cast/location/
+        # prop/frame/dialogue node, which fans out into a full graph snapshot
+        # upsert and a "progress investigation" loop on every Morpheus turn.
+        # Refresh is now an explicit user-driven step (refresh_manifest_projection
+        # tool) reserved for genuinely structural changes, not per-node patches.
+        return json.dumps(
+            {
+                "ok": True,
+                "updated_count": len(results),
+                "results": results,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _create_graph_node(node_type: str, data: dict[str, Any]) -> str:
+        created = create_graph_node(project_root, node_type, data, modified_by="morpheus_apply_mode")
+        return json.dumps(created, ensure_ascii=False, indent=2)
+
+    def _delete_graph_node(node_type: str, node_id: str) -> str:
+        result = delete_graph_node(project_root, node_type, node_id, modified_by="morpheus_apply_mode")
+        return json.dumps(result, ensure_ascii=False, indent=2)
+
+    tool_map = {
+        "query_graph_database": lambda **kwargs: _query_graph_database(
+            kwargs["node_type"],
+            filters=kwargs.get("filters"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "get_frame_context": lambda **kwargs: _get_frame_context_tool(kwargs["frame_id"]),
+        "get_full_graph_snapshot": lambda **kwargs: _get_full_graph_snapshot(kwargs.get("max_chars")),
+        "query_graph_relations": lambda **kwargs: _query_graph_relations(
+            kwargs["start_node"],
+            edge_type=kwargs.get("edge_type"),
+            direction=kwargs.get("direction", "out"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
+        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
+        "update_graph_node": lambda **kwargs: _update_graph_node(
+            kwargs["node_type"],
+            kwargs["node_id"],
+            kwargs["updates"],
+        ),
+        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
+            kwargs["patches"],
+            verify=bool(kwargs.get("verify", True)),
+        ),
+        "create_graph_node": lambda **kwargs: _create_graph_node(
+            kwargs["node_type"],
+            kwargs["data"],
+        ),
+        "delete_graph_node": lambda **kwargs: _delete_graph_node(
+            kwargs["node_type"],
+            kwargs["node_id"],
+        ),
+        "refresh_manifest_projection": lambda **kwargs: _refresh_manifest_projection(),
+        "sync_context_review_from_graph": lambda **kwargs: _sync_context_review_from_graph(),
+        "audit_storyboard_continuity": lambda **kwargs: _audit_storyboard_continuity(
+            scene_id=kwargs.get("scene_id"),
+            max_issues=kwargs.get("max_issues"),
+            frame_ids=kwargs.get("frame_ids") or [],
+            user_request=kwargs.get("user_request") or "",
+            max_frames=kwargs.get("max_frames"),
+        ),
+        "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
+            target_frame_id=kwargs["target_frame_id"],
+            edit_prompt=kwargs["edit_prompt"],
+            anchor_frame_id=kwargs.get("anchor_frame_id"),
+            source=kwargs.get("source", "rep_inferred"),
+            severity=kwargs.get("severity", "warn"),
+            issue_type=kwargs.get("issue_type", "rep_fix"),
+            mode=kwargs.get("mode", "edit"),
+            seed=kwargs.get("seed"),
+        ),
+        "list_directory": lambda **kwargs: _list_directory(kwargs.get("path", ".")),
+        "read_project_file": lambda **kwargs: _read_text_file(
+            kwargs["path"],
+            start_line=kwargs.get("start_line"),
+            end_line=kwargs.get("end_line"),
+            max_chars=kwargs.get("max_chars"),
+        ),
+        # Raw writes — only surfaced when build_project_tools(
+        # allow_raw_writes=True). Chat-mode operator agent ignores
+        # these because they're never advertised on its tool list.
+        "write_project_file": lambda **kwargs: _write_file(
+            kwargs["path"], kwargs["content"]
+        ),
+        "append_project_file": lambda **kwargs: _append_file(
+            kwargs["path"], kwargs["content"]
+        ),
+        "read_pdf": lambda **kwargs: _read_pdf(
+            kwargs["path"],
+            start_page=kwargs.get("start_page"),
+            end_page=kwargs.get("end_page"),
+            max_chars=kwargs.get("max_chars"),
+        ),
+        "edit_skeleton_section": lambda **kwargs: _edit_skeleton_section(
+            kwargs["section_type"],
+            kwargs["entity_id"],
+            kwargs["new_content"],
+        ),
+        "edit_scene_draft": lambda **kwargs: _edit_scene_draft(
+            int(kwargs["scene_number"]),
+            kwargs["edit_instructions"],
+            target_section=kwargs.get("target_section"),
+            new_content=kwargs.get("new_content"),
+        ),
+        "reassemble_creative_output": lambda **kwargs: _reassemble_creative_output(),
+        "mark_text_dirty": lambda **kwargs: _mark_text_dirty(kwargs["rel_path"]),
+        "restore_previous_version": lambda **kwargs: _restore_previous_version(
+            kwargs["rel_path"],
+            version=int(kwargs.get("version", 0)),
+        ),
+        "list_stash_versions": lambda **kwargs: _list_stash_versions(),
+        "grep_project_research": lambda **kwargs: _grep_project_research(
+            kwargs["pattern"],
+            path=kwargs.get("path", "."),
+            max_results=kwargs.get("max_results"),
+            case_sensitive=bool(kwargs.get("case_sensitive", False)),
+        ),
+        "generate_image_with_nanobanana": lambda **kwargs: _generate_image_with_nanobanana(
+            kwargs["prompt"],
+            kwargs["output_path"],
+            size=kwargs.get("size", "landscape_16_9"),
+            seed=kwargs.get("seed"),
+            reference_images=kwargs.get("reference_images") or [],
+            image_search=bool(kwargs.get("image_search", False)),
+            google_search=bool(kwargs.get("google_search", False)),
+        ),
+        "edit_image_with_nanobanana": lambda **kwargs: _edit_image_with_nanobanana(
+            kwargs["input_path"],
+            kwargs["prompt"],
+            kwargs["output_path"],
+            size=kwargs.get("size", "landscape_16_9"),
+            seed=kwargs.get("seed"),
+            image_search=bool(kwargs.get("image_search", False)),
+            google_search=bool(kwargs.get("google_search", False)),
+        ),
+        "generate_video_with_grok": lambda **kwargs: _generate_video_with_grok(
+            kwargs["image_path"],
+            kwargs["prompt"],
+            kwargs["output_path"],
+            dialogue_text=kwargs.get("dialogue_text", ""),
+            duration=kwargs.get("duration", 5),
+            frame_id=kwargs.get("frame_id", ""),
+        ),
+        "extend_video_with_grok": lambda **kwargs: _extend_video_with_grok(
+            kwargs["video_path"],
+            kwargs["output_path"],
+            prompt=kwargs.get("prompt", ""),
+            duration=kwargs.get("duration", 5),
+        ),
+        "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
+            kwargs["frame_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
+            kwargs["frame_id"],
+            duration=kwargs.get("duration"),
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_cast_composite": lambda **kwargs: _regenerate_cast_composite(
+            kwargs["cast_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_location_reference": lambda **kwargs: _regenerate_location_reference(
+            kwargs["location_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_prop_reference": lambda **kwargs: _regenerate_prop_reference(
+            kwargs["prop_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+    }
+
+    def _execute(name: str, arguments_json: str) -> str:
+        if name not in tool_map:
+            raise ValueError(f"unknown tool: {name}")
+        try:
+            arguments = json.loads(arguments_json) if arguments_json else {}
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid tool arguments: {exc}") from exc
+        # Per-call structured log so operators can confirm via Railway/dev
+        # logs that the agent actually invoked a tool when the user asked
+        # for a change. Without this, "the agent didn't do anything" was
+        # indistinguishable from "the agent called a silent no-op".
+        logging.getLogger("pipeline.llm.project_tools").info(
+            "morpheus_tool_call name=%s project_root=%s arg_keys=%s",
+            name,
+            project_root.name,
+            sorted(arguments.keys()),
+        )
+        result = tool_map[name](**arguments)
+        if isinstance(result, str):
+            return result
+        return json.dumps(result, ensure_ascii=False)
+
+    return _execute
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def _extract_pdf_text(path: Path, *, start_page: int, end_page: int | None) -> tuple[str, int]:
+    page_count = _pdf_page_count(path)
+    last_page = min(end_page or page_count, page_count)
+    first_page = max(start_page, 1)
+    if last_page < first_page:
+        raise ValueError("end_page must be >= start_page")
+
+    pdftotext = shutil_which("pdftotext")
+    if pdftotext:
+        proc = subprocess.run(
+            [
+                pdftotext,
+                "-f",
+                str(first_page),
+                "-l",
+                str(last_page),
+                "-layout",
+                "-nopgbrk",
+                str(path),
+                "-",
+            ],
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout, page_count
+
+    try:
+        import fitz  # type: ignore
+    except Exception as exc:  # pragma: no cover - environment-dependent
+        raise RuntimeError("No PDF extraction backend available") from exc
+
+    doc = fitz.open(path)
+    try:
+        chunks: list[str] = []
+        for page_num in range(first_page - 1, last_page):
+            chunks.append(doc.load_page(page_num).get_text("text"))
+        return "\n".join(chunks), page_count
+    finally:
+        doc.close()
+
+
+def _pdf_page_count(path: Path) -> int:
+    try:
+        import fitz  # type: ignore
+    except Exception:
+        return 1
+    doc = fitz.open(path)
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
+def shutil_which(name: str) -> str | None:
+    """Local wrapper to avoid importing shutil at module import time."""
+    import shutil
+
+    return shutil.which(name)
+```
+
+## `pipeline/llm/xai_client.py`
+
+```python
+"""Unified xAI client for Grok reasoning and multi-agent calls."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import mimetypes
+import os
+import re
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+logger = logging.getLogger("pipeline.llm.xai_client")
+
+# Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
+# Strip these before handing the payload to json.loads.
+_JSON_FENCE_RE = re.compile(
+    r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
+    re.DOTALL,
+)
+
+
+def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
+    """Parse a model JSON response tolerant of fences + trailing data + preamble.
+
+    Grok's `response_format.json_schema.strict=true` mode usually emits a
+    clean JSON object, but we have observed frame-enricher and other
+    multi-agent paths return:
+    1. A fenced block (```json\\n{...}\\n```).
+    2. A valid object followed by a newline and extra text.
+    3. A preamble (reasoning prose, a bare string, or a bare list) followed
+       by the real JSON object on a later line \u2014 this is what produced
+       `Extra data: line 2 column 1 (char 202)` on every frame in Phase 2b.
+
+    We:
+    1. Strip whitespace + surrounding markdown fences.
+    2. Try plain json.loads.
+    3. Fall back to raw_decode to parse the first JSON value and ignore any
+       trailing text.
+    4. If raw_decode returns a non-dict (preamble scenario), scan for the
+       first `{` that begins a balanced JSON object and retry from there.
+    5. Re-raise the original JSONDecodeError if nothing resembling a dict
+       can be recovered. A single ERROR-level preview is logged so the
+       offending response shape can be inspected without a redeploy.
+    """
+    text = (raw_text or "").strip()
+    fence_match = _JSON_FENCE_RE.match(text)
+    if fence_match:
+        text = fence_match.group(1).strip()
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        decoder = json.JSONDecoder()
+
+        def _attempt(start: int) -> tuple[Any, int] | None:
+            if start < 0 or start >= len(text):
+                return None
+            try:
+                return decoder.raw_decode(text, start)
+            except json.JSONDecodeError:
+                return None
+
+        # First try raw_decode from the start.
+        result = _attempt(0)
+        if result is not None and isinstance(result[0], dict):
+            payload, end_idx = result
+            trailing = text[end_idx:].strip()
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after first JSON object%s: %r",
+                    len(trailing),
+                    f" ({context})" if context else "",
+                    trailing[:200],
+                )
+            return payload
+
+        # Preamble scenario: something non-dict came before the object. Walk
+        # every top-level '{' and try to decode from there until one balances
+        # into a dict. We skip nested braces so a malformed wrapper or JSON
+        # array cannot silently recover the first nested scene/frame object.
+        def _is_top_level_candidate(start: int) -> bool:
+            stack: list[str] = []
+            in_string = False
+            escape = False
+            for ch in text[:start]:
+                if escape:
+                    escape = False
+                    continue
+                if ch == "\\" and in_string:
+                    escape = True
+                    continue
+                if ch == '"':
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if ch in "{[":
+                    stack.append(ch)
+                elif ch in "}]":
+                    if stack:
+                        stack.pop()
+            return not stack
+
+        for idx in (i for i, ch in enumerate(text) if ch == "{"):
+            if not _is_top_level_candidate(idx):
+                continue
+            result = _attempt(idx)
+            if result is None:
+                continue
+            payload, end_idx = result
+            if not isinstance(payload, dict):
+                continue
+            preamble = text[:idx].strip()
+            trailing = text[end_idx:].strip()
+            logger.warning(
+                "Recovered JSON object from %d-char preamble%s; preview=%r",
+                len(preamble),
+                f" ({context})" if context else "",
+                (preamble[:160] + "\u2026") if len(preamble) > 160 else preamble,
+            )
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after recovered object: %r",
+                    len(trailing),
+                    trailing[:200],
+                )
+            return payload
+
+        # Truly unrecoverable: log enough context to diagnose without another
+        # redeploy, then surface the original error so the caller can retry.
+        preview = text[:300].replace("\n", "\\n")
+        logger.error(
+            "Failed to parse model JSON%s (len=%d, head=%r): %s",
+            f" ({context})" if context else "",
+            len(text),
+            preview,
+            exc,
+        )
+        raise exc
+
+from dotenv import load_dotenv
+from openai import AsyncOpenAI, OpenAI
+
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+# Team Console usage tracking — imported lazily inside the tracking helper
+# to avoid any circular import risk during bootstrap and to make the
+# dependency optional for local dev environments that don't have Supabase
+# creds (usage_tracking.get_usage_tracker() returns None in that case).
+try:  # pragma: no cover - exercised via integration
+    from usage_tracking import (
+        extract_usage_from_response,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001 — tracking is advisory
+    extract_usage_from_response = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+DEFAULT_STAGE1_REASONING_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_REASONING_MODEL", "grok-4.20-reasoning")
+DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
+DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
+XAI_BASE_URL = "https://api.x.ai/v1"
+
+
+def _track_xai_usage(
+    response: Any,
+    *,
+    model: str,
+    request_kind: str,
+    cache_key: str = "",
+) -> None:
+    """Record token usage for a completed xAI call.
+
+    Pulls project/team/user from the active UsageContext (set by the
+    request handler or worker). No-op if Team Console tracking isn't wired
+    up in this process.
+    """
+    if get_usage_tracker is None or extract_usage_from_response is None:
+        return
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    usage = extract_usage_from_response(response)
+    if not any(usage.values()):
+        return
+    context = get_current_context() if get_current_context is not None else None
+    project_id = getattr(context, "project_id", None) if context else None
+    team_id = getattr(context, "team_id", None) if context else None
+    user_id = getattr(context, "user_id", None) if context else None
+    tier = getattr(context, "tier", None) if context else None
+    # ThreadPoolExecutor workers don't inherit the ContextVar set in the
+    # main thread (Python's threading doesn't propagate contextvars
+    # automatically). The worker plants SCREENWIRE_CURRENT_* on the
+    # subprocess env as a cross-thread carrier; fall back to those env
+    # vars so per-project / per-user attribution still lands on
+    # screenwire_token_usage rows fired from Phase 3/4 fan-outs.
+    if project_id is None:
+        project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+    if user_id is None:
+        user_id = (
+            os.getenv("SCREENWIRE_CURRENT_USER_ID")
+            or os.getenv("SCREENWIRE_OWNER_USER_ID")
+            or None
+        )
+    if team_id is None:
+        team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+    try:
+        coro = tracker.record_token_usage(
+            provider="xai",
+            model=model,
+            request_kind=request_kind,
+            project_id=project_id,
+            team_id=team_id,
+            user_id=user_id,
+            request_id=getattr(response, "id", None),
+            prompt_cache_key=cache_key or None,
+            tier=tier,
+            metadata={"tier": tier} if tier else None,
+            **usage,
+        )
+        # Schedule without awaiting — the tracker drains its own queue.
+        import asyncio as _asyncio
+        try:
+            loop = _asyncio.get_running_loop()
+            loop.create_task(coro)
+        except RuntimeError:
+            # Sync call site — push onto the tracker's loop if available.
+            from usage_tracking import _submit_coroutine  # noqa: WPS433
+            _submit_coroutine(coro)
+    except Exception as exc:
+        # Observability path — never let tracking break a generation.
+        LOGGER.debug("usage_tracking_failed: %s", exc)
+
+_STAGE1_HINTS = (
+    "creative_coordinator",
+    "manifest_agent",
+    "director",
+)
+_MULTI_AGENT_HINTS = (
+    "creative_coordinator",
+    "manifest_agent",
+)
+
+
+def build_prompt_cache_key(namespace: str, *parts: str) -> str:
+    """Build a stable prompt-cache key for repeated prompt prefixes."""
+    digest = hashlib.sha256()
+    digest.update(namespace.encode("utf-8"))
+    for part in parts:
+        digest.update(b"\0")
+        digest.update((part or "").encode("utf-8"))
+    return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
+
+
+def _looks_stage1_task(task_hint: str) -> bool:
+    lowered = (task_hint or "").lower()
+    return any(token in lowered for token in _STAGE1_HINTS)
+
+
+def _looks_multi_agent_task(task_hint: str) -> bool:
+    lowered = (task_hint or "").lower()
+    return any(token in lowered for token in _MULTI_AGENT_HINTS)
+
+
+def is_multi_agent_model(model: str) -> bool:
+    return "multi-agent" in (model or "").lower()
+
+
+def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
+    """Map legacy Claude names and generic defaults to Grok aliases."""
+    raw = (model or "").strip()
+    lowered = raw.lower()
+
+    if not raw:
+        raw = DEFAULT_REASONING_MODEL
+        lowered = raw.lower()
+
+    if lowered.startswith("grok-"):
+        if lowered == DEFAULT_REASONING_MODEL and _looks_multi_agent_task(task_hint):
+            return DEFAULT_MULTI_AGENT_MODEL
+        if lowered == DEFAULT_REASONING_MODEL and _looks_stage1_task(task_hint):
+            return DEFAULT_STAGE1_REASONING_MODEL
+        return raw
+
+    if "haiku" in lowered:
+        return DEFAULT_REASONING_MODEL
+
+    if "opus" in lowered or "sonnet" in lowered or "claude" in lowered:
+        if _looks_multi_agent_task(task_hint):
+            return DEFAULT_MULTI_AGENT_MODEL
+        if _looks_stage1_task(task_hint):
+            return DEFAULT_STAGE1_REASONING_MODEL
+        return DEFAULT_REASONING_MODEL
+
+    if _looks_multi_agent_task(task_hint):
+        return DEFAULT_MULTI_AGENT_MODEL
+    if _looks_stage1_task(task_hint):
+        return DEFAULT_STAGE1_REASONING_MODEL
+    return DEFAULT_REASONING_MODEL
+
+
+def _build_messages(
+    *,
+    prompt: Optional[str] = None,
+    system_prompt: str = "",
+    messages: Optional[list[dict[str, Any]]] = None,
+) -> list[dict[str, Any]]:
+    if messages is not None:
+        return messages
+
+    built: list[dict[str, Any]] = []
+    if system_prompt:
+        built.append({"role": "system", "content": system_prompt})
+    if prompt is not None:
+        built.append({"role": "user", "content": prompt})
+    return built
+
+
+def _extract_chat_text(response: Any) -> str:
+    content = response.choices[0].message.content
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+            else:
+                text = getattr(item, "text", None)
+                if isinstance(text, str):
+                    parts.append(text)
+        return "".join(parts).strip()
+    return str(content).strip()
+
+
+def _extract_response_text(response: Any) -> str:
+    text = getattr(response, "output_text", None)
+    if isinstance(text, str):
+        return text.strip()
+    return str(text or "").strip()
+
+
+def _image_to_data_url(image_path: str | Path) -> str:
+    path = Path(image_path)
+    mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+    encoded = base64.b64encode(path.read_bytes()).decode("utf-8")
+    return f"data:{mime_type};base64,{encoded}"
+
+
+class _BaseXAIClient:
+    def __init__(self, api_key: str | None = None):
+        self.api_key = api_key or os.getenv("XAI_API_KEY", "")
+        if not self.api_key:
+            raise ValueError("XAI_API_KEY environment variable is required")
+
+
+class XAIClient(_BaseXAIClient):
+    """Async xAI client for runtime modules."""
+
+    def __init__(self, api_key: str | None = None):
+        super().__init__(api_key=api_key)
+        self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+
+    async def _chat_create(self, **request: Any) -> Any:
+        """Single chokepoint for all chat-completion calls.
+
+        Wraps the underlying client.chat.completions.create with the
+        process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
+        Centralising the call here means every public method
+        (generate_text / generate_json / generate_json_with_image /
+        the multi-agent fan-out) gets the breaker for free without
+        threading it through every callsite. CircuitBreakerOpenError
+        propagates so callers can distinguish "xAI rejected this call"
+        from "xAI is in cooldown, fail fast and retry later".
+        """
+        try:
+            from circuit_breaker import get_breaker
+            breaker = get_breaker(
+                "xai.chat",
+                failure_threshold=10,
+                window_seconds=60.0,
+                open_seconds=30.0,
+            )
+        except Exception:
+            return await self.client.chat.completions.create(**request)
+        return await breaker.guard(
+            lambda: self.client.chat.completions.create(**request)
+        )
+
+    async def generate_text(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.7,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        **kwargs: Any,
+    ) -> str:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            return await self.generate_multi_agent(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                input_messages=messages,
+                model=resolved_model,
+                cache_key=cache_key,
+                **kwargs,
+            )
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = await self._chat_create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _extract_chat_text(response)
+
+    async def generate_json(
+        self,
+        *,
+        schema: dict[str, Any],
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_REASONING_MODEL
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                },
+            },
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = await self._chat_create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+
+    async def generate_json_with_image(
+        self,
+        *,
+        image_path: str | Path,
+        schema: dict[str, Any],
+        prompt: str,
+        system_prompt: str = "",
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_image_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append(
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": _image_to_data_url(image_path)},
+                    },
+                    {
+                        "type": "text",
+                        "text": prompt,
+                    },
+                ],
+            }
+        )
+        return await self.generate_json(
+            schema=schema,
+            messages=messages,
+            model=model,
+            task_hint=task_hint,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            cache_key=cache_key,
+            schema_name=schema_name,
+            **kwargs,
+        )
+
+    async def generate_multi_agent(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        input_messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        cache_key: str = "",
+        previous_response_id: str | None = None,
+        **kwargs: Any,
+    ) -> str:
+        resolved_model = resolve_model_alias(model, task_hint="")
+        if not is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_MULTI_AGENT_MODEL
+
+        if input_messages is None:
+            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "input": input_messages,
+            **kwargs,
+        }
+        if cache_key:
+            request["prompt_cache_key"] = cache_key
+        if previous_response_id:
+            request["previous_response_id"] = previous_response_id
+        response = await self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        return _extract_response_text(response)
+
+
+class SyncXAIClient(_BaseXAIClient):
+    """Sync xAI client for subprocess-style agent runners."""
+
+    def __init__(self, api_key: str | None = None):
+        super().__init__(api_key=api_key)
+        self.client = OpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+
+    def generate_text(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.7,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        **kwargs: Any,
+    ) -> str:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            text, _ = self.generate_multi_agent(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                input_messages=messages,
+                model=resolved_model,
+                cache_key=cache_key,
+                **kwargs,
+            )
+            return text
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _extract_chat_text(response)
+
+    def generate_json(
+        self,
+        *,
+        schema: dict[str, Any],
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.0,
+        max_tokens: int | None = 4096,
+        cache_key: str = "",
+        schema_name: str = "screenwire_output",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_REASONING_MODEL
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "messages": _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages),
+            "temperature": temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                },
+            },
+            **kwargs,
+        }
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+        if cache_key:
+            request["extra_headers"] = {"x-grok-conv-id": cache_key}
+        response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+
+    def generate_text_with_tools(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        tools: list[dict[str, Any]],
+        tool_executor: Callable[[str, str], str],
+        model: str = DEFAULT_REASONING_MODEL,
+        task_hint: str = "",
+        cache_key: str = "",
+        max_tool_turns: int = 24,
+        **kwargs: Any,
+    ) -> str:
+        """Run a client-side tool loop using xAI Responses API."""
+        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        current_input: Any = _build_messages(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            messages=messages,
+        )
+        previous_response_id: str | None = None
+
+        for _ in range(max_tool_turns):
+            request: dict[str, Any] = {
+                "model": resolved_model,
+                "input": current_input,
+                "tools": tools,
+                **kwargs,
+            }
+            if cache_key:
+                request["prompt_cache_key"] = cache_key
+            if previous_response_id:
+                request["previous_response_id"] = previous_response_id
+
+            response = self.client.responses.create(**request)
+            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+
+            tool_outputs: list[dict[str, Any]] = []
+            for item in getattr(response, "output", []) or []:
+                if getattr(item, "type", None) != "function_call":
+                    continue
+                tool_name = getattr(item, "name", "")
+                arguments = getattr(item, "arguments", "") or ""
+                call_id = getattr(item, "call_id", "")
+                try:
+                    result = tool_executor(tool_name, arguments)
+                except Exception as exc:
+                    result = f"TOOL_ERROR: {type(exc).__name__}: {exc}"
+                tool_outputs.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": result,
+                    }
+                )
+
+            if not tool_outputs:
+                return _extract_response_text(response)
+
+            previous_response_id = getattr(response, "id", None)
+            current_input = tool_outputs
+
+        raise RuntimeError(
+            f"Exceeded max_tool_turns={max_tool_turns} without a final model response"
+        )
+
+    def generate_multi_agent(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        input_messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_MULTI_AGENT_MODEL,
+        cache_key: str = "",
+        previous_response_id: str | None = None,
+        **kwargs: Any,
+    ) -> tuple[str, str | None]:
+        resolved_model = resolve_model_alias(model, task_hint="")
+        if not is_multi_agent_model(resolved_model):
+            resolved_model = DEFAULT_MULTI_AGENT_MODEL
+
+        if input_messages is None:
+            input_messages = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=None)
+
+        request: dict[str, Any] = {
+            "model": resolved_model,
+            "input": input_messages,
+            **kwargs,
+        }
+        if cache_key:
+            request["prompt_cache_key"] = cache_key
+        if previous_response_id:
+            request["previous_response_id"] = previous_response_id
+        response = self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
+        return _extract_response_text(response), getattr(response, "id", None)
+
+    def list_models(self) -> list[str]:
+        models = self.client.models.list()
+        data = getattr(models, "data", []) or []
+        return sorted(
+            {
+                getattr(model, "id", "")
+                for model in data
+                if getattr(model, "id", "")
+            }
         )
 ```
 
@@ -141202,7 +141209,7 @@ from media_paths import (
     prop_image_path,
     video_clips_dir,
 )
-from llm.xai_client import (
+from pipeline.llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
@@ -141440,7 +141447,7 @@ GROK_BUILD_CONCURRENCY = max(
     1, int(os.getenv("MORPHEUSWIRE_GROK_BUILD_CONCURRENCY", "40"))
 )
 
-AGENT_RUNNER_CMD = [sys.executable, "-m", "llm.agent_runner"]
+AGENT_RUNNER_CMD = [sys.executable, "-m", "pipeline.agent.runner"]
 
 LOGS_DIR: Path | None = None          # Set in main() after --project
 PIPELINE_LOGS_DIR: Path | None = None  # Set in main() after --project
@@ -149734,7 +149741,7 @@ def _auto_coerce_phase_2_schema_misses(
     # the downstream parser sees the coerced state.
     if notes:
         try:
-            from llm.project_tools import _reassemble_creative_output_for_path  # noqa: WPS433
+            from pipeline.llm.project_tools import _reassemble_creative_output_for_path  # noqa: WPS433
         except ImportError:
             _reassemble_creative_output_for_path = None
         if _reassemble_creative_output_for_path:
@@ -150543,7 +150550,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     if not legacy_rep and enrich_key:
         try:
             from graph.phase2_node_rep import run_phase2_node_rep
-            from llm.xai_client import XAIClient
+            from pipeline.llm.xai_client import XAIClient
 
             log("Phase 2 node-REP fan-out — per-node agents from the start...")
             client = XAIClient(api_key=enrich_key)
@@ -151223,7 +151230,7 @@ async def _run_phase_2_rep_layer(
 
     This legacy tail layer is opt-in via MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE.
     """
-    from llm.xai_client import XAIClient
+    from pipeline.llm.xai_client import XAIClient
     from graph.entity_rep import (
         run_entity_rep,
         apply_graph_writes as apply_entity_graph_writes,
@@ -155095,7 +155102,7 @@ def main() -> None:
     # made from this main thread will read project/user/team from here;
     # ThreadPoolExecutor workers (Phase 3/4 fan-outs) don't inherit the
     # ContextVar and instead rely on the same env vars via the fallback
-    # in llm/xai_client._track_xai_usage.
+    # in pipeline.llm.xai_client._track_xai_usage.
     try:
         from usage_tracking import set_current_context
         set_current_context(
@@ -160014,8 +160021,8 @@ from tenacity import (
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
-from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
+from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
@@ -161004,7 +161011,7 @@ class AgentProcessManager:
         env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
         cmd = [
             sys.executable,
-            "-m", "llm.agent_runner",
+            "-m", "pipeline.agent.runner",
             "--system-prompt", system_prompt,
             "--dangerously-skip-permissions",
             "--output-format", "stream-json",
@@ -165760,7 +165767,7 @@ def _run_morpheus_chat(
     mode: str = "suggest",
     conversation_history: list[dict[str, Any]] | None = None,
 ) -> "MorpheusResult":
-    from llm.morpheus_agent import MorpheusResult
+    from pipeline.llm.morpheus_agent import MorpheusResult
     if not XAI_API_KEY:
         return MorpheusResult(
             text=(
@@ -165773,7 +165780,7 @@ def _run_morpheus_chat(
 
     mode_normalized = str(mode or "suggest").strip().lower()
     # The agent's scope rules + tool flow live in MorpheusAgent.PERSONALITY_PROMPT
-    # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
+    # (pipeline/llm/morpheus_agent.py). Keep this per-request prefix tight: just the
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
     mode_hint = (
@@ -194618,14 +194625,14 @@ from pathlib import Path
 from PIL import Image
 
 from graph.store import GraphStore
-from llm.morpheus_agent import (
+from pipeline.llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
     MorpheusResult,
     extract_approval_plan,
     extract_visual_references,
 )
-from llm.project_tools import build_project_tools, make_project_tool_executor
+from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -195017,7 +195024,7 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             }
 
     monkeypatch.setenv("XAI_API_KEY", "test-key")
-    monkeypatch.setattr("llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
+    monkeypatch.setattr("pipeline.llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
@@ -202028,7 +202035,7 @@ import json
 
 import pytest
 
-from llm.xai_client import _parse_json_response
+from pipeline.llm.xai_client import _parse_json_response
 
 
 def test_parse_json_response_recovers_top_level_object_after_preamble() -> None:
@@ -203857,7 +203864,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from llm.xai_client import DEFAULT_REASONING_MODEL
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -204043,7 +204050,7 @@ def spawn_session(agent_id: str, project_dir: Path, model: str) -> int:
 
     cmd = [
         sys.executable,
-        "-m", "llm.agent_runner",
+        "-m", "pipeline.agent.runner",
         "--system-prompt", system_prompt,
         "--model", model,
         "--dangerously-skip-permissions",
@@ -212986,7 +212993,7 @@ async def _run_claimed_job_with_usage(
     target_phase: int,
 ) -> None:
     # Activate the usage context for this async task before any tracker
-    # calls fire. _track_xai_usage in llm/xai_client.py reads project /
+    # calls fire. _track_xai_usage in pipeline/llm/xai_client.py reads project /
     # user / team from this ContextVar; without it, screenwire_token_usage
     # rows land with NULL attribution (what Dana's audit flagged as the
     # biggest data-quality bug). The with-block scopes the context to

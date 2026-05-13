@@ -57,7 +57,7 @@ from media_paths import (
     prop_image_path,
     video_clips_dir,
 )
-from llm.xai_client import (
+from pipeline.llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
@@ -295,7 +295,7 @@ GROK_BUILD_CONCURRENCY = max(
     1, int(os.getenv("MORPHEUSWIRE_GROK_BUILD_CONCURRENCY", "40"))
 )
 
-AGENT_RUNNER_CMD = [sys.executable, "-m", "llm.agent_runner"]
+AGENT_RUNNER_CMD = [sys.executable, "-m", "pipeline.agent.runner"]
 
 LOGS_DIR: Path | None = None          # Set in main() after --project
 PIPELINE_LOGS_DIR: Path | None = None  # Set in main() after --project
@@ -8589,7 +8589,7 @@ def _auto_coerce_phase_2_schema_misses(
     # the downstream parser sees the coerced state.
     if notes:
         try:
-            from llm.project_tools import _reassemble_creative_output_for_path  # noqa: WPS433
+            from pipeline.llm.project_tools import _reassemble_creative_output_for_path  # noqa: WPS433
         except ImportError:
             _reassemble_creative_output_for_path = None
         if _reassemble_creative_output_for_path:
@@ -9398,7 +9398,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
     if not legacy_rep and enrich_key:
         try:
             from graph.phase2_node_rep import run_phase2_node_rep
-            from llm.xai_client import XAIClient
+            from pipeline.llm.xai_client import XAIClient
 
             log("Phase 2 node-REP fan-out — per-node agents from the start...")
             client = XAIClient(api_key=enrich_key)
@@ -10078,7 +10078,7 @@ async def _run_phase_2_rep_layer(
 
     This legacy tail layer is opt-in via MORPHEUSWIRE_PHASE2_REP_LAYER_ENABLE.
     """
-    from llm.xai_client import XAIClient
+    from pipeline.llm.xai_client import XAIClient
     from graph.entity_rep import (
         run_entity_rep,
         apply_graph_writes as apply_entity_graph_writes,
@@ -13950,7 +13950,7 @@ def main() -> None:
     # made from this main thread will read project/user/team from here;
     # ThreadPoolExecutor workers (Phase 3/4 fan-outs) don't inherit the
     # ContextVar and instead rely on the same env vars via the fallback
-    # in llm/xai_client._track_xai_usage.
+    # in pipeline.llm.xai_client._track_xai_usage.
     try:
         from usage_tracking import set_current_context
         set_current_context(

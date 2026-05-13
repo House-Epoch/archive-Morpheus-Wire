@@ -263,7 +263,8 @@
 ### Directory Moves & Restructuring
 - [x] **5.2** Move `handlers/` → `pipeline/handlers/`
   - Moved the media generation handler package into `pipeline.handlers`, updated runtime/test imports and handler logger names, and refreshed instruction docs that referenced the old package path.
-- [ ] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
+- [x] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
+  - Moved shared LLM clients/tools into `pipeline.llm`, moved the process entrypoint to `pipeline.agent.runner`, updated `python -m` call sites, and fixed the runner repo-root calculation for its deeper package path.
 - [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
 - [ ] **5.5** Graph internal subdivision:
   - [ ] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)

@@ -2979,7 +2979,7 @@ def make_project_tool_executor(
         # logs that the agent actually invoked a tool when the user asked
         # for a change. Without this, "the agent didn't do anything" was
         # indistinguishable from "the agent called a silent no-op".
-        logging.getLogger("llm.project_tools").info(
+        logging.getLogger("pipeline.llm.project_tools").info(
             "morpheus_tool_call name=%s project_root=%s arg_keys=%s",
             name,
             project_root.name,

@@ -43,7 +43,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 | A4 | `70841e5` | Sidecar scaffold-only boot in `server.py::_ensure_project_dir_async` — first-access workspace GET no longer pulls every frame composite + clip from Supabase Storage. Cold-start dropped from 38s to 22s and 3-6s warm. |
 | A5 | `13c91db` | Stale-bundle autoreload boot script in `apps/morpheus-studio/index.html`. Polls index.html every 60s + on visibilitychange; reload-once if hashed bundle URL drifts. |
 | E3 | `ad68580` | `GET /version` + Vite `__APP_COMMIT__` define + tiny `data-app-commit` footer in App.tsx. |
-| D3 | `7bec8a8` | CircuitBreaker around Replicate (`handlers/base.py::_replicate_predict`) and xAI (`llm/xai_client.py::XAIClient._chat_create`) — 10 fails / 60s opens for 30s, then half-open probe. Tenacity retries still wrap the breaker call so transient blips heal. |
+| D3 | `7bec8a8` | CircuitBreaker around Replicate (`pipeline/handlers/base.py::_replicate_predict`) and xAI (`pipeline/llm/xai_client.py::XAIClient._chat_create`) — 10 fails / 60s opens for 30s, then half-open probe. Tenacity retries still wrap the breaker call so transient blips heal. |
 | C3 | `ef4a846` | `useInViewport` hook + `MediaImage` defers `<img>` mount until card crosses 200px viewport margin. HomeScreen featured cover marked `eager`. |
 | C2 | (already in place) | `<video poster preload="metadata" playsInline>` confirmed across TimelineBar + MainStage. |
 | E1 + E2 | `2d759ec` | OBSERVABILITY.md gains a deploy-fail Slack/Discord routing recipe (section 7) + pipeline error-event coverage notes (section 8). Cheat sheet picks up "which build is live", "who triggered this job", "did Replicate/xAI break". |

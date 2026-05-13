@@ -47,8 +47,8 @@ from tenacity import (
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
-from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
+from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
     cast_id_from_composite_path,
@@ -1037,7 +1037,7 @@ class AgentProcessManager:
         env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
         cmd = [
             sys.executable,
-            "-m", "llm.agent_runner",
+            "-m", "pipeline.agent.runner",
             "--system-prompt", system_prompt,
             "--dangerously-skip-permissions",
             "--output-format", "stream-json",
@@ -5793,7 +5793,7 @@ def _run_morpheus_chat(
     mode: str = "suggest",
     conversation_history: list[dict[str, Any]] | None = None,
 ) -> "MorpheusResult":
-    from llm.morpheus_agent import MorpheusResult
+    from pipeline.llm.morpheus_agent import MorpheusResult
     if not XAI_API_KEY:
         return MorpheusResult(
             text=(
@@ -5806,7 +5806,7 @@ def _run_morpheus_chat(
 
     mode_normalized = str(mode or "suggest").strip().lower()
     # The agent's scope rules + tool flow live in MorpheusAgent.PERSONALITY_PROMPT
-    # (llm/morpheus_agent.py). Keep this per-request prefix tight: just the
+    # (pipeline/llm/morpheus_agent.py). Keep this per-request prefix tight: just the
     # mode hint + focus + stage context. Do NOT re-state scope rules here —
     # duplication invites contradictions when the charter evolves.
     mode_hint = (

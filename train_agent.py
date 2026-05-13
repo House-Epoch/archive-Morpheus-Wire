@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from llm.xai_client import DEFAULT_REASONING_MODEL
+from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -205,7 +205,7 @@ def spawn_session(agent_id: str, project_dir: Path, model: str) -> int:
 
     cmd = [
         sys.executable,
-        "-m", "llm.agent_runner",
+        "-m", "pipeline.agent.runner",
         "--system-prompt", system_prompt,
         "--model", model,
         "--dangerously-skip-permissions",

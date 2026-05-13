@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from llm.xai_client import XAIClient, build_prompt_cache_key
+from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 
 # ---------------------------------------------------------------------------
 # Config

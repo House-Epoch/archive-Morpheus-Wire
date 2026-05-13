@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from llm.xai_client import XAIClient
+from pipeline.llm.xai_client import XAIClient
 
 
 logger = logging.getLogger("graph.entity_enricher")

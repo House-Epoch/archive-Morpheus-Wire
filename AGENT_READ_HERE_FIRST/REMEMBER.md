@@ -251,7 +251,7 @@ When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]
 
 ## Cache-Key Helper (2026-04-20)
 
-**File:** `llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
+**File:** `pipeline/llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
 
 All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
 

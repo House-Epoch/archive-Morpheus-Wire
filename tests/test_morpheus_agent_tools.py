@@ -7,14 +7,14 @@ from pathlib import Path
 from PIL import Image
 
 from graph.store import GraphStore
-from llm.morpheus_agent import (
+from pipeline.llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
     MorpheusResult,
     extract_approval_plan,
     extract_visual_references,
 )
-from llm.project_tools import build_project_tools, make_project_tool_executor
+from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -406,7 +406,7 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
             }
 
     monkeypatch.setenv("XAI_API_KEY", "test-key")
-    monkeypatch.setattr("llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
+    monkeypatch.setattr("pipeline.llm.project_tools.SyncXAIClient", lambda *args, **kwargs: FakeXAIClient())
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),

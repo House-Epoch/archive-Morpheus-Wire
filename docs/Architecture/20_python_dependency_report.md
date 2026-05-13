@@ -1,8 +1,8 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T11:18:22.844114+00:00`
+- Generated at: `2026-05-13T11:21:31.274611+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `182`
+- Python modules indexed: `183`
 - Internal dependency edges: `455`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
@@ -16,23 +16,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `40` internal imports
 - `server` -> `23` internal imports
 - `web_gateway` -> `22` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `11` internal imports
-- `llm.project_tools` -> `9` internal imports
+- `pipeline.llm.project_tools` -> `9` internal imports
+- `graph.prompt_assembler` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `graph.prompt_assembler` -> `8` internal imports
-- `tests.test_manifest_language_parser` -> `7` internal imports
-- `graph.api` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
 - `graph.continuity_validator` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `tests.test_manifest_language_parser` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
+- `graph.api` -> `7` internal imports
 - `workspace_api` -> `6` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
 - `team_console_api` -> `6` internal imports
-- `tests.test_validators_unit` -> `5` internal imports
-- `graph.cc_parser` -> `5` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `tests.test_frame_owned_dialogue` -> `5` internal imports
+- `graph.runtime_state` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -43,19 +43,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.store` <- `18` internal dependents
 - `run_pipeline` <- `15` internal dependents
 - `workspace_api` <- `14` internal dependents
-- `llm.xai_client` <- `13` internal dependents
+- `pipeline.llm.xai_client` <- `13` internal dependents
 - `graph.prompt_assembler` <- `11` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
-- `graph.cc_parser` <- `9` internal dependents
 - `persistence.runtime` <- `9` internal dependents
+- `graph.cc_parser` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
 - `persistence.projects` <- `7` internal dependents
-- `persistence.usage` <- `6` internal dependents
+- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
 
 ## Standard Library Modules
 
@@ -90,9 +90,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `ast` referenced `3` time(s)
 - `enum` referenced `3` time(s)
 - `copy` referenced `2` time(s)
-- `secrets` referenced `2` time(s)
 - `random` referenced `2` time(s)
 - `textwrap` referenced `2` time(s)
+- `secrets` referenced `2` time(s)
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
@@ -112,9 +112,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `opentelemetry` referenced `7` time(s)
 - `pytest` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
+- `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
 - `openai` referenced `2` time(s)
-- `tenacity` referenced `2` time(s)
 - `uvicorn` referenced `2` time(s)
 - `yaml` referenced `1` time(s)
 - `playwright` referenced `1` time(s)
@@ -177,11 +177,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `idempotency` -> `idempotency.py`
 - `image_tagger` -> `image_tagger.py`
 - `infra_cost_tracker` -> `infra_cost_tracker.py`
-- `llm` -> `llm/__init__.py`
-- `llm.agent_runner` -> `llm/agent_runner.py`
-- `llm.morpheus_agent` -> `llm/morpheus_agent.py`
-- `llm.project_tools` -> `llm/project_tools.py`
-- `llm.xai_client` -> `llm/xai_client.py`
 - `media.downsample` -> `media/downsample.py`
 - `media.ffmpeg_runner` -> `media/ffmpeg_runner.py`
 - `media_mirror` -> `media_mirror.py`
@@ -208,6 +203,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.teams` -> `persistence/teams.py`
 - `persistence.usage` -> `persistence/usage.py`
 - `pipeline` -> `pipeline/__init__.py`
+- `pipeline.agent` -> `pipeline/agent/__init__.py`
+- `pipeline.agent.runner` -> `pipeline/agent/runner.py`
 - `pipeline.handlers` -> `pipeline/handlers/__init__.py`
 - `pipeline.handlers._placeholders` -> `pipeline/handlers/_placeholders.py`
 - `pipeline.handlers.base` -> `pipeline/handlers/base.py`
@@ -218,6 +215,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.reference_pack` -> `pipeline/handlers/reference_pack.py`
 - `pipeline.handlers.video_clip` -> `pipeline/handlers/video_clip.py`
 - `pipeline.handlers.xai_image` -> `pipeline/handlers/xai_image.py`
+- `pipeline.llm` -> `pipeline/llm/__init__.py`
+- `pipeline.llm.morpheus_agent` -> `pipeline/llm/morpheus_agent.py`
+- `pipeline.llm.project_tools` -> `pipeline/llm/project_tools.py`
+- `pipeline.llm.xai_client` -> `pipeline/llm/xai_client.py`
 - `pipeline.whisper_check` -> `pipeline/whisper_check.py`
 - `project_report` -> `project_report.py`
 - `rep_health_coordinator` -> `rep_health_coordinator.py`
@@ -339,13 +340,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.dialogue_validator` -> `graph.frame_dialogue`
 - `graph.dialogue_validator` -> `graph.store`
 - `graph.dialogue_validator` -> `screenwire_contracts`
-- `graph.entity_enricher` -> `llm.xai_client`
+- `graph.entity_enricher` -> `pipeline.llm.xai_client`
 - `graph.entity_rep` -> `agent_prompts`
 - `graph.entity_rep` -> `graph.field_provenance`
 - `graph.frame_dialogue` -> `graph.schema`
 - `graph.frame_position_rep` -> `agent_prompts`
 - `graph.frame_position_rep` -> `graph.field_provenance`
-- `graph.frame_prompt_refiner` -> `llm.xai_client`
+- `graph.frame_prompt_refiner` -> `pipeline.llm.xai_client`
 - `graph.materializer` -> `graph.api`
 - `graph.materializer` -> `graph.frame_dialogue`
 - `graph.materializer` -> `graph.reference_collector`
@@ -373,7 +374,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.qa_agent` -> `graph.frame_dialogue`
 - `graph.qa_agent` -> `graph.progress_markers`
 - `graph.qa_agent` -> `graph.schema`
-- `graph.qa_agent` -> `llm.xai_client`
+- `graph.qa_agent` -> `pipeline.llm.xai_client`
 - `graph.reference_collector` -> `graph.api`
 - `graph.reference_collector` -> `graph.schema`
 - `graph.reference_collector` -> `graph.store`
@@ -384,7 +385,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.runtime_state` -> `graph.store`
 - `graph.runtime_state` -> `media_paths`
 - `graph.runtime_state` -> `telemetry`
-- `graph.scene_mapper` -> `llm.xai_client`
+- `graph.scene_mapper` -> `pipeline.llm.xai_client`
 - `graph.scene_mapper` -> `screenwire_contracts`
 - `graph.scene_pack_builder` -> `graph.cc_parser`
 - `graph.scene_pack_builder` -> `screenwire_contracts`
@@ -410,24 +411,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.video_prompt_node` -> `graph.schema`
 - `image_tagger` -> `media_paths`
 - `infra_cost_tracker` -> `persistence`
-- `llm` -> `llm.morpheus_agent`
-- `llm` -> `llm.xai_client`
-- `llm.agent_runner` -> `llm.project_tools`
-- `llm.agent_runner` -> `llm.xai_client`
-- `llm.morpheus_agent` -> `llm.project_tools`
-- `llm.morpheus_agent` -> `llm.xai_client`
-- `llm.morpheus_agent` -> `usage_tracking`
-- `llm.project_tools` -> `graph.api`
-- `llm.project_tools` -> `graph.materializer`
-- `llm.project_tools` -> `graph.prompt_assembler`
-- `llm.project_tools` -> `graph.runtime_state`
-- `llm.project_tools` -> `graph.store`
-- `llm.project_tools` -> `llm.xai_client`
-- `llm.project_tools` -> `media_paths`
-- `llm.project_tools` -> `video_prompt_projection`
-- `llm.project_tools` -> `workspace_api`
-- `llm.xai_client` -> `circuit_breaker`
-- `llm.xai_client` -> `usage_tracking`
 - `media_mirror` -> `media_paths`
 - `observability.audit_log` -> `team_console_api`
 - `persistence` -> `persistence.alpha`
@@ -475,6 +458,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.teams` -> `persistence.grants`
 - `persistence.teams` -> `persistence.projects`
 - `persistence.usage` -> `persistence.teams`
+- `pipeline.agent.runner` -> `pipeline.llm.project_tools`
+- `pipeline.agent.runner` -> `pipeline.llm.xai_client`
 - `pipeline.handlers` -> `pipeline.handlers.base`
 - `pipeline.handlers` -> `pipeline.handlers.cast_image`
 - `pipeline.handlers` -> `pipeline.handlers.frame`
@@ -506,11 +491,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.base`
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.models`
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.reference_pack`
-- `pipeline.handlers.xai_image` -> `llm.xai_client`
 - `pipeline.handlers.xai_image` -> `pipeline.handlers.base`
 - `pipeline.handlers.xai_image` -> `pipeline.handlers.models`
 - `pipeline.handlers.xai_image` -> `pipeline.handlers.reference_pack`
+- `pipeline.handlers.xai_image` -> `pipeline.llm.xai_client`
 - `pipeline.handlers.xai_image` -> `usage_tracking`
+- `pipeline.llm` -> `pipeline.llm.morpheus_agent`
+- `pipeline.llm` -> `pipeline.llm.xai_client`
+- `pipeline.llm.morpheus_agent` -> `pipeline.llm.project_tools`
+- `pipeline.llm.morpheus_agent` -> `pipeline.llm.xai_client`
+- `pipeline.llm.morpheus_agent` -> `usage_tracking`
+- `pipeline.llm.project_tools` -> `graph.api`
+- `pipeline.llm.project_tools` -> `graph.materializer`
+- `pipeline.llm.project_tools` -> `graph.prompt_assembler`
+- `pipeline.llm.project_tools` -> `graph.runtime_state`
+- `pipeline.llm.project_tools` -> `graph.store`
+- `pipeline.llm.project_tools` -> `media_paths`
+- `pipeline.llm.project_tools` -> `pipeline.llm.xai_client`
+- `pipeline.llm.project_tools` -> `video_prompt_projection`
+- `pipeline.llm.project_tools` -> `workspace_api`
+- `pipeline.llm.xai_client` -> `circuit_breaker`
+- `pipeline.llm.xai_client` -> `usage_tracking`
 - `project_report` -> `video_prompt_projection`
 - `run_pipeline` -> `graph`
 - `run_pipeline` -> `graph.api`
@@ -539,13 +540,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `graph.store`
 - `run_pipeline` -> `graph.video_bundle_planner`
 - `run_pipeline` -> `image_tagger`
-- `run_pipeline` -> `llm.project_tools`
-- `run_pipeline` -> `llm.xai_client`
 - `run_pipeline` -> `media.ffmpeg_runner`
 - `run_pipeline` -> `media_paths`
 - `run_pipeline` -> `persistence`
 - `run_pipeline` -> `persistence.runtime`
 - `run_pipeline` -> `pipeline`
+- `run_pipeline` -> `pipeline.llm.project_tools`
+- `run_pipeline` -> `pipeline.llm.xai_client`
 - `run_pipeline` -> `pipeline.whisper_check`
 - `run_pipeline` -> `screenwire_contracts`
 - `run_pipeline` -> `telemetry`
@@ -567,8 +568,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `graph.runtime_state`
 - `server` -> `graph.store`
 - `server` -> `image_tagger`
-- `server` -> `llm.morpheus_agent`
-- `server` -> `llm.xai_client`
 - `server` -> `media.downsample`
 - `server` -> `media_paths`
 - `server` -> `persistence`
@@ -577,6 +576,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `persistence.pipeline_jobs`
 - `server` -> `persistence.runtime`
 - `server` -> `pipeline.handlers`
+- `server` -> `pipeline.llm.morpheus_agent`
+- `server` -> `pipeline.llm.xai_client`
 - `server` -> `runtime_logging`
 - `server` -> `screenwire_contracts`
 - `server` -> `telemetry`
@@ -629,9 +630,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_media_content_types` -> `security_headers`
 - `tests.test_media_content_types` -> `web_gateway`
 - `tests.test_morpheus_agent_tools` -> `graph.store`
-- `tests.test_morpheus_agent_tools` -> `llm.morpheus_agent`
-- `tests.test_morpheus_agent_tools` -> `llm.project_tools`
 - `tests.test_morpheus_agent_tools` -> `persistence.runtime`
+- `tests.test_morpheus_agent_tools` -> `pipeline.llm.morpheus_agent`
+- `tests.test_morpheus_agent_tools` -> `pipeline.llm.project_tools`
 - `tests.test_morpheus_agent_tools` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_morpheus_agent_tools` -> `workspace_api`
 - `tests.test_outline_sections` -> `workspace_api`
@@ -715,7 +716,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_worker_pipeline_command` -> `workers.supabase_pipeline_worker`
 - `tests.test_workspace_frame_dialogue` -> `workspace_api`
 - `tests.test_workspace_timeline_video_pushes` -> `workspace_api`
-- `tests.test_xai_client_json_parse` -> `llm.xai_client`
+- `tests.test_xai_client_json_parse` -> `pipeline.llm.xai_client`
 - `tests.test_xai_image_handler` -> `pipeline.handlers`
 - `tests.test_xai_image_handler` -> `server`
 - `tier_guard` -> `alerts`
@@ -723,7 +724,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tier_guard` -> `usage_tracking`
 - `tools.audit_harness` -> `graph.guiding_agents`
 - `tools.audit_harness` -> `run_pipeline`
-- `train_agent` -> `llm.xai_client`
+- `train_agent` -> `pipeline.llm.xai_client`
 - `usage_tracking` -> `persistence`
 - `usage_tracking` -> `persistence.usage`
 - `web_gateway` -> `alerts`
