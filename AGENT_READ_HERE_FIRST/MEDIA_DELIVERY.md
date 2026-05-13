@@ -694,7 +694,7 @@ standard** for every asset type loaded on demand via
 **Helper:** `handlers/_placeholders.py`.
 
 ```python
-from handlers._placeholders import serve_missing_asset_placeholder
+from pipeline.handlers._placeholders import serve_missing_asset_placeholder
 
 @app.get("/api/.../thumbnail/{path:path}")
 async def thumbnail(...):

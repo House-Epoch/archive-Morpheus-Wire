@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:15:36.753898+00:00`
+- Generated at: `2026-05-13T11:18:22.807903+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `604`
 - Text files embedded: `570`
 - Binary files summarized: `34`
-- Total bytes scanned: `12416348`
+- Total bytes scanned: `12416653`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -2587,7 +2587,7 @@ standard** for every asset type loaded on demand via
 **Helper:** `handlers/_placeholders.py`.
 
 ```python
-from handlers._placeholders import serve_missing_asset_placeholder
+from pipeline.handlers._placeholders import serve_missing_asset_placeholder
 
 @app.get("/api/.../thumbnail/{path:path}")
 async def thumbnail(...):
@@ -6845,7 +6845,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved the runtime `SupabasePersistence` factory, event sink, graph sync, background scheduling, and shutdown helpers to `persistence.runtime`; application and test imports now use `persistence`, `persistence.runtime`, or domain modules directly.
 
 ### Directory Moves & Restructuring
-- [ ] **5.2** Move `handlers/` → `pipeline/handlers/`
+- [x] **5.2** Move `handlers/` → `pipeline/handlers/`
+  - Moved the media generation handler package into `pipeline.handlers`, updated runtime/test imports and handler logger names, and refreshed instruction docs that referenced the old package path.
 - [ ] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
 - [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
 - [ ] **5.5** Graph internal subdivision:
@@ -116704,7 +116705,7 @@ class ReferenceImageCollector:
             variant = self.project_dir / "locations" / "variants" / f"{frame.location_id}_{facing}.png"
             if not variant.exists() and primary_path is not None and primary_path.exists():
                 try:
-                    from handlers.location_grid import extract_directional_location_variants
+                    from pipeline.handlers.location_grid import extract_directional_location_variants
 
                     extract_directional_location_variants(primary_path, frame.location_id)
                 except Exception:
@@ -122224,3574 +122225,6 @@ def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> V
 
 def dump_video_prompt_node(prompt_state: dict[str, Any]) -> dict[str, Any]:
     return build_video_prompt_node_from_prompt_state(prompt_state).model_dump(mode="json")
-```
-
-## `handlers/__init__.py`
-
-```python
-"""
-Media generation handler registry.
-
-Drop-in replacement for inline generation logic in server.py.
-Each handler encapsulates model selection, API calls, fallback chains,
-and output handling behind a single ``handler.generate(input)`` call.
-
-Usage::
-
-    from handlers import get_handler, CastImageInput
-
-    async with get_handler("cast_image", replicate_token="r8_...") as h:
-        result = await h.generate(CastImageInput(
-            cast_id="cast-001",
-            prompt="Full-body portrait...",
-            media_style="live_clear",
-            output_dir=Path("projects/my-project"),
-        ))
-        if result.success:
-            logger.info("cast_image_generated path=%s", result.image_path)
-
-@AI_STATUS:COMPLETE
-"""
-
-from .base import BaseHandler
-from .cast_image import CastImageHandler
-from .frame import FrameHandler
-from .location_grid import LocationGridHandler
-from .models import (
-    MODEL_ROUTES,
-    RESOLUTION_SPECS,
-    BatchResult,
-    CastImageInput,
-    CastImageOutput,
-    FrameInput,
-    FrameOutput,
-    HandlerInput,
-    HandlerOutput,
-    LocationGridInput,
-    LocationGridOutput,
-    ModelRoute,
-    ResolutionSpec,
-    VideoClipInput,
-    VideoClipOutput,
-    XAIImageInput,
-    XAIImageOutput,
-    is_live_action,
-)
-from .video_clip import VideoClipHandler
-from .xai_image import XAIImageHandler
-
-# ── Handler Registry ───────────────────────────────────────────────
-
-HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
-    "cast_image": CastImageHandler,
-    "location_grid": LocationGridHandler,
-    "frame": FrameHandler,
-    "video_clip": VideoClipHandler,
-    "xai_image": XAIImageHandler,
-}
-
-
-def get_handler(
-    name: str,
-    *,
-    replicate_token: str,
-    xai_key: str = "",
-    http_client: object | None = None,
-) -> BaseHandler:
-    """
-    Factory: instantiate a handler by name.
-
-    Args:
-        name: One of ``"cast_image"``, ``"location_grid"``, ``"frame"``,
-              ``"video_clip"``, ``"xai_image"``.
-        replicate_token: Replicate API bearer token.
-        xai_key: xAI API key (needed for video refinement and xAI image flows).
-        http_client: Optional shared ``httpx.AsyncClient``. If ``None``,
-                     the handler creates and owns its own client.
-
-    Returns:
-        Configured handler instance. Supports ``async with`` for
-        automatic client cleanup.
-
-    Raises:
-        ValueError: If *name* is not a registered handler.
-    """
-    cls = HANDLER_REGISTRY.get(name)
-    if cls is None:
-        available = ", ".join(sorted(HANDLER_REGISTRY))
-        raise ValueError(f"Unknown handler '{name}'. Available: {available}")
-    return cls(
-        replicate_token=replicate_token,
-        xai_key=xai_key,
-        http_client=http_client,
-    )
-
-
-__all__ = [
-    # Base
-    "BaseHandler",
-    "get_handler",
-    "HANDLER_REGISTRY",
-    # Handlers
-    "CastImageHandler",
-    "LocationGridHandler",
-    "FrameHandler",
-    "VideoClipHandler",
-    "XAIImageHandler",
-    # I/O Models
-    "BatchResult",
-    "HandlerInput",
-    "HandlerOutput",
-    "CastImageInput",
-    "CastImageOutput",
-    "LocationGridInput",
-    "LocationGridOutput",
-    "FrameInput",
-    "FrameOutput",
-    "VideoClipInput",
-    "VideoClipOutput",
-    "XAIImageInput",
-    "XAIImageOutput",
-    # Config
-    "ModelRoute",
-    "ResolutionSpec",
-    "MODEL_ROUTES",
-    "RESOLUTION_SPECS",
-    "is_live_action",
-]
-```
-
-## `handlers/_placeholders.py`
-
-```python
-"""Placeholder stubs for handler cross-references."""
-from __future__ import annotations
-
-import logging
-from pathlib import Path
-from typing import Any
-
-from PIL import Image, ImageDraw
-
-LOGGER = logging.getLogger("screenwire-handlers")
-
-
-def log_missing_reference(
-    entity_type: str,
-    entity_id: Any,
-    context: str = "",
-    *,
-    reason: str = "",
-    extra_meta: dict[str, Any] | None = None,
-) -> None:
-    """Structured log for a missing reference the handler has chosen to drop.
-
-    Accepts ``reason`` (short reason code) and ``extra_meta`` (arbitrary
-    structured payload) so callers can pin correlation context onto the log
-    event without hitting ``TypeError`` at runtime — see Devin Review
-    BUG_0004 on PR #19.
-    """
-    LOGGER.warning(
-        "Missing %s reference: %s (context: %s, reason: %s, meta: %s)",
-        entity_type,
-        entity_id,
-        context or "unknown",
-        reason or "unspecified",
-        extra_meta or {},
-    )
-
-
-def ensure_local_placeholder_asset(
-    asset_kind: str,
-    output_path: Path,
-    reason: str = "",
-    extra_meta: dict[str, Any] | None = None,
-) -> Path:
-    """Create a minimal placeholder image when generation fails.
-
-    Returns the path to the written placeholder.
-    """
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # Generate a small coloured rectangle with a cross so it is visibly
-    # wrong but structurally valid for downstream consumers.
-    size = (512, 288) if asset_kind == "frame" else (256, 256)
-    img = Image.new("RGB", size, color=(200, 50, 50))
-    draw = ImageDraw.Draw(img)
-    draw.line([(0, 0), size], fill=(255, 255, 255), width=4)
-    draw.line([(0, size[1]), (size[0], 0)], fill=(255, 255, 255), width=4)
-    draw.text((10, 10), f"PLACEHOLDER\n{asset_kind}\n{reason[:60]}", fill=(255, 255, 255))
-    img.save(output_path)
-
-    LOGGER.warning(
-        "Placeholder %s asset written to %s (reason: %s)",
-        asset_kind,
-        output_path,
-        reason,
-    )
-    return output_path
-```
-
-## `handlers/base.py`
-
-```python
-"""
-Abstract base handler and shared utilities for media generation.
-
-Centralises Replicate API integration (predict, poll, upload, download),
-retry logic (tenacity), error classification, model parameter adaptation,
-and fallback-chain execution so individual handlers stay lean.
-
-@AI_STATUS:COMPLETE
-@AI_REASONING: Single base class keeps API ceremony (auth, headers, retry,
-    polling, data-URI encoding) in one place. Handlers only override
-    generate() and build their model-specific input dicts.
-    generate_batch() added for semaphore-capped (10) concurrent execution.
-    _make_error_output() is the fallback — overridden by each handler for
-    typed error outputs with preserved IDs.
-@AI_DEPENDS: handlers/models.py:MODEL_ROUTES,RESOLUTION_SPECS
-@AI_WARN: _gateway_retry wraps individual predict calls (3 attempts).
-    The fallback chain in _run_model_chain is a SEPARATE layer on top.
-    Don't confuse the two retry scopes.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import base64
-import logging
-import mimetypes
-import os
-import time
-from abc import ABC, abstractmethod
-from pathlib import Path
-from typing import Any
-
-import httpx
-from tenacity import (
-    RetryError,
-    retry,
-    retry_if_exception,
-    stop_after_attempt,
-    wait_exponential,
-)
-
-from runtime_logging import log_event, log_exception
-from telemetry import build_request_headers
-
-from .models import MODEL_ROUTES, ModelRoute
-
-# CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
-# When Replicate is having a sustained bad day, tenacity's retry path
-# alone amplifies the outage (every worker loops 3x with exp backoff,
-# all in lockstep). The breaker fails the call fast for `open_seconds`
-# after `failure_threshold` failures inside `window_seconds`, then
-# probes once via half_open. The retry decorator still wraps the
-# breaker call so transient blips inside a closed window heal.
-try:
-    from circuit_breaker import (
-        CircuitBreakerOpenError,
-        get_breaker,
-    )
-    from persistence import get_persistence_client
-    from rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
-    _REPLICATE_BREAKER = get_breaker(
-        "replicate.predictions",
-        failure_threshold=10,
-        window_seconds=60.0,
-        open_seconds=30.0,
-    )
-except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in case circuit_breaker import fails
-    _REPLICATE_BREAKER = None
-    CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
-    aggregate_health_signals = None  # type: ignore[assignment]
-    modulate_local_breaker = None  # type: ignore[assignment]
-    get_persistence_client = None  # type: ignore[assignment]
-
-# Team Console cost tracking. Optional — None in local dev without Supabase.
-try:  # pragma: no cover - exercised via integration
-    from usage_tracking import (
-        estimate_per_call_cost,
-        get_current_context,
-        get_usage_tracker,
-    )
-except Exception:  # noqa: BLE001 bare-except-ok
-    estimate_per_call_cost = None  # type: ignore[assignment]
-    get_current_context = None  # type: ignore[assignment]
-    get_usage_tracker = None  # type: ignore[assignment]
-
-logger = logging.getLogger("handlers")
-_LAST_REP_HEALTH_MODULATION_TS = 0.0
-
-# ── Constants ──────────────────────────────────────────────────────
-
-REPLICATE_API_BASE = "https://api.replicate.com/v1"
-POLL_INITIAL_INTERVAL_S = 2
-POLL_MAX_INTERVAL_S = 15
-POLL_BACKOFF_FACTOR = 1.5
-POLL_MAX_ATTEMPTS = 120  # 10 minutes max
-
-# Legacy alias kept for any external references
-POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
-
-
-def _tail_text(value: Any, *, limit: int = 1200) -> str:
-    text = str(value or "").strip()
-    if len(text) <= limit:
-        return text
-    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
-
-
-def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
-    """Return (per_call_multiplier, request_kind) for cost tracking.
-
-    Maps the handler's adapted input onto the pricing table's per-unit
-    rate. The migration seeds the *base* rate (1K/2K for nano-banana-pro,
-    1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
-    helper scales it to the actual billable quantity.
-
-    Reference: AGENT_READ_HERE_FIRST/replicate_*.md for the exact
-    resolution/price tiers.
-    """
-    lowered = (model or "").lower()
-
-    if "video" in lowered:
-        # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
-        # (R2V range 1–10 per the model card). Default to 5s when the caller
-        # didn't specify.
-        duration_raw = adapted_input.get("duration")
-        try:
-            duration = float(duration_raw) if duration_raw is not None else 5.0
-        except (TypeError, ValueError):
-            duration = 5.0
-        return max(1.0, duration), "video"
-
-    if "nano-banana-pro" in lowered:
-        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
-        # AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
-        # Base rate is 1K/2K; 4K doubles the multiplier.
-        resolution = str(adapted_input.get("resolution") or "2K").upper()
-        if resolution == "4K":
-            return 2.0, "image"
-        return 1.0, "image"
-
-    if "nano-banana-2" in lowered:
-        # Nano Banana 2 (Flash): Replicate doesn't publish a tiered
-        # rate sheet (per replicate_nano-banana-2.md), but resolution
-        # is still recorded so analytics can split spend if a tier
-        # ever lands. Multiplier stays 1.0 across resolutions until
-        # we have authoritative per-tier numbers.
-        return 1.0, "image"
-
-    if "upscale" in lowered:
-        # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
-        # Base rate is the lower tier; if the caller asked for >4MP the
-        # multiplier doubles.
-        target_mp = adapted_input.get("target_megapixels")
-        try:
-            if target_mp is not None and float(target_mp) > 4.0:
-                return 2.0, "image"
-        except (TypeError, ValueError):
-            pass
-        factor = adapted_input.get("factor")
-        try:
-            if factor is not None and float(factor) > 2.0:
-                return 2.0, "image"
-        except (TypeError, ValueError):
-            pass
-        return 1.0, "image"
-
-    return 1.0, "image"
-
-
-async def _maybe_modulate_replicate_breaker() -> None:
-    """Best-effort REP health modulation, throttled to avoid per-call DB load."""
-    global _LAST_REP_HEALTH_MODULATION_TS
-    if (
-        _REPLICATE_BREAKER is None
-        or aggregate_health_signals is None
-        or modulate_local_breaker is None
-        or get_persistence_client is None
-        or os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower()
-        in {"0", "false", "no", "off"}
-    ):
-        return
-    interval = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
-    now = time.monotonic()
-    if now - _LAST_REP_HEALTH_MODULATION_TS < interval:
-        return
-    _LAST_REP_HEALTH_MODULATION_TS = now
-    persistence = get_persistence_client()
-    if persistence is None:
-        return
-    try:
-        score = await aggregate_health_signals(persistence, "replicate")
-        modulate_local_breaker(_REPLICATE_BREAKER, score)
-    except Exception:
-        logger.debug("REP health modulation failed", exc_info=True)
-
-
-def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
-    payload = dict(fields)
-    headers = extra_headers or {}
-    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
-    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
-    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
-    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
-    if run_id:
-        payload["run_id"] = run_id
-    if phase:
-        payload["phase"] = phase
-    if frame_id:
-        payload["frame_id"] = frame_id
-    if asset_id:
-        payload["asset_id"] = asset_id
-    return payload
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Retry predicate (matches server.py's _gateway_retry)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-def _is_retryable_http_error(exc: BaseException) -> bool:
-    """Retry on 429/500/502/503 upstream HTTP failures."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in (429, 500, 502, 503)
-    return False
-
-
-_gateway_retry = retry(
-    retry=retry_if_exception(_is_retryable_http_error),
-    wait=wait_exponential(min=2, max=30),
-    stop=stop_after_attempt(3),
-    reraise=True,
-)
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Error classification (mirrors server.py's _classify_replicate_error)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-SAFETY_TRIGGER_HINTS: list[str] = [
-    "Avoid: blood, wound, gunshot, gore, corpse, dead body, kill",
-    "Avoid: weapon aimed at camera, violence in progress",
-    "Rephrase: 'injured soldier' -> 'battle-worn soldier with torn uniform'",
-    "Rephrase: 'gunshot wound' -> 'damaged combat gear'",
-    "Rephrase: 'blood' -> 'dirt and grime'",
-    "Tip: Focus on emotion and atmosphere rather than explicit injury",
-    "Tip: Use 'war photography' or 'documentary style' framing",
-]
-
-
-def classify_replicate_error(error_msg: str, logs: str = "") -> dict[str, Any]:
-    """Parse a Replicate error to determine failure type and recoverability."""
-    combined = f"{error_msg} {logs}".lower()
-
-    if any(kw in combined for kw in ("nsfw", "safety", "blocked", "e005")):
-        return {
-            "failure_type": "SAFETY_FILTER",
-            "is_retryable": True,
-            "rephrase_hints": SAFETY_TRIGGER_HINTS,
-        }
-    if any(kw in combined for kw in ("timeout", "e004", "timed out")):
-        return {
-            "failure_type": "TIMEOUT",
-            "is_retryable": False,
-            "rephrase_hints": [],
-        }
-    if any(
-        kw in combined
-        for kw in (
-            "capacity",
-            "unavailable",
-            "overloaded",
-            "503",
-            "502",
-            "bad gateway",
-            "please retry",
-            "interrupted",
-            "retries exhausted",
-            "code: pa",
-            "e003",
-        )
-    ):
-        return {
-            "failure_type": "UPSTREAM_TRANSIENT",
-            "is_retryable": True,
-            "rephrase_hints": [],
-        }
-    return {
-        "failure_type": "MODEL_ERROR",
-        "is_retryable": False,
-        "rephrase_hints": [],
-    }
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Model-specific input adaptation (mirrors server.py's _adapt_input)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-def adapt_input_for_model(model: str, base_input: dict) -> dict:
-    """
-    Strip or inject parameters to match each model's accepted schema.
-
-    Each Replicate model has a different input contract:
-    - nano-banana-2: no safety_filter_level, no allow_fallback_model
-    - nano-banana-pro: no google_search/image_search; adds safety + fallback
-    - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
-    - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
-    - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
-    - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
-    """
-    inp = dict(base_input)
-
-    if model == "google/nano-banana-2":
-        inp.pop("safety_filter_level", None)
-        inp.pop("allow_fallback_model", None)
-
-    elif model == "google/nano-banana-pro":
-        inp.pop("google_search", None)
-        inp.pop("image_search", None)
-        inp.setdefault("safety_filter_level", "block_only_high")
-
-    elif model == "google/nano-banana":
-        allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
-        inp = {k: v for k, v in inp.items() if k in allowed}
-
-    elif model == "prunaai/p-image":
-        # p-image only accepts: prompt, aspect_ratio, seed, width, height,
-        # disable_safety_checker. It ALWAYS outputs JPG.
-        allowed = {
-            "prompt",
-            "aspect_ratio",
-            "seed",
-            "width",
-            "height",
-            "disable_safety_checker",
-        }
-        inp = {k: v for k, v in inp.items() if k in allowed}
-
-    elif model == "prunaai/p-image-upscale":
-        allowed = {
-            "image",
-            "mode",
-            "target_megapixels",
-            "factor",
-            "enhance_realism",
-            "enhance_details",
-            "output_format",
-            "quality",
-        }
-        inp = {k: v for k, v in inp.items() if k in allowed}
-
-    elif model == "xai/grok-imagine-video":
-        allowed = {
-            "prompt",
-            "image",
-            "video",
-            "mode",
-            "duration",
-            "resolution",
-            "aspect_ratio",
-        }
-        inp = {k: v for k, v in inp.items() if k in allowed}
-
-    elif model == "xai/grok-imagine-r2v":
-        allowed = {
-            "prompt",
-            "reference_images",
-            "duration",
-            "resolution",
-            "aspect_ratio",
-        }
-        inp = {k: v for k, v in inp.items() if k in allowed}
-
-    return inp
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Base Handler
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class BaseHandler(ABC):
-    """
-    Abstract base for all media generation handlers.
-
-    Provides:
-    - Replicate API predict / poll / upload / download
-    - Model fallback-chain execution
-    - Error classification
-    - Async HTTP client lifecycle (shared or owned)
-
-    Subclasses override ``generate()`` and set ``handler_name``.
-    """
-
-    handler_name: str = ""  # Override in each subclass
-
-    def __init__(
-        self,
-        replicate_token: str,
-        xai_key: str = "",
-        http_client: httpx.AsyncClient | None = None,
-    ):
-        self.replicate_token = replicate_token
-        self.xai_key = xai_key or os.getenv("XAI_API_KEY", "")
-        self._client = http_client
-        self._owns_client = http_client is None
-
-    # ── Lifecycle ──────────────────────────────────────────────
-
-    @property
-    def client(self) -> httpx.AsyncClient:
-        """Lazy-create or return shared HTTP client."""
-        if self._client is None:
-            self._client = httpx.AsyncClient(
-                timeout=httpx.Timeout(300.0, connect=30.0)
-            )
-            self._owns_client = True
-        return self._client
-
-    async def close(self) -> None:
-        """Close the HTTP client if we own it."""
-        if self._owns_client and self._client is not None:
-            await self._client.aclose()
-            self._client = None
-
-    async def __aenter__(self) -> "BaseHandler":
-        return self
-
-    async def __aexit__(self, *exc: Any) -> None:
-        await self.close()
-
-    # ── Abstract Interface ─────────────────────────────────────
-
-    @abstractmethod
-    async def generate(self, inp: Any) -> Any:
-        """Generate media from a typed input. Override in each handler."""
-        ...
-
-    # ── Team Console cost tracking ─────────────────────────────
-
-    def _track_replicate_cost(
-        self,
-        *,
-        model: str,
-        prediction: dict,
-        extra_headers: dict[str, str] | None = None,
-        per_call_multiplier: float = 1.0,
-        request_kind: str = "image",
-        billing_input: dict[str, Any] | None = None,
-    ) -> None:
-        """Fire-and-forget cost row for a successful Replicate prediction.
-
-        Reads project / team / user from the active UsageContext (set by
-        the web gateway request handler or the pipeline worker) so the
-        handler signatures don't have to change. Guarded against missing
-        Supabase credentials in local dev.
-        """
-        if get_usage_tracker is None:
-            return
-        tracker = get_usage_tracker()
-        if tracker is None:
-            return
-        context = get_current_context() if get_current_context is not None else None
-        project_id = getattr(context, "project_id", None) if context else None
-        team_id = getattr(context, "team_id", None) if context else None
-        user_id = getattr(context, "user_id", None) if context else None
-        # Subprocess fallback: when the worker spawns run_pipeline.py and
-        # that subprocess calls Replicate, ContextVars don't survive the
-        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
-        # subprocess env precisely so per-project / per-user attribution
-        # can be reconstructed here. Without this fallback every Replicate
-        # row landed with project_id=team_id=user_id=NULL and the Team
-        # Console couldn't roll Phase-4 image-gen spend up to anyone.
-        # Mirrors the same pattern already in llm/xai_client._track_xai_usage.
-        if not project_id:
-            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
-        if not user_id:
-            user_id = (
-                os.getenv("SCREENWIRE_CURRENT_USER_ID")
-                or os.getenv("SCREENWIRE_OWNER_USER_ID")
-                or None
-            )
-        if not team_id:
-            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
-        trace = _trace_fields(extra_headers)
-        metadata: dict[str, Any] = {
-            "prediction_id": str(prediction.get("id") or "") or None,
-            "status": str(prediction.get("status") or ""),
-            "handler": self.handler_name,
-        }
-        if trace.get("run_id"):
-            metadata["run_id"] = trace["run_id"]
-        if trace.get("phase"):
-            metadata["phase"] = trace["phase"]
-        if trace.get("frame_id"):
-            metadata["frame_id"] = trace["frame_id"]
-        if trace.get("asset_id"):
-            metadata["asset_id"] = trace["asset_id"]
-        # Stamp the billing-relevant request shape so downstream
-        # analytics (Team Console UsageHub, monthly expense reports)
-        # can split per-model spend by resolution / megapixels /
-        # duration without re-deriving from the prediction blob.
-        # User direction (post-facto from 2026-05-02): track 1K vs 2K
-        # vs 4K nano-banana cost separately so the per-resolution
-        # tier mix shows up in reports.
-        if billing_input:
-            resolution = billing_input.get("resolution")
-            if resolution:
-                metadata["resolution"] = str(resolution).upper()
-            aspect_ratio = billing_input.get("aspect_ratio")
-            if aspect_ratio:
-                metadata["aspect_ratio"] = str(aspect_ratio)
-            megapixels = billing_input.get("target_megapixels")
-            if megapixels is not None:
-                try:
-                    metadata["target_megapixels"] = float(megapixels)
-                except (TypeError, ValueError):
-                    pass
-            duration = billing_input.get("duration")
-            if duration is not None:
-                try:
-                    metadata["duration_seconds"] = float(duration)
-                except (TypeError, ValueError):
-                    pass
-            metadata["per_call_multiplier"] = per_call_multiplier
-        try:
-            coro = tracker.record_flat_rate_call(
-                provider="replicate",
-                model=model,
-                project_id=project_id,
-                team_id=team_id,
-                user_id=user_id,
-                request_kind=request_kind,
-                per_call_multiplier=per_call_multiplier,
-                metadata=metadata,
-            )
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(coro)
-            except RuntimeError:
-                from usage_tracking import _submit_coroutine  # noqa: WPS433
-                _submit_coroutine(coro)
-        except Exception:  # noqa: bare-except-ok
-            # Cost tracking is advisory; never let it break a generation.
-            pass
-
-    # ── Replicate API ──────────────────────────────────────────
-
-    def _replicate_headers(
-        self,
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict[str, str]:
-        headers = {
-            "Authorization": f"Bearer {self.replicate_token}",
-            "Content-Type": "application/json",
-            "Prefer": "wait",  # Synchronous mode
-        }
-        if extra_headers:
-            headers.update(extra_headers)
-        return headers
-
-    def _xai_headers(
-        self,
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict[str, str]:
-        headers = {
-            "Authorization": f"Bearer {self.xai_key}",
-            "Content-Type": "application/json",
-        }
-        if extra_headers:
-            headers.update(extra_headers)
-        return headers
-
-    @staticmethod
-    def _build_request_headers(
-        *,
-        run_id: str = "",
-        phase: str = "",
-        frame_id: str = "",
-        asset_id: str = "",
-    ) -> dict[str, str]:
-        return build_request_headers(
-            run_id=run_id,
-            phase=phase,
-            frame_id=frame_id,
-            asset_id=asset_id,
-        )
-
-    @_gateway_retry
-    async def _replicate_predict(
-        self,
-        model: str,
-        pred_input: dict,
-        *,
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict:
-        """
-        Create a Replicate prediction.
-
-        Uses ``Prefer: wait`` for synchronous responses. Retries on
-        429 / 500 / 503 up to 3 times with exponential back-off.
-
-        Wrapped in the `replicate.predictions` circuit breaker
-        (CONCURRENCY_ROADMAP D3): 10 failures in 60s opens the circuit
-        for 30s, after which one probe is allowed. CircuitBreakerOpenError
-        propagates to the caller so the worker can mark the job with
-        `error_reason=upstream_circuit_open` and back off instead of
-        amplifying the outage.
-        """
-        headers = self._replicate_headers(extra_headers)
-        log_event(
-            logger,
-            logging.DEBUG,
-            "handler_replicate_prediction_create",
-            model=model,
-            input_keys=sorted(str(key) for key in pred_input.keys()),
-            **_trace_fields(extra_headers),
-        )
-
-        async def _do_call() -> dict:
-            resp = await self.client.post(
-                f"{REPLICATE_API_BASE}/models/{model}/predictions",
-                json={"input": pred_input},
-                headers=headers,
-            )
-            resp.raise_for_status()
-            return resp.json()
-
-        try:
-            payload = (
-                await _REPLICATE_BREAKER.guard(_do_call)
-                if _REPLICATE_BREAKER is not None
-                else await _do_call()
-            )
-            await _maybe_modulate_replicate_breaker()
-            log_event(
-                logger,
-                logging.INFO,
-                "handler_replicate_prediction_created",
-                model=model,
-                prediction_id=str(payload.get("id") or ""),
-                status=str(payload.get("status") or ""),
-                **_trace_fields(extra_headers),
-            )
-            return payload
-        except Exception as exc:
-            await _maybe_modulate_replicate_breaker()
-            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
-            log_exception(
-                logger,
-                "handler_replicate_prediction_create_failed",
-                exc,
-                model=model,
-                input_keys=sorted(str(key) for key in pred_input.keys()),
-                status_code=response.status_code if response is not None else None,
-                response_preview=_tail_text(response.text if response is not None else ""),
-                **_trace_fields(extra_headers),
-            )
-            raise
-
-    async def _poll_prediction(
-        self,
-        prediction_id: str,
-        *,
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict:
-        """Poll a Replicate prediction until it reaches a terminal state."""
-        url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
-        headers = self._replicate_headers(extra_headers)
-        interval = POLL_INITIAL_INTERVAL_S
-        for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
-            await asyncio.sleep(interval)
-            interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
-            try:
-                resp = await self.client.get(url, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
-            except Exception as exc:
-                response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
-                log_exception(
-                    logger,
-                    "handler_replicate_prediction_poll_failed",
-                    exc,
-                    prediction_id=prediction_id,
-                    attempt=attempt,
-                    status_code=response.status_code if response is not None else None,
-                    response_preview=_tail_text(response.text if response is not None else ""),
-                    **_trace_fields(extra_headers),
-                )
-                raise
-            log_event(
-                logger,
-                logging.INFO,
-                "handler_replicate_prediction_status",
-                prediction_id=prediction_id,
-                status=str(data.get("status") or ""),
-                attempt=attempt,
-                **_trace_fields(extra_headers),
-            )
-            if data.get("status") in ("succeeded", "failed", "canceled"):
-                return data
-        return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
-
-    async def _resolve_prediction(
-        self,
-        prediction: dict,
-        *,
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict:
-        """Ensure a prediction reaches terminal state (poll if processing)."""
-        status = prediction.get("status", "")
-        if status in ("succeeded", "failed", "canceled", "timeout"):
-            return prediction
-        pred_id = prediction.get("id")
-        if pred_id:
-            return await self._poll_prediction(pred_id, extra_headers=extra_headers)
-        return prediction
-
-    # ── File Utilities ─────────────────────────────────────────
-
-    async def upload_to_replicate(self, file_path: Path) -> str:
-        """Convert a local file to a base64 data URI for Replicate inputs."""
-        mime = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-        b64 = base64.b64encode(file_path.read_bytes()).decode()
-        return f"data:{mime};base64,{b64}"
-
-    async def upload_many(self, paths: list[Path]) -> list[str]:
-        """Upload multiple local files to data URIs concurrently."""
-        existing = [p for p in paths if p.exists()]
-        if not existing:
-            return []
-        return list(await asyncio.gather(*(self.upload_to_replicate(p) for p in existing)))
-
-    async def download_output(self, url: str, output_path: Path) -> Path:
-        """Download a Replicate output URL to a local file."""
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        resp = await self.client.get(url, follow_redirects=True)
-        resp.raise_for_status()
-        tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
-        try:
-            tmp_path.write_bytes(resp.content)
-            os.replace(tmp_path, output_path)
-        finally:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        return output_path
-
-    # ── Fallback Chain Execution ───────────────────────────────
-
-    async def _run_model_chain(
-        self,
-        handler_name: str,
-        base_input: dict,
-        *,
-        extra_headers: dict[str, str] | None = None,
-    ) -> tuple[dict, str]:
-        """
-        Execute a model chain: try primary, then each fallback.
-
-        Returns ``(prediction_data, model_used)``.
-
-        The tenacity retry on ``_replicate_predict`` handles transient HTTP
-        errors (429/500/503) at the individual-call level. This method adds
-        a higher-level fallback across *different models* when a model is
-        persistently unavailable or returns a failed prediction.
-        """
-        route: ModelRoute = MODEL_ROUTES[handler_name]
-        chain = [route.primary] + route.fallback
-
-        last_error: dict | None = None
-        last_model = chain[0]
-
-        for model in chain:
-            last_model = model
-            adapted = adapt_input_for_model(model, base_input.copy())
-
-            try:
-                prediction = await self._replicate_predict(
-                    model,
-                    adapted,
-                    extra_headers=extra_headers,
-                )
-                prediction = await self._resolve_prediction(
-                    prediction,
-                    extra_headers=extra_headers,
-                )
-
-                status = prediction.get("status", "")
-                if status == "succeeded":
-                    multiplier, kind = _replicate_cost_shape(model, adapted)
-                    self._track_replicate_cost(
-                        model=model,
-                        prediction=prediction,
-                        extra_headers=extra_headers,
-                        per_call_multiplier=multiplier,
-                        request_kind=kind,
-                        billing_input=adapted,
-                    )
-                    return prediction, model
-
-                # Failed — classify and decide whether to continue the chain
-                error_msg = prediction.get("error", "") or ""
-                logs = prediction.get("logs", "") or ""
-                detail = classify_replicate_error(error_msg, logs)
-
-                if detail["failure_type"] == "UPSTREAM_TRANSIENT":
-                    logger.warning(
-                        "Model %s transient failure, trying next in chain",
-                        model,
-                    )
-                    last_error = prediction
-                    continue
-
-                # Keep walking the configured Banana-family chain on any
-                # terminal model failure. xAI rescue should only happen after
-                # nano-banana-2 and nano-banana-pro have both had a chance.
-                logger.warning(
-                    "Model %s failed with %s, trying next in chain",
-                    model,
-                    detail["failure_type"],
-                )
-                last_error = prediction
-                continue
-
-            except RetryError:
-                log_event(
-                    logger,
-                    logging.WARNING,
-                    "handler_model_retries_exhausted",
-                    message=f"Model {model} exhausted all retries, trying next in chain",
-                    model=model,
-                    **_trace_fields(extra_headers),
-                )
-                last_error = {
-                    "status": "failed",
-                    "error": f"Retries exhausted for {model}",
-                }
-                continue
-
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (429, 500, 502, 503):
-                    log_exception(
-                        logger,
-                        "handler_model_http_retry_exhausted",
-                        exc,
-                        level=logging.WARNING,
-                        message=f"Model {model} HTTP {exc.response.status_code} after retries, trying next",
-                        model=model,
-                        status_code=exc.response.status_code,
-                        response_preview=_tail_text(exc.response.text),
-                        **_trace_fields(extra_headers),
-                    )
-                    last_error = {"status": "failed", "error": str(exc)}
-                    continue
-                raise
-
-        return last_error or {"status": "failed", "error": "Chain exhausted"}, last_model
-
-    # ── 4K Capacity Rescue ─────────────────────────────────────
-
-    async def _try_capacity_rescue(
-        self,
-        pred_input: dict,
-        *,
-        extra_headers: dict[str, str] | None = None,
-    ) -> tuple[dict, str] | None:
-        """
-        Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
-
-        Used by the Frame handler when the full chain fails at 4K due to
-        a transient capacity issue. Returns ``(prediction, model)`` on
-        success or ``None`` if rescue also fails.
-        """
-        if pred_input.get("resolution") != "4K":
-            return None
-
-        rescue_input = dict(pred_input)
-        rescue_input["resolution"] = "2K"
-        rescue_input["allow_fallback_model"] = True
-        rescue_input.setdefault("safety_filter_level", "block_only_high")
-
-        model = "google/nano-banana-pro"
-        adapted = adapt_input_for_model(model, rescue_input)
-
-        try:
-            prediction = await self._replicate_predict(
-                model,
-                adapted,
-                extra_headers=extra_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
-                extra_headers=extra_headers,
-            )
-            if prediction.get("status") == "succeeded":
-                multiplier, kind = _replicate_cost_shape(model, adapted)
-                self._track_replicate_cost(
-                    model=model,
-                    prediction=prediction,
-                    extra_headers=extra_headers,
-                    per_call_multiplier=multiplier,
-                    request_kind=kind,
-                    billing_input=adapted,
-                )
-                return prediction, model
-        except Exception:
-            logger.exception("4K capacity rescue also failed for nano-banana-pro")
-
-        return None
-
-    async def _try_xai_image_rescue(
-        self,
-        pred_input: dict,
-        *,
-        reference_paths: list[Path],
-        output_path: Path,
-        error_detail: dict[str, Any],
-        sensitive_context: bool = False,
-        extra_headers: dict[str, str] | None = None,
-    ) -> tuple[dict, str] | None:
-        """Last-resort direct xAI image rescue after Banana-family failures."""
-        if error_detail.get("failure_type") not in {
-            "UPSTREAM_TRANSIENT",
-            "SAFETY_FILTER",
-            "MODEL_ERROR",
-            "TIMEOUT",
-        } and not sensitive_context:
-            return None
-
-        try:
-            from .models import XAIImageInput
-            from .xai_image import XAIImageHandler
-
-            handler = XAIImageHandler(
-                replicate_token=self.replicate_token,
-                xai_key=self.xai_key,
-                http_client=self.client,
-            )
-            trace = _trace_fields(extra_headers)
-            result = await handler.generate(
-                XAIImageInput(
-                    prompt=str(pred_input.get("prompt") or ""),
-                    output_path=output_path,
-                    reference_images=[path for path in reference_paths if path.exists()],
-                    aspect_ratio=str(pred_input.get("aspect_ratio") or "16:9"),
-                    resolution=str(pred_input.get("resolution") or "1K"),
-                    run_id=str(trace.get("run_id") or ""),
-                    phase=str(trace.get("phase") or ""),
-                    frame_id=str(trace.get("frame_id") or ""),
-                    asset_id=str(trace.get("asset_id") or ""),
-                    sensitive_context=sensitive_context,
-                    rescue_reason=str(error_detail.get("failure_type") or "banana_chain_exhausted"),
-                )
-            )
-            if result.success and result.image_path:
-                return (
-                    {
-                        "status": "succeeded",
-                        "local_output_path": str(result.image_path),
-                        "id": result.response_id or "",
-                    },
-                    result.model_used,
-                )
-        except Exception:
-            logger.warning("Grok Imagine image rescue failed", exc_info=True)
-
-        return None
-
-    # ── Output Extraction ──────────────────────────────────────
-
-    @staticmethod
-    def extract_output_url(prediction: dict) -> str | None:
-        """
-        Extract the usable output URL from a Replicate prediction.
-
-        Replicate returns output as either a bare string URL or a list
-        of URLs (common for image models). This normalises both.
-        """
-        output = prediction.get("output")
-        if isinstance(output, str):
-            return output
-        if isinstance(output, list) and output:
-            first = output[0]
-            return first if isinstance(first, str) else None
-        return None
-
-    # ── Batch Execution ───────────────────────────────────────
-
-    async def generate_batch(
-        self,
-        inputs: list,
-        max_concurrent: int = 10,
-    ) -> "BatchResult":
-        """
-        Run up to *max_concurrent* ``generate()`` calls concurrently.
-
-        Individual failures are captured as error outputs — one failure
-        does **not** cancel the batch.  Results are returned in the same
-        positional order as *inputs*.
-
-        Returns a :class:`BatchResult` with per-item results and summary
-        counters.
-        """
-        from .models import BatchResult
-
-        semaphore = asyncio.Semaphore(max_concurrent)
-
-        async def _guarded(inp: Any) -> Any:
-            async with semaphore:
-                try:
-                    return await self.generate(inp)
-                except Exception as exc:  # noqa: bare-except-ok
-                    return self._make_error_output(inp, exc)
-
-        results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))
-        succeeded = sum(1 for r in results if getattr(r, "success", False))
-        return BatchResult(
-            results=results,
-            total=len(results),
-            succeeded=succeeded,
-            failed=len(results) - succeeded,
-        )
-
-    def _make_error_output(self, inp: Any, exc: Exception) -> Any:
-        """
-        Create a minimal failed output when ``generate()`` raises unexpectedly.
-
-        Handlers **should** override this to return their typed output with
-        the relevant ID field populated.
-        """
-        from .models import HandlerOutput
-
-        return HandlerOutput(
-            success=False,
-            error=f"{type(exc).__name__}: {exc}",
-        )
-```
-
-## `handlers/cast_image.py`
-
-```python
-"""
-Cast Image Handler — Generate cast member reference composites.
-
-Model: prunaai/p-image (sub-1s, always outputs JPG)
-Post-process: IF live-action style -> prunaai/p-image-upscale
-    with enhance_realism=true, enhance_details=true, target 2 MP, output PNG.
-Aspect: 1:1 | No reference images (root asset)
-Output: cast/composites/{cast_id}_ref.png
-
-@AI_STATUS:COMPLETE
-@AI_DEPENDS: handlers/base.py:BaseHandler
-@AI_DEPENDS: handlers/models.py:CastImageInput,CastImageOutput,is_live_action
-@AI_WARN: p-image ALWAYS outputs JPG regardless of any output_format param.
-    The upscaler converts to PNG when upscaling. For non-live-action styles
-    the raw JPG is saved (extension will be .png per spec but content is JPG).
-    If strict format matters, add a PIL conversion step.
-"""
-
-from __future__ import annotations
-
-import logging
-import time
-from pathlib import Path
-
-from PIL import Image
-
-from media_paths import cast_composite_path
-
-from .base import BaseHandler, classify_replicate_error
-from .models import (
-    MODEL_ROUTES,
-    RESOLUTION_SPECS,
-    CastImageInput,
-    CastImageOutput,
-    is_live_action,
-)
-
-logger = logging.getLogger("handlers.cast_image")
-
-
-def _normalize_png_output(path: Path) -> None:
-    """Ensure the saved composite bytes match the .png contract."""
-    temp_path = path.with_name(f"{path.stem}.tmp")
-    with Image.open(path) as image:
-        image.save(temp_path, format="PNG")
-    temp_path.replace(path)
-
-
-class CastImageHandler(BaseHandler):
-    """
-    Generate full-body cast member reference composites.
-
-    Two-step pipeline:
-    1. Generate base image with prunaai/p-image at 1:1
-    2. If media_style is live-action, upscale with prunaai/p-image-upscale
-       to 2 megapixels with enhance_realism + enhance_details
-    """
-
-    handler_name = "cast_image"
-
-    async def generate(self, inp: CastImageInput) -> CastImageOutput:
-        t0 = time.monotonic()
-        route = MODEL_ROUTES[self.handler_name]
-        spec = RESOLUTION_SPECS[self.handler_name]
-
-        # Build output path
-        output_path = inp.output_dir / cast_composite_path(inp.cast_id)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # ── Step 1: Generate with p-image at 1:1 ──────────────
-
-        pred_input: dict = {
-            "prompt": inp.prompt,
-            "aspect_ratio": spec.aspect_ratio,  # "1:1"
-        }
-        if inp.seed is not None:
-            pred_input["seed"] = inp.seed
-        request_headers = self._build_request_headers(
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            asset_id=inp.cast_id,
-        )
-
-        try:
-            prediction, model_used = await self._run_model_chain(
-                self.handler_name,
-                pred_input,
-                extra_headers=request_headers,
-            )
-        except Exception as exc:
-            return CastImageOutput(
-                success=False,
-                cast_id=inp.cast_id,
-                error=str(exc),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "Generation failed")
-            return CastImageOutput(
-                success=False,
-                cast_id=inp.cast_id,
-                model_used=model_used,
-                error=error_msg,
-                error_detail=classify_replicate_error(error_msg),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        # Download the base image (JPG from p-image)
-        output_url = self.extract_output_url(prediction)
-        if not output_url:
-            return CastImageOutput(
-                success=False,
-                cast_id=inp.cast_id,
-                model_used=model_used,
-                error="No output URL in prediction response",
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        await self.download_output(output_url, output_path)
-        try:
-            _normalize_png_output(output_path)
-        except Exception:
-            logger.warning("Failed to normalize cast image %s to PNG", output_path, exc_info=True)
-        logger.info("Base image generated for cast %s via %s", inp.cast_id, model_used)
-
-        # ── Step 2: Upscale if live-action ─────────────────────
-
-        upscaled = False
-        upscale_model: str | None = None
-
-        if is_live_action(inp.media_style) and route.upscale:
-            upscale_model = route.upscale
-            logger.info(
-                "Live-action style '%s' detected — upscaling %s to 2 MP",
-                inp.media_style,
-                inp.cast_id,
-            )
-
-            try:
-                image_uri = await self.upload_to_replicate(output_path)
-                upscale_input: dict = {
-                    "image": image_uri,
-                    "mode": "target",
-                    "target_megapixels": spec.target_megapixels or 2,
-                    "enhance_realism": True,
-                    "enhance_details": True,
-                    "output_format": "png",
-                }
-
-                up_pred = await self._replicate_predict(
-                    upscale_model,
-                    upscale_input,
-                    extra_headers=request_headers,
-                )
-                up_pred = await self._resolve_prediction(
-                    up_pred,
-                    extra_headers=request_headers,
-                )
-
-                if up_pred.get("status") == "succeeded":
-                    up_url = self.extract_output_url(up_pred)
-                    if up_url:
-                        await self.download_output(up_url, output_path)
-                        upscaled = True
-                        logger.info("Upscale complete for %s", inp.cast_id)
-                else:
-                    logger.warning(
-                        "Upscale failed for %s — keeping base image: %s",
-                        inp.cast_id,
-                        up_pred.get("error", "unknown"),
-                    )
-            except Exception:
-                logger.exception(
-                    "Upscale error for %s — keeping base image", inp.cast_id
-                )
-
-        return CastImageOutput(
-            success=True,
-            cast_id=inp.cast_id,
-            image_path=output_path,
-            upscaled=upscaled,
-            model_used=model_used,
-            upscale_model_used=upscale_model if upscaled else None,
-            elapsed_s=time.monotonic() - t0,
-        )
-
-    def _make_error_output(self, inp: CastImageInput, exc: Exception) -> CastImageOutput:
-        """Return a typed error output for batch failure isolation."""
-        return CastImageOutput(
-            success=False,
-            cast_id=getattr(inp, "cast_id", ""),
-            error=f"{type(exc).__name__}: {exc}",
-        )
-```
-
-## `handlers/frame.py`
-
-```python
-"""
-Frame Handler — Generate composed frame images at 4K.
-
-Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-Aspect: 16:9 | Resolution: 4K.
-Reference images: ALL cast/prop/location reference images relevant to the
-frame.
-Capacity rescue: On transient 4K failure, downshift to 2K + allow_fallback.
-Output: frames/composed/{frame_id}_gen.png
-
-@AI_STATUS:COMPLETE
-@AI_DEPENDS: handlers/base.py:BaseHandler
-@AI_DEPENDS: handlers/models.py:FrameInput,FrameOutput
-@AI_WARN: 4K generation on nano-banana-pro costs $0.30/image (2x the 2K
-    price). Capacity rescue downgrades to 2K — the downshifted flag in
-    FrameOutput signals this happened so callers can decide to retry later.
-"""
-
-from __future__ import annotations
-
-import logging
-import re
-import time
-from pathlib import Path
-
-from PIL import Image, ImageDraw, ImageFont
-
-from media_paths import frame_image_path
-
-from ._placeholders import (
-    ensure_local_placeholder_asset,
-    log_missing_reference,
-)
-from .base import BaseHandler, classify_replicate_error
-from .models import (
-    RESOLUTION_SPECS,
-    FrameInput,
-    FrameOutput,
-)
-from .reference_pack import build_reference_pack, prompt_image_retry_threshold
-
-logger = logging.getLogger("handlers.frame")
-
-
-LOCAL_FRAME_RENDER_SIZES = {
-    ("16:9", "4K"): (3840, 2160),
-    ("16:9", "2K"): (2048, 1152),
-}
-
-
-def _local_frame_mode(prompt: str) -> str | None:
-    lowered = prompt.lower()
-    if "output clean pure black only" in lowered:
-        return "pure_black"
-    if "white loading spinner centered on pure black" in lowered:
-        return "loading_wheel"
-    if "authored title-card insert" in lowered:
-        return "title_card"
-    return None
-
-
-def _frame_dimensions(aspect_ratio: str | None, resolution: str | None) -> tuple[int, int]:
-    return LOCAL_FRAME_RENDER_SIZES.get((aspect_ratio or "16:9", resolution or "4K"), (3840, 2160))
-
-
-def _load_title_font(size: int) -> ImageFont.ImageFont:
-    try:
-        return ImageFont.truetype("DejaVuSans-Bold.ttf", size=size)
-    except Exception:
-        return ImageFont.load_default()
-
-
-def _extract_title_text(prompt: str) -> str:
-    matches = [m.strip() for m in re.findall(r"[\"']([^\"']{3,160})[\"']", prompt)]
-    if matches:
-        return max(matches, key=len)
-    for line in prompt.splitlines():
-        cleaned = line.strip().strip("-").strip()
-        if not cleaned:
-            continue
-        if cleaned.upper() == cleaned and any(ch.isalpha() for ch in cleaned):
-            return cleaned
-    return "TITLE CARD"
-
-
-def _render_local_special_frame(prompt: str, output_path: Path, aspect_ratio: str, resolution: str) -> str | None:
-    mode = _local_frame_mode(prompt)
-    if mode is None:
-        return None
-
-    width, height = _frame_dimensions(aspect_ratio, resolution)
-    image = Image.new("RGB", (width, height), "black")
-    draw = ImageDraw.Draw(image)
-    cx, cy = width // 2, height // 2
-
-    if mode == "loading_wheel":
-        radius = min(width, height) // 10
-        ring_width = max(16, width // 120)
-        bbox = (cx - radius, cy - radius, cx + radius, cy + radius)
-        draw.arc(bbox, start=20, end=320, fill="white", width=ring_width)
-        image.save(output_path)
-        return "local/loading_wheel"
-
-    if mode == "title_card":
-        title = _extract_title_text(prompt)
-        font = _load_title_font(max(64, width // 18))
-        glow_font = _load_title_font(max(72, width // 17))
-        text_bbox = draw.multiline_textbbox((0, 0), title, font=font, spacing=12, align="center")
-        text_w = text_bbox[2] - text_bbox[0]
-        text_h = text_bbox[3] - text_bbox[1]
-        x = (width - text_w) / 2
-        y = (height - text_h) / 2
-        glow_color = (255, 110, 32)
-        for dx, dy in ((-6, 0), (6, 0), (0, -6), (0, 6)):
-            draw.multiline_text((x + dx, y + dy), title, font=glow_font, fill=glow_color, align="center", spacing=12)
-        draw.multiline_text((x, y), title, font=font, fill="white", align="center", spacing=12)
-        image.save(output_path)
-        return "local/title_card"
-
-    image.save(output_path)
-    return "local/pure_black"
-
-
-def _should_retry_with_prompt_image(prompt: str, detail: dict[str, object]) -> bool:
-    if len(prompt) < prompt_image_retry_threshold():
-        return False
-    return str(detail.get("failure_type", "")) in {"UPSTREAM_TRANSIENT", "MODEL_ERROR", "TIMEOUT"}
-
-
-class FrameHandler(BaseHandler):
-    """
-    Generate composed frame images with reference-guided generation.
-
-    Pipeline:
-    1. Upload all reference images (cast + prop + location)
-    2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
-    3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
-    """
-
-    handler_name = "frame"
-
-    async def generate(self, inp: FrameInput) -> FrameOutput:
-        t0 = time.monotonic()
-        spec = RESOLUTION_SPECS[self.handler_name]
-
-        # Build output path
-        output_path = inp.output_dir / frame_image_path(inp.frame_id, f".{inp.output_format}")
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        local_model_used = _render_local_special_frame(
-            inp.prompt,
-            output_path,
-            spec.aspect_ratio or "16:9",
-            spec.resolution or "4K",
-        )
-        if local_model_used:
-            return FrameOutput(
-                success=True,
-                frame_id=inp.frame_id,
-                image_path=output_path,
-                model_used=local_model_used,
-                resolution=spec.resolution or "4K",
-                downshifted=False,
-                elapsed_s=time.monotonic() - t0,
-                refs_used=[str(p) for p in inp.reference_images if p.exists()],
-            )
-
-        # Collect reference images (cast, location, props, previous frame).
-        # Pillar 1.2 B — missing references are routed through the universal
-        # placeholder helper: we log the drop structurally (with the frame_id
-        # and expected path) instead of silently swallowing the absence. We
-        # still drop them from the pack because injecting a placeholder image
-        # into a reference bundle would confuse the generator.
-        ref_paths: list[Path] = []
-        for p in inp.reference_images:
-            if p.exists():
-                ref_paths.append(p)
-            else:
-                log_missing_reference(
-                    "reference",
-                    p,
-                    reason="reference_image_absent",
-                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
-                )
-
-        packed_refs = build_reference_pack(
-            pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
-            prompt_text=inp.prompt,
-            reference_images=[p for p in inp.reference_images if p.exists()],
-            prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-        )
-        upload_paths: list[Path] = list(packed_refs.reference_images)
-
-        # Upload references as data URIs
-        image_uris: list[str] = []
-        if upload_paths:
-            image_uris = await self.upload_many(upload_paths)
-            logger.info(
-                "Uploaded %d reference images for frame %s",
-                len(image_uris),
-                inp.frame_id,
-            )
-
-        # Build prediction input
-        full_prompt_input: dict = {
-            "prompt": packed_refs.prompt_text,
-            "aspect_ratio": spec.aspect_ratio,  # "16:9"
-            "resolution": spec.resolution,  # "4K"
-            "output_format": inp.output_format,
-        }
-        pred_input: dict = dict(full_prompt_input)
-        if image_uris:
-            pred_input["image_input"] = image_uris
-        if inp.seed is not None:
-            full_prompt_input["seed"] = inp.seed
-            pred_input["seed"] = inp.seed
-        request_headers = self._build_request_headers(
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            frame_id=inp.frame_id,
-        )
-
-        # Run model chain: nano-banana-2 -> nano-banana-pro
-        downshifted = False
-        model_used = ""
-
-        try:
-            prediction, model_used = await self._run_model_chain(
-                self.handler_name,
-                pred_input,
-                extra_headers=request_headers,
-            )
-        except Exception as exc:
-            return FrameOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                error=str(exc),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        # ── 4K capacity rescue ─────────────────────────────────
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "")
-            logs = prediction.get("logs", "")
-            detail = classify_replicate_error(error_msg, logs)
-
-            if _should_retry_with_prompt_image(inp.prompt, detail):
-                logger.info(
-                    "Retrying frame %s with prompt-sheet overflow image (%d chars -> split)",
-                    inp.frame_id,
-                    len(inp.prompt),
-                )
-                retry_pack = build_reference_pack(
-                    pack_dir=inp.output_dir / "frames" / "ref_packs" / f"{inp.frame_id}_prompt_image",
-                    prompt_text=inp.prompt,
-                    reference_images=[p for p in inp.reference_images if p.exists()],
-                    prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-                    include_prompt_image=True,
-                )
-                retry_upload_paths: list[Path] = list(retry_pack.reference_images)
-                retry_image_uris = await self.upload_many(retry_upload_paths) if retry_upload_paths else []
-                retry_input = dict(full_prompt_input)
-                retry_input["prompt"] = retry_pack.prompt_text
-                if retry_image_uris:
-                    retry_input["image_input"] = retry_image_uris
-                prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
-                    retry_input,
-                    extra_headers=request_headers,
-                )
-                pred_input = retry_input
-                upload_paths = retry_upload_paths
-                error_msg = prediction.get("error", "")
-                logs = prediction.get("logs", "")
-                detail = classify_replicate_error(error_msg, logs)
-
-            if detail["failure_type"] == "UPSTREAM_TRANSIENT":
-                logger.info(
-                    "Chain failed at 4K for %s — attempting capacity rescue (2K + fallback)",
-                    inp.frame_id,
-                )
-                rescue = await self._try_capacity_rescue(
-                    pred_input,
-                    extra_headers=request_headers,
-                )
-                if rescue:
-                    prediction, model_used = rescue
-                    downshifted = True
-                    logger.info(
-                        "Capacity rescue succeeded for %s at 2K via %s",
-                        inp.frame_id,
-                        model_used,
-                    )
-
-            if prediction.get("status") != "succeeded":
-                xai_rescue = await self._try_xai_image_rescue(
-                    full_prompt_input,
-                    reference_paths=ref_paths,
-                    output_path=output_path,
-                    error_detail=detail,
-                    sensitive_context=inp.sensitive_context,
-                    extra_headers=request_headers,
-                )
-                if xai_rescue:
-                    prediction, model_used = xai_rescue
-                    downshifted = (spec.resolution or "").upper() == "4K"
-                    logger.info(
-                        "Grok Imagine rescue succeeded for %s via %s",
-                        inp.frame_id,
-                        model_used,
-                    )
-
-        # ── Handle final failure ───────────────────────────────
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "Generation failed")
-            logs = prediction.get("logs", "")
-            # Pillar 1.2 B — if every upstream branch failed, the caller may
-            # still need a local file to proceed (e.g. the composer expects a
-            # frame on disk). We emit a distinct placeholder here so the
-            # downstream pipeline gets a visibly-wrong-but-structurally-valid
-            # PNG instead of dereferencing a non-existent path.
-            if getattr(inp, "emit_placeholder_on_failure", False):
-                ensure_local_placeholder_asset(
-                    "frame",
-                    output_path,
-                    reason=str(error_msg)[:120] or "generation_failed",
-                    extra_meta={
-                        "frame_id": inp.frame_id,
-                        "run_id": inp.run_id or "",
-                        "model_used": model_used,
-                    },
-                )
-            return FrameOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                model_used=model_used,
-                error=error_msg,
-                error_detail=classify_replicate_error(error_msg, logs),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        # Download output
-        local_output_path = prediction.get("local_output_path")
-        if local_output_path:
-            output_path = Path(local_output_path)
-        else:
-            output_url = self.extract_output_url(prediction)
-            if not output_url:
-                return FrameOutput(
-                    success=False,
-                    frame_id=inp.frame_id,
-                    model_used=model_used,
-                    error="No output URL in prediction response",
-                    elapsed_s=time.monotonic() - t0,
-                )
-            await self.download_output(output_url, output_path)
-
-        actual_res = "2K" if downshifted else (spec.resolution or "4K")
-        logger.info(
-            "Frame %s generated at %s %s via %s%s",
-            inp.frame_id,
-            spec.aspect_ratio,
-            actual_res,
-            model_used,
-            " (downshifted)" if downshifted else "",
-        )
-
-        refs_used = [str(p) for p in upload_paths]
-
-        return FrameOutput(
-            success=True,
-            frame_id=inp.frame_id,
-            image_path=output_path,
-            model_used=model_used,
-            resolution=actual_res,
-            downshifted=downshifted,
-            elapsed_s=time.monotonic() - t0,
-            refs_used=refs_used,
-        )
-
-    def _make_error_output(self, inp: FrameInput, exc: Exception) -> FrameOutput:
-        """Return a typed error output for batch failure isolation."""
-        return FrameOutput(
-            success=False,
-            frame_id=getattr(inp, "frame_id", ""),
-            error=f"{type(exc).__name__}: {exc}",
-        )
-```
-
-## `handlers/location_grid.py`
-
-```python
-"""
-Location Grid Handler — Generate 2x2 directional location reference images.
-
-Model: google/nano-banana-pro (direct, NO fallback chain per spec).
-Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
-Grid: 2x2 — NORTH (front), EAST (right), WEST (left), SOUTH (back).
-Input: Location definition + preset template.
-Output: Single composite grid image.
-
-@AI_STATUS:COMPLETE
-@AI_DEPENDS: handlers/base.py:BaseHandler,adapt_input_for_model
-@AI_DEPENDS: handlers/models.py:LocationGridInput,LocationGridOutput
-@AI_WARN: Cell extraction assumes the generated image is a uniform grid.
-@AI_REASONING: No fallback chain — user spec says "direct to pro".
-    We call nano-banana-pro directly via _replicate_predict instead
-    of _run_model_chain. Tenacity retry still handles transient HTTP
-    errors (429/500/503) at the call level.
-    Template system injects directional panel descriptions into the
-    prompt so the model generates a consistent 2x2 grid.
-"""
-
-from __future__ import annotations
-
-import logging
-import time
-from dataclasses import dataclass
-from pathlib import Path
-
-from PIL import Image
-
-from .base import BaseHandler, adapt_input_for_model, classify_replicate_error
-from .models import (
-    MODEL_ROUTES,
-    RESOLUTION_SPECS,
-    LocationGridInput,
-    LocationGridOutput,
-)
-
-logger = logging.getLogger("handlers.location_grid")
-
-_DIRECTION_PANEL_ORDER: dict[str, tuple[int, int]] = {
-    "north": (0, 0),
-    "east": (1, 0),
-    "west": (0, 1),
-    "south": (1, 1),
-}
-
-
-def extract_directional_location_variants(grid_path: Path, location_id: str) -> dict[str, Path]:
-    """Extract north/east/west/south crops from a generated 2x2 location grid.
-
-    The location grid includes labels and a title banner near the panel edges.
-    We crop inward on all sides so the downstream frame pipeline gets clean
-    direction-specific environmental refs instead of the full labeled grid.
-    """
-    variants_dir = grid_path.parent.parent / "variants"
-    variants_dir.mkdir(parents=True, exist_ok=True)
-
-    out: dict[str, Path] = {}
-    with Image.open(grid_path) as grid:
-        width, height = grid.size
-        half_w = width // 2
-        half_h = height // 2
-        pad_x = max(40, int(half_w * 0.16))
-        pad_y = max(40, int(half_h * 0.18))
-        top_row_extra = max(pad_y, int(half_h * 0.24))
-
-        for direction, (col, row) in _DIRECTION_PANEL_ORDER.items():
-            left = col * half_w
-            top = row * half_h
-            right = left + half_w
-            bottom = top + half_h
-
-            inner_left = left + pad_x
-            inner_right = right - pad_x
-            inner_top = top + (top_row_extra if row == 0 else pad_y)
-            inner_bottom = bottom - pad_y
-
-            crop = grid.crop((inner_left, inner_top, inner_right, inner_bottom))
-            out_path = variants_dir / f"{location_id}_{direction}.png"
-            crop.save(out_path)
-            out[direction] = out_path
-
-    return out
-
-
-# ── Panel Descriptor ──────────────────────────────────────────────
-
-
-@dataclass(frozen=True, slots=True)
-class PanelDesc:
-    """One panel in the 2x2 directional grid."""
-
-    direction: str       # e.g. "NORTH"
-    position: str        # e.g. "Top-left"
-    view_desc: str       # e.g. "front-facing wide establishing shot"
-    label_corner: str    # e.g. "bottom-right inner corner"
-
-
-# ── Preset Templates ─────────────────────────────────────────────
-
-PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
-    "exterior": [
-        PanelDesc(
-            direction="NORTH",
-            position="Top-left",
-            view_desc="front-facing wide establishing shot",
-            label_corner="bottom-right inner corner",
-        ),
-        PanelDesc(
-            direction="EAST",
-            position="Top-right",
-            view_desc="right-side wide shot",
-            label_corner="bottom-left inner corner",
-        ),
-        PanelDesc(
-            direction="WEST",
-            position="Bottom-left",
-            view_desc="left-side wide shot",
-            label_corner="top-right inner corner",
-        ),
-        PanelDesc(
-            direction="SOUTH",
-            position="Bottom-right",
-            view_desc="rear/back wide shot",
-            label_corner="top-left inner corner",
-        ),
-    ],
-    "interior": [
-        PanelDesc(
-            direction="NORTH",
-            position="Top-left",
-            view_desc="interior view looking toward the north wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
-            label_corner="bottom-right inner corner",
-        ),
-        PanelDesc(
-            direction="EAST",
-            position="Top-right",
-            view_desc="interior view looking toward the east wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
-            label_corner="bottom-left inner corner",
-        ),
-        PanelDesc(
-            direction="WEST",
-            position="Bottom-left",
-            view_desc="interior view looking toward the west wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
-            label_corner="top-right inner corner",
-        ),
-        PanelDesc(
-            direction="SOUTH",
-            position="Bottom-right",
-            view_desc="interior view looking toward the south wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
-            label_corner="top-left inner corner",
-        ),
-    ],
-}
-
-_DIRECTIONAL_CONTINUITY_RULE = (
-    "Generate each direction as a continuous view of the same location. "
-    "Apply spatial logic and consistency from the neighboring directions: "
-    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
-    "so each panel reads as the same place from a different camera-facing angle. "
-    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
-)
-
-
-# ── Prompt Builder ────────────────────────────────────────────────
-
-
-def build_grid_prompt(
-    base_prompt: str,
-    template_type: str = "exterior",
-    media_style: str = "",
-) -> str:
-    """
-    Assemble the full 2x2 grid prompt from a base location description
-    and a preset template.
-
-    Layout::
-
-        ┌──────────┬──────────┐
-        │  NORTH   │  EAST    │
-        ├──────────┼──────────┤
-        │  WEST    │  SOUTH   │
-        └──────────┴──────────┘
-
-    Raises:
-        ValueError: If *template_type* is not a registered preset.
-    """
-    panels = PRESET_TEMPLATES.get(template_type)
-    if panels is None:
-        available = ", ".join(sorted(PRESET_TEMPLATES))
-        raise ValueError(
-            f"Unknown location grid template '{template_type}'. "
-            f"Available: {available}"
-        )
-
-    panel_lines: list[str] = []
-    for p in panels:
-        panel_lines.append(
-            f"{p.position} panel: {p.direction} view — {p.view_desc}. "
-            f"Label '{p.direction}' at {p.label_corner}."
-        )
-
-    parts = [
-        f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
-        _DIRECTIONAL_CONTINUITY_RULE,
-        "",
-        *panel_lines,
-        "",
-        (
-            "Directional label layout is fixed and must be followed exactly: "
-            "NORTH = top-left panel, label in the bottom-right inner corner; "
-            "EAST = top-right panel, label in the bottom-left inner corner; "
-            "WEST = bottom-left panel, label in the top-right inner corner; "
-            "SOUTH = bottom-right panel, label in the top-left inner corner. "
-            "Do not swap panel positions or move the labels. Do not add a "
-            "global title, location name, watermark, captions, signage, or any "
-            "extra text beyond the four small directional labels."
-        ),
-        "",
-    ]
-    if media_style:
-        parts.append(media_style)
-    parts.append(
-        "All four panels show the same location with consistent lighting, "
-        "time of day, and architectural details."
-    )
-
-    return "\n".join(parts)
-
-
-# ── Handler ───────────────────────────────────────────────────────
-
-
-class LocationGridHandler(BaseHandler):
-    """Generate 2x2 directional grid via nano-banana-pro (16:9, 2K)."""
-
-    handler_name = "location_grid"
-
-    async def generate(self, inp: LocationGridInput) -> LocationGridOutput:
-        t0 = time.monotonic()
-        route = MODEL_ROUTES[self.handler_name]
-        spec = RESOLUTION_SPECS[self.handler_name]
-        model = route.primary  # google/nano-banana-pro
-
-        # ── Output path ───────────────────────────────────────
-        out_dir = inp.output_dir / "locations"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        output_path = out_dir / f"{inp.location_id}_grid.{inp.output_format}"
-
-        # ── Assemble grid prompt from template ────────────────
-        try:
-            grid_prompt = build_grid_prompt(
-                base_prompt=inp.prompt,
-                template_type=inp.template_type,
-                media_style=inp.media_style,
-            )
-        except ValueError as exc:
-            return LocationGridOutput(
-                success=False,
-                location_id=inp.location_id,
-                error=str(exc),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        logger.debug(
-            "Location grid prompt for %s [%s]:\n%s",
-            inp.location_id,
-            inp.template_type,
-            grid_prompt,
-        )
-
-        # ── Build prediction input — direct to Pro, no chain ──
-        pred_input: dict = {
-            "prompt": grid_prompt,
-            "aspect_ratio": spec.aspect_ratio,      # "16:9"
-            "resolution": spec.resolution,           # "2K"
-            "output_format": inp.output_format,
-            "safety_filter_level": "block_only_high",
-        }
-        if inp.seed is not None:
-            pred_input["seed"] = inp.seed
-
-        adapted = adapt_input_for_model(model, pred_input)
-        request_headers = self._build_request_headers(
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            asset_id=inp.location_id,
-        )
-
-        # ── Call Replicate ────────────────────────────────────
-        try:
-            prediction = await self._replicate_predict(
-                model,
-                adapted,
-                extra_headers=request_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
-                extra_headers=request_headers,
-            )
-        except Exception as exc:
-            return LocationGridOutput(
-                success=False,
-                location_id=inp.location_id,
-                error=str(exc),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "Generation failed")
-            logs = prediction.get("logs", "") or ""
-            detail = classify_replicate_error(error_msg, logs)
-            xai_rescue = await self._try_xai_image_rescue(
-                pred_input,
-                reference_paths=[],
-                output_path=output_path,
-                error_detail=detail,
-                sensitive_context=inp.sensitive_context,
-                extra_headers=request_headers,
-            )
-            if xai_rescue:
-                prediction, model = xai_rescue
-            else:
-                return LocationGridOutput(
-                    success=False,
-                    location_id=inp.location_id,
-                    model_used=model,
-                    error=error_msg,
-                    error_detail=detail,
-                    elapsed_s=time.monotonic() - t0,
-                )
-
-        local_output_path = prediction.get("local_output_path")
-        if local_output_path:
-            output_path = Path(local_output_path)
-        else:
-            output_url = self.extract_output_url(prediction)
-            if not output_url:
-                return LocationGridOutput(
-                    success=False,
-                    location_id=inp.location_id,
-                    model_used=model,
-                    error="No output URL in prediction response",
-                    elapsed_s=time.monotonic() - t0,
-                )
-
-            # ── Download result ───────────────────────────────────
-            await self.download_output(output_url, output_path)
-        extract_directional_location_variants(output_path, inp.location_id)
-        logger.info(
-            "Location grid generated for %s [%s] at %s %s",
-            inp.location_id,
-            inp.template_type,
-            spec.aspect_ratio,
-            spec.resolution,
-        )
-
-        return LocationGridOutput(
-            success=True,
-            location_id=inp.location_id,
-            image_path=output_path,
-            model_used=model,
-            resolution=spec.resolution or "",
-            elapsed_s=time.monotonic() - t0,
-        )
-
-    def _make_error_output(
-        self, inp: LocationGridInput, exc: Exception,
-    ) -> LocationGridOutput:
-        """Return a typed error output for batch failure isolation."""
-        return LocationGridOutput(
-            success=False,
-            location_id=getattr(inp, "location_id", ""),
-            error=f"{type(exc).__name__}: {exc}",
-        )
-```
-
-## `handlers/models.py`
-
-```python
-"""
-I/O contracts for all media generation handlers.
-
-Defines typed input/output Pydantic models, model routing table,
-resolution specs, and live-action detection for the handler layer.
-
-@AI_STATUS:COMPLETE
-@AI_REASONING: Pydantic models for type-safe handler interfaces consistent
-    with the rest of the codebase (graph/schema.py). Each handler pair
-    (Input/Output) defines the exact contract. Common bases reduce
-    duplication and enforce consistency across all 5 handlers.
-    BatchResult added for generate_batch() return type — aggregates
-    per-item results with total/succeeded/failed counters.
-"""
-
-from __future__ import annotations
-
-from pathlib import Path
-from typing import Any, Optional
-
-from pydantic import BaseModel, Field
-
-
-# ── Model Routing ──────────────────────────────────────────────────
-
-
-class ModelRoute(BaseModel):
-    """Defines which Replicate models a handler uses and its fallback chain."""
-
-    primary: str
-    fallback: list[str] = Field(default_factory=list)
-    upscale: Optional[str] = None
-
-
-MODEL_ROUTES: dict[str, ModelRoute] = {
-    "cast_image": ModelRoute(
-        primary="prunaai/p-image",
-        upscale="prunaai/p-image-upscale",
-    ),
-    "location_grid": ModelRoute(
-        primary="google/nano-banana-pro",
-        # No fallback — direct to Pro per spec
-    ),
-    "frame": ModelRoute(
-        primary="google/nano-banana-2",
-        fallback=["google/nano-banana-pro"],
-    ),
-    "video_clip": ModelRoute(
-        primary="xai/grok-imagine-r2v",
-    ),
-    "xai_image": ModelRoute(
-        primary="grok-imagine-image-pro",
-    ),
-}
-
-
-# ── Resolution & Aspect Enforcement ───────────────────────────────
-
-
-class ResolutionSpec(BaseModel):
-    """Resolution and aspect constraints enforced per handler."""
-
-    aspect_ratio: Optional[str] = None
-    resolution: Optional[str] = None  # "1K", "2K", "4K", "720p"
-    target_megapixels: Optional[float] = None
-
-
-# All nano-banana-pro and nano-banana-2 generations now run at 1K
-# resolution. The previous 2K/4K outputs (e.g. frame at 4K =
-# ~5504×3072) blew the Replicate gRPC payload limit when sent to
-# downstream r2v as conditioning images and contributed to E9243
-# "Director: unexpected error handling prediction" failures. 1K is
-# more than enough for r2v conditioning and location
-# preview, and downstream frame compositing/upscaling can still
-# bump quality post-hoc when needed.
-#
-# Both nano-banana models accept the literal string "1K" in their
-# `resolution` parameter — see AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
-# cast_image stays on prunaai/p-image (not nano-banana), but it uses a
-# portrait aspect ratio because square full-body prompts tend to produce
-# turnarounds/contact sheets instead of one isolated character.
-RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
-    "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
-    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
-    "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
-    "video_clip": ResolutionSpec(resolution="720p"),
-    "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
-}
-
-
-# ── Live-Action Detection ─────────────────────────────────────────
-
-LIVE_ACTION_STYLES: frozenset[str] = frozenset(
-    {
-        "live_retro_grain",
-        "chiaroscuro_live",
-        "live_soft_light",
-        "live_clear",
-    }
-)
-
-
-def is_live_action(media_style: str) -> bool:
-    """Check if a media style requires live-action upscaling post-process."""
-    return media_style in LIVE_ACTION_STYLES
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Base I/O
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class HandlerInput(BaseModel):
-    """Common fields shared by all image-generation handler inputs."""
-
-    seed: Optional[int] = None
-    output_format: str = "png"
-    run_id: Optional[str] = None
-    phase: str = ""
-    sensitive_context: bool = False
-
-
-class HandlerOutput(BaseModel):
-    """Common fields shared by all handler outputs."""
-
-    success: bool
-    model_used: str = ""
-    elapsed_s: float = 0.0
-    error: Optional[str] = None
-    error_detail: Optional[dict[str, Any]] = None
-    run_id: Optional[str] = None
-    phase: str = ""
-
-
-class BatchResult(BaseModel):
-    """Aggregate result for a batch of handler operations.
-
-    Wraps a list of handler-specific outputs with summary counters.
-    Used by ``BaseHandler.generate_batch()`` and batch server endpoints.
-    """
-
-    results: list[Any] = Field(default_factory=list)
-    total: int = 0
-    succeeded: int = 0
-    failed: int = 0
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  1. Cast Image
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class CastImageInput(HandlerInput):
-    """
-    Input for cast member reference image generation.
-
-    Model: prunaai/p-image (outputs JPG natively).
-    Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
-    Aspect: 9:16.
-    Content: one full-body cast member, head-to-toes, one pose.
-    """
-
-    cast_id: str
-    prompt: str  # Full assembled prompt including media-style prefix
-    media_style: str  # e.g. "live_clear" — triggers upscale when live-action
-    output_dir: Path  # Handler writes to {output_dir}/cast/composites/
-
-
-class CastImageOutput(HandlerOutput):
-    """Output from cast image generation."""
-
-    cast_id: str = ""
-    image_path: Optional[Path] = None  # cast/composites/{cast_id}_ref.png
-    upscaled: bool = False
-    upscale_model_used: Optional[str] = None
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  2. Location Grid
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class LocationGridInput(HandlerInput):
-    """
-    Input for location reference image generation.
-
-    Model: google/nano-banana-pro (direct, NO fallback chain).
-    Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
-    Grid: 2x2 directional views (NORTH, EAST, WEST, SOUTH).
-    """
-
-    location_id: str
-    prompt: str  # Base location description (injected into grid prompt)
-    template_type: str = "exterior"  # Preset template key (see location_grid.py)
-    media_style: str = ""  # Optional style line injected into prompt
-    output_dir: Path  # Handler writes to {output_dir}/locations/
-
-
-class LocationGridOutput(HandlerOutput):
-    """Output from location grid generation."""
-
-    location_id: str = ""
-    image_path: Optional[Path] = None
-    resolution: str = ""
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  3. Frame
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class FrameInput(HandlerInput):
-    """
-    Input for composed frame image generation at 4K.
-
-    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-    Aspect: 16:9 | Resolution: 4K.
-    Reference images: ALL cast/prop/location reference images relevant
-    to the frame.
-    """
-
-    frame_id: str
-    prompt: str
-    prompt_sheet_nodes_text: str = ""
-    reference_images: list[Path] = Field(default_factory=list)
-    output_dir: Path
-
-
-class FrameOutput(HandlerOutput):
-    """Output from frame generation."""
-
-    frame_id: str = ""
-    image_path: Optional[Path] = None  # frames/composed/{frame_id}_gen.png
-    resolution: str = ""
-    downshifted: bool = False  # True if 4K->2K capacity rescue was used
-    refs_used: Optional[list[str]] = None  # Relative paths of all refs sent
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  4. xAI Image
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class XAIImageInput(HandlerInput):
-    """
-    Direct xAI image generation/editing request.
-
-    Model: grok-imagine-image-pro by default, env-overridable via
-    MORPHEUSWIRE_XAI_IMAGE_MODEL or MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL.
-    Reference images are collapsed into one rescue sheet before calling
-    /images/edits so the fallback is independent from Replicate's
-    nano-banana input schema.
-    """
-
-    prompt: str
-    output_path: Path
-    reference_images: list[Path] = Field(default_factory=list)
-    aspect_ratio: str = "16:9"
-    resolution: str = "1k"
-    model: Optional[str] = None
-    frame_id: str = ""
-    asset_id: str = ""
-    rescue_reason: str = ""
-
-
-class XAIImageOutput(HandlerOutput):
-    """Output from direct xAI image generation/editing."""
-
-    image_path: Optional[Path] = None
-    reference_count: int = 0
-    response_id: Optional[str] = None
-    endpoint: str = ""
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  6. Video Clip
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class VideoClipInput(BaseModel):
-    """
-    Input for video clip generation from a composed frame plus R2V references.
-
-    Model: xai/grok-imagine-r2v (via Replicate).
-    Resolution: 720p | Duration: suggested_duration clamped to 2-10s.
-    Prompt: dialogue text prefixed before the motion/action prompt.
-    Audio: native generation — Grok synthesises dialogue + ambient.
-    """
-
-    frame_id: str
-    dialogue_text: str  # Prefixed before motion prompt
-    motion_prompt: str  # Motion/action description
-    frame_image_path: Path  # Composed frame image to animate
-    reference_images: list[Path] = Field(default_factory=list)  # Cast reference images after frame slot
-    prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
-    suggested_duration: int = 5  # Seconds, clamped 2-10
-    output_dir: Path
-    run_id: Optional[str] = None
-    phase: str = ""
-
-
-class VideoClipOutput(HandlerOutput):
-    """Output from video clip generation."""
-
-    frame_id: str = ""
-    video_path: Optional[Path] = None  # video/clips/{frame_id}.mp4
-    duration: int = 0  # Actual duration used (after clamping)
-    resolution: str = "720p"
-```
-
-## `handlers/reference_pack.py`
-
-```python
-from __future__ import annotations
-
-import math
-import os
-import textwrap
-from dataclasses import dataclass
-from pathlib import Path
-
-from PIL import Image, ImageDraw, ImageFont, ImageOps
-
-from media_paths import reference_category_for_path
-
-from ._placeholders import log_missing_reference
-
-CAST_CELL = 748
-LOCATION_MAX = 1024
-PREVIOUS_MAX = 1024
-PROP_CELL = 512
-MISC_MAX = 1024
-XAI_RESCUE_CELL = 512
-XAI_RESCUE_MAX_TILES = 6
-PROMPT_SHEET_SIZE = (2048, 2048)
-PROMPT_SHEET_FONT = 32
-PROMPT_SHEET_MARGIN = 72
-PROMPT_IMAGE_TRIGGER_CHARS = 3200
-SHEET_BG = (18, 18, 18)
-SHEET_FG = (245, 245, 245)
-SHEET_GAP = 20
-
-
-@dataclass
-class PackedReferenceSet:
-    reference_images: list[Path]
-    prompt_text: str
-    prompt_sheet_image: Path | None = None
-    prompt_sheet_nodes_image: Path | None = None
-
-
-def _classify_ref(path: Path) -> str:
-    return reference_category_for_path(path)
-
-
-def _load_font(size: int) -> ImageFont.ImageFont:
-    try:
-        return ImageFont.truetype("DejaVuSansMono.ttf", size=size)
-    except Exception:
-        return ImageFont.load_default()
-
-
-def _resize_to_box(src: Path, dst: Path, max_w: int, max_h: int) -> Path:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(src) as image:
-        converted = image.convert("RGB")
-        fitted = ImageOps.contain(converted, (max_w, max_h))
-        fitted.save(dst, format="JPEG", quality=88, optimize=True)
-    return dst
-
-
-def _sheet_image(paths: list[Path], dst: Path, *, cell: int, columns: int) -> Path:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    rows = max(1, math.ceil(len(paths) / columns))
-    width = columns * cell + (columns - 1) * SHEET_GAP
-    height = rows * cell + (rows - 1) * SHEET_GAP
-    sheet = Image.new("RGB", (width, height), SHEET_BG)
-
-    for idx, path in enumerate(paths):
-        with Image.open(path) as image:
-            fitted = ImageOps.contain(image.convert("RGB"), (cell, cell))
-        x = (idx % columns) * (cell + SHEET_GAP) + (cell - fitted.width) // 2
-        y = (idx // columns) * (cell + SHEET_GAP) + (cell - fitted.height) // 2
-        sheet.paste(fitted, (x, y))
-
-    sheet.save(dst, format="JPEG", quality=88, optimize=True)
-    return dst
-
-
-def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    width, height = PROMPT_SHEET_SIZE
-    image = Image.new("RGB", (width, height), SHEET_BG)
-    draw = ImageDraw.Draw(image)
-    font = _load_font(PROMPT_SHEET_FONT)
-    usable_width = width - PROMPT_SHEET_MARGIN * 2
-    avg_char_width = max(8, int(font.size * 0.62)) if hasattr(font, "size") else 18
-    wrap_chars = max(40, usable_width // avg_char_width)
-    wrapped_lines: list[str] = []
-    for paragraph in prompt_text.splitlines():
-        paragraph = paragraph.rstrip()
-        if not paragraph:
-            wrapped_lines.append("")
-            continue
-        wrapped_lines.extend(textwrap.wrap(paragraph, width=wrap_chars) or [""])
-
-    y = PROMPT_SHEET_MARGIN
-    line_height = PROMPT_SHEET_FONT + 10
-    for line in wrapped_lines:
-        if y + line_height > height - PROMPT_SHEET_MARGIN:
-            break
-        draw.text((PROMPT_SHEET_MARGIN, y), line, fill=SHEET_FG, font=font)
-        y += line_height
-
-    image.save(dst, format="PNG")
-    return dst
-
-
-def prompt_sheet_image(prompt_text: str, dst: Path) -> Path:
-    """Render structured prompt text as a PNG reference sheet."""
-    return _prompt_sheet(prompt_text, dst)
-
-
-def _split_prompt_for_image(prompt_text: str) -> tuple[str, str]:
-    if not prompt_text:
-        return "", ""
-    midpoint = max(1, len(prompt_text) // 2)
-    split_at = prompt_text.rfind("\n", 0, midpoint)
-    if split_at < midpoint // 2:
-        split_at = prompt_text.rfind(" ", 0, midpoint)
-    if split_at < midpoint // 2:
-        split_at = midpoint
-    head = prompt_text[:split_at].rstrip()
-    tail = prompt_text[split_at:].lstrip()
-    if not head or not tail:
-        return prompt_text, ""
-    return head, tail
-
-
-def prompt_image_retry_threshold() -> int:
-    raw = os.getenv("SCREENWIRE_PROMPT_IMAGE_TRIGGER_CHARS", "").strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return PROMPT_IMAGE_TRIGGER_CHARS
-
-
-def build_reference_pack(
-    *,
-    pack_dir: Path,
-    prompt_text: str,
-    reference_images: list[Path],
-    prompt_sheet_nodes_text: str = "",
-    include_prompt_image: bool = False,
-) -> PackedReferenceSet:
-    pack_dir.mkdir(parents=True, exist_ok=True)
-
-    always_include_prompt_image = os.getenv("SCREENWIRE_ENABLE_PROMPT_IMAGE", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    use_prompt_image = include_prompt_image or always_include_prompt_image
-    prompt_sheet_image: Path | None = None
-    prompt_sheet_nodes_image: Path | None = None
-    truncated_prompt = prompt_text
-    overflow_prompt = ""
-    if prompt_sheet_nodes_text:
-        prompt_sheet_nodes_image = _prompt_sheet(
-            prompt_sheet_nodes_text,
-            pack_dir / "prompt_sheet_nodes.png",
-        )
-    elif use_prompt_image:
-        truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
-
-    buckets: dict[str, list[Path]] = {
-        "previous": [],
-        "cast": [],
-        "location": [],
-        "prop": [],
-        "misc": [],
-    }
-    for path in reference_images:
-        if path.exists():
-            buckets[_classify_ref(path)].append(path)
-        else:
-            # Route every dropped reference through the universal helper.
-            # Dropped (not substituted) — injecting a placeholder into a
-            # reference pack would pollute the generator's visual priors.
-            log_missing_reference(
-                _classify_ref(path),
-                path,
-                reason="reference_image_absent_in_pack",
-                extra_meta={"pack_dir": str(pack_dir)},
-            )
-
-    packed_refs: list[Path] = []
-
-    if buckets["previous"]:
-        packed_refs.append(
-            _resize_to_box(
-                buckets["previous"][0],
-                pack_dir / "previous.jpg",
-                PREVIOUS_MAX,
-                PREVIOUS_MAX,
-            )
-        )
-
-    if buckets["cast"]:
-        cast_refs = buckets["cast"]
-        if len(cast_refs) == 1:
-            packed_refs.append(
-                _resize_to_box(cast_refs[0], pack_dir / "cast.jpg", CAST_CELL, CAST_CELL)
-            )
-        else:
-            packed_refs.append(
-                _sheet_image(
-                    cast_refs,
-                    pack_dir / "cast_sheet.jpg",
-                    cell=CAST_CELL,
-                    columns=min(5, len(cast_refs)),
-                )
-            )
-
-    if buckets["location"]:
-        packed_refs.append(
-            _resize_to_box(
-                buckets["location"][0],
-                pack_dir / "location.jpg",
-                LOCATION_MAX,
-                LOCATION_MAX,
-            )
-        )
-
-    if buckets["prop"]:
-        prop_refs = buckets["prop"]
-        if len(prop_refs) == 1:
-            packed_refs.append(
-                _resize_to_box(prop_refs[0], pack_dir / "prop.jpg", PROP_CELL, PROP_CELL)
-            )
-        else:
-            packed_refs.append(
-                _sheet_image(
-                    prop_refs,
-                    pack_dir / "prop_sheet.jpg",
-                    cell=PROP_CELL,
-                    columns=min(3, len(prop_refs)),
-                )
-            )
-
-    for idx, path in enumerate(buckets["misc"], start=1):
-        packed_refs.append(
-            _resize_to_box(path, pack_dir / f"misc_{idx}.jpg", MISC_MAX, MISC_MAX)
-        )
-
-    if overflow_prompt:
-        prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
-        packed_refs.append(prompt_sheet_image)
-    if prompt_sheet_nodes_image:
-        packed_refs.append(prompt_sheet_nodes_image)
-
-    # Reference-protocol preamble (operator A/B). Nano-banana flattens
-    # every `image_input` entry into one bag, so the model can't tell a
-    # cast identity ref from a wardrobe variant or a prop sheet. We
-    # don't have ip-adapter slots on this model — the next-best lever
-    # is a short prompt-text preamble that names the role of each
-    # image in the order they're passed. The order matches packed_refs
-    # construction above: previous frame → cast (identity) → location →
-    # prop → misc → prompt sheets.
-    #
-    # Operators can disable the preamble by setting
-    # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
-    preamble_enabled = os.getenv(
-        "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
-    ).strip().lower() not in {"0", "false", "no", "off"}
-    if preamble_enabled and packed_refs:
-        protocol_lines: list[str] = ["Reference protocol (in order):"]
-        idx = 1
-        if buckets["previous"]:
-            protocol_lines.append(f"  {idx}. previous-frame composition guide")
-            idx += 1
-        if buckets["cast"]:
-            protocol_lines.append(
-                f"  {idx}. cast identity reference (preserve face, age, ethnicity, wardrobe)"
-            )
-            idx += 1
-        if buckets["location"]:
-            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
-            idx += 1
-        if buckets["prop"]:
-            protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
-            idx += 1
-        if buckets["misc"]:
-            protocol_lines.append(f"  {idx}. additional context references")
-        truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
-
-    return PackedReferenceSet(
-        reference_images=packed_refs,
-        prompt_text=truncated_prompt,
-        prompt_sheet_image=prompt_sheet_image,
-        prompt_sheet_nodes_image=prompt_sheet_nodes_image,
-    )
-
-
-def build_xai_rescue_sheet(
-    *,
-    pack_dir: Path,
-    reference_images: list[Path],
-) -> Path | None:
-    """Collapse all rescue refs into one compact sheet for xAI image edit calls."""
-    packed = build_reference_pack(
-        pack_dir=pack_dir / "packed",
-        prompt_text="",
-        reference_images=reference_images,
-        include_prompt_image=False,
-    )
-    tiles: list[Path] = [path for path in packed.reference_images if path.exists()]
-    if not tiles:
-        return None
-
-    rescue_tiles = tiles[:XAI_RESCUE_MAX_TILES]
-    if len(rescue_tiles) == 1:
-        return _resize_to_box(
-            rescue_tiles[0],
-            pack_dir / "xai_rescue.jpg",
-            XAI_RESCUE_CELL * 2,
-            XAI_RESCUE_CELL * 2,
-        )
-    return _sheet_image(
-        rescue_tiles,
-        pack_dir / "xai_rescue.jpg",
-        cell=XAI_RESCUE_CELL,
-        columns=min(3, len(rescue_tiles)),
-    )
-```
-
-## `handlers/video_clip.py`
-
-```python
-"""
-Video Clip Handler — Generate video clips from composed frames.
-
-Model: xai/grok-imagine-r2v (via Replicate API).
-Resolution: 720p | Duration: suggested_duration clamped to 2-10 seconds.
-Prompt: dialogue text prefixed before the motion/action prompt.
-Audio: Grok natively generates synchronised dialogue + ambient audio.
-Output: video/clips/{frame_id}.mp4
-
-@AI_STATUS:COMPLETE
-@AI_DEPENDS: handlers/base.py:BaseHandler
-@AI_DEPENDS: handlers/models.py:VideoClipInput,VideoClipOutput
-@AI_WARN: Grok R2V supports 1-10s but pipeline clamps to 2-10s
-    (matching server.py behaviour). Duration < 2s produces unreliable
-    results. The prompt MUST start with dialogue text for lip-sync.
-"""
-
-from __future__ import annotations
-
-import logging
-import time
-from contextlib import suppress
-from pathlib import Path
-
-from PIL import Image
-
-from media_paths import frame_video_path, video_input_frame_path
-
-from .base import BaseHandler, classify_replicate_error
-from .models import (
-    MODEL_ROUTES,
-    VideoClipInput,
-    VideoClipOutput,
-)
-from .reference_pack import prompt_sheet_image
-
-logger = logging.getLogger("handlers.video_clip")
-
-# Duration constraints (matching server.py's clamping)
-MIN_DURATION_S = 2
-MAX_DURATION_S = 10
-VIDEO_INPUT_MAX_WIDTH = 1280
-VIDEO_INPUT_MAX_HEIGHT = 720
-VIDEO_INPUT_QUALITY = 82
-R2V_REFERENCE_IMAGE_LIMIT = 7
-
-# Sections of the assembled motion prompt that are already rendered into
-# prompt_sheet_video.png and uploaded as a reference image — sending them
-# again as text doubles the payload and pushes Grok r2v into "prediction
-# aborted (PA)" territory. The text prompt should carry intent (motion,
-# mood, end-of-clip cut) and let the prompt-sheet PNG carry the static
-# structured state (positions, facing, props, location detail, camera
-# specs, negative constraints).
-_SECTIONS_ON_PROMPT_SHEET: set[str] = {
-    "POSITION BLOCKS",
-    "ACTING",
-    "CAMERA",
-    "NEGATIVE CONSTRAINTS",
-    "CAST",
-    "PROPS",
-    "LOCATION_BACKGROUND",
-    "LOCATION BACKGROUND",
-}
-
-import re as _re
-
-_SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
-
-
-def _slim_motion_prompt(prompt: str) -> str:
-    """Drop sections already rendered onto prompt_sheet_video.png.
-
-    Keeps the lead paragraph (mood/intent) and any sections NOT in
-    `_SECTIONS_ON_PROMPT_SHEET`. This typically leaves DIALOGUE (kept
-    so r2v can attempt lip-sync) and MOTION (the temporal intent) plus
-    the lead. Roughly halves the text-prompt size on a typical frame.
-    """
-    if not prompt or not prompt.strip():
-        return ""
-    matches = list(_SECTION_RE.finditer(prompt))
-    if not matches:
-        return prompt.strip()
-
-    rebuilt: list[str] = []
-    lead = prompt[:matches[0].start()].strip()
-    if lead:
-        rebuilt.append(lead)
-
-    for index, match in enumerate(matches):
-        title = match.group(1).strip().upper()
-        start = match.end()
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
-        body = prompt[start:end].strip()
-        if not body:
-            continue
-        if title in _SECTIONS_ON_PROMPT_SHEET:
-            continue
-        rebuilt.append(f"{title}:\n{body}")
-
-    return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
-
-
-class VideoClipHandler(BaseHandler):
-    """
-    Generate video clips from composed frame images via Grok R2V.
-
-    Pipeline:
-    1. Upload composed frame as reference slot 0
-    2. Upload cast references into middle slots
-    3. Render/upload prompt_sheet_video.png as the reserved final slot
-    4. Build prompt: dialogue text prefix + motion/action description
-    5. Generate video at 720p with clamped duration
-    6. Download the output MP4
-    """
-
-    handler_name = "video_clip"
-
-    def _prepare_video_input_frame(self, frame_path: Path, output_dir: Path, frame_id: str) -> Path:
-        """
-        Downscale/compress the composed frame before sending it to xAI video.
-
-        Full-resolution PNG frame outputs can exceed the gRPC message size limit.
-        The video model only needs a 720p-class conditioning image, so normalize
-        to a lightweight JPEG first.
-        """
-        prepared = output_dir / video_input_frame_path(frame_id)
-        prepared.parent.mkdir(parents=True, exist_ok=True)
-
-        with Image.open(frame_path) as im:
-            im = im.convert("RGB")
-            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
-            im.save(
-                prepared,
-                format="JPEG",
-                quality=VIDEO_INPUT_QUALITY,
-                optimize=True,
-                progressive=True,
-            )
-
-        return prepared
-
-    def _normalize_reference_to_16x9(self, source: Path, output_dir: Path, frame_id: str, slot: str) -> Path:
-        """Normalize a reference image to 1280×720 16:9 JPEG.
-
-        Replicate r2v returns "Director: unexpected error handling
-        prediction (E9243)" when reference images don't match the
-        target output canvas. Cast composites are 1:1 square PNGs;
-        the prompt sheet is rendered at whatever the renderer chose;
-        the composed frame is already 16:9 — but the squares were
-        coming through unmodified and tripping E9243.
-
-        Center the source on a black 1280×720 canvas (letterbox /
-        pillarbox), preserve aspect, save as JPEG so dimensions and
-        format match the prepared composed frame exactly.
-        """
-        prepared = output_dir / "video" / "ref_packs" / frame_id / f"{slot}.jpg"
-        prepared.parent.mkdir(parents=True, exist_ok=True)
-
-        with Image.open(source) as im:
-            im = im.convert("RGB")
-            # Fit inside 1280×720 preserving aspect, then center on black canvas.
-            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
-            canvas = Image.new("RGB", (VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), (0, 0, 0))
-            offset = (
-                (VIDEO_INPUT_MAX_WIDTH - im.width) // 2,
-                (VIDEO_INPUT_MAX_HEIGHT - im.height) // 2,
-            )
-            canvas.paste(im, offset)
-            canvas.save(
-                prepared,
-                format="JPEG",
-                quality=VIDEO_INPUT_QUALITY,
-                optimize=True,
-                progressive=True,
-            )
-
-        return prepared
-
-    async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
-        t0 = time.monotonic()
-        route = MODEL_ROUTES[self.handler_name]
-        model = route.primary  # Replicate fallback
-
-        # Build output path
-        output_path = inp.output_dir / frame_video_path(inp.frame_id)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Clamp duration to safe range
-        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, inp.suggested_duration))
-
-        # Validate frame image exists
-        if not inp.frame_image_path.exists():
-            return VideoClipOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                error=f"Frame image not found: {inp.frame_image_path}",
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        prepared_frame = self._prepare_video_input_frame(
-            inp.frame_image_path,
-            inp.output_dir,
-            inp.frame_id,
-        )
-
-        # Build prompt: dialogue prefix + motion prompt
-        # Dialogue comes first so Grok can attempt lip-sync. The structured
-        # detail (POSITION BLOCKS, ACTING, CAMERA, NEGATIVE CONSTRAINTS) is
-        # already rendered into prompt_sheet_video.png and uploaded as a
-        # reference image — sending it AGAIN as text doubles the payload
-        # and pushes the model into prediction-aborted (PA) territory.
-        # Slim the text prompt to dialogue + motion intent so the
-        # prompt-sheet PNG can do its job.
-        prompt_parts: list[str] = []
-        if inp.dialogue_text and inp.dialogue_text.strip():
-            prompt_parts.append(inp.dialogue_text.strip())
-        if inp.motion_prompt and inp.motion_prompt.strip():
-            slim = _slim_motion_prompt(inp.motion_prompt.strip())
-            if slim:
-                prompt_parts.append(slim)
-        # Last-resort safety net — never POST an empty prompt to Replicate.
-        # Empty/whitespace prompts trip the content-policy filter and
-        # surface as "prediction interrupted (PA)" with no actionable
-        # signal. We've seen this fire in 5 distinct paths:
-        #   1. refiner overwrites prompt_state["prompt"] with "" on a
-        #      Grok safety-refusal or token-limit-cutoff
-        #   2. _strip_audio_dialogue_lines strips everything if the
-        #      prompt has only AUDIO/DIALOGUE sections
-        #   3. assemble_video_prompt returns sparse stub for special
-        #      prompt_modes (pure_black, loading_wheel, title_card)
-        #   4. extension-segment plans inheriting empty extension_prompt
-        #   5. dialogue-only frames where motion is not authored
-        # The fallback wording is deliberately bland so the prompt-sheet
-        # PNG + reference images carry all signal.
-        full_prompt = (
-            "\n\n".join(prompt_parts).strip()
-            or (inp.motion_prompt or "").strip()
-            or "Cinematic motion clip with native audio."
-        )
-
-        prompt_sheet_path: Path | None = None
-        if inp.prompt_sheet_video_text.strip():
-            prompt_sheet_path = prompt_sheet_image(
-                inp.prompt_sheet_video_text,
-                inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
-            )
-
-        # R2V only needs three kinds of reference image:
-        #   1. the composed frame (slot 0) — already shows the
-        #      location, props, and cast in their final blocking
-        #   2. cast composites for cast PRESENT in this frame — identity
-        #      locks so faces don't drift between clips
-        #   3. the prompt-sheet PNG (final slot) — encodes location +
-        #      prop + camera + blocking detail as legible text
-        # Locations and props as separate reference images were
-        # redundant (the frame already shows them) and pushed
-        # Replicate r2v into "Director: unexpected error handling
-        # prediction (E9243)" on busy frames. Filter inp.reference_images
-        # down to cast composite paths only as a defence-in-depth — the
-        # upstream collector already strips locations/props but we double-
-        # check here so a future caller can't reintroduce the regression.
-        reference_paths: list[Path] = [prepared_frame]
-        # Normalized scratch files we'll clean up at end of the request.
-        scratch_normalized: list[Path] = []
-        cast_only_refs = [
-            p for p in inp.reference_images
-            if p.exists() and "cast/composites" in p.as_posix()
-        ]
-        middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
-        for idx, cast_ref in enumerate(cast_only_refs[:max(0, middle_limit)]):
-            normalized = self._normalize_reference_to_16x9(
-                cast_ref, inp.output_dir, inp.frame_id, slot=f"cast_{idx:02d}",
-            )
-            scratch_normalized.append(normalized)
-            reference_paths.append(normalized)
-        if prompt_sheet_path:
-            normalized_sheet = self._normalize_reference_to_16x9(
-                prompt_sheet_path, inp.output_dir, inp.frame_id, slot="prompt_sheet",
-            )
-            scratch_normalized.append(normalized_sheet)
-            reference_paths.append(normalized_sheet)
-
-        try:
-            reference_uris = await self.upload_many(reference_paths)
-        except Exception as exc:
-            return VideoClipOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                error=f"Failed to upload video reference images: {exc}",
-                elapsed_s=time.monotonic() - t0,
-            )
-        finally:
-            with suppress(OSError):
-                prepared_frame.unlink()
-            if prompt_sheet_path:
-                with suppress(OSError):
-                    prompt_sheet_path.unlink()
-            for scratch in scratch_normalized:
-                with suppress(OSError):
-                    scratch.unlink()
-
-        pred_input: dict = {
-            "prompt": full_prompt,
-            "reference_images": reference_uris,
-            "duration": duration,
-            "resolution": "720p",
-            "aspect_ratio": "16:9",
-        }
-        request_headers = self._build_request_headers(
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            frame_id=inp.frame_id,
-        )
-
-        try:
-            prediction = await self._replicate_predict(
-                model,
-                pred_input,
-                extra_headers=request_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
-                extra_headers=request_headers,
-            )
-        except Exception as exc:
-            return VideoClipOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                model_used=model,
-                error=str(exc),
-                duration=duration,
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "Video generation failed")
-            return VideoClipOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                model_used=model,
-                error=error_msg,
-                error_detail=classify_replicate_error(error_msg),
-                duration=duration,
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        output_url = self.extract_output_url(prediction)
-        if not output_url:
-            return VideoClipOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                model_used=model,
-                error="No output URL in prediction response",
-                duration=duration,
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        await self.download_output(output_url, output_path)
-        logger.info(
-            "Video clip generated for frame %s — %ds at 720p via %s",
-            inp.frame_id,
-            duration,
-            model,
-        )
-
-        return VideoClipOutput(
-            success=True,
-            frame_id=inp.frame_id,
-            video_path=output_path,
-            model_used=model,
-            duration=duration,
-            resolution="720p",
-            elapsed_s=time.monotonic() - t0,
-        )
-
-    def _make_error_output(self, inp: VideoClipInput, exc: Exception) -> VideoClipOutput:
-        """Return a typed error output for batch failure isolation."""
-        return VideoClipOutput(
-            success=False,
-            frame_id=getattr(inp, "frame_id", ""),
-            error=f"{type(exc).__name__}: {exc}",
-        )
-```
-
-## `handlers/xai_image.py`
-
-```python
-"""
-Direct xAI image handler.
-
-Provides a standalone path for Grok Imagine image generation/editing so
-Replicate nano-banana failures can exhaust into a separate provider instead
-of embedding xAI request logic inside the Banana fallback chain.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import base64
-import logging
-import os
-import time
-from pathlib import Path
-from typing import Any
-
-import httpx
-
-from llm.xai_client import XAI_BASE_URL
-
-from .base import BaseHandler, _tail_text, _trace_fields
-from .models import XAIImageInput, XAIImageOutput
-from .reference_pack import build_xai_rescue_sheet
-
-logger = logging.getLogger("handlers.xai_image")
-
-DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-pro"
-
-try:  # pragma: no cover - optional in local dev
-    from usage_tracking import get_current_context, get_usage_tracker
-except Exception:  # noqa: BLE001
-    get_current_context = None  # type: ignore[assignment]
-    get_usage_tracker = None  # type: ignore[assignment]
-
-
-def _default_xai_image_model() -> str:
-    return (
-        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL")
-        or os.getenv("MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL")
-        or DEFAULT_XAI_IMAGE_MODEL
-    ).strip()
-
-
-def _normalize_xai_resolution(resolution: str | None) -> str:
-    value = str(resolution or "").strip().lower()
-    return "2k" if value in {"2k", "4k", "2048", "4096"} else "1k"
-
-
-def _normalize_xai_aspect_ratio(aspect_ratio: str | None) -> str:
-    value = str(aspect_ratio or "").strip().lower()
-    mapped = {
-        "landscape_16_9": "16:9",
-        "landscape_4_3": "4:3",
-        "landscape_3_2": "3:2",
-        "portrait_9_16": "9:16",
-        "portrait_3_4": "3:4",
-        "portrait_2_3": "2:3",
-        "square": "1:1",
-        "square_hd": "1:1",
-    }.get(value)
-    if mapped:
-        return mapped
-    return value if ":" in value and value != "auto" else "16:9"
-
-
-def _extract_response_image(response: dict[str, Any]) -> tuple[str | None, str | None]:
-    data = response.get("data") or []
-    if not isinstance(data, list) or not data:
-        return None, None
-    item = data[0]
-    if not isinstance(item, dict):
-        return None, None
-    return item.get("b64_json"), item.get("url")
-
-
-class XAIImageHandler(BaseHandler):
-    """Generate or edit a still image through xAI's native image API."""
-
-    handler_name = "xai_image"
-
-    async def generate(self, inp: XAIImageInput) -> XAIImageOutput:
-        t0 = time.monotonic()
-        model = (inp.model or _default_xai_image_model()).strip()
-        if not self.xai_key:
-            return XAIImageOutput(
-                success=False,
-                model_used=model,
-                error="XAI_API_KEY environment variable is required for xAI image generation",
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        output_path = inp.output_path
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        existing_refs = [path for path in inp.reference_images if path.exists()]
-        request_headers = self._build_request_headers(
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            frame_id=inp.frame_id,
-            asset_id=inp.asset_id,
-        )
-
-        try:
-            if existing_refs:
-                response, endpoint, billed_ref_count = await self._edit_with_reference_sheet(
-                    inp=inp,
-                    model=model,
-                    existing_refs=existing_refs,
-                    extra_headers=request_headers,
-                    output_path=output_path,
-                )
-            else:
-                response, endpoint, billed_ref_count = await self._generate_from_text(
-                    inp=inp,
-                    model=model,
-                    extra_headers=request_headers,
-                )
-
-            wrote = await self._write_response_image(response, output_path)
-            if not wrote:
-                return XAIImageOutput(
-                    success=False,
-                    model_used=model,
-                    error="xAI image response did not include b64_json or url data",
-                    elapsed_s=time.monotonic() - t0,
-                    endpoint=endpoint,
-                )
-
-            self._track_xai_image_cost(
-                model=model,
-                response=response,
-                endpoint=endpoint,
-                reference_count=billed_ref_count,
-                aspect_ratio=_normalize_xai_aspect_ratio(inp.aspect_ratio),
-                resolution=_normalize_xai_resolution(inp.resolution),
-                extra_headers=request_headers,
-                rescue_reason=inp.rescue_reason,
-            )
-            return XAIImageOutput(
-                success=True,
-                model_used=model,
-                image_path=output_path,
-                elapsed_s=time.monotonic() - t0,
-                reference_count=len(existing_refs),
-                response_id=str(response.get("id") or "") or None,
-                endpoint=endpoint,
-            )
-        except Exception as exc:
-            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
-            logger.warning(
-                "xai_image_generation_failed model=%s status=%s response=%s",
-                model,
-                response.status_code if response is not None else None,
-                _tail_text(response.text if response is not None else ""),
-                exc_info=True,
-            )
-            return XAIImageOutput(
-                success=False,
-                model_used=model,
-                error=f"{type(exc).__name__}: {exc}",
-                elapsed_s=time.monotonic() - t0,
-                error_detail={
-                    "error": str(exc),
-                    "failure_type": "XAI_IMAGE_ERROR",
-                    "upstream_status": response.status_code if response is not None else None,
-                    "response_preview": _tail_text(response.text if response is not None else ""),
-                },
-            )
-
-    async def _generate_from_text(
-        self,
-        *,
-        inp: XAIImageInput,
-        model: str,
-        extra_headers: dict[str, str],
-    ) -> tuple[dict[str, Any], str, int]:
-        payload: dict[str, Any] = {
-            "model": model,
-            "prompt": inp.prompt,
-            "response_format": "b64_json",
-            "n": 1,
-            "aspect_ratio": _normalize_xai_aspect_ratio(inp.aspect_ratio),
-            "resolution": _normalize_xai_resolution(inp.resolution),
-        }
-        return await self._xai_image_request("/images/generations", payload, extra_headers), "generations", 0
-
-    async def _edit_with_reference_sheet(
-        self,
-        *,
-        inp: XAIImageInput,
-        model: str,
-        existing_refs: list[Path],
-        extra_headers: dict[str, str],
-        output_path: Path,
-    ) -> tuple[dict[str, Any], str, int]:
-        rescue_sheet = build_xai_rescue_sheet(
-            pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
-            reference_images=existing_refs,
-        )
-        if rescue_sheet is None or not rescue_sheet.exists():
-            return await self._generate_from_text(inp=inp, model=model, extra_headers=extra_headers)
-
-        image_uri = await self.upload_to_replicate(rescue_sheet)
-        payload: dict[str, Any] = {
-            "model": model,
-            "prompt": inp.prompt,
-            "image": {
-                "url": image_uri,
-                "type": "image_url",
-            },
-            "response_format": "b64_json",
-            "n": 1,
-            "resolution": _normalize_xai_resolution(inp.resolution),
-        }
-        # xAI documents that single-image edits preserve input aspect ratio;
-        # only send aspect_ratio when the caller asked for auto/multi-style
-        # behavior. The rescue sheet is already composed at a useful shape.
-        if str(inp.aspect_ratio or "").strip().lower() == "auto":
-            payload["aspect_ratio"] = "auto"
-        return await self._xai_image_request("/images/edits", payload, extra_headers), "edits", 1
-
-    async def _xai_image_request(
-        self,
-        endpoint: str,
-        payload: dict[str, Any],
-        extra_headers: dict[str, str],
-    ) -> dict[str, Any]:
-        response = await self.client.post(
-            f"{XAI_BASE_URL}{endpoint}",
-            json=payload,
-            headers=self._xai_headers(extra_headers),
-        )
-        response.raise_for_status()
-        data = response.json()
-        return data if isinstance(data, dict) else {}
-
-    async def _write_response_image(self, response: dict[str, Any], output_path: Path) -> bool:
-        b64_json, url = _extract_response_image(response)
-        if b64_json:
-            output_path.write_bytes(base64.b64decode(b64_json))
-            return True
-        if isinstance(url, str) and url:
-            await self.download_output(url, output_path)
-            return True
-        return False
-
-    def _track_xai_image_cost(
-        self,
-        *,
-        model: str,
-        response: dict[str, Any],
-        endpoint: str,
-        reference_count: int,
-        aspect_ratio: str,
-        resolution: str,
-        extra_headers: dict[str, str],
-        rescue_reason: str,
-    ) -> None:
-        if get_usage_tracker is None:
-            return
-        tracker = get_usage_tracker()
-        if tracker is None:
-            return
-        context = get_current_context() if get_current_context is not None else None
-        project_id = getattr(context, "project_id", None) if context else None
-        team_id = getattr(context, "team_id", None) if context else None
-        user_id = getattr(context, "user_id", None) if context else None
-        if not project_id:
-            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
-        if not user_id:
-            user_id = (
-                os.getenv("SCREENWIRE_CURRENT_USER_ID")
-                or os.getenv("SCREENWIRE_OWNER_USER_ID")
-                or None
-            )
-        if not team_id:
-            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
-        trace = _trace_fields(extra_headers)
-        metadata: dict[str, Any] = {
-            "handler": self.handler_name,
-            "endpoint": endpoint,
-            "response_id": str(response.get("id") or "") or None,
-            "aspect_ratio": aspect_ratio,
-            "resolution": resolution,
-            "reference_count": reference_count,
-            "rescue_reason": rescue_reason or None,
-        }
-        metadata.update({key: value for key, value in trace.items() if value})
-        try:
-            coro = tracker.record_flat_rate_call(
-                provider="xai",
-                model=model,
-                project_id=project_id,
-                team_id=team_id,
-                user_id=user_id,
-                request_kind="image",
-                per_call_multiplier=1.0,
-                metadata=metadata,
-            )
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(coro)
-            except RuntimeError:
-                from usage_tracking import _submit_coroutine  # noqa: WPS433
-
-                _submit_coroutine(coro)
-        except Exception:
-            pass
-
-    def _make_error_output(self, inp: XAIImageInput, exc: Exception) -> XAIImageOutput:
-        return XAIImageOutput(
-            success=False,
-            image_path=getattr(inp, "output_path", None),
-            error=f"{type(exc).__name__}: {exc}",
-        )
 ```
 
 ## `idempotency.py`
@@ -132572,7 +129005,7 @@ def downsample_image(
       * Always saves as JPEG (smaller payload than PNG; r2v accepts both).
 
     Mirrors the in-handler `_prepare_video_input_frame` /
-    `_normalize_reference_to_16x9` behaviour from handlers/video_clip.py.
+    `_normalize_reference_to_16x9` behaviour from pipeline/handlers/video_clip.py.
     """
     if not source.exists() or not source.is_file():
         return DownsampleResult(source, dest, applied=False, reason="source_missing")
@@ -139653,6 +136086,3574 @@ __all__ = [
 
 ```python
 """Pipeline subsystem package."""
+```
+
+## `pipeline/handlers/__init__.py`
+
+```python
+"""
+Media generation handler registry.
+
+Drop-in replacement for inline generation logic in server.py.
+Each handler encapsulates model selection, API calls, fallback chains,
+and output handling behind a single ``handler.generate(input)`` call.
+
+Usage::
+
+    from pipeline.handlers import get_handler, CastImageInput
+
+    async with get_handler("cast_image", replicate_token="r8_...") as h:
+        result = await h.generate(CastImageInput(
+            cast_id="cast-001",
+            prompt="Full-body portrait...",
+            media_style="live_clear",
+            output_dir=Path("projects/my-project"),
+        ))
+        if result.success:
+            logger.info("cast_image_generated path=%s", result.image_path)
+
+@AI_STATUS:COMPLETE
+"""
+
+from .base import BaseHandler
+from .cast_image import CastImageHandler
+from .frame import FrameHandler
+from .location_grid import LocationGridHandler
+from .models import (
+    MODEL_ROUTES,
+    RESOLUTION_SPECS,
+    BatchResult,
+    CastImageInput,
+    CastImageOutput,
+    FrameInput,
+    FrameOutput,
+    HandlerInput,
+    HandlerOutput,
+    LocationGridInput,
+    LocationGridOutput,
+    ModelRoute,
+    ResolutionSpec,
+    VideoClipInput,
+    VideoClipOutput,
+    XAIImageInput,
+    XAIImageOutput,
+    is_live_action,
+)
+from .video_clip import VideoClipHandler
+from .xai_image import XAIImageHandler
+
+# ── Handler Registry ───────────────────────────────────────────────
+
+HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
+    "cast_image": CastImageHandler,
+    "location_grid": LocationGridHandler,
+    "frame": FrameHandler,
+    "video_clip": VideoClipHandler,
+    "xai_image": XAIImageHandler,
+}
+
+
+def get_handler(
+    name: str,
+    *,
+    replicate_token: str,
+    xai_key: str = "",
+    http_client: object | None = None,
+) -> BaseHandler:
+    """
+    Factory: instantiate a handler by name.
+
+    Args:
+        name: One of ``"cast_image"``, ``"location_grid"``, ``"frame"``,
+              ``"video_clip"``, ``"xai_image"``.
+        replicate_token: Replicate API bearer token.
+        xai_key: xAI API key (needed for video refinement and xAI image flows).
+        http_client: Optional shared ``httpx.AsyncClient``. If ``None``,
+                     the handler creates and owns its own client.
+
+    Returns:
+        Configured handler instance. Supports ``async with`` for
+        automatic client cleanup.
+
+    Raises:
+        ValueError: If *name* is not a registered handler.
+    """
+    cls = HANDLER_REGISTRY.get(name)
+    if cls is None:
+        available = ", ".join(sorted(HANDLER_REGISTRY))
+        raise ValueError(f"Unknown handler '{name}'. Available: {available}")
+    return cls(
+        replicate_token=replicate_token,
+        xai_key=xai_key,
+        http_client=http_client,
+    )
+
+
+__all__ = [
+    # Base
+    "BaseHandler",
+    "get_handler",
+    "HANDLER_REGISTRY",
+    # Handlers
+    "CastImageHandler",
+    "LocationGridHandler",
+    "FrameHandler",
+    "VideoClipHandler",
+    "XAIImageHandler",
+    # I/O Models
+    "BatchResult",
+    "HandlerInput",
+    "HandlerOutput",
+    "CastImageInput",
+    "CastImageOutput",
+    "LocationGridInput",
+    "LocationGridOutput",
+    "FrameInput",
+    "FrameOutput",
+    "VideoClipInput",
+    "VideoClipOutput",
+    "XAIImageInput",
+    "XAIImageOutput",
+    # Config
+    "ModelRoute",
+    "ResolutionSpec",
+    "MODEL_ROUTES",
+    "RESOLUTION_SPECS",
+    "is_live_action",
+]
+```
+
+## `pipeline/handlers/_placeholders.py`
+
+```python
+"""Placeholder stubs for handler cross-references."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+LOGGER = logging.getLogger("screenwire-handlers")
+
+
+def log_missing_reference(
+    entity_type: str,
+    entity_id: Any,
+    context: str = "",
+    *,
+    reason: str = "",
+    extra_meta: dict[str, Any] | None = None,
+) -> None:
+    """Structured log for a missing reference the handler has chosen to drop.
+
+    Accepts ``reason`` (short reason code) and ``extra_meta`` (arbitrary
+    structured payload) so callers can pin correlation context onto the log
+    event without hitting ``TypeError`` at runtime — see Devin Review
+    BUG_0004 on PR #19.
+    """
+    LOGGER.warning(
+        "Missing %s reference: %s (context: %s, reason: %s, meta: %s)",
+        entity_type,
+        entity_id,
+        context or "unknown",
+        reason or "unspecified",
+        extra_meta or {},
+    )
+
+
+def ensure_local_placeholder_asset(
+    asset_kind: str,
+    output_path: Path,
+    reason: str = "",
+    extra_meta: dict[str, Any] | None = None,
+) -> Path:
+    """Create a minimal placeholder image when generation fails.
+
+    Returns the path to the written placeholder.
+    """
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Generate a small coloured rectangle with a cross so it is visibly
+    # wrong but structurally valid for downstream consumers.
+    size = (512, 288) if asset_kind == "frame" else (256, 256)
+    img = Image.new("RGB", size, color=(200, 50, 50))
+    draw = ImageDraw.Draw(img)
+    draw.line([(0, 0), size], fill=(255, 255, 255), width=4)
+    draw.line([(0, size[1]), (size[0], 0)], fill=(255, 255, 255), width=4)
+    draw.text((10, 10), f"PLACEHOLDER\n{asset_kind}\n{reason[:60]}", fill=(255, 255, 255))
+    img.save(output_path)
+
+    LOGGER.warning(
+        "Placeholder %s asset written to %s (reason: %s)",
+        asset_kind,
+        output_path,
+        reason,
+    )
+    return output_path
+```
+
+## `pipeline/handlers/base.py`
+
+```python
+"""
+Abstract base handler and shared utilities for media generation.
+
+Centralises Replicate API integration (predict, poll, upload, download),
+retry logic (tenacity), error classification, model parameter adaptation,
+and fallback-chain execution so individual handlers stay lean.
+
+@AI_STATUS:COMPLETE
+@AI_REASONING: Single base class keeps API ceremony (auth, headers, retry,
+    polling, data-URI encoding) in one place. Handlers only override
+    generate() and build their model-specific input dicts.
+    generate_batch() added for semaphore-capped (10) concurrent execution.
+    _make_error_output() is the fallback — overridden by each handler for
+    typed error outputs with preserved IDs.
+@AI_DEPENDS: handlers/models.py:MODEL_ROUTES,RESOLUTION_SPECS
+@AI_WARN: _gateway_retry wraps individual predict calls (3 attempts).
+    The fallback chain in _run_model_chain is a SEPARATE layer on top.
+    Don't confuse the two retry scopes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import mimetypes
+import os
+import time
+from abc import ABC, abstractmethod
+from pathlib import Path
+from typing import Any
+
+import httpx
+from tenacity import (
+    RetryError,
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from runtime_logging import log_event, log_exception
+from telemetry import build_request_headers
+
+from .models import MODEL_ROUTES, ModelRoute
+
+# CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
+# When Replicate is having a sustained bad day, tenacity's retry path
+# alone amplifies the outage (every worker loops 3x with exp backoff,
+# all in lockstep). The breaker fails the call fast for `open_seconds`
+# after `failure_threshold` failures inside `window_seconds`, then
+# probes once via half_open. The retry decorator still wraps the
+# breaker call so transient blips inside a closed window heal.
+try:
+    from circuit_breaker import (
+        CircuitBreakerOpenError,
+        get_breaker,
+    )
+    from persistence import get_persistence_client
+    from rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
+    _REPLICATE_BREAKER = get_breaker(
+        "replicate.predictions",
+        failure_threshold=10,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in case circuit_breaker import fails
+    _REPLICATE_BREAKER = None
+    CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
+    aggregate_health_signals = None  # type: ignore[assignment]
+    modulate_local_breaker = None  # type: ignore[assignment]
+    get_persistence_client = None  # type: ignore[assignment]
+
+# Team Console cost tracking. Optional — None in local dev without Supabase.
+try:  # pragma: no cover - exercised via integration
+    from usage_tracking import (
+        estimate_per_call_cost,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001 bare-except-ok
+    estimate_per_call_cost = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+logger = logging.getLogger("handlers")
+_LAST_REP_HEALTH_MODULATION_TS = 0.0
+
+# ── Constants ──────────────────────────────────────────────────────
+
+REPLICATE_API_BASE = "https://api.replicate.com/v1"
+POLL_INITIAL_INTERVAL_S = 2
+POLL_MAX_INTERVAL_S = 15
+POLL_BACKOFF_FACTOR = 1.5
+POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+
+# Legacy alias kept for any external references
+POLL_INTERVAL_S = POLL_INITIAL_INTERVAL_S
+
+
+def _tail_text(value: Any, *, limit: int = 1200) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
+    """Return (per_call_multiplier, request_kind) for cost tracking.
+
+    Maps the handler's adapted input onto the pricing table's per-unit
+    rate. The migration seeds the *base* rate (1K/2K for nano-banana-pro,
+    1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
+    helper scales it to the actual billable quantity.
+
+    Reference: AGENT_READ_HERE_FIRST/replicate_*.md for the exact
+    resolution/price tiers.
+    """
+    lowered = (model or "").lower()
+
+    if "video" in lowered:
+        # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
+        # (R2V range 1–10 per the model card). Default to 5s when the caller
+        # didn't specify.
+        duration_raw = adapted_input.get("duration")
+        try:
+            duration = float(duration_raw) if duration_raw is not None else 5.0
+        except (TypeError, ValueError):
+            duration = 5.0
+        return max(1.0, duration), "video"
+
+    if "nano-banana-pro" in lowered:
+        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
+        # AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
+        # Base rate is 1K/2K; 4K doubles the multiplier.
+        resolution = str(adapted_input.get("resolution") or "2K").upper()
+        if resolution == "4K":
+            return 2.0, "image"
+        return 1.0, "image"
+
+    if "nano-banana-2" in lowered:
+        # Nano Banana 2 (Flash): Replicate doesn't publish a tiered
+        # rate sheet (per replicate_nano-banana-2.md), but resolution
+        # is still recorded so analytics can split spend if a tier
+        # ever lands. Multiplier stays 1.0 across resolutions until
+        # we have authoritative per-tier numbers.
+        return 1.0, "image"
+
+    if "upscale" in lowered:
+        # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
+        # Base rate is the lower tier; if the caller asked for >4MP the
+        # multiplier doubles.
+        target_mp = adapted_input.get("target_megapixels")
+        try:
+            if target_mp is not None and float(target_mp) > 4.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        factor = adapted_input.get("factor")
+        try:
+            if factor is not None and float(factor) > 2.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        return 1.0, "image"
+
+    return 1.0, "image"
+
+
+async def _maybe_modulate_replicate_breaker() -> None:
+    """Best-effort REP health modulation, throttled to avoid per-call DB load."""
+    global _LAST_REP_HEALTH_MODULATION_TS
+    if (
+        _REPLICATE_BREAKER is None
+        or aggregate_health_signals is None
+        or modulate_local_breaker is None
+        or get_persistence_client is None
+        or os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower()
+        in {"0", "false", "no", "off"}
+    ):
+        return
+    interval = float(os.getenv("MORPHEUSWIRE_REP_HEALTH_PUBLISH_INTERVAL_S", "5"))
+    now = time.monotonic()
+    if now - _LAST_REP_HEALTH_MODULATION_TS < interval:
+        return
+    _LAST_REP_HEALTH_MODULATION_TS = now
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+    try:
+        score = await aggregate_health_signals(persistence, "replicate")
+        modulate_local_breaker(_REPLICATE_BREAKER, score)
+    except Exception:
+        logger.debug("REP health modulation failed", exc_info=True)
+
+
+def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
+    payload = dict(fields)
+    headers = extra_headers or {}
+    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    if run_id:
+        payload["run_id"] = run_id
+    if phase:
+        payload["phase"] = phase
+    if frame_id:
+        payload["frame_id"] = frame_id
+    if asset_id:
+        payload["asset_id"] = asset_id
+    return payload
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Retry predicate (matches server.py's _gateway_retry)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def _is_retryable_http_error(exc: BaseException) -> bool:
+    """Retry on 429/500/502/503 upstream HTTP failures."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 500, 502, 503)
+    return False
+
+
+_gateway_retry = retry(
+    retry=retry_if_exception(_is_retryable_http_error),
+    wait=wait_exponential(min=2, max=30),
+    stop=stop_after_attempt(3),
+    reraise=True,
+)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Error classification (mirrors server.py's _classify_replicate_error)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+SAFETY_TRIGGER_HINTS: list[str] = [
+    "Avoid: blood, wound, gunshot, gore, corpse, dead body, kill",
+    "Avoid: weapon aimed at camera, violence in progress",
+    "Rephrase: 'injured soldier' -> 'battle-worn soldier with torn uniform'",
+    "Rephrase: 'gunshot wound' -> 'damaged combat gear'",
+    "Rephrase: 'blood' -> 'dirt and grime'",
+    "Tip: Focus on emotion and atmosphere rather than explicit injury",
+    "Tip: Use 'war photography' or 'documentary style' framing",
+]
+
+
+def classify_replicate_error(error_msg: str, logs: str = "") -> dict[str, Any]:
+    """Parse a Replicate error to determine failure type and recoverability."""
+    combined = f"{error_msg} {logs}".lower()
+
+    if any(kw in combined for kw in ("nsfw", "safety", "blocked", "e005")):
+        return {
+            "failure_type": "SAFETY_FILTER",
+            "is_retryable": True,
+            "rephrase_hints": SAFETY_TRIGGER_HINTS,
+        }
+    if any(kw in combined for kw in ("timeout", "e004", "timed out")):
+        return {
+            "failure_type": "TIMEOUT",
+            "is_retryable": False,
+            "rephrase_hints": [],
+        }
+    if any(
+        kw in combined
+        for kw in (
+            "capacity",
+            "unavailable",
+            "overloaded",
+            "503",
+            "502",
+            "bad gateway",
+            "please retry",
+            "interrupted",
+            "retries exhausted",
+            "code: pa",
+            "e003",
+        )
+    ):
+        return {
+            "failure_type": "UPSTREAM_TRANSIENT",
+            "is_retryable": True,
+            "rephrase_hints": [],
+        }
+    return {
+        "failure_type": "MODEL_ERROR",
+        "is_retryable": False,
+        "rephrase_hints": [],
+    }
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Model-specific input adaptation (mirrors server.py's _adapt_input)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def adapt_input_for_model(model: str, base_input: dict) -> dict:
+    """
+    Strip or inject parameters to match each model's accepted schema.
+
+    Each Replicate model has a different input contract:
+    - nano-banana-2: no safety_filter_level, no allow_fallback_model
+    - nano-banana-pro: no google_search/image_search; adds safety + fallback
+    - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
+    - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
+    - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
+    - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
+    """
+    inp = dict(base_input)
+
+    if model == "google/nano-banana-2":
+        inp.pop("safety_filter_level", None)
+        inp.pop("allow_fallback_model", None)
+
+    elif model == "google/nano-banana-pro":
+        inp.pop("google_search", None)
+        inp.pop("image_search", None)
+        inp.setdefault("safety_filter_level", "block_only_high")
+
+    elif model == "google/nano-banana":
+        allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image":
+        # p-image only accepts: prompt, aspect_ratio, seed, width, height,
+        # disable_safety_checker. It ALWAYS outputs JPG.
+        allowed = {
+            "prompt",
+            "aspect_ratio",
+            "seed",
+            "width",
+            "height",
+            "disable_safety_checker",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image-upscale":
+        allowed = {
+            "image",
+            "mode",
+            "target_megapixels",
+            "factor",
+            "enhance_realism",
+            "enhance_details",
+            "output_format",
+            "quality",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "xai/grok-imagine-video":
+        allowed = {
+            "prompt",
+            "image",
+            "video",
+            "mode",
+            "duration",
+            "resolution",
+            "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "xai/grok-imagine-r2v":
+        allowed = {
+            "prompt",
+            "reference_images",
+            "duration",
+            "resolution",
+            "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    return inp
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Base Handler
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class BaseHandler(ABC):
+    """
+    Abstract base for all media generation handlers.
+
+    Provides:
+    - Replicate API predict / poll / upload / download
+    - Model fallback-chain execution
+    - Error classification
+    - Async HTTP client lifecycle (shared or owned)
+
+    Subclasses override ``generate()`` and set ``handler_name``.
+    """
+
+    handler_name: str = ""  # Override in each subclass
+
+    def __init__(
+        self,
+        replicate_token: str,
+        xai_key: str = "",
+        http_client: httpx.AsyncClient | None = None,
+    ):
+        self.replicate_token = replicate_token
+        self.xai_key = xai_key or os.getenv("XAI_API_KEY", "")
+        self._client = http_client
+        self._owns_client = http_client is None
+
+    # ── Lifecycle ──────────────────────────────────────────────
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        """Lazy-create or return shared HTTP client."""
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(300.0, connect=30.0)
+            )
+            self._owns_client = True
+        return self._client
+
+    async def close(self) -> None:
+        """Close the HTTP client if we own it."""
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def __aenter__(self) -> "BaseHandler":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self.close()
+
+    # ── Abstract Interface ─────────────────────────────────────
+
+    @abstractmethod
+    async def generate(self, inp: Any) -> Any:
+        """Generate media from a typed input. Override in each handler."""
+        ...
+
+    # ── Team Console cost tracking ─────────────────────────────
+
+    def _track_replicate_cost(
+        self,
+        *,
+        model: str,
+        prediction: dict,
+        extra_headers: dict[str, str] | None = None,
+        per_call_multiplier: float = 1.0,
+        request_kind: str = "image",
+        billing_input: dict[str, Any] | None = None,
+    ) -> None:
+        """Fire-and-forget cost row for a successful Replicate prediction.
+
+        Reads project / team / user from the active UsageContext (set by
+        the web gateway request handler or the pipeline worker) so the
+        handler signatures don't have to change. Guarded against missing
+        Supabase credentials in local dev.
+        """
+        if get_usage_tracker is None:
+            return
+        tracker = get_usage_tracker()
+        if tracker is None:
+            return
+        context = get_current_context() if get_current_context is not None else None
+        project_id = getattr(context, "project_id", None) if context else None
+        team_id = getattr(context, "team_id", None) if context else None
+        user_id = getattr(context, "user_id", None) if context else None
+        # Subprocess fallback: when the worker spawns run_pipeline.py and
+        # that subprocess calls Replicate, ContextVars don't survive the
+        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
+        # subprocess env precisely so per-project / per-user attribution
+        # can be reconstructed here. Without this fallback every Replicate
+        # row landed with project_id=team_id=user_id=NULL and the Team
+        # Console couldn't roll Phase-4 image-gen spend up to anyone.
+        # Mirrors the same pattern already in llm/xai_client._track_xai_usage.
+        if not project_id:
+            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+        if not user_id:
+            user_id = (
+                os.getenv("SCREENWIRE_CURRENT_USER_ID")
+                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                or None
+            )
+        if not team_id:
+            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+        trace = _trace_fields(extra_headers)
+        metadata: dict[str, Any] = {
+            "prediction_id": str(prediction.get("id") or "") or None,
+            "status": str(prediction.get("status") or ""),
+            "handler": self.handler_name,
+        }
+        if trace.get("run_id"):
+            metadata["run_id"] = trace["run_id"]
+        if trace.get("phase"):
+            metadata["phase"] = trace["phase"]
+        if trace.get("frame_id"):
+            metadata["frame_id"] = trace["frame_id"]
+        if trace.get("asset_id"):
+            metadata["asset_id"] = trace["asset_id"]
+        # Stamp the billing-relevant request shape so downstream
+        # analytics (Team Console UsageHub, monthly expense reports)
+        # can split per-model spend by resolution / megapixels /
+        # duration without re-deriving from the prediction blob.
+        # User direction (post-facto from 2026-05-02): track 1K vs 2K
+        # vs 4K nano-banana cost separately so the per-resolution
+        # tier mix shows up in reports.
+        if billing_input:
+            resolution = billing_input.get("resolution")
+            if resolution:
+                metadata["resolution"] = str(resolution).upper()
+            aspect_ratio = billing_input.get("aspect_ratio")
+            if aspect_ratio:
+                metadata["aspect_ratio"] = str(aspect_ratio)
+            megapixels = billing_input.get("target_megapixels")
+            if megapixels is not None:
+                try:
+                    metadata["target_megapixels"] = float(megapixels)
+                except (TypeError, ValueError):
+                    pass
+            duration = billing_input.get("duration")
+            if duration is not None:
+                try:
+                    metadata["duration_seconds"] = float(duration)
+                except (TypeError, ValueError):
+                    pass
+            metadata["per_call_multiplier"] = per_call_multiplier
+        try:
+            coro = tracker.record_flat_rate_call(
+                provider="replicate",
+                model=model,
+                project_id=project_id,
+                team_id=team_id,
+                user_id=user_id,
+                request_kind=request_kind,
+                per_call_multiplier=per_call_multiplier,
+                metadata=metadata,
+            )
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(coro)
+            except RuntimeError:
+                from usage_tracking import _submit_coroutine  # noqa: WPS433
+                _submit_coroutine(coro)
+        except Exception:  # noqa: bare-except-ok
+            # Cost tracking is advisory; never let it break a generation.
+            pass
+
+    # ── Replicate API ──────────────────────────────────────────
+
+    def _replicate_headers(
+        self,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.replicate_token}",
+            "Content-Type": "application/json",
+            "Prefer": "wait",  # Synchronous mode
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        return headers
+
+    def _xai_headers(
+        self,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.xai_key}",
+            "Content-Type": "application/json",
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        return headers
+
+    @staticmethod
+    def _build_request_headers(
+        *,
+        run_id: str = "",
+        phase: str = "",
+        frame_id: str = "",
+        asset_id: str = "",
+    ) -> dict[str, str]:
+        return build_request_headers(
+            run_id=run_id,
+            phase=phase,
+            frame_id=frame_id,
+            asset_id=asset_id,
+        )
+
+    @_gateway_retry
+    async def _replicate_predict(
+        self,
+        model: str,
+        pred_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """
+        Create a Replicate prediction.
+
+        Uses ``Prefer: wait`` for synchronous responses. Retries on
+        429 / 500 / 503 up to 3 times with exponential back-off.
+
+        Wrapped in the `replicate.predictions` circuit breaker
+        (CONCURRENCY_ROADMAP D3): 10 failures in 60s opens the circuit
+        for 30s, after which one probe is allowed. CircuitBreakerOpenError
+        propagates to the caller so the worker can mark the job with
+        `error_reason=upstream_circuit_open` and back off instead of
+        amplifying the outage.
+        """
+        headers = self._replicate_headers(extra_headers)
+        log_event(
+            logger,
+            logging.DEBUG,
+            "handler_replicate_prediction_create",
+            model=model,
+            input_keys=sorted(str(key) for key in pred_input.keys()),
+            **_trace_fields(extra_headers),
+        )
+
+        async def _do_call() -> dict:
+            resp = await self.client.post(
+                f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                json={"input": pred_input},
+                headers=headers,
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+        try:
+            payload = (
+                await _REPLICATE_BREAKER.guard(_do_call)
+                if _REPLICATE_BREAKER is not None
+                else await _do_call()
+            )
+            await _maybe_modulate_replicate_breaker()
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_created",
+                model=model,
+                prediction_id=str(payload.get("id") or ""),
+                status=str(payload.get("status") or ""),
+                **_trace_fields(extra_headers),
+            )
+            return payload
+        except Exception as exc:
+            await _maybe_modulate_replicate_breaker()
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            log_exception(
+                logger,
+                "handler_replicate_prediction_create_failed",
+                exc,
+                model=model,
+                input_keys=sorted(str(key) for key in pred_input.keys()),
+                status_code=response.status_code if response is not None else None,
+                response_preview=_tail_text(response.text if response is not None else ""),
+                **_trace_fields(extra_headers),
+            )
+            raise
+
+    async def _poll_prediction(
+        self,
+        prediction_id: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """Poll a Replicate prediction until it reaches a terminal state."""
+        url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
+        headers = self._replicate_headers(extra_headers)
+        interval = POLL_INITIAL_INTERVAL_S
+        for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
+            await asyncio.sleep(interval)
+            interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
+            try:
+                resp = await self.client.get(url, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception as exc:
+                response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+                log_exception(
+                    logger,
+                    "handler_replicate_prediction_poll_failed",
+                    exc,
+                    prediction_id=prediction_id,
+                    attempt=attempt,
+                    status_code=response.status_code if response is not None else None,
+                    response_preview=_tail_text(response.text if response is not None else ""),
+                    **_trace_fields(extra_headers),
+                )
+                raise
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_status",
+                prediction_id=prediction_id,
+                status=str(data.get("status") or ""),
+                attempt=attempt,
+                **_trace_fields(extra_headers),
+            )
+            if data.get("status") in ("succeeded", "failed", "canceled"):
+                return data
+        return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
+
+    async def _resolve_prediction(
+        self,
+        prediction: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """Ensure a prediction reaches terminal state (poll if processing)."""
+        status = prediction.get("status", "")
+        if status in ("succeeded", "failed", "canceled", "timeout"):
+            return prediction
+        pred_id = prediction.get("id")
+        if pred_id:
+            return await self._poll_prediction(pred_id, extra_headers=extra_headers)
+        return prediction
+
+    # ── File Utilities ─────────────────────────────────────────
+
+    async def upload_to_replicate(self, file_path: Path) -> str:
+        """Convert a local file to a base64 data URI for Replicate inputs."""
+        mime = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        b64 = base64.b64encode(file_path.read_bytes()).decode()
+        return f"data:{mime};base64,{b64}"
+
+    async def upload_many(self, paths: list[Path]) -> list[str]:
+        """Upload multiple local files to data URIs concurrently."""
+        existing = [p for p in paths if p.exists()]
+        if not existing:
+            return []
+        return list(await asyncio.gather(*(self.upload_to_replicate(p) for p in existing)))
+
+    async def download_output(self, url: str, output_path: Path) -> Path:
+        """Download a Replicate output URL to a local file."""
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        resp = await self.client.get(url, follow_redirects=True)
+        resp.raise_for_status()
+        tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
+        try:
+            tmp_path.write_bytes(resp.content)
+            os.replace(tmp_path, output_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        return output_path
+
+    # ── Fallback Chain Execution ───────────────────────────────
+
+    async def _run_model_chain(
+        self,
+        handler_name: str,
+        base_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str]:
+        """
+        Execute a model chain: try primary, then each fallback.
+
+        Returns ``(prediction_data, model_used)``.
+
+        The tenacity retry on ``_replicate_predict`` handles transient HTTP
+        errors (429/500/503) at the individual-call level. This method adds
+        a higher-level fallback across *different models* when a model is
+        persistently unavailable or returns a failed prediction.
+        """
+        route: ModelRoute = MODEL_ROUTES[handler_name]
+        chain = [route.primary] + route.fallback
+
+        last_error: dict | None = None
+        last_model = chain[0]
+
+        for model in chain:
+            last_model = model
+            adapted = adapt_input_for_model(model, base_input.copy())
+
+            try:
+                prediction = await self._replicate_predict(
+                    model,
+                    adapted,
+                    extra_headers=extra_headers,
+                )
+                prediction = await self._resolve_prediction(
+                    prediction,
+                    extra_headers=extra_headers,
+                )
+
+                status = prediction.get("status", "")
+                if status == "succeeded":
+                    multiplier, kind = _replicate_cost_shape(model, adapted)
+                    self._track_replicate_cost(
+                        model=model,
+                        prediction=prediction,
+                        extra_headers=extra_headers,
+                        per_call_multiplier=multiplier,
+                        request_kind=kind,
+                        billing_input=adapted,
+                    )
+                    return prediction, model
+
+                # Failed — classify and decide whether to continue the chain
+                error_msg = prediction.get("error", "") or ""
+                logs = prediction.get("logs", "") or ""
+                detail = classify_replicate_error(error_msg, logs)
+
+                if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+                    logger.warning(
+                        "Model %s transient failure, trying next in chain",
+                        model,
+                    )
+                    last_error = prediction
+                    continue
+
+                # Keep walking the configured Banana-family chain on any
+                # terminal model failure. xAI rescue should only happen after
+                # nano-banana-2 and nano-banana-pro have both had a chance.
+                logger.warning(
+                    "Model %s failed with %s, trying next in chain",
+                    model,
+                    detail["failure_type"],
+                )
+                last_error = prediction
+                continue
+
+            except RetryError:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "handler_model_retries_exhausted",
+                    message=f"Model {model} exhausted all retries, trying next in chain",
+                    model=model,
+                    **_trace_fields(extra_headers),
+                )
+                last_error = {
+                    "status": "failed",
+                    "error": f"Retries exhausted for {model}",
+                }
+                continue
+
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (429, 500, 502, 503):
+                    log_exception(
+                        logger,
+                        "handler_model_http_retry_exhausted",
+                        exc,
+                        level=logging.WARNING,
+                        message=f"Model {model} HTTP {exc.response.status_code} after retries, trying next",
+                        model=model,
+                        status_code=exc.response.status_code,
+                        response_preview=_tail_text(exc.response.text),
+                        **_trace_fields(extra_headers),
+                    )
+                    last_error = {"status": "failed", "error": str(exc)}
+                    continue
+                raise
+
+        return last_error or {"status": "failed", "error": "Chain exhausted"}, last_model
+
+    # ── 4K Capacity Rescue ─────────────────────────────────────
+
+    async def _try_capacity_rescue(
+        self,
+        pred_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str] | None:
+        """
+        Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
+
+        Used by the Frame handler when the full chain fails at 4K due to
+        a transient capacity issue. Returns ``(prediction, model)`` on
+        success or ``None`` if rescue also fails.
+        """
+        if pred_input.get("resolution") != "4K":
+            return None
+
+        rescue_input = dict(pred_input)
+        rescue_input["resolution"] = "2K"
+        rescue_input["allow_fallback_model"] = True
+        rescue_input.setdefault("safety_filter_level", "block_only_high")
+
+        model = "google/nano-banana-pro"
+        adapted = adapt_input_for_model(model, rescue_input)
+
+        try:
+            prediction = await self._replicate_predict(
+                model,
+                adapted,
+                extra_headers=extra_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=extra_headers,
+            )
+            if prediction.get("status") == "succeeded":
+                multiplier, kind = _replicate_cost_shape(model, adapted)
+                self._track_replicate_cost(
+                    model=model,
+                    prediction=prediction,
+                    extra_headers=extra_headers,
+                    per_call_multiplier=multiplier,
+                    request_kind=kind,
+                    billing_input=adapted,
+                )
+                return prediction, model
+        except Exception:
+            logger.exception("4K capacity rescue also failed for nano-banana-pro")
+
+        return None
+
+    async def _try_xai_image_rescue(
+        self,
+        pred_input: dict,
+        *,
+        reference_paths: list[Path],
+        output_path: Path,
+        error_detail: dict[str, Any],
+        sensitive_context: bool = False,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str] | None:
+        """Last-resort direct xAI image rescue after Banana-family failures."""
+        if error_detail.get("failure_type") not in {
+            "UPSTREAM_TRANSIENT",
+            "SAFETY_FILTER",
+            "MODEL_ERROR",
+            "TIMEOUT",
+        } and not sensitive_context:
+            return None
+
+        try:
+            from .models import XAIImageInput
+            from .xai_image import XAIImageHandler
+
+            handler = XAIImageHandler(
+                replicate_token=self.replicate_token,
+                xai_key=self.xai_key,
+                http_client=self.client,
+            )
+            trace = _trace_fields(extra_headers)
+            result = await handler.generate(
+                XAIImageInput(
+                    prompt=str(pred_input.get("prompt") or ""),
+                    output_path=output_path,
+                    reference_images=[path for path in reference_paths if path.exists()],
+                    aspect_ratio=str(pred_input.get("aspect_ratio") or "16:9"),
+                    resolution=str(pred_input.get("resolution") or "1K"),
+                    run_id=str(trace.get("run_id") or ""),
+                    phase=str(trace.get("phase") or ""),
+                    frame_id=str(trace.get("frame_id") or ""),
+                    asset_id=str(trace.get("asset_id") or ""),
+                    sensitive_context=sensitive_context,
+                    rescue_reason=str(error_detail.get("failure_type") or "banana_chain_exhausted"),
+                )
+            )
+            if result.success and result.image_path:
+                return (
+                    {
+                        "status": "succeeded",
+                        "local_output_path": str(result.image_path),
+                        "id": result.response_id or "",
+                    },
+                    result.model_used,
+                )
+        except Exception:
+            logger.warning("Grok Imagine image rescue failed", exc_info=True)
+
+        return None
+
+    # ── Output Extraction ──────────────────────────────────────
+
+    @staticmethod
+    def extract_output_url(prediction: dict) -> str | None:
+        """
+        Extract the usable output URL from a Replicate prediction.
+
+        Replicate returns output as either a bare string URL or a list
+        of URLs (common for image models). This normalises both.
+        """
+        output = prediction.get("output")
+        if isinstance(output, str):
+            return output
+        if isinstance(output, list) and output:
+            first = output[0]
+            return first if isinstance(first, str) else None
+        return None
+
+    # ── Batch Execution ───────────────────────────────────────
+
+    async def generate_batch(
+        self,
+        inputs: list,
+        max_concurrent: int = 10,
+    ) -> "BatchResult":
+        """
+        Run up to *max_concurrent* ``generate()`` calls concurrently.
+
+        Individual failures are captured as error outputs — one failure
+        does **not** cancel the batch.  Results are returned in the same
+        positional order as *inputs*.
+
+        Returns a :class:`BatchResult` with per-item results and summary
+        counters.
+        """
+        from .models import BatchResult
+
+        semaphore = asyncio.Semaphore(max_concurrent)
+
+        async def _guarded(inp: Any) -> Any:
+            async with semaphore:
+                try:
+                    return await self.generate(inp)
+                except Exception as exc:  # noqa: bare-except-ok
+                    return self._make_error_output(inp, exc)
+
+        results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))
+        succeeded = sum(1 for r in results if getattr(r, "success", False))
+        return BatchResult(
+            results=results,
+            total=len(results),
+            succeeded=succeeded,
+            failed=len(results) - succeeded,
+        )
+
+    def _make_error_output(self, inp: Any, exc: Exception) -> Any:
+        """
+        Create a minimal failed output when ``generate()`` raises unexpectedly.
+
+        Handlers **should** override this to return their typed output with
+        the relevant ID field populated.
+        """
+        from .models import HandlerOutput
+
+        return HandlerOutput(
+            success=False,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `pipeline/handlers/cast_image.py`
+
+```python
+"""
+Cast Image Handler — Generate cast member reference composites.
+
+Model: prunaai/p-image (sub-1s, always outputs JPG)
+Post-process: IF live-action style -> prunaai/p-image-upscale
+    with enhance_realism=true, enhance_details=true, target 2 MP, output PNG.
+Aspect: 1:1 | No reference images (root asset)
+Output: cast/composites/{cast_id}_ref.png
+
+@AI_STATUS:COMPLETE
+@AI_DEPENDS: handlers/base.py:BaseHandler
+@AI_DEPENDS: handlers/models.py:CastImageInput,CastImageOutput,is_live_action
+@AI_WARN: p-image ALWAYS outputs JPG regardless of any output_format param.
+    The upscaler converts to PNG when upscaling. For non-live-action styles
+    the raw JPG is saved (extension will be .png per spec but content is JPG).
+    If strict format matters, add a PIL conversion step.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from media_paths import cast_composite_path
+
+from .base import BaseHandler, classify_replicate_error
+from .models import (
+    MODEL_ROUTES,
+    RESOLUTION_SPECS,
+    CastImageInput,
+    CastImageOutput,
+    is_live_action,
+)
+
+logger = logging.getLogger("pipeline.handlers.cast_image")
+
+
+def _normalize_png_output(path: Path) -> None:
+    """Ensure the saved composite bytes match the .png contract."""
+    temp_path = path.with_name(f"{path.stem}.tmp")
+    with Image.open(path) as image:
+        image.save(temp_path, format="PNG")
+    temp_path.replace(path)
+
+
+class CastImageHandler(BaseHandler):
+    """
+    Generate full-body cast member reference composites.
+
+    Two-step pipeline:
+    1. Generate base image with prunaai/p-image at 1:1
+    2. If media_style is live-action, upscale with prunaai/p-image-upscale
+       to 2 megapixels with enhance_realism + enhance_details
+    """
+
+    handler_name = "cast_image"
+
+    async def generate(self, inp: CastImageInput) -> CastImageOutput:
+        t0 = time.monotonic()
+        route = MODEL_ROUTES[self.handler_name]
+        spec = RESOLUTION_SPECS[self.handler_name]
+
+        # Build output path
+        output_path = inp.output_dir / cast_composite_path(inp.cast_id)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # ── Step 1: Generate with p-image at 1:1 ──────────────
+
+        pred_input: dict = {
+            "prompt": inp.prompt,
+            "aspect_ratio": spec.aspect_ratio,  # "1:1"
+        }
+        if inp.seed is not None:
+            pred_input["seed"] = inp.seed
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            asset_id=inp.cast_id,
+        )
+
+        try:
+            prediction, model_used = await self._run_model_chain(
+                self.handler_name,
+                pred_input,
+                extra_headers=request_headers,
+            )
+        except Exception as exc:
+            return CastImageOutput(
+                success=False,
+                cast_id=inp.cast_id,
+                error=str(exc),
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        if prediction.get("status") != "succeeded":
+            error_msg = prediction.get("error", "Generation failed")
+            return CastImageOutput(
+                success=False,
+                cast_id=inp.cast_id,
+                model_used=model_used,
+                error=error_msg,
+                error_detail=classify_replicate_error(error_msg),
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        # Download the base image (JPG from p-image)
+        output_url = self.extract_output_url(prediction)
+        if not output_url:
+            return CastImageOutput(
+                success=False,
+                cast_id=inp.cast_id,
+                model_used=model_used,
+                error="No output URL in prediction response",
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        await self.download_output(output_url, output_path)
+        try:
+            _normalize_png_output(output_path)
+        except Exception:
+            logger.warning("Failed to normalize cast image %s to PNG", output_path, exc_info=True)
+        logger.info("Base image generated for cast %s via %s", inp.cast_id, model_used)
+
+        # ── Step 2: Upscale if live-action ─────────────────────
+
+        upscaled = False
+        upscale_model: str | None = None
+
+        if is_live_action(inp.media_style) and route.upscale:
+            upscale_model = route.upscale
+            logger.info(
+                "Live-action style '%s' detected — upscaling %s to 2 MP",
+                inp.media_style,
+                inp.cast_id,
+            )
+
+            try:
+                image_uri = await self.upload_to_replicate(output_path)
+                upscale_input: dict = {
+                    "image": image_uri,
+                    "mode": "target",
+                    "target_megapixels": spec.target_megapixels or 2,
+                    "enhance_realism": True,
+                    "enhance_details": True,
+                    "output_format": "png",
+                }
+
+                up_pred = await self._replicate_predict(
+                    upscale_model,
+                    upscale_input,
+                    extra_headers=request_headers,
+                )
+                up_pred = await self._resolve_prediction(
+                    up_pred,
+                    extra_headers=request_headers,
+                )
+
+                if up_pred.get("status") == "succeeded":
+                    up_url = self.extract_output_url(up_pred)
+                    if up_url:
+                        await self.download_output(up_url, output_path)
+                        upscaled = True
+                        logger.info("Upscale complete for %s", inp.cast_id)
+                else:
+                    logger.warning(
+                        "Upscale failed for %s — keeping base image: %s",
+                        inp.cast_id,
+                        up_pred.get("error", "unknown"),
+                    )
+            except Exception:
+                logger.exception(
+                    "Upscale error for %s — keeping base image", inp.cast_id
+                )
+
+        return CastImageOutput(
+            success=True,
+            cast_id=inp.cast_id,
+            image_path=output_path,
+            upscaled=upscaled,
+            model_used=model_used,
+            upscale_model_used=upscale_model if upscaled else None,
+            elapsed_s=time.monotonic() - t0,
+        )
+
+    def _make_error_output(self, inp: CastImageInput, exc: Exception) -> CastImageOutput:
+        """Return a typed error output for batch failure isolation."""
+        return CastImageOutput(
+            success=False,
+            cast_id=getattr(inp, "cast_id", ""),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `pipeline/handlers/frame.py`
+
+```python
+"""
+Frame Handler — Generate composed frame images at 4K.
+
+Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+Aspect: 16:9 | Resolution: 4K.
+Reference images: ALL cast/prop/location reference images relevant to the
+frame.
+Capacity rescue: On transient 4K failure, downshift to 2K + allow_fallback.
+Output: frames/composed/{frame_id}_gen.png
+
+@AI_STATUS:COMPLETE
+@AI_DEPENDS: handlers/base.py:BaseHandler
+@AI_DEPENDS: handlers/models.py:FrameInput,FrameOutput
+@AI_WARN: 4K generation on nano-banana-pro costs $0.30/image (2x the 2K
+    price). Capacity rescue downgrades to 2K — the downshifted flag in
+    FrameOutput signals this happened so callers can decide to retry later.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from media_paths import frame_image_path
+
+from ._placeholders import (
+    ensure_local_placeholder_asset,
+    log_missing_reference,
+)
+from .base import BaseHandler, classify_replicate_error
+from .models import (
+    RESOLUTION_SPECS,
+    FrameInput,
+    FrameOutput,
+)
+from .reference_pack import build_reference_pack, prompt_image_retry_threshold
+
+logger = logging.getLogger("pipeline.handlers.frame")
+
+
+LOCAL_FRAME_RENDER_SIZES = {
+    ("16:9", "4K"): (3840, 2160),
+    ("16:9", "2K"): (2048, 1152),
+}
+
+
+def _local_frame_mode(prompt: str) -> str | None:
+    lowered = prompt.lower()
+    if "output clean pure black only" in lowered:
+        return "pure_black"
+    if "white loading spinner centered on pure black" in lowered:
+        return "loading_wheel"
+    if "authored title-card insert" in lowered:
+        return "title_card"
+    return None
+
+
+def _frame_dimensions(aspect_ratio: str | None, resolution: str | None) -> tuple[int, int]:
+    return LOCAL_FRAME_RENDER_SIZES.get((aspect_ratio or "16:9", resolution or "4K"), (3840, 2160))
+
+
+def _load_title_font(size: int) -> ImageFont.ImageFont:
+    try:
+        return ImageFont.truetype("DejaVuSans-Bold.ttf", size=size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _extract_title_text(prompt: str) -> str:
+    matches = [m.strip() for m in re.findall(r"[\"']([^\"']{3,160})[\"']", prompt)]
+    if matches:
+        return max(matches, key=len)
+    for line in prompt.splitlines():
+        cleaned = line.strip().strip("-").strip()
+        if not cleaned:
+            continue
+        if cleaned.upper() == cleaned and any(ch.isalpha() for ch in cleaned):
+            return cleaned
+    return "TITLE CARD"
+
+
+def _render_local_special_frame(prompt: str, output_path: Path, aspect_ratio: str, resolution: str) -> str | None:
+    mode = _local_frame_mode(prompt)
+    if mode is None:
+        return None
+
+    width, height = _frame_dimensions(aspect_ratio, resolution)
+    image = Image.new("RGB", (width, height), "black")
+    draw = ImageDraw.Draw(image)
+    cx, cy = width // 2, height // 2
+
+    if mode == "loading_wheel":
+        radius = min(width, height) // 10
+        ring_width = max(16, width // 120)
+        bbox = (cx - radius, cy - radius, cx + radius, cy + radius)
+        draw.arc(bbox, start=20, end=320, fill="white", width=ring_width)
+        image.save(output_path)
+        return "local/loading_wheel"
+
+    if mode == "title_card":
+        title = _extract_title_text(prompt)
+        font = _load_title_font(max(64, width // 18))
+        glow_font = _load_title_font(max(72, width // 17))
+        text_bbox = draw.multiline_textbbox((0, 0), title, font=font, spacing=12, align="center")
+        text_w = text_bbox[2] - text_bbox[0]
+        text_h = text_bbox[3] - text_bbox[1]
+        x = (width - text_w) / 2
+        y = (height - text_h) / 2
+        glow_color = (255, 110, 32)
+        for dx, dy in ((-6, 0), (6, 0), (0, -6), (0, 6)):
+            draw.multiline_text((x + dx, y + dy), title, font=glow_font, fill=glow_color, align="center", spacing=12)
+        draw.multiline_text((x, y), title, font=font, fill="white", align="center", spacing=12)
+        image.save(output_path)
+        return "local/title_card"
+
+    image.save(output_path)
+    return "local/pure_black"
+
+
+def _should_retry_with_prompt_image(prompt: str, detail: dict[str, object]) -> bool:
+    if len(prompt) < prompt_image_retry_threshold():
+        return False
+    return str(detail.get("failure_type", "")) in {"UPSTREAM_TRANSIENT", "MODEL_ERROR", "TIMEOUT"}
+
+
+class FrameHandler(BaseHandler):
+    """
+    Generate composed frame images with reference-guided generation.
+
+    Pipeline:
+    1. Upload all reference images (cast + prop + location)
+    2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
+    3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
+    """
+
+    handler_name = "frame"
+
+    async def generate(self, inp: FrameInput) -> FrameOutput:
+        t0 = time.monotonic()
+        spec = RESOLUTION_SPECS[self.handler_name]
+
+        # Build output path
+        output_path = inp.output_dir / frame_image_path(inp.frame_id, f".{inp.output_format}")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        local_model_used = _render_local_special_frame(
+            inp.prompt,
+            output_path,
+            spec.aspect_ratio or "16:9",
+            spec.resolution or "4K",
+        )
+        if local_model_used:
+            return FrameOutput(
+                success=True,
+                frame_id=inp.frame_id,
+                image_path=output_path,
+                model_used=local_model_used,
+                resolution=spec.resolution or "4K",
+                downshifted=False,
+                elapsed_s=time.monotonic() - t0,
+                refs_used=[str(p) for p in inp.reference_images if p.exists()],
+            )
+
+        # Collect reference images (cast, location, props, previous frame).
+        # Pillar 1.2 B — missing references are routed through the universal
+        # placeholder helper: we log the drop structurally (with the frame_id
+        # and expected path) instead of silently swallowing the absence. We
+        # still drop them from the pack because injecting a placeholder image
+        # into a reference bundle would confuse the generator.
+        ref_paths: list[Path] = []
+        for p in inp.reference_images:
+            if p.exists():
+                ref_paths.append(p)
+            else:
+                log_missing_reference(
+                    "reference",
+                    p,
+                    reason="reference_image_absent",
+                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
+                )
+
+        packed_refs = build_reference_pack(
+            pack_dir=inp.output_dir / "frames" / "ref_packs" / inp.frame_id,
+            prompt_text=inp.prompt,
+            reference_images=[p for p in inp.reference_images if p.exists()],
+            prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
+        )
+        upload_paths: list[Path] = list(packed_refs.reference_images)
+
+        # Upload references as data URIs
+        image_uris: list[str] = []
+        if upload_paths:
+            image_uris = await self.upload_many(upload_paths)
+            logger.info(
+                "Uploaded %d reference images for frame %s",
+                len(image_uris),
+                inp.frame_id,
+            )
+
+        # Build prediction input
+        full_prompt_input: dict = {
+            "prompt": packed_refs.prompt_text,
+            "aspect_ratio": spec.aspect_ratio,  # "16:9"
+            "resolution": spec.resolution,  # "4K"
+            "output_format": inp.output_format,
+        }
+        pred_input: dict = dict(full_prompt_input)
+        if image_uris:
+            pred_input["image_input"] = image_uris
+        if inp.seed is not None:
+            full_prompt_input["seed"] = inp.seed
+            pred_input["seed"] = inp.seed
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+        )
+
+        # Run model chain: nano-banana-2 -> nano-banana-pro
+        downshifted = False
+        model_used = ""
+
+        try:
+            prediction, model_used = await self._run_model_chain(
+                self.handler_name,
+                pred_input,
+                extra_headers=request_headers,
+            )
+        except Exception as exc:
+            return FrameOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                error=str(exc),
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        # ── 4K capacity rescue ─────────────────────────────────
+        if prediction.get("status") != "succeeded":
+            error_msg = prediction.get("error", "")
+            logs = prediction.get("logs", "")
+            detail = classify_replicate_error(error_msg, logs)
+
+            if _should_retry_with_prompt_image(inp.prompt, detail):
+                logger.info(
+                    "Retrying frame %s with prompt-sheet overflow image (%d chars -> split)",
+                    inp.frame_id,
+                    len(inp.prompt),
+                )
+                retry_pack = build_reference_pack(
+                    pack_dir=inp.output_dir / "frames" / "ref_packs" / f"{inp.frame_id}_prompt_image",
+                    prompt_text=inp.prompt,
+                    reference_images=[p for p in inp.reference_images if p.exists()],
+                    prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
+                    include_prompt_image=True,
+                )
+                retry_upload_paths: list[Path] = list(retry_pack.reference_images)
+                retry_image_uris = await self.upload_many(retry_upload_paths) if retry_upload_paths else []
+                retry_input = dict(full_prompt_input)
+                retry_input["prompt"] = retry_pack.prompt_text
+                if retry_image_uris:
+                    retry_input["image_input"] = retry_image_uris
+                prediction, model_used = await self._run_model_chain(
+                    self.handler_name,
+                    retry_input,
+                    extra_headers=request_headers,
+                )
+                pred_input = retry_input
+                upload_paths = retry_upload_paths
+                error_msg = prediction.get("error", "")
+                logs = prediction.get("logs", "")
+                detail = classify_replicate_error(error_msg, logs)
+
+            if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+                logger.info(
+                    "Chain failed at 4K for %s — attempting capacity rescue (2K + fallback)",
+                    inp.frame_id,
+                )
+                rescue = await self._try_capacity_rescue(
+                    pred_input,
+                    extra_headers=request_headers,
+                )
+                if rescue:
+                    prediction, model_used = rescue
+                    downshifted = True
+                    logger.info(
+                        "Capacity rescue succeeded for %s at 2K via %s",
+                        inp.frame_id,
+                        model_used,
+                    )
+
+            if prediction.get("status") != "succeeded":
+                xai_rescue = await self._try_xai_image_rescue(
+                    full_prompt_input,
+                    reference_paths=ref_paths,
+                    output_path=output_path,
+                    error_detail=detail,
+                    sensitive_context=inp.sensitive_context,
+                    extra_headers=request_headers,
+                )
+                if xai_rescue:
+                    prediction, model_used = xai_rescue
+                    downshifted = (spec.resolution or "").upper() == "4K"
+                    logger.info(
+                        "Grok Imagine rescue succeeded for %s via %s",
+                        inp.frame_id,
+                        model_used,
+                    )
+
+        # ── Handle final failure ───────────────────────────────
+        if prediction.get("status") != "succeeded":
+            error_msg = prediction.get("error", "Generation failed")
+            logs = prediction.get("logs", "")
+            # Pillar 1.2 B — if every upstream branch failed, the caller may
+            # still need a local file to proceed (e.g. the composer expects a
+            # frame on disk). We emit a distinct placeholder here so the
+            # downstream pipeline gets a visibly-wrong-but-structurally-valid
+            # PNG instead of dereferencing a non-existent path.
+            if getattr(inp, "emit_placeholder_on_failure", False):
+                ensure_local_placeholder_asset(
+                    "frame",
+                    output_path,
+                    reason=str(error_msg)[:120] or "generation_failed",
+                    extra_meta={
+                        "frame_id": inp.frame_id,
+                        "run_id": inp.run_id or "",
+                        "model_used": model_used,
+                    },
+                )
+            return FrameOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model_used,
+                error=error_msg,
+                error_detail=classify_replicate_error(error_msg, logs),
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        # Download output
+        local_output_path = prediction.get("local_output_path")
+        if local_output_path:
+            output_path = Path(local_output_path)
+        else:
+            output_url = self.extract_output_url(prediction)
+            if not output_url:
+                return FrameOutput(
+                    success=False,
+                    frame_id=inp.frame_id,
+                    model_used=model_used,
+                    error="No output URL in prediction response",
+                    elapsed_s=time.monotonic() - t0,
+                )
+            await self.download_output(output_url, output_path)
+
+        actual_res = "2K" if downshifted else (spec.resolution or "4K")
+        logger.info(
+            "Frame %s generated at %s %s via %s%s",
+            inp.frame_id,
+            spec.aspect_ratio,
+            actual_res,
+            model_used,
+            " (downshifted)" if downshifted else "",
+        )
+
+        refs_used = [str(p) for p in upload_paths]
+
+        return FrameOutput(
+            success=True,
+            frame_id=inp.frame_id,
+            image_path=output_path,
+            model_used=model_used,
+            resolution=actual_res,
+            downshifted=downshifted,
+            elapsed_s=time.monotonic() - t0,
+            refs_used=refs_used,
+        )
+
+    def _make_error_output(self, inp: FrameInput, exc: Exception) -> FrameOutput:
+        """Return a typed error output for batch failure isolation."""
+        return FrameOutput(
+            success=False,
+            frame_id=getattr(inp, "frame_id", ""),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `pipeline/handlers/location_grid.py`
+
+```python
+"""
+Location Grid Handler — Generate 2x2 directional location reference images.
+
+Model: google/nano-banana-pro (direct, NO fallback chain per spec).
+Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
+Grid: 2x2 — NORTH (front), EAST (right), WEST (left), SOUTH (back).
+Input: Location definition + preset template.
+Output: Single composite grid image.
+
+@AI_STATUS:COMPLETE
+@AI_DEPENDS: handlers/base.py:BaseHandler,adapt_input_for_model
+@AI_DEPENDS: handlers/models.py:LocationGridInput,LocationGridOutput
+@AI_WARN: Cell extraction assumes the generated image is a uniform grid.
+@AI_REASONING: No fallback chain — user spec says "direct to pro".
+    We call nano-banana-pro directly via _replicate_predict instead
+    of _run_model_chain. Tenacity retry still handles transient HTTP
+    errors (429/500/503) at the call level.
+    Template system injects directional panel descriptions into the
+    prompt so the model generates a consistent 2x2 grid.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image
+
+from .base import BaseHandler, adapt_input_for_model, classify_replicate_error
+from .models import (
+    MODEL_ROUTES,
+    RESOLUTION_SPECS,
+    LocationGridInput,
+    LocationGridOutput,
+)
+
+logger = logging.getLogger("pipeline.handlers.location_grid")
+
+_DIRECTION_PANEL_ORDER: dict[str, tuple[int, int]] = {
+    "north": (0, 0),
+    "east": (1, 0),
+    "west": (0, 1),
+    "south": (1, 1),
+}
+
+
+def extract_directional_location_variants(grid_path: Path, location_id: str) -> dict[str, Path]:
+    """Extract north/east/west/south crops from a generated 2x2 location grid.
+
+    The location grid includes labels and a title banner near the panel edges.
+    We crop inward on all sides so the downstream frame pipeline gets clean
+    direction-specific environmental refs instead of the full labeled grid.
+    """
+    variants_dir = grid_path.parent.parent / "variants"
+    variants_dir.mkdir(parents=True, exist_ok=True)
+
+    out: dict[str, Path] = {}
+    with Image.open(grid_path) as grid:
+        width, height = grid.size
+        half_w = width // 2
+        half_h = height // 2
+        pad_x = max(40, int(half_w * 0.16))
+        pad_y = max(40, int(half_h * 0.18))
+        top_row_extra = max(pad_y, int(half_h * 0.24))
+
+        for direction, (col, row) in _DIRECTION_PANEL_ORDER.items():
+            left = col * half_w
+            top = row * half_h
+            right = left + half_w
+            bottom = top + half_h
+
+            inner_left = left + pad_x
+            inner_right = right - pad_x
+            inner_top = top + (top_row_extra if row == 0 else pad_y)
+            inner_bottom = bottom - pad_y
+
+            crop = grid.crop((inner_left, inner_top, inner_right, inner_bottom))
+            out_path = variants_dir / f"{location_id}_{direction}.png"
+            crop.save(out_path)
+            out[direction] = out_path
+
+    return out
+
+
+# ── Panel Descriptor ──────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class PanelDesc:
+    """One panel in the 2x2 directional grid."""
+
+    direction: str       # e.g. "NORTH"
+    position: str        # e.g. "Top-left"
+    view_desc: str       # e.g. "front-facing wide establishing shot"
+    label_corner: str    # e.g. "bottom-right inner corner"
+
+
+# ── Preset Templates ─────────────────────────────────────────────
+
+PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
+    "exterior": [
+        PanelDesc(
+            direction="NORTH",
+            position="Top-left",
+            view_desc="front-facing wide establishing shot",
+            label_corner="bottom-right inner corner",
+        ),
+        PanelDesc(
+            direction="EAST",
+            position="Top-right",
+            view_desc="right-side wide shot",
+            label_corner="bottom-left inner corner",
+        ),
+        PanelDesc(
+            direction="WEST",
+            position="Bottom-left",
+            view_desc="left-side wide shot",
+            label_corner="top-right inner corner",
+        ),
+        PanelDesc(
+            direction="SOUTH",
+            position="Bottom-right",
+            view_desc="rear/back wide shot",
+            label_corner="top-left inner corner",
+        ),
+    ],
+    "interior": [
+        PanelDesc(
+            direction="NORTH",
+            position="Top-left",
+            view_desc="interior view looking toward the north wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="bottom-right inner corner",
+        ),
+        PanelDesc(
+            direction="EAST",
+            position="Top-right",
+            view_desc="interior view looking toward the east wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="bottom-left inner corner",
+        ),
+        PanelDesc(
+            direction="WEST",
+            position="Bottom-left",
+            view_desc="interior view looking toward the west wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="top-right inner corner",
+        ),
+        PanelDesc(
+            direction="SOUTH",
+            position="Bottom-right",
+            view_desc="interior view looking toward the south wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="top-left inner corner",
+        ),
+    ],
+}
+
+_DIRECTIONAL_CONTINUITY_RULE = (
+    "Generate each direction as a continuous view of the same location. "
+    "Apply spatial logic and consistency from the neighboring directions: "
+    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
+    "so each panel reads as the same place from a different camera-facing angle. "
+    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
+)
+
+
+# ── Prompt Builder ────────────────────────────────────────────────
+
+
+def build_grid_prompt(
+    base_prompt: str,
+    template_type: str = "exterior",
+    media_style: str = "",
+) -> str:
+    """
+    Assemble the full 2x2 grid prompt from a base location description
+    and a preset template.
+
+    Layout::
+
+        ┌──────────┬──────────┐
+        │  NORTH   │  EAST    │
+        ├──────────┼──────────┤
+        │  WEST    │  SOUTH   │
+        └──────────┴──────────┘
+
+    Raises:
+        ValueError: If *template_type* is not a registered preset.
+    """
+    panels = PRESET_TEMPLATES.get(template_type)
+    if panels is None:
+        available = ", ".join(sorted(PRESET_TEMPLATES))
+        raise ValueError(
+            f"Unknown location grid template '{template_type}'. "
+            f"Available: {available}"
+        )
+
+    panel_lines: list[str] = []
+    for p in panels:
+        panel_lines.append(
+            f"{p.position} panel: {p.direction} view — {p.view_desc}. "
+            f"Label '{p.direction}' at {p.label_corner}."
+        )
+
+    parts = [
+        f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
+        _DIRECTIONAL_CONTINUITY_RULE,
+        "",
+        *panel_lines,
+        "",
+        (
+            "Directional label layout is fixed and must be followed exactly: "
+            "NORTH = top-left panel, label in the bottom-right inner corner; "
+            "EAST = top-right panel, label in the bottom-left inner corner; "
+            "WEST = bottom-left panel, label in the top-right inner corner; "
+            "SOUTH = bottom-right panel, label in the top-left inner corner. "
+            "Do not swap panel positions or move the labels. Do not add a "
+            "global title, location name, watermark, captions, signage, or any "
+            "extra text beyond the four small directional labels."
+        ),
+        "",
+    ]
+    if media_style:
+        parts.append(media_style)
+    parts.append(
+        "All four panels show the same location with consistent lighting, "
+        "time of day, and architectural details."
+    )
+
+    return "\n".join(parts)
+
+
+# ── Handler ───────────────────────────────────────────────────────
+
+
+class LocationGridHandler(BaseHandler):
+    """Generate 2x2 directional grid via nano-banana-pro (16:9, 2K)."""
+
+    handler_name = "location_grid"
+
+    async def generate(self, inp: LocationGridInput) -> LocationGridOutput:
+        t0 = time.monotonic()
+        route = MODEL_ROUTES[self.handler_name]
+        spec = RESOLUTION_SPECS[self.handler_name]
+        model = route.primary  # google/nano-banana-pro
+
+        # ── Output path ───────────────────────────────────────
+        out_dir = inp.output_dir / "locations"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        output_path = out_dir / f"{inp.location_id}_grid.{inp.output_format}"
+
+        # ── Assemble grid prompt from template ────────────────
+        try:
+            grid_prompt = build_grid_prompt(
+                base_prompt=inp.prompt,
+                template_type=inp.template_type,
+                media_style=inp.media_style,
+            )
+        except ValueError as exc:
+            return LocationGridOutput(
+                success=False,
+                location_id=inp.location_id,
+                error=str(exc),
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        logger.debug(
+            "Location grid prompt for %s [%s]:\n%s",
+            inp.location_id,
+            inp.template_type,
+            grid_prompt,
+        )
+
+        # ── Build prediction input — direct to Pro, no chain ──
+        pred_input: dict = {
+            "prompt": grid_prompt,
+            "aspect_ratio": spec.aspect_ratio,      # "16:9"
+            "resolution": spec.resolution,           # "2K"
+            "output_format": inp.output_format,
+            "safety_filter_level": "block_only_high",
+        }
+        if inp.seed is not None:
+            pred_input["seed"] = inp.seed
+
+        adapted = adapt_input_for_model(model, pred_input)
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            asset_id=inp.location_id,
+        )
+
+        # ── Call Replicate ────────────────────────────────────
+        try:
+            prediction = await self._replicate_predict(
+                model,
+                adapted,
+                extra_headers=request_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=request_headers,
+            )
+        except Exception as exc:
+            return LocationGridOutput(
+                success=False,
+                location_id=inp.location_id,
+                error=str(exc),
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        if prediction.get("status") != "succeeded":
+            error_msg = prediction.get("error", "Generation failed")
+            logs = prediction.get("logs", "") or ""
+            detail = classify_replicate_error(error_msg, logs)
+            xai_rescue = await self._try_xai_image_rescue(
+                pred_input,
+                reference_paths=[],
+                output_path=output_path,
+                error_detail=detail,
+                sensitive_context=inp.sensitive_context,
+                extra_headers=request_headers,
+            )
+            if xai_rescue:
+                prediction, model = xai_rescue
+            else:
+                return LocationGridOutput(
+                    success=False,
+                    location_id=inp.location_id,
+                    model_used=model,
+                    error=error_msg,
+                    error_detail=detail,
+                    elapsed_s=time.monotonic() - t0,
+                )
+
+        local_output_path = prediction.get("local_output_path")
+        if local_output_path:
+            output_path = Path(local_output_path)
+        else:
+            output_url = self.extract_output_url(prediction)
+            if not output_url:
+                return LocationGridOutput(
+                    success=False,
+                    location_id=inp.location_id,
+                    model_used=model,
+                    error="No output URL in prediction response",
+                    elapsed_s=time.monotonic() - t0,
+                )
+
+            # ── Download result ───────────────────────────────────
+            await self.download_output(output_url, output_path)
+        extract_directional_location_variants(output_path, inp.location_id)
+        logger.info(
+            "Location grid generated for %s [%s] at %s %s",
+            inp.location_id,
+            inp.template_type,
+            spec.aspect_ratio,
+            spec.resolution,
+        )
+
+        return LocationGridOutput(
+            success=True,
+            location_id=inp.location_id,
+            image_path=output_path,
+            model_used=model,
+            resolution=spec.resolution or "",
+            elapsed_s=time.monotonic() - t0,
+        )
+
+    def _make_error_output(
+        self, inp: LocationGridInput, exc: Exception,
+    ) -> LocationGridOutput:
+        """Return a typed error output for batch failure isolation."""
+        return LocationGridOutput(
+            success=False,
+            location_id=getattr(inp, "location_id", ""),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `pipeline/handlers/models.py`
+
+```python
+"""
+I/O contracts for all media generation handlers.
+
+Defines typed input/output Pydantic models, model routing table,
+resolution specs, and live-action detection for the handler layer.
+
+@AI_STATUS:COMPLETE
+@AI_REASONING: Pydantic models for type-safe handler interfaces consistent
+    with the rest of the codebase (graph/schema.py). Each handler pair
+    (Input/Output) defines the exact contract. Common bases reduce
+    duplication and enforce consistency across all 5 handlers.
+    BatchResult added for generate_batch() return type — aggregates
+    per-item results with total/succeeded/failed counters.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field
+
+
+# ── Model Routing ──────────────────────────────────────────────────
+
+
+class ModelRoute(BaseModel):
+    """Defines which Replicate models a handler uses and its fallback chain."""
+
+    primary: str
+    fallback: list[str] = Field(default_factory=list)
+    upscale: Optional[str] = None
+
+
+MODEL_ROUTES: dict[str, ModelRoute] = {
+    "cast_image": ModelRoute(
+        primary="prunaai/p-image",
+        upscale="prunaai/p-image-upscale",
+    ),
+    "location_grid": ModelRoute(
+        primary="google/nano-banana-pro",
+        # No fallback — direct to Pro per spec
+    ),
+    "frame": ModelRoute(
+        primary="google/nano-banana-2",
+        fallback=["google/nano-banana-pro"],
+    ),
+    "video_clip": ModelRoute(
+        primary="xai/grok-imagine-r2v",
+    ),
+    "xai_image": ModelRoute(
+        primary="grok-imagine-image-pro",
+    ),
+}
+
+
+# ── Resolution & Aspect Enforcement ───────────────────────────────
+
+
+class ResolutionSpec(BaseModel):
+    """Resolution and aspect constraints enforced per handler."""
+
+    aspect_ratio: Optional[str] = None
+    resolution: Optional[str] = None  # "1K", "2K", "4K", "720p"
+    target_megapixels: Optional[float] = None
+
+
+# All nano-banana-pro and nano-banana-2 generations now run at 1K
+# resolution. The previous 2K/4K outputs (e.g. frame at 4K =
+# ~5504×3072) blew the Replicate gRPC payload limit when sent to
+# downstream r2v as conditioning images and contributed to E9243
+# "Director: unexpected error handling prediction" failures. 1K is
+# more than enough for r2v conditioning and location
+# preview, and downstream frame compositing/upscaling can still
+# bump quality post-hoc when needed.
+#
+# Both nano-banana models accept the literal string "1K" in their
+# `resolution` parameter — see AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
+# cast_image stays on prunaai/p-image (not nano-banana), but it uses a
+# portrait aspect ratio because square full-body prompts tend to produce
+# turnarounds/contact sheets instead of one isolated character.
+RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
+    "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
+    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    "video_clip": ResolutionSpec(resolution="720p"),
+    "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
+}
+
+
+# ── Live-Action Detection ─────────────────────────────────────────
+
+LIVE_ACTION_STYLES: frozenset[str] = frozenset(
+    {
+        "live_retro_grain",
+        "chiaroscuro_live",
+        "live_soft_light",
+        "live_clear",
+    }
+)
+
+
+def is_live_action(media_style: str) -> bool:
+    """Check if a media style requires live-action upscaling post-process."""
+    return media_style in LIVE_ACTION_STYLES
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Base I/O
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class HandlerInput(BaseModel):
+    """Common fields shared by all image-generation handler inputs."""
+
+    seed: Optional[int] = None
+    output_format: str = "png"
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+
+
+class HandlerOutput(BaseModel):
+    """Common fields shared by all handler outputs."""
+
+    success: bool
+    model_used: str = ""
+    elapsed_s: float = 0.0
+    error: Optional[str] = None
+    error_detail: Optional[dict[str, Any]] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class BatchResult(BaseModel):
+    """Aggregate result for a batch of handler operations.
+
+    Wraps a list of handler-specific outputs with summary counters.
+    Used by ``BaseHandler.generate_batch()`` and batch server endpoints.
+    """
+
+    results: list[Any] = Field(default_factory=list)
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  1. Cast Image
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class CastImageInput(HandlerInput):
+    """
+    Input for cast member reference image generation.
+
+    Model: prunaai/p-image (outputs JPG natively).
+    Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
+    Aspect: 9:16.
+    Content: one full-body cast member, head-to-toes, one pose.
+    """
+
+    cast_id: str
+    prompt: str  # Full assembled prompt including media-style prefix
+    media_style: str  # e.g. "live_clear" — triggers upscale when live-action
+    output_dir: Path  # Handler writes to {output_dir}/cast/composites/
+
+
+class CastImageOutput(HandlerOutput):
+    """Output from cast image generation."""
+
+    cast_id: str = ""
+    image_path: Optional[Path] = None  # cast/composites/{cast_id}_ref.png
+    upscaled: bool = False
+    upscale_model_used: Optional[str] = None
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  2. Location Grid
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class LocationGridInput(HandlerInput):
+    """
+    Input for location reference image generation.
+
+    Model: google/nano-banana-pro (direct, NO fallback chain).
+    Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
+    Grid: 2x2 directional views (NORTH, EAST, WEST, SOUTH).
+    """
+
+    location_id: str
+    prompt: str  # Base location description (injected into grid prompt)
+    template_type: str = "exterior"  # Preset template key (see location_grid.py)
+    media_style: str = ""  # Optional style line injected into prompt
+    output_dir: Path  # Handler writes to {output_dir}/locations/
+
+
+class LocationGridOutput(HandlerOutput):
+    """Output from location grid generation."""
+
+    location_id: str = ""
+    image_path: Optional[Path] = None
+    resolution: str = ""
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  3. Frame
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class FrameInput(HandlerInput):
+    """
+    Input for composed frame image generation at 4K.
+
+    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+    Aspect: 16:9 | Resolution: 4K.
+    Reference images: ALL cast/prop/location reference images relevant
+    to the frame.
+    """
+
+    frame_id: str
+    prompt: str
+    prompt_sheet_nodes_text: str = ""
+    reference_images: list[Path] = Field(default_factory=list)
+    output_dir: Path
+
+
+class FrameOutput(HandlerOutput):
+    """Output from frame generation."""
+
+    frame_id: str = ""
+    image_path: Optional[Path] = None  # frames/composed/{frame_id}_gen.png
+    resolution: str = ""
+    downshifted: bool = False  # True if 4K->2K capacity rescue was used
+    refs_used: Optional[list[str]] = None  # Relative paths of all refs sent
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  4. xAI Image
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class XAIImageInput(HandlerInput):
+    """
+    Direct xAI image generation/editing request.
+
+    Model: grok-imagine-image-pro by default, env-overridable via
+    MORPHEUSWIRE_XAI_IMAGE_MODEL or MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL.
+    Reference images are collapsed into one rescue sheet before calling
+    /images/edits so the fallback is independent from Replicate's
+    nano-banana input schema.
+    """
+
+    prompt: str
+    output_path: Path
+    reference_images: list[Path] = Field(default_factory=list)
+    aspect_ratio: str = "16:9"
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: str = ""
+    asset_id: str = ""
+    rescue_reason: str = ""
+
+
+class XAIImageOutput(HandlerOutput):
+    """Output from direct xAI image generation/editing."""
+
+    image_path: Optional[Path] = None
+    reference_count: int = 0
+    response_id: Optional[str] = None
+    endpoint: str = ""
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  6. Video Clip
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class VideoClipInput(BaseModel):
+    """
+    Input for video clip generation from a composed frame plus R2V references.
+
+    Model: xai/grok-imagine-r2v (via Replicate).
+    Resolution: 720p | Duration: suggested_duration clamped to 2-10s.
+    Prompt: dialogue text prefixed before the motion/action prompt.
+    Audio: native generation — Grok synthesises dialogue + ambient.
+    """
+
+    frame_id: str
+    dialogue_text: str  # Prefixed before motion prompt
+    motion_prompt: str  # Motion/action description
+    frame_image_path: Path  # Composed frame image to animate
+    reference_images: list[Path] = Field(default_factory=list)  # Cast reference images after frame slot
+    prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
+    suggested_duration: int = 5  # Seconds, clamped 2-10
+    output_dir: Path
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class VideoClipOutput(HandlerOutput):
+    """Output from video clip generation."""
+
+    frame_id: str = ""
+    video_path: Optional[Path] = None  # video/clips/{frame_id}.mp4
+    duration: int = 0  # Actual duration used (after clamping)
+    resolution: str = "720p"
+```
+
+## `pipeline/handlers/reference_pack.py`
+
+```python
+from __future__ import annotations
+
+import math
+import os
+import textwrap
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from media_paths import reference_category_for_path
+
+from ._placeholders import log_missing_reference
+
+CAST_CELL = 748
+LOCATION_MAX = 1024
+PREVIOUS_MAX = 1024
+PROP_CELL = 512
+MISC_MAX = 1024
+XAI_RESCUE_CELL = 512
+XAI_RESCUE_MAX_TILES = 6
+PROMPT_SHEET_SIZE = (2048, 2048)
+PROMPT_SHEET_FONT = 32
+PROMPT_SHEET_MARGIN = 72
+PROMPT_IMAGE_TRIGGER_CHARS = 3200
+SHEET_BG = (18, 18, 18)
+SHEET_FG = (245, 245, 245)
+SHEET_GAP = 20
+
+
+@dataclass
+class PackedReferenceSet:
+    reference_images: list[Path]
+    prompt_text: str
+    prompt_sheet_image: Path | None = None
+    prompt_sheet_nodes_image: Path | None = None
+
+
+def _classify_ref(path: Path) -> str:
+    return reference_category_for_path(path)
+
+
+def _load_font(size: int) -> ImageFont.ImageFont:
+    try:
+        return ImageFont.truetype("DejaVuSansMono.ttf", size=size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _resize_to_box(src: Path, dst: Path, max_w: int, max_h: int) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src) as image:
+        converted = image.convert("RGB")
+        fitted = ImageOps.contain(converted, (max_w, max_h))
+        fitted.save(dst, format="JPEG", quality=88, optimize=True)
+    return dst
+
+
+def _sheet_image(paths: list[Path], dst: Path, *, cell: int, columns: int) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    rows = max(1, math.ceil(len(paths) / columns))
+    width = columns * cell + (columns - 1) * SHEET_GAP
+    height = rows * cell + (rows - 1) * SHEET_GAP
+    sheet = Image.new("RGB", (width, height), SHEET_BG)
+
+    for idx, path in enumerate(paths):
+        with Image.open(path) as image:
+            fitted = ImageOps.contain(image.convert("RGB"), (cell, cell))
+        x = (idx % columns) * (cell + SHEET_GAP) + (cell - fitted.width) // 2
+        y = (idx // columns) * (cell + SHEET_GAP) + (cell - fitted.height) // 2
+        sheet.paste(fitted, (x, y))
+
+    sheet.save(dst, format="JPEG", quality=88, optimize=True)
+    return dst
+
+
+def _prompt_sheet(prompt_text: str, dst: Path) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    width, height = PROMPT_SHEET_SIZE
+    image = Image.new("RGB", (width, height), SHEET_BG)
+    draw = ImageDraw.Draw(image)
+    font = _load_font(PROMPT_SHEET_FONT)
+    usable_width = width - PROMPT_SHEET_MARGIN * 2
+    avg_char_width = max(8, int(font.size * 0.62)) if hasattr(font, "size") else 18
+    wrap_chars = max(40, usable_width // avg_char_width)
+    wrapped_lines: list[str] = []
+    for paragraph in prompt_text.splitlines():
+        paragraph = paragraph.rstrip()
+        if not paragraph:
+            wrapped_lines.append("")
+            continue
+        wrapped_lines.extend(textwrap.wrap(paragraph, width=wrap_chars) or [""])
+
+    y = PROMPT_SHEET_MARGIN
+    line_height = PROMPT_SHEET_FONT + 10
+    for line in wrapped_lines:
+        if y + line_height > height - PROMPT_SHEET_MARGIN:
+            break
+        draw.text((PROMPT_SHEET_MARGIN, y), line, fill=SHEET_FG, font=font)
+        y += line_height
+
+    image.save(dst, format="PNG")
+    return dst
+
+
+def prompt_sheet_image(prompt_text: str, dst: Path) -> Path:
+    """Render structured prompt text as a PNG reference sheet."""
+    return _prompt_sheet(prompt_text, dst)
+
+
+def _split_prompt_for_image(prompt_text: str) -> tuple[str, str]:
+    if not prompt_text:
+        return "", ""
+    midpoint = max(1, len(prompt_text) // 2)
+    split_at = prompt_text.rfind("\n", 0, midpoint)
+    if split_at < midpoint // 2:
+        split_at = prompt_text.rfind(" ", 0, midpoint)
+    if split_at < midpoint // 2:
+        split_at = midpoint
+    head = prompt_text[:split_at].rstrip()
+    tail = prompt_text[split_at:].lstrip()
+    if not head or not tail:
+        return prompt_text, ""
+    return head, tail
+
+
+def prompt_image_retry_threshold() -> int:
+    raw = os.getenv("SCREENWIRE_PROMPT_IMAGE_TRIGGER_CHARS", "").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return PROMPT_IMAGE_TRIGGER_CHARS
+
+
+def build_reference_pack(
+    *,
+    pack_dir: Path,
+    prompt_text: str,
+    reference_images: list[Path],
+    prompt_sheet_nodes_text: str = "",
+    include_prompt_image: bool = False,
+) -> PackedReferenceSet:
+    pack_dir.mkdir(parents=True, exist_ok=True)
+
+    always_include_prompt_image = os.getenv("SCREENWIRE_ENABLE_PROMPT_IMAGE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    use_prompt_image = include_prompt_image or always_include_prompt_image
+    prompt_sheet_image: Path | None = None
+    prompt_sheet_nodes_image: Path | None = None
+    truncated_prompt = prompt_text
+    overflow_prompt = ""
+    if prompt_sheet_nodes_text:
+        prompt_sheet_nodes_image = _prompt_sheet(
+            prompt_sheet_nodes_text,
+            pack_dir / "prompt_sheet_nodes.png",
+        )
+    elif use_prompt_image:
+        truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
+
+    buckets: dict[str, list[Path]] = {
+        "previous": [],
+        "cast": [],
+        "location": [],
+        "prop": [],
+        "misc": [],
+    }
+    for path in reference_images:
+        if path.exists():
+            buckets[_classify_ref(path)].append(path)
+        else:
+            # Route every dropped reference through the universal helper.
+            # Dropped (not substituted) — injecting a placeholder into a
+            # reference pack would pollute the generator's visual priors.
+            log_missing_reference(
+                _classify_ref(path),
+                path,
+                reason="reference_image_absent_in_pack",
+                extra_meta={"pack_dir": str(pack_dir)},
+            )
+
+    packed_refs: list[Path] = []
+
+    if buckets["previous"]:
+        packed_refs.append(
+            _resize_to_box(
+                buckets["previous"][0],
+                pack_dir / "previous.jpg",
+                PREVIOUS_MAX,
+                PREVIOUS_MAX,
+            )
+        )
+
+    if buckets["cast"]:
+        cast_refs = buckets["cast"]
+        if len(cast_refs) == 1:
+            packed_refs.append(
+                _resize_to_box(cast_refs[0], pack_dir / "cast.jpg", CAST_CELL, CAST_CELL)
+            )
+        else:
+            packed_refs.append(
+                _sheet_image(
+                    cast_refs,
+                    pack_dir / "cast_sheet.jpg",
+                    cell=CAST_CELL,
+                    columns=min(5, len(cast_refs)),
+                )
+            )
+
+    if buckets["location"]:
+        packed_refs.append(
+            _resize_to_box(
+                buckets["location"][0],
+                pack_dir / "location.jpg",
+                LOCATION_MAX,
+                LOCATION_MAX,
+            )
+        )
+
+    if buckets["prop"]:
+        prop_refs = buckets["prop"]
+        if len(prop_refs) == 1:
+            packed_refs.append(
+                _resize_to_box(prop_refs[0], pack_dir / "prop.jpg", PROP_CELL, PROP_CELL)
+            )
+        else:
+            packed_refs.append(
+                _sheet_image(
+                    prop_refs,
+                    pack_dir / "prop_sheet.jpg",
+                    cell=PROP_CELL,
+                    columns=min(3, len(prop_refs)),
+                )
+            )
+
+    for idx, path in enumerate(buckets["misc"], start=1):
+        packed_refs.append(
+            _resize_to_box(path, pack_dir / f"misc_{idx}.jpg", MISC_MAX, MISC_MAX)
+        )
+
+    if overflow_prompt:
+        prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
+        packed_refs.append(prompt_sheet_image)
+    if prompt_sheet_nodes_image:
+        packed_refs.append(prompt_sheet_nodes_image)
+
+    # Reference-protocol preamble (operator A/B). Nano-banana flattens
+    # every `image_input` entry into one bag, so the model can't tell a
+    # cast identity ref from a wardrobe variant or a prop sheet. We
+    # don't have ip-adapter slots on this model — the next-best lever
+    # is a short prompt-text preamble that names the role of each
+    # image in the order they're passed. The order matches packed_refs
+    # construction above: previous frame → cast (identity) → location →
+    # prop → misc → prompt sheets.
+    #
+    # Operators can disable the preamble by setting
+    # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
+    preamble_enabled = os.getenv(
+        "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    if preamble_enabled and packed_refs:
+        protocol_lines: list[str] = ["Reference protocol (in order):"]
+        idx = 1
+        if buckets["previous"]:
+            protocol_lines.append(f"  {idx}. previous-frame composition guide")
+            idx += 1
+        if buckets["cast"]:
+            protocol_lines.append(
+                f"  {idx}. cast identity reference (preserve face, age, ethnicity, wardrobe)"
+            )
+            idx += 1
+        if buckets["location"]:
+            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
+            idx += 1
+        if buckets["prop"]:
+            protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
+            idx += 1
+        if buckets["misc"]:
+            protocol_lines.append(f"  {idx}. additional context references")
+        truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
+
+    return PackedReferenceSet(
+        reference_images=packed_refs,
+        prompt_text=truncated_prompt,
+        prompt_sheet_image=prompt_sheet_image,
+        prompt_sheet_nodes_image=prompt_sheet_nodes_image,
+    )
+
+
+def build_xai_rescue_sheet(
+    *,
+    pack_dir: Path,
+    reference_images: list[Path],
+) -> Path | None:
+    """Collapse all rescue refs into one compact sheet for xAI image edit calls."""
+    packed = build_reference_pack(
+        pack_dir=pack_dir / "packed",
+        prompt_text="",
+        reference_images=reference_images,
+        include_prompt_image=False,
+    )
+    tiles: list[Path] = [path for path in packed.reference_images if path.exists()]
+    if not tiles:
+        return None
+
+    rescue_tiles = tiles[:XAI_RESCUE_MAX_TILES]
+    if len(rescue_tiles) == 1:
+        return _resize_to_box(
+            rescue_tiles[0],
+            pack_dir / "xai_rescue.jpg",
+            XAI_RESCUE_CELL * 2,
+            XAI_RESCUE_CELL * 2,
+        )
+    return _sheet_image(
+        rescue_tiles,
+        pack_dir / "xai_rescue.jpg",
+        cell=XAI_RESCUE_CELL,
+        columns=min(3, len(rescue_tiles)),
+    )
+```
+
+## `pipeline/handlers/video_clip.py`
+
+```python
+"""
+Video Clip Handler — Generate video clips from composed frames.
+
+Model: xai/grok-imagine-r2v (via Replicate API).
+Resolution: 720p | Duration: suggested_duration clamped to 2-10 seconds.
+Prompt: dialogue text prefixed before the motion/action prompt.
+Audio: Grok natively generates synchronised dialogue + ambient audio.
+Output: video/clips/{frame_id}.mp4
+
+@AI_STATUS:COMPLETE
+@AI_DEPENDS: handlers/base.py:BaseHandler
+@AI_DEPENDS: handlers/models.py:VideoClipInput,VideoClipOutput
+@AI_WARN: Grok R2V supports 1-10s but pipeline clamps to 2-10s
+    (matching server.py behaviour). Duration < 2s produces unreliable
+    results. The prompt MUST start with dialogue text for lip-sync.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from contextlib import suppress
+from pathlib import Path
+
+from PIL import Image
+
+from media_paths import frame_video_path, video_input_frame_path
+
+from .base import BaseHandler, classify_replicate_error
+from .models import (
+    MODEL_ROUTES,
+    VideoClipInput,
+    VideoClipOutput,
+)
+from .reference_pack import prompt_sheet_image
+
+logger = logging.getLogger("pipeline.handlers.video_clip")
+
+# Duration constraints (matching server.py's clamping)
+MIN_DURATION_S = 2
+MAX_DURATION_S = 10
+VIDEO_INPUT_MAX_WIDTH = 1280
+VIDEO_INPUT_MAX_HEIGHT = 720
+VIDEO_INPUT_QUALITY = 82
+R2V_REFERENCE_IMAGE_LIMIT = 7
+
+# Sections of the assembled motion prompt that are already rendered into
+# prompt_sheet_video.png and uploaded as a reference image — sending them
+# again as text doubles the payload and pushes Grok r2v into "prediction
+# aborted (PA)" territory. The text prompt should carry intent (motion,
+# mood, end-of-clip cut) and let the prompt-sheet PNG carry the static
+# structured state (positions, facing, props, location detail, camera
+# specs, negative constraints).
+_SECTIONS_ON_PROMPT_SHEET: set[str] = {
+    "POSITION BLOCKS",
+    "ACTING",
+    "CAMERA",
+    "NEGATIVE CONSTRAINTS",
+    "CAST",
+    "PROPS",
+    "LOCATION_BACKGROUND",
+    "LOCATION BACKGROUND",
+}
+
+import re as _re
+
+_SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
+
+
+def _slim_motion_prompt(prompt: str) -> str:
+    """Drop sections already rendered onto prompt_sheet_video.png.
+
+    Keeps the lead paragraph (mood/intent) and any sections NOT in
+    `_SECTIONS_ON_PROMPT_SHEET`. This typically leaves DIALOGUE (kept
+    so r2v can attempt lip-sync) and MOTION (the temporal intent) plus
+    the lead. Roughly halves the text-prompt size on a typical frame.
+    """
+    if not prompt or not prompt.strip():
+        return ""
+    matches = list(_SECTION_RE.finditer(prompt))
+    if not matches:
+        return prompt.strip()
+
+    rebuilt: list[str] = []
+    lead = prompt[:matches[0].start()].strip()
+    if lead:
+        rebuilt.append(lead)
+
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
+        body = prompt[start:end].strip()
+        if not body:
+            continue
+        if title in _SECTIONS_ON_PROMPT_SHEET:
+            continue
+        rebuilt.append(f"{title}:\n{body}")
+
+    return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
+
+
+class VideoClipHandler(BaseHandler):
+    """
+    Generate video clips from composed frame images via Grok R2V.
+
+    Pipeline:
+    1. Upload composed frame as reference slot 0
+    2. Upload cast references into middle slots
+    3. Render/upload prompt_sheet_video.png as the reserved final slot
+    4. Build prompt: dialogue text prefix + motion/action description
+    5. Generate video at 720p with clamped duration
+    6. Download the output MP4
+    """
+
+    handler_name = "video_clip"
+
+    def _prepare_video_input_frame(self, frame_path: Path, output_dir: Path, frame_id: str) -> Path:
+        """
+        Downscale/compress the composed frame before sending it to xAI video.
+
+        Full-resolution PNG frame outputs can exceed the gRPC message size limit.
+        The video model only needs a 720p-class conditioning image, so normalize
+        to a lightweight JPEG first.
+        """
+        prepared = output_dir / video_input_frame_path(frame_id)
+        prepared.parent.mkdir(parents=True, exist_ok=True)
+
+        with Image.open(frame_path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
+            im.save(
+                prepared,
+                format="JPEG",
+                quality=VIDEO_INPUT_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+
+        return prepared
+
+    def _normalize_reference_to_16x9(self, source: Path, output_dir: Path, frame_id: str, slot: str) -> Path:
+        """Normalize a reference image to 1280×720 16:9 JPEG.
+
+        Replicate r2v returns "Director: unexpected error handling
+        prediction (E9243)" when reference images don't match the
+        target output canvas. Cast composites are 1:1 square PNGs;
+        the prompt sheet is rendered at whatever the renderer chose;
+        the composed frame is already 16:9 — but the squares were
+        coming through unmodified and tripping E9243.
+
+        Center the source on a black 1280×720 canvas (letterbox /
+        pillarbox), preserve aspect, save as JPEG so dimensions and
+        format match the prepared composed frame exactly.
+        """
+        prepared = output_dir / "video" / "ref_packs" / frame_id / f"{slot}.jpg"
+        prepared.parent.mkdir(parents=True, exist_ok=True)
+
+        with Image.open(source) as im:
+            im = im.convert("RGB")
+            # Fit inside 1280×720 preserving aspect, then center on black canvas.
+            im.thumbnail((VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (VIDEO_INPUT_MAX_WIDTH, VIDEO_INPUT_MAX_HEIGHT), (0, 0, 0))
+            offset = (
+                (VIDEO_INPUT_MAX_WIDTH - im.width) // 2,
+                (VIDEO_INPUT_MAX_HEIGHT - im.height) // 2,
+            )
+            canvas.paste(im, offset)
+            canvas.save(
+                prepared,
+                format="JPEG",
+                quality=VIDEO_INPUT_QUALITY,
+                optimize=True,
+                progressive=True,
+            )
+
+        return prepared
+
+    async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
+        t0 = time.monotonic()
+        route = MODEL_ROUTES[self.handler_name]
+        model = route.primary  # Replicate fallback
+
+        # Build output path
+        output_path = inp.output_dir / frame_video_path(inp.frame_id)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Clamp duration to safe range
+        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, inp.suggested_duration))
+
+        # Validate frame image exists
+        if not inp.frame_image_path.exists():
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                error=f"Frame image not found: {inp.frame_image_path}",
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        prepared_frame = self._prepare_video_input_frame(
+            inp.frame_image_path,
+            inp.output_dir,
+            inp.frame_id,
+        )
+
+        # Build prompt: dialogue prefix + motion prompt
+        # Dialogue comes first so Grok can attempt lip-sync. The structured
+        # detail (POSITION BLOCKS, ACTING, CAMERA, NEGATIVE CONSTRAINTS) is
+        # already rendered into prompt_sheet_video.png and uploaded as a
+        # reference image — sending it AGAIN as text doubles the payload
+        # and pushes the model into prediction-aborted (PA) territory.
+        # Slim the text prompt to dialogue + motion intent so the
+        # prompt-sheet PNG can do its job.
+        prompt_parts: list[str] = []
+        if inp.dialogue_text and inp.dialogue_text.strip():
+            prompt_parts.append(inp.dialogue_text.strip())
+        if inp.motion_prompt and inp.motion_prompt.strip():
+            slim = _slim_motion_prompt(inp.motion_prompt.strip())
+            if slim:
+                prompt_parts.append(slim)
+        # Last-resort safety net — never POST an empty prompt to Replicate.
+        # Empty/whitespace prompts trip the content-policy filter and
+        # surface as "prediction interrupted (PA)" with no actionable
+        # signal. We've seen this fire in 5 distinct paths:
+        #   1. refiner overwrites prompt_state["prompt"] with "" on a
+        #      Grok safety-refusal or token-limit-cutoff
+        #   2. _strip_audio_dialogue_lines strips everything if the
+        #      prompt has only AUDIO/DIALOGUE sections
+        #   3. assemble_video_prompt returns sparse stub for special
+        #      prompt_modes (pure_black, loading_wheel, title_card)
+        #   4. extension-segment plans inheriting empty extension_prompt
+        #   5. dialogue-only frames where motion is not authored
+        # The fallback wording is deliberately bland so the prompt-sheet
+        # PNG + reference images carry all signal.
+        full_prompt = (
+            "\n\n".join(prompt_parts).strip()
+            or (inp.motion_prompt or "").strip()
+            or "Cinematic motion clip with native audio."
+        )
+
+        prompt_sheet_path: Path | None = None
+        if inp.prompt_sheet_video_text.strip():
+            prompt_sheet_path = prompt_sheet_image(
+                inp.prompt_sheet_video_text,
+                inp.output_dir / "video" / "ref_packs" / inp.frame_id / "prompt_sheet_video.png",
+            )
+
+        # R2V only needs three kinds of reference image:
+        #   1. the composed frame (slot 0) — already shows the
+        #      location, props, and cast in their final blocking
+        #   2. cast composites for cast PRESENT in this frame — identity
+        #      locks so faces don't drift between clips
+        #   3. the prompt-sheet PNG (final slot) — encodes location +
+        #      prop + camera + blocking detail as legible text
+        # Locations and props as separate reference images were
+        # redundant (the frame already shows them) and pushed
+        # Replicate r2v into "Director: unexpected error handling
+        # prediction (E9243)" on busy frames. Filter inp.reference_images
+        # down to cast composite paths only as a defence-in-depth — the
+        # upstream collector already strips locations/props but we double-
+        # check here so a future caller can't reintroduce the regression.
+        reference_paths: list[Path] = [prepared_frame]
+        # Normalized scratch files we'll clean up at end of the request.
+        scratch_normalized: list[Path] = []
+        cast_only_refs = [
+            p for p in inp.reference_images
+            if p.exists() and "cast/composites" in p.as_posix()
+        ]
+        middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
+        for idx, cast_ref in enumerate(cast_only_refs[:max(0, middle_limit)]):
+            normalized = self._normalize_reference_to_16x9(
+                cast_ref, inp.output_dir, inp.frame_id, slot=f"cast_{idx:02d}",
+            )
+            scratch_normalized.append(normalized)
+            reference_paths.append(normalized)
+        if prompt_sheet_path:
+            normalized_sheet = self._normalize_reference_to_16x9(
+                prompt_sheet_path, inp.output_dir, inp.frame_id, slot="prompt_sheet",
+            )
+            scratch_normalized.append(normalized_sheet)
+            reference_paths.append(normalized_sheet)
+
+        try:
+            reference_uris = await self.upload_many(reference_paths)
+        except Exception as exc:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                error=f"Failed to upload video reference images: {exc}",
+                elapsed_s=time.monotonic() - t0,
+            )
+        finally:
+            with suppress(OSError):
+                prepared_frame.unlink()
+            if prompt_sheet_path:
+                with suppress(OSError):
+                    prompt_sheet_path.unlink()
+            for scratch in scratch_normalized:
+                with suppress(OSError):
+                    scratch.unlink()
+
+        pred_input: dict = {
+            "prompt": full_prompt,
+            "reference_images": reference_uris,
+            "duration": duration,
+            "resolution": "720p",
+            "aspect_ratio": "16:9",
+        }
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+        )
+
+        try:
+            prediction = await self._replicate_predict(
+                model,
+                pred_input,
+                extra_headers=request_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=request_headers,
+            )
+        except Exception as exc:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model,
+                error=str(exc),
+                duration=duration,
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        if prediction.get("status") != "succeeded":
+            error_msg = prediction.get("error", "Video generation failed")
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model,
+                error=error_msg,
+                error_detail=classify_replicate_error(error_msg),
+                duration=duration,
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        output_url = self.extract_output_url(prediction)
+        if not output_url:
+            return VideoClipOutput(
+                success=False,
+                frame_id=inp.frame_id,
+                model_used=model,
+                error="No output URL in prediction response",
+                duration=duration,
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        await self.download_output(output_url, output_path)
+        logger.info(
+            "Video clip generated for frame %s — %ds at 720p via %s",
+            inp.frame_id,
+            duration,
+            model,
+        )
+
+        return VideoClipOutput(
+            success=True,
+            frame_id=inp.frame_id,
+            video_path=output_path,
+            model_used=model,
+            duration=duration,
+            resolution="720p",
+            elapsed_s=time.monotonic() - t0,
+        )
+
+    def _make_error_output(self, inp: VideoClipInput, exc: Exception) -> VideoClipOutput:
+        """Return a typed error output for batch failure isolation."""
+        return VideoClipOutput(
+            success=False,
+            frame_id=getattr(inp, "frame_id", ""),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
+
+## `pipeline/handlers/xai_image.py`
+
+```python
+"""
+Direct xAI image handler.
+
+Provides a standalone path for Grok Imagine image generation/editing so
+Replicate nano-banana failures can exhaust into a separate provider instead
+of embedding xAI request logic inside the Banana fallback chain.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from llm.xai_client import XAI_BASE_URL
+
+from .base import BaseHandler, _tail_text, _trace_fields
+from .models import XAIImageInput, XAIImageOutput
+from .reference_pack import build_xai_rescue_sheet
+
+logger = logging.getLogger("pipeline.handlers.xai_image")
+
+DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-pro"
+
+try:  # pragma: no cover - optional in local dev
+    from usage_tracking import get_current_context, get_usage_tracker
+except Exception:  # noqa: BLE001
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+
+def _default_xai_image_model() -> str:
+    return (
+        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL")
+        or os.getenv("MORPHEUSWIRE_XAI_IMAGE_RESCUE_MODEL")
+        or DEFAULT_XAI_IMAGE_MODEL
+    ).strip()
+
+
+def _normalize_xai_resolution(resolution: str | None) -> str:
+    value = str(resolution or "").strip().lower()
+    return "2k" if value in {"2k", "4k", "2048", "4096"} else "1k"
+
+
+def _normalize_xai_aspect_ratio(aspect_ratio: str | None) -> str:
+    value = str(aspect_ratio or "").strip().lower()
+    mapped = {
+        "landscape_16_9": "16:9",
+        "landscape_4_3": "4:3",
+        "landscape_3_2": "3:2",
+        "portrait_9_16": "9:16",
+        "portrait_3_4": "3:4",
+        "portrait_2_3": "2:3",
+        "square": "1:1",
+        "square_hd": "1:1",
+    }.get(value)
+    if mapped:
+        return mapped
+    return value if ":" in value and value != "auto" else "16:9"
+
+
+def _extract_response_image(response: dict[str, Any]) -> tuple[str | None, str | None]:
+    data = response.get("data") or []
+    if not isinstance(data, list) or not data:
+        return None, None
+    item = data[0]
+    if not isinstance(item, dict):
+        return None, None
+    return item.get("b64_json"), item.get("url")
+
+
+class XAIImageHandler(BaseHandler):
+    """Generate or edit a still image through xAI's native image API."""
+
+    handler_name = "xai_image"
+
+    async def generate(self, inp: XAIImageInput) -> XAIImageOutput:
+        t0 = time.monotonic()
+        model = (inp.model or _default_xai_image_model()).strip()
+        if not self.xai_key:
+            return XAIImageOutput(
+                success=False,
+                model_used=model,
+                error="XAI_API_KEY environment variable is required for xAI image generation",
+                elapsed_s=time.monotonic() - t0,
+            )
+
+        output_path = inp.output_path
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        existing_refs = [path for path in inp.reference_images if path.exists()]
+        request_headers = self._build_request_headers(
+            run_id=inp.run_id or "",
+            phase=inp.phase,
+            frame_id=inp.frame_id,
+            asset_id=inp.asset_id,
+        )
+
+        try:
+            if existing_refs:
+                response, endpoint, billed_ref_count = await self._edit_with_reference_sheet(
+                    inp=inp,
+                    model=model,
+                    existing_refs=existing_refs,
+                    extra_headers=request_headers,
+                    output_path=output_path,
+                )
+            else:
+                response, endpoint, billed_ref_count = await self._generate_from_text(
+                    inp=inp,
+                    model=model,
+                    extra_headers=request_headers,
+                )
+
+            wrote = await self._write_response_image(response, output_path)
+            if not wrote:
+                return XAIImageOutput(
+                    success=False,
+                    model_used=model,
+                    error="xAI image response did not include b64_json or url data",
+                    elapsed_s=time.monotonic() - t0,
+                    endpoint=endpoint,
+                )
+
+            self._track_xai_image_cost(
+                model=model,
+                response=response,
+                endpoint=endpoint,
+                reference_count=billed_ref_count,
+                aspect_ratio=_normalize_xai_aspect_ratio(inp.aspect_ratio),
+                resolution=_normalize_xai_resolution(inp.resolution),
+                extra_headers=request_headers,
+                rescue_reason=inp.rescue_reason,
+            )
+            return XAIImageOutput(
+                success=True,
+                model_used=model,
+                image_path=output_path,
+                elapsed_s=time.monotonic() - t0,
+                reference_count=len(existing_refs),
+                response_id=str(response.get("id") or "") or None,
+                endpoint=endpoint,
+            )
+        except Exception as exc:
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            logger.warning(
+                "xai_image_generation_failed model=%s status=%s response=%s",
+                model,
+                response.status_code if response is not None else None,
+                _tail_text(response.text if response is not None else ""),
+                exc_info=True,
+            )
+            return XAIImageOutput(
+                success=False,
+                model_used=model,
+                error=f"{type(exc).__name__}: {exc}",
+                elapsed_s=time.monotonic() - t0,
+                error_detail={
+                    "error": str(exc),
+                    "failure_type": "XAI_IMAGE_ERROR",
+                    "upstream_status": response.status_code if response is not None else None,
+                    "response_preview": _tail_text(response.text if response is not None else ""),
+                },
+            )
+
+    async def _generate_from_text(
+        self,
+        *,
+        inp: XAIImageInput,
+        model: str,
+        extra_headers: dict[str, str],
+    ) -> tuple[dict[str, Any], str, int]:
+        payload: dict[str, Any] = {
+            "model": model,
+            "prompt": inp.prompt,
+            "response_format": "b64_json",
+            "n": 1,
+            "aspect_ratio": _normalize_xai_aspect_ratio(inp.aspect_ratio),
+            "resolution": _normalize_xai_resolution(inp.resolution),
+        }
+        return await self._xai_image_request("/images/generations", payload, extra_headers), "generations", 0
+
+    async def _edit_with_reference_sheet(
+        self,
+        *,
+        inp: XAIImageInput,
+        model: str,
+        existing_refs: list[Path],
+        extra_headers: dict[str, str],
+        output_path: Path,
+    ) -> tuple[dict[str, Any], str, int]:
+        rescue_sheet = build_xai_rescue_sheet(
+            pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
+            reference_images=existing_refs,
+        )
+        if rescue_sheet is None or not rescue_sheet.exists():
+            return await self._generate_from_text(inp=inp, model=model, extra_headers=extra_headers)
+
+        image_uri = await self.upload_to_replicate(rescue_sheet)
+        payload: dict[str, Any] = {
+            "model": model,
+            "prompt": inp.prompt,
+            "image": {
+                "url": image_uri,
+                "type": "image_url",
+            },
+            "response_format": "b64_json",
+            "n": 1,
+            "resolution": _normalize_xai_resolution(inp.resolution),
+        }
+        # xAI documents that single-image edits preserve input aspect ratio;
+        # only send aspect_ratio when the caller asked for auto/multi-style
+        # behavior. The rescue sheet is already composed at a useful shape.
+        if str(inp.aspect_ratio or "").strip().lower() == "auto":
+            payload["aspect_ratio"] = "auto"
+        return await self._xai_image_request("/images/edits", payload, extra_headers), "edits", 1
+
+    async def _xai_image_request(
+        self,
+        endpoint: str,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str],
+    ) -> dict[str, Any]:
+        response = await self.client.post(
+            f"{XAI_BASE_URL}{endpoint}",
+            json=payload,
+            headers=self._xai_headers(extra_headers),
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data if isinstance(data, dict) else {}
+
+    async def _write_response_image(self, response: dict[str, Any], output_path: Path) -> bool:
+        b64_json, url = _extract_response_image(response)
+        if b64_json:
+            output_path.write_bytes(base64.b64decode(b64_json))
+            return True
+        if isinstance(url, str) and url:
+            await self.download_output(url, output_path)
+            return True
+        return False
+
+    def _track_xai_image_cost(
+        self,
+        *,
+        model: str,
+        response: dict[str, Any],
+        endpoint: str,
+        reference_count: int,
+        aspect_ratio: str,
+        resolution: str,
+        extra_headers: dict[str, str],
+        rescue_reason: str,
+    ) -> None:
+        if get_usage_tracker is None:
+            return
+        tracker = get_usage_tracker()
+        if tracker is None:
+            return
+        context = get_current_context() if get_current_context is not None else None
+        project_id = getattr(context, "project_id", None) if context else None
+        team_id = getattr(context, "team_id", None) if context else None
+        user_id = getattr(context, "user_id", None) if context else None
+        if not project_id:
+            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+        if not user_id:
+            user_id = (
+                os.getenv("SCREENWIRE_CURRENT_USER_ID")
+                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                or None
+            )
+        if not team_id:
+            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+        trace = _trace_fields(extra_headers)
+        metadata: dict[str, Any] = {
+            "handler": self.handler_name,
+            "endpoint": endpoint,
+            "response_id": str(response.get("id") or "") or None,
+            "aspect_ratio": aspect_ratio,
+            "resolution": resolution,
+            "reference_count": reference_count,
+            "rescue_reason": rescue_reason or None,
+        }
+        metadata.update({key: value for key, value in trace.items() if value})
+        try:
+            coro = tracker.record_flat_rate_call(
+                provider="xai",
+                model=model,
+                project_id=project_id,
+                team_id=team_id,
+                user_id=user_id,
+                request_kind="image",
+                per_call_multiplier=1.0,
+                metadata=metadata,
+            )
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(coro)
+            except RuntimeError:
+                from usage_tracking import _submit_coroutine  # noqa: WPS433
+
+                _submit_coroutine(coro)
+        except Exception:
+            pass
+
+    def _make_error_output(self, inp: XAIImageInput, exc: Exception) -> XAIImageOutput:
+        return XAIImageOutput(
+            success=False,
+            image_path=getattr(inp, "output_path", None),
+            error=f"{type(exc).__name__}: {exc}",
+        )
 ```
 
 ## `pipeline/whisper_check.py`
@@ -160093,7 +160094,7 @@ from persistence.runtime import (
     sync_graph_snapshot_to_local,
 )
 
-from handlers import (
+from pipeline.handlers import (
     get_handler,
     CastImageInput,
     CastImageOutput,
@@ -161291,7 +161292,7 @@ async def lifespan(app: FastAPI):
     http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
     persistence = get_projects_persistence(http_client)
-    # Forward every WARNING+ log_event from handlers/base, web gateway,
+    # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
     # server.py, and the pipeline into screenwire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
@@ -202057,7 +202058,7 @@ from pathlib import Path
 from PIL import Image
 
 import server
-from handlers import XAIImageHandler, XAIImageInput
+from pipeline.handlers import XAIImageHandler, XAIImageInput
 
 
 def test_xai_image_handler_writes_generation_b64(tmp_path: Path) -> None:

@@ -36,7 +36,7 @@ from .models import (
     LocationGridOutput,
 )
 
-logger = logging.getLogger("handlers.location_grid")
+logger = logging.getLogger("pipeline.handlers.location_grid")
 
 _DIRECTION_PANEL_ORDER: dict[str, tuple[int, int]] = {
     "north": (0, 0),

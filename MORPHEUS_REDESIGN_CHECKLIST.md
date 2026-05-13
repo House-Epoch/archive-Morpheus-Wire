@@ -261,7 +261,8 @@
   - Moved the runtime `SupabasePersistence` factory, event sink, graph sync, background scheduling, and shutdown helpers to `persistence.runtime`; application and test imports now use `persistence`, `persistence.runtime`, or domain modules directly.
 
 ### Directory Moves & Restructuring
-- [ ] **5.2** Move `handlers/` → `pipeline/handlers/`
+- [x] **5.2** Move `handlers/` → `pipeline/handlers/`
+  - Moved the media generation handler package into `pipeline.handlers`, updated runtime/test imports and handler logger names, and refreshed instruction docs that referenced the old package path.
 - [ ] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
 - [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
 - [ ] **5.5** Graph internal subdivision:

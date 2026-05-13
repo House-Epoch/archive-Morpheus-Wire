@@ -39,7 +39,7 @@ from .models import (
 )
 from .reference_pack import build_reference_pack, prompt_image_retry_threshold
 
-logger = logging.getLogger("handlers.frame")
+logger = logging.getLogger("pipeline.handlers.frame")
 
 
 LOCAL_FRAME_RENDER_SIZES = {

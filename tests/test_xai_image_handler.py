@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 import server
-from handlers import XAIImageHandler, XAIImageInput
+from pipeline.handlers import XAIImageHandler, XAIImageInput
 
 
 def test_xai_image_handler_writes_generation_b64(tmp_path: Path) -> None:

@@ -7,7 +7,7 @@ and output handling behind a single ``handler.generate(input)`` call.
 
 Usage::
 
-    from handlers import get_handler, CastImageInput
+    from pipeline.handlers import get_handler, CastImageInput
 
     async with get_handler("cast_image", replicate_token="r8_...") as h:
         result = await h.generate(CastImageInput(

@@ -24,7 +24,7 @@ from .base import BaseHandler, _tail_text, _trace_fields
 from .models import XAIImageInput, XAIImageOutput
 from .reference_pack import build_xai_rescue_sheet
 
-logger = logging.getLogger("handlers.xai_image")
+logger = logging.getLogger("pipeline.handlers.xai_image")
 
 DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-pro"
 

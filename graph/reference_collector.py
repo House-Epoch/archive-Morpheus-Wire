@@ -862,7 +862,7 @@ class ReferenceImageCollector:
             variant = self.project_dir / "locations" / "variants" / f"{frame.location_id}_{facing}.png"
             if not variant.exists() and primary_path is not None and primary_path.exists():
                 try:
-                    from handlers.location_grid import extract_directional_location_variants
+                    from pipeline.handlers.location_grid import extract_directional_location_variants
 
                     extract_directional_location_variants(primary_path, frame.location_id)
                 except Exception:

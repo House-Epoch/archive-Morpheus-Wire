@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T11:15:36.791296+00:00`
+- Generated at: `2026-05-13T11:18:22.844114+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `182`
 - Internal dependency edges: `455`
@@ -16,23 +16,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `40` internal imports
 - `server` -> `23` internal imports
 - `web_gateway` -> `22` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `11` internal imports
 - `llm.project_tools` -> `9` internal imports
-- `handlers.base` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
-- `handlers` -> `7` internal imports
-- `graph.continuity_validator` -> `7` internal imports
 - `graph.api` -> `7` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
+- `pipeline.handlers` -> `7` internal imports
+- `graph.continuity_validator` -> `7` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
+- `tests.test_validators_unit` -> `5` internal imports
+- `graph.cc_parser` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -47,15 +47,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.prompt_assembler` <- `11` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
-- `persistence.runtime` <- `9` internal dependents
 - `graph.cc_parser` <- `9` internal dependents
+- `persistence.runtime` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `handlers.models` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
-- `handlers.base` <- `6` internal dependents
+- `pipeline.handlers.models` <- `7` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `persistence.usage` <- `6` internal dependents
 
 ## Standard Library Modules
 
@@ -90,9 +90,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `ast` referenced `3` time(s)
 - `enum` referenced `3` time(s)
 - `copy` referenced `2` time(s)
-- `textwrap` referenced `2` time(s)
 - `secrets` referenced `2` time(s)
 - `random` referenced `2` time(s)
+- `textwrap` referenced `2` time(s)
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `queue` referenced `2` time(s)
@@ -112,9 +112,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `opentelemetry` referenced `7` time(s)
 - `pytest` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
-- `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
 - `openai` referenced `2` time(s)
+- `tenacity` referenced `2` time(s)
 - `uvicorn` referenced `2` time(s)
 - `yaml` referenced `1` time(s)
 - `playwright` referenced `1` time(s)
@@ -174,16 +174,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.store` -> `graph/store.py`
 - `graph.video_bundle_planner` -> `graph/video_bundle_planner.py`
 - `graph.video_prompt_node` -> `graph/video_prompt_node.py`
-- `handlers` -> `handlers/__init__.py`
-- `handlers._placeholders` -> `handlers/_placeholders.py`
-- `handlers.base` -> `handlers/base.py`
-- `handlers.cast_image` -> `handlers/cast_image.py`
-- `handlers.frame` -> `handlers/frame.py`
-- `handlers.location_grid` -> `handlers/location_grid.py`
-- `handlers.models` -> `handlers/models.py`
-- `handlers.reference_pack` -> `handlers/reference_pack.py`
-- `handlers.video_clip` -> `handlers/video_clip.py`
-- `handlers.xai_image` -> `handlers/xai_image.py`
 - `idempotency` -> `idempotency.py`
 - `image_tagger` -> `image_tagger.py`
 - `infra_cost_tracker` -> `infra_cost_tracker.py`
@@ -218,6 +208,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.teams` -> `persistence/teams.py`
 - `persistence.usage` -> `persistence/usage.py`
 - `pipeline` -> `pipeline/__init__.py`
+- `pipeline.handlers` -> `pipeline/handlers/__init__.py`
+- `pipeline.handlers._placeholders` -> `pipeline/handlers/_placeholders.py`
+- `pipeline.handlers.base` -> `pipeline/handlers/base.py`
+- `pipeline.handlers.cast_image` -> `pipeline/handlers/cast_image.py`
+- `pipeline.handlers.frame` -> `pipeline/handlers/frame.py`
+- `pipeline.handlers.location_grid` -> `pipeline/handlers/location_grid.py`
+- `pipeline.handlers.models` -> `pipeline/handlers/models.py`
+- `pipeline.handlers.reference_pack` -> `pipeline/handlers/reference_pack.py`
+- `pipeline.handlers.video_clip` -> `pipeline/handlers/video_clip.py`
+- `pipeline.handlers.xai_image` -> `pipeline/handlers/xai_image.py`
 - `pipeline.whisper_check` -> `pipeline/whisper_check.py`
 - `project_report` -> `project_report.py`
 - `rep_health_coordinator` -> `rep_health_coordinator.py`
@@ -377,7 +377,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.reference_collector` -> `graph.api`
 - `graph.reference_collector` -> `graph.schema`
 - `graph.reference_collector` -> `graph.store`
-- `graph.reference_collector` -> `handlers.location_grid`
+- `graph.reference_collector` -> `pipeline.handlers.location_grid`
 - `graph.reference_collector` -> `telemetry`
 - `graph.runtime_state` -> `graph.materializer`
 - `graph.runtime_state` -> `graph.schema`
@@ -408,42 +408,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.video_bundle_planner` -> `graph.video_prompt_node`
 - `graph.video_bundle_planner` -> `media_paths`
 - `graph.video_prompt_node` -> `graph.schema`
-- `handlers` -> `handlers.base`
-- `handlers` -> `handlers.cast_image`
-- `handlers` -> `handlers.frame`
-- `handlers` -> `handlers.location_grid`
-- `handlers` -> `handlers.models`
-- `handlers` -> `handlers.video_clip`
-- `handlers` -> `handlers.xai_image`
-- `handlers.base` -> `circuit_breaker`
-- `handlers.base` -> `handlers.models`
-- `handlers.base` -> `handlers.xai_image`
-- `handlers.base` -> `persistence`
-- `handlers.base` -> `rep_health_coordinator`
-- `handlers.base` -> `runtime_logging`
-- `handlers.base` -> `telemetry`
-- `handlers.base` -> `usage_tracking`
-- `handlers.cast_image` -> `handlers.base`
-- `handlers.cast_image` -> `handlers.models`
-- `handlers.cast_image` -> `media_paths`
-- `handlers.frame` -> `handlers._placeholders`
-- `handlers.frame` -> `handlers.base`
-- `handlers.frame` -> `handlers.models`
-- `handlers.frame` -> `handlers.reference_pack`
-- `handlers.frame` -> `media_paths`
-- `handlers.location_grid` -> `handlers.base`
-- `handlers.location_grid` -> `handlers.models`
-- `handlers.reference_pack` -> `handlers._placeholders`
-- `handlers.reference_pack` -> `media_paths`
-- `handlers.video_clip` -> `handlers.base`
-- `handlers.video_clip` -> `handlers.models`
-- `handlers.video_clip` -> `handlers.reference_pack`
-- `handlers.video_clip` -> `media_paths`
-- `handlers.xai_image` -> `handlers.base`
-- `handlers.xai_image` -> `handlers.models`
-- `handlers.xai_image` -> `handlers.reference_pack`
-- `handlers.xai_image` -> `llm.xai_client`
-- `handlers.xai_image` -> `usage_tracking`
 - `image_tagger` -> `media_paths`
 - `infra_cost_tracker` -> `persistence`
 - `llm` -> `llm.morpheus_agent`
@@ -511,6 +475,42 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.teams` -> `persistence.grants`
 - `persistence.teams` -> `persistence.projects`
 - `persistence.usage` -> `persistence.teams`
+- `pipeline.handlers` -> `pipeline.handlers.base`
+- `pipeline.handlers` -> `pipeline.handlers.cast_image`
+- `pipeline.handlers` -> `pipeline.handlers.frame`
+- `pipeline.handlers` -> `pipeline.handlers.location_grid`
+- `pipeline.handlers` -> `pipeline.handlers.models`
+- `pipeline.handlers` -> `pipeline.handlers.video_clip`
+- `pipeline.handlers` -> `pipeline.handlers.xai_image`
+- `pipeline.handlers.base` -> `circuit_breaker`
+- `pipeline.handlers.base` -> `persistence`
+- `pipeline.handlers.base` -> `pipeline.handlers.models`
+- `pipeline.handlers.base` -> `pipeline.handlers.xai_image`
+- `pipeline.handlers.base` -> `rep_health_coordinator`
+- `pipeline.handlers.base` -> `runtime_logging`
+- `pipeline.handlers.base` -> `telemetry`
+- `pipeline.handlers.base` -> `usage_tracking`
+- `pipeline.handlers.cast_image` -> `media_paths`
+- `pipeline.handlers.cast_image` -> `pipeline.handlers.base`
+- `pipeline.handlers.cast_image` -> `pipeline.handlers.models`
+- `pipeline.handlers.frame` -> `media_paths`
+- `pipeline.handlers.frame` -> `pipeline.handlers._placeholders`
+- `pipeline.handlers.frame` -> `pipeline.handlers.base`
+- `pipeline.handlers.frame` -> `pipeline.handlers.models`
+- `pipeline.handlers.frame` -> `pipeline.handlers.reference_pack`
+- `pipeline.handlers.location_grid` -> `pipeline.handlers.base`
+- `pipeline.handlers.location_grid` -> `pipeline.handlers.models`
+- `pipeline.handlers.reference_pack` -> `media_paths`
+- `pipeline.handlers.reference_pack` -> `pipeline.handlers._placeholders`
+- `pipeline.handlers.video_clip` -> `media_paths`
+- `pipeline.handlers.video_clip` -> `pipeline.handlers.base`
+- `pipeline.handlers.video_clip` -> `pipeline.handlers.models`
+- `pipeline.handlers.video_clip` -> `pipeline.handlers.reference_pack`
+- `pipeline.handlers.xai_image` -> `llm.xai_client`
+- `pipeline.handlers.xai_image` -> `pipeline.handlers.base`
+- `pipeline.handlers.xai_image` -> `pipeline.handlers.models`
+- `pipeline.handlers.xai_image` -> `pipeline.handlers.reference_pack`
+- `pipeline.handlers.xai_image` -> `usage_tracking`
 - `project_report` -> `video_prompt_projection`
 - `run_pipeline` -> `graph`
 - `run_pipeline` -> `graph.api`
@@ -566,7 +566,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `graph.reference_collector`
 - `server` -> `graph.runtime_state`
 - `server` -> `graph.store`
-- `server` -> `handlers`
 - `server` -> `image_tagger`
 - `server` -> `llm.morpheus_agent`
 - `server` -> `llm.xai_client`
@@ -577,6 +576,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `persistence.pipeline_events`
 - `server` -> `persistence.pipeline_jobs`
 - `server` -> `persistence.runtime`
+- `server` -> `pipeline.handlers`
 - `server` -> `runtime_logging`
 - `server` -> `screenwire_contracts`
 - `server` -> `telemetry`
@@ -716,7 +716,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_frame_dialogue` -> `workspace_api`
 - `tests.test_workspace_timeline_video_pushes` -> `workspace_api`
 - `tests.test_xai_client_json_parse` -> `llm.xai_client`
-- `tests.test_xai_image_handler` -> `handlers`
+- `tests.test_xai_image_handler` -> `pipeline.handlers`
 - `tests.test_xai_image_handler` -> `server`
 - `tier_guard` -> `alerts`
 - `tier_guard` -> `persistence`

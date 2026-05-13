@@ -128,7 +128,7 @@ def downsample_image(
       * Always saves as JPEG (smaller payload than PNG; r2v accepts both).
 
     Mirrors the in-handler `_prepare_video_input_frame` /
-    `_normalize_reference_to_16x9` behaviour from handlers/video_clip.py.
+    `_normalize_reference_to_16x9` behaviour from pipeline/handlers/video_clip.py.
     """
     if not source.exists() or not source.is_file():
         return DownsampleResult(source, dest, applied=False, reason="source_missing")

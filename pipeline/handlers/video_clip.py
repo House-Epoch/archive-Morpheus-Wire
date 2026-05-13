@@ -34,7 +34,7 @@ from .models import (
 )
 from .reference_pack import prompt_sheet_image
 
-logger = logging.getLogger("handlers.video_clip")
+logger = logging.getLogger("pipeline.handlers.video_clip")
 
 # Duration constraints (matching server.py's clamping)
 MIN_DURATION_S = 2

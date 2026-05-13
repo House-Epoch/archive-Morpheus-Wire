@@ -35,7 +35,7 @@ from .models import (
     is_live_action,
 )
 
-logger = logging.getLogger("handlers.cast_image")
+logger = logging.getLogger("pipeline.handlers.cast_image")
 
 
 def _normalize_png_output(path: Path) -> None:

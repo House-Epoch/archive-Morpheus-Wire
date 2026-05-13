@@ -48,16 +48,6 @@ graph TD
     graph_store["graph.store"]
     graph_video_bundle_planner["graph.video_bundle_planner"]
     graph_video_prompt_node["graph.video_prompt_node"]
-    handlers["handlers"]
-    handlers__placeholders["handlers._placeholders"]
-    handlers_base["handlers.base"]
-    handlers_cast_image["handlers.cast_image"]
-    handlers_frame["handlers.frame"]
-    handlers_location_grid["handlers.location_grid"]
-    handlers_models["handlers.models"]
-    handlers_reference_pack["handlers.reference_pack"]
-    handlers_video_clip["handlers.video_clip"]
-    handlers_xai_image["handlers.xai_image"]
     idempotency["idempotency"]
     image_tagger["image_tagger"]
     infra_cost_tracker["infra_cost_tracker"]
@@ -92,6 +82,16 @@ graph TD
     persistence_teams["persistence.teams"]
     persistence_usage["persistence.usage"]
     pipeline["pipeline"]
+    pipeline_handlers["pipeline.handlers"]
+    pipeline_handlers__placeholders["pipeline.handlers._placeholders"]
+    pipeline_handlers_base["pipeline.handlers.base"]
+    pipeline_handlers_cast_image["pipeline.handlers.cast_image"]
+    pipeline_handlers_frame["pipeline.handlers.frame"]
+    pipeline_handlers_location_grid["pipeline.handlers.location_grid"]
+    pipeline_handlers_models["pipeline.handlers.models"]
+    pipeline_handlers_reference_pack["pipeline.handlers.reference_pack"]
+    pipeline_handlers_video_clip["pipeline.handlers.video_clip"]
+    pipeline_handlers_xai_image["pipeline.handlers.xai_image"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
@@ -248,7 +248,7 @@ graph TD
     graph_reference_collector --> graph_api
     graph_reference_collector --> graph_schema
     graph_reference_collector --> graph_store
-    graph_reference_collector --> handlers_location_grid
+    graph_reference_collector --> pipeline_handlers_location_grid
     graph_reference_collector --> telemetry
     graph_runtime_state --> graph_materializer
     graph_runtime_state --> graph_schema
@@ -279,42 +279,6 @@ graph TD
     graph_video_bundle_planner --> graph_video_prompt_node
     graph_video_bundle_planner --> media_paths
     graph_video_prompt_node --> graph_schema
-    handlers --> handlers_base
-    handlers --> handlers_cast_image
-    handlers --> handlers_frame
-    handlers --> handlers_location_grid
-    handlers --> handlers_models
-    handlers --> handlers_video_clip
-    handlers --> handlers_xai_image
-    handlers_base --> circuit_breaker
-    handlers_base --> handlers_models
-    handlers_base --> handlers_xai_image
-    handlers_base --> persistence
-    handlers_base --> rep_health_coordinator
-    handlers_base --> runtime_logging
-    handlers_base --> telemetry
-    handlers_base --> usage_tracking
-    handlers_cast_image --> handlers_base
-    handlers_cast_image --> handlers_models
-    handlers_cast_image --> media_paths
-    handlers_frame --> handlers__placeholders
-    handlers_frame --> handlers_base
-    handlers_frame --> handlers_models
-    handlers_frame --> handlers_reference_pack
-    handlers_frame --> media_paths
-    handlers_location_grid --> handlers_base
-    handlers_location_grid --> handlers_models
-    handlers_reference_pack --> handlers__placeholders
-    handlers_reference_pack --> media_paths
-    handlers_video_clip --> handlers_base
-    handlers_video_clip --> handlers_models
-    handlers_video_clip --> handlers_reference_pack
-    handlers_video_clip --> media_paths
-    handlers_xai_image --> handlers_base
-    handlers_xai_image --> handlers_models
-    handlers_xai_image --> handlers_reference_pack
-    handlers_xai_image --> llm_xai_client
-    handlers_xai_image --> usage_tracking
     image_tagger --> media_paths
     infra_cost_tracker --> persistence
     llm --> llm_morpheus_agent
@@ -382,6 +346,42 @@ graph TD
     persistence_teams --> persistence_grants
     persistence_teams --> persistence_projects
     persistence_usage --> persistence_teams
+    pipeline_handlers --> pipeline_handlers_base
+    pipeline_handlers --> pipeline_handlers_cast_image
+    pipeline_handlers --> pipeline_handlers_frame
+    pipeline_handlers --> pipeline_handlers_location_grid
+    pipeline_handlers --> pipeline_handlers_models
+    pipeline_handlers --> pipeline_handlers_video_clip
+    pipeline_handlers --> pipeline_handlers_xai_image
+    pipeline_handlers_base --> circuit_breaker
+    pipeline_handlers_base --> persistence
+    pipeline_handlers_base --> pipeline_handlers_models
+    pipeline_handlers_base --> pipeline_handlers_xai_image
+    pipeline_handlers_base --> rep_health_coordinator
+    pipeline_handlers_base --> runtime_logging
+    pipeline_handlers_base --> telemetry
+    pipeline_handlers_base --> usage_tracking
+    pipeline_handlers_cast_image --> media_paths
+    pipeline_handlers_cast_image --> pipeline_handlers_base
+    pipeline_handlers_cast_image --> pipeline_handlers_models
+    pipeline_handlers_frame --> media_paths
+    pipeline_handlers_frame --> pipeline_handlers__placeholders
+    pipeline_handlers_frame --> pipeline_handlers_base
+    pipeline_handlers_frame --> pipeline_handlers_models
+    pipeline_handlers_frame --> pipeline_handlers_reference_pack
+    pipeline_handlers_location_grid --> pipeline_handlers_base
+    pipeline_handlers_location_grid --> pipeline_handlers_models
+    pipeline_handlers_reference_pack --> media_paths
+    pipeline_handlers_reference_pack --> pipeline_handlers__placeholders
+    pipeline_handlers_video_clip --> media_paths
+    pipeline_handlers_video_clip --> pipeline_handlers_base
+    pipeline_handlers_video_clip --> pipeline_handlers_models
+    pipeline_handlers_video_clip --> pipeline_handlers_reference_pack
+    pipeline_handlers_xai_image --> llm_xai_client
+    pipeline_handlers_xai_image --> pipeline_handlers_base
+    pipeline_handlers_xai_image --> pipeline_handlers_models
+    pipeline_handlers_xai_image --> pipeline_handlers_reference_pack
+    pipeline_handlers_xai_image --> usage_tracking
     project_report --> video_prompt_projection
     run_pipeline --> graph
     run_pipeline --> graph_api
@@ -437,7 +437,6 @@ graph TD
     server --> graph_reference_collector
     server --> graph_runtime_state
     server --> graph_store
-    server --> handlers
     server --> image_tagger
     server --> llm_morpheus_agent
     server --> llm_xai_client
@@ -448,6 +447,7 @@ graph TD
     server --> persistence_pipeline_events
     server --> persistence_pipeline_jobs
     server --> persistence_runtime
+    server --> pipeline_handlers
     server --> runtime_logging
     server --> screenwire_contracts
     server --> telemetry
@@ -587,7 +587,7 @@ graph TD
     tests_test_workspace_frame_dialogue --> workspace_api
     tests_test_workspace_timeline_video_pushes --> workspace_api
     tests_test_xai_client_json_parse --> llm_xai_client
-    tests_test_xai_image_handler --> handlers
+    tests_test_xai_image_handler --> pipeline_handlers
     tests_test_xai_image_handler --> server
     tier_guard --> alerts
     tier_guard --> persistence

@@ -127,7 +127,7 @@ from persistence.runtime import (
     sync_graph_snapshot_to_local,
 )
 
-from handlers import (
+from pipeline.handlers import (
     get_handler,
     CastImageInput,
     CastImageOutput,
@@ -1325,7 +1325,7 @@ async def lifespan(app: FastAPI):
     http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
     persistence = get_projects_persistence(http_client)
-    # Forward every WARNING+ log_event from handlers/base, web gateway,
+    # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
     # server.py, and the pipeline into screenwire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
