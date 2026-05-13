@@ -31,7 +31,7 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -125,6 +125,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.chat import ChatRouteDependencies, create_chat_router
 from web.routes.concept import ConceptRouteDependencies, create_concept_router
 from web.routes.context_review import (
     ContextReviewRouteDependencies,
@@ -1264,26 +1265,6 @@ class SendDirectiveRequest(BaseModel):
 
 class KillAgentRequest(BaseModel):
     agent_id: str
-
-
-class UIChatMessageRequest(BaseModel):
-    content: str
-    mode: str = "suggest"
-    focusTarget: Optional[dict[str, Any]] = None
-    focusTargets: list[dict[str, Any]] = Field(default_factory=list)
-    conversationId: Optional[str] = None
-
-
-class UIFocusRequest(BaseModel):
-    focus: Optional[dict[str, Any]] = None
-
-
-class UIConversationCreateRequest(BaseModel):
-    title: Optional[str] = None
-
-
-class UIConversationRenameRequest(BaseModel):
-    title: str
 
 
 # ---------------------------------------------------------------------------
@@ -6673,180 +6654,28 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/chat")
-async def get_project_chat(project_id: str, conversation_id: str | None = None):
-    _assert_project(project_id)
-    conv_id = _resolve_conversation_id(conversation_id)
-    return {
-        "conversation_id": conv_id,
-        "messages": _load_conversation_history(conv_id),
-    }
-
-
-@app.post("/api/projects/{project_id}/chat")
-async def send_project_chat(project_id: str, req: UIChatMessageRequest):
-    project_dir = _assert_project(project_id)
-    conv_id = _resolve_conversation_id(req.conversationId)
-    history = _load_conversation_history(conv_id)
-    user_message = {
-        "id": f"user-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
-        "role": "user",
-        "content": req.content,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "mode": req.mode,
-        "focusTarget": req.focusTarget,
-        "focusTargets": req.focusTargets,
-    }
-    history.append(user_message)
-
-    # Wallclock the morpheus chat call so we can distinguish "hung" from
-    # "LLM is just slow". Both the start and end lines flush to Railway logs
-    # so we can see request-in-flight even if the LLM hangs forever.
-    _chat_start = time.monotonic()
-    LOGGER.info(
-        "morpheus_chat_request_received project=%s mode=%s content_len=%d focus=%s conv=%s",
-        project_id,
-        req.mode,
-        len(req.content or ""),
-        bool(req.focusTarget or req.focusTargets),
-        conv_id,
-    )
-    coordination_before = _coordination_file_signature(project_dir)
-    try:
-        response_text = _run_morpheus_chat(
-            req.content,
-            req.focusTarget,
-            req.focusTargets,
-            req.mode,
-            conversation_history=history,
+app.include_router(
+    create_chat_router(
+        ChatRouteDependencies(
+            assert_project=_assert_project,
+            resolve_conversation_id=_resolve_conversation_id,
+            load_conversation_history=_load_conversation_history,
+            save_conversation_history=_save_conversation_history,
+            coordination_file_signature=_coordination_file_signature,
+            run_morpheus_chat=_run_morpheus_chat,
+            sync_changed_chat_coordination_files=_sync_changed_chat_coordination_files,
+            logger=LOGGER,
+            load_conversations_index=_load_conversations_index,
+            touch_conversation_in_index=_touch_conversation_in_index,
+            conversation_preview=_conversation_preview,
+            save_chat_focus=_save_chat_focus,
+            ensure_default_conversation=_ensure_default_conversation,
+            new_conversation_id=_new_conversation_id,
+            conversation_path=_conversation_path,
+            save_conversations_index=_save_conversations_index,
         )
-    except Exception as chat_exc:
-        LOGGER.exception("morpheus_chat_failed project=%s error=%s", project_id, chat_exc)
-        return JSONResponse(
-            status_code=503,
-            content={
-                "error": "Agent failed",
-                "detail": str(chat_exc),
-                "recovery": "Please retry. If the error persists, check that XAI_API_KEY is set and the sidecar is healthy.",
-            },
-        )
-    finally:
-        await _sync_changed_chat_coordination_files(project_dir, coordination_before)
-    LOGGER.info(
-        "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
-        project_id,
-        time.monotonic() - _chat_start,
-        len(response_text or ""),
-        conv_id,
     )
-    # MorpheusResult gives us structured data; no more regex-parsing hidden markers.
-    agent_message = {
-        "id": f"agent-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
-        "role": "agent",
-        "content": response_text.text,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "mode": req.mode,
-        "attachments": response_text.attachments,
-    }
-    if response_text.approval_plan:
-        agent_message["approvalPlan"] = response_text.approval_plan
-    history.append(agent_message)
-    _save_conversation_history(conv_id, history)
-    # Auto-title from the first user message — only if title is still the
-    # placeholder. Keeps the dropdown readable without forcing the user
-    # to name every conversation by hand.
-    index = _load_conversations_index()
-    entry = next((e for e in index if e.get("id") == conv_id), None)
-    auto_title = None
-    if entry and entry.get("title") in {None, "", "New conversation"}:
-        first_user = next((m.get("content") for m in history if m.get("role") == "user"), "")
-        if first_user:
-            auto_title = str(first_user).strip().split("\n", 1)[0][:60]
-    _touch_conversation_in_index(
-        conv_id,
-        title=auto_title,
-        preview=_conversation_preview(history),
-        message_count=len(history),
-    )
-    return {"response": agent_message, "conversation_id": conv_id}
-
-
-@app.post("/api/projects/{project_id}/chat/focus")
-async def set_project_chat_focus(project_id: str, req: UIFocusRequest):
-    _assert_project(project_id)
-    _save_chat_focus(req.focus)
-    return {"ok": True}
-
-
-@app.delete("/api/projects/{project_id}/chat")
-async def clear_project_chat(project_id: str, conversation_id: str | None = None):
-    """Wipe one conversation's messages (defaults to current). Keeps the
-    conversation row in the index so the user doesn't lose its slot in
-    the dropdown — to remove entirely, hit DELETE on the conversation
-    resource itself."""
-    _assert_project(project_id)
-    conv_id = _resolve_conversation_id(conversation_id)
-    _save_conversation_history(conv_id, [])
-    _touch_conversation_in_index(conv_id, preview="", message_count=0)
-    _save_chat_focus(None)
-    return {"ok": True, "conversation_id": conv_id}
-
-
-@app.get("/api/projects/{project_id}/chat/conversations")
-async def list_project_chat_conversations(project_id: str):
-    _assert_project(project_id)
-    # Seed at least one conversation so the UI has something to render
-    # on first project open (also handles the legacy-history migration).
-    _ensure_default_conversation()
-    index = sorted(
-        _load_conversations_index(),
-        key=lambda entry: entry.get("updated_at") or "",
-        reverse=True,
-    )
-    return {"conversations": index}
-
-
-@app.post("/api/projects/{project_id}/chat/conversations")
-async def create_project_chat_conversation(project_id: str, req: UIConversationCreateRequest):
-    _assert_project(project_id)
-    conv_id = _new_conversation_id()
-    _save_conversation_history(conv_id, [])
-    entry = _touch_conversation_in_index(
-        conv_id,
-        title=(req.title or "").strip() or "New conversation",
-        preview="",
-        message_count=0,
-    )
-    return {"conversation": entry}
-
-
-@app.patch("/api/projects/{project_id}/chat/conversations/{conv_id}")
-async def rename_project_chat_conversation(
-    project_id: str,
-    conv_id: str,
-    req: UIConversationRenameRequest,
-):
-    _assert_project(project_id)
-    if not _conversation_path(conv_id).exists():
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    title = (req.title or "").strip() or "New conversation"
-    entry = _touch_conversation_in_index(conv_id, title=title)
-    return {"conversation": entry}
-
-
-@app.delete("/api/projects/{project_id}/chat/conversations/{conv_id}")
-async def delete_project_chat_conversation(project_id: str, conv_id: str):
-    _assert_project(project_id)
-    path = _conversation_path(conv_id)
-    if path.exists():
-        path.unlink()
-    index = [entry for entry in _load_conversations_index() if entry.get("id") != conv_id]
-    _save_conversations_index(index)
-    # If we deleted the last one, seed a fresh default so the UI never
-    # finds itself with zero conversations to render.
-    if not index:
-        _ensure_default_conversation()
-    return {"ok": True}
+)
 
 
 @app.websocket("/ws/projects/{project_id}")
