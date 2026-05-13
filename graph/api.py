@@ -43,7 +43,11 @@ from .schema import (
     ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
-from .frame_dialogue import frame_dialogue_records, iter_frame_dialogue_records
+from .frame_dialogue import (
+    dialogue_records_by_id,
+    frame_dialogue_records,
+    iter_frame_dialogue_records,
+)
 from .store import GraphStore
 
 
@@ -544,7 +548,7 @@ def _frame_span_ids_from_index(
 
 def _dialogue_frame_ids_for_index(
     graph: NarrativeGraph,
-    dialogue_node: DialogueNode,
+    dialogue_record: dict[str, Any],
     frame_order_index: dict[str, int],
 ) -> list[str]:
     ordered: list[str] = []
@@ -552,8 +556,8 @@ def _dialogue_frame_ids_for_index(
 
     for frame_id in _frame_span_ids_from_index(
         graph,
-        dialogue_node.start_frame,
-        dialogue_node.end_frame,
+        str(dialogue_record.get("start_frame") or dialogue_record.get("frame_id") or ""),
+        str(dialogue_record.get("end_frame") or dialogue_record.get("start_frame") or dialogue_record.get("frame_id") or ""),
         frame_order_index,
     ):
         if frame_id and frame_id not in seen:
@@ -561,16 +565,28 @@ def _dialogue_frame_ids_for_index(
             seen.add(frame_id)
 
     segments = sorted(
-        dialogue_node.frame_segments or [],
-        key=lambda segment: getattr(segment, "order", 0),
+        list(dialogue_record.get("frame_segments") or []),
+        key=lambda segment: int(
+            (segment.get("order") if isinstance(segment, dict) else getattr(segment, "order", 0))
+            or 0
+        ),
     )
     for segment in segments:
-        frame_id = str(getattr(segment, "frame_id", "") or "").strip()
+        frame_id = str(
+            (segment.get("frame_id") if isinstance(segment, dict) else getattr(segment, "frame_id", ""))
+            or ""
+        ).strip()
         if frame_id and frame_id not in seen:
             ordered.append(frame_id)
             seen.add(frame_id)
 
-    primary_frame = str(dialogue_node.primary_visual_frame or "").strip()
+    for frame_id in list(dialogue_record.get("reaction_frame_ids") or []):
+        frame_id = str(frame_id or "").strip()
+        if frame_id and frame_id not in seen:
+            ordered.append(frame_id)
+            seen.add(frame_id)
+
+    primary_frame = str(dialogue_record.get("primary_visual_frame") or dialogue_record.get("frame_id") or "").strip()
     if primary_frame and primary_frame not in seen:
         ordered.append(primary_frame)
 
@@ -603,16 +619,11 @@ def _get_graph_indexes(graph: NarrativeGraph) -> dict[str, Any]:
     frame_order_index = {frame_id: index for index, frame_id in enumerate(graph.frame_order)}
 
     dialogue_ids_by_frame: dict[str, list[str]] = defaultdict(list)
-    seen_dialogue_ids: set[str] = set()
-    ordered_dialogue_ids = [dialogue_id for dialogue_id in graph.dialogue_order if dialogue_id in graph.dialogue]
-    ordered_dialogue_ids.extend(
-        dialogue_id for dialogue_id in graph.dialogue.keys() if dialogue_id not in seen_dialogue_ids and dialogue_id not in graph.dialogue_order
-    )
-    for dialogue_id in ordered_dialogue_ids:
-        dialogue_node = graph.dialogue.get(dialogue_id)
-        if dialogue_node is None:
+    for dialogue in iter_frame_dialogue_records(graph):
+        dialogue_id = str(dialogue.get("dialogue_id") or "").strip()
+        if not dialogue_id:
             continue
-        for frame_id in _dialogue_frame_ids_for_index(graph, dialogue_node, frame_order_index):
+        for frame_id in _dialogue_frame_ids_for_index(graph, dialogue, frame_order_index):
             if dialogue_id not in dialogue_ids_by_frame[frame_id]:
                 dialogue_ids_by_frame[frame_id].append(dialogue_id)
 
@@ -691,7 +702,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
         location_state: frame-owned location mutation dict if present, else None
         props: list of PropNode dicts for props in this frame
         prop_states: list of frame-owned prop visibility/state records
-        dialogue: list of DialogueNode dicts audible during this frame
+        dialogue: list of dialogue record dicts audible during this frame
         adjacent_frames: {previous: FrameNode or None, next: FrameNode or None}
         world: WorldContext
         visual: VisualDirection
@@ -1172,13 +1183,15 @@ def _primary_visual_dialogue_cast_ids(
     audio: ShotAudioBeat,
 ) -> list[str]:
     cast_ids: list[str] = []
+    records_by_id = dialogue_records_by_id(graph)
     for turn in audio.turns:
-        dnode = graph.dialogue.get(turn.dialogue_id)
-        if dnode is not None:
-            if dnode.primary_visual_frame != frame_id:
+        dialogue = records_by_id.get(turn.dialogue_id)
+        if dialogue is not None:
+            if dialogue.get("primary_visual_frame") != frame_id:
                 continue
-            if dnode.cast_id:
-                cast_ids.append(dnode.cast_id)
+            cast_id = str(dialogue.get("cast_id") or "").strip()
+            if cast_id:
+                cast_ids.append(cast_id)
             continue
         if turn.cast_id:
             cast_ids.append(turn.cast_id)
@@ -2299,44 +2312,46 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                     ))
 
     # 3. Dialogue speaker presence
+    records_by_id = dialogue_records_by_id(graph)
     for did in frame.dialogue_ids:
-        dnode = graph.dialogue.get(did)
-        if dnode:
+        dialogue = records_by_id.get(did)
+        if dialogue:
+            speaker_cast_id = str(dialogue.get("cast_id") or "").strip()
+            primary_visual_frame = str(dialogue.get("primary_visual_frame") or dialogue.get("frame_id") or "").strip()
             cast_ids_in_frame = {cs.cast_id for cs in frame_cast_states
                                  if cs.frame_role != "referenced"}
-            if dnode.cast_id not in cast_ids_in_frame:
+            if speaker_cast_id and speaker_cast_id not in cast_ids_in_frame:
                 # Not necessarily an error — could be a J-cut (audio before visual)
                 # Only flag if this is the primary_visual_frame
-                if dnode.primary_visual_frame == frame_id:
+                if primary_visual_frame == frame_id:
                     conflicts.append(ContinuityConflict(
                         conflict_type="dialogue_speaker_absent",
                         node_id=did,
                         conflicting_node_id=frame_id,
                         reason=(
-                            f"Dialogue {did} speaker {dnode.cast_id} is the primary "
+                            f"Dialogue {did} speaker {speaker_cast_id} is the primary "
                             f"visual target but not physically present in {frame_id}"
                         ),
                         frame_id=frame_id,
                         severity="critical",
                     ))
 
-            # DialogueNode.speaker is a redundant display-name copy of
-            # graph.cast[cast_id].name. If a cast is renamed via the UI
-            # this field goes stale and leaks through to caption rendering
-            # / audio prompt turns. Surface the drift as a warning so
-            # operators can fix it (a downstream cleanup pass can also
-            # auto-resync).
-            cast_node = graph.cast.get(dnode.cast_id)
-            if cast_node and dnode.speaker and cast_node.name:
-                if dnode.speaker.strip().lower() != cast_node.name.strip().lower():
+            # Dialogue speaker is a redundant display-name copy of
+            # graph.cast[cast_id].name. If a cast is renamed via the UI this
+            # field goes stale and leaks through to caption rendering / audio
+            # prompt turns. Surface the drift as a warning so operators can fix it.
+            speaker = str(dialogue.get("speaker") or "").strip()
+            cast_node = graph.cast.get(speaker_cast_id)
+            if cast_node and speaker and cast_node.name:
+                if speaker.lower() != cast_node.name.strip().lower():
                     conflicts.append(ContinuityConflict(
                         conflict_type="dialogue_speaker_name_drift",
                         node_id=did,
-                        conflicting_node_id=dnode.cast_id,
+                        conflicting_node_id=speaker_cast_id,
                         reason=(
-                            f"Dialogue {did} speaker='{dnode.speaker}' but "
-                            f"cast {dnode.cast_id}.name='{cast_node.name}' "
-                            f"— speaker field drifted from canonical cast name"
+                            f"Dialogue {did} speaker='{speaker}' but "
+                            f"cast {speaker_cast_id}.name='{cast_node.name}' "
+                            f"drifted from canonical cast name"
                         ),
                         frame_id=frame_id,
                         severity="warning",
@@ -2486,18 +2501,18 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
 
     # 8. Dialogue-to-frame assignment consistency
     #    a) dialogue_ids on the frame must match temporal span resolution
-    #    b) DIALOGUE_SPANS edges must exist for each dialogue → frame link
-    #    c) SPOKEN_BY edges must exist for each dialogue → cast link
+    #    b) legacy DIALOGUE_SPANS edges must exist for legacy dialogue nodes
+    #    c) legacy SPOKEN_BY edges must exist for legacy dialogue nodes
     for did in (frame.dialogue_ids or []):
-        dnode = graph.dialogue.get(did)
-        if not dnode:
+        dialogue = records_by_id.get(did)
+        if not dialogue:
             conflicts.append(ContinuityConflict(
                 conflict_type="dialogue_id_dangling",
                 node_id=frame_id,
                 conflicting_node_id=did,
                 reason=(
                     f"{frame_id} references dialogue {did} in dialogue_ids "
-                    f"but that dialogue node does not exist in the graph"
+                    f"but no dialogue record exists in the graph"
                 ),
                 frame_id=frame_id,
                 severity="error",
@@ -2505,7 +2520,13 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
             continue
 
         # Check temporal span includes this frame
-        if not _frame_in_span(graph, frame_id, dnode.start_frame, dnode.end_frame):
+        start_frame = str(dialogue.get("start_frame") or dialogue.get("frame_id") or "")
+        end_frame = str(dialogue.get("end_frame") or start_frame)
+        if (
+            did in graph.dialogue
+            and frame_id not in set(dialogue.get("reaction_frame_ids") or [])
+            and not _frame_in_span(graph, frame_id, start_frame, end_frame)
+        ):
             conflicts.append(ContinuityConflict(
                 conflict_type="dialogue_span_mismatch",
                 node_id=did,
@@ -2513,13 +2534,16 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                 reason=(
                     f"Dialogue {did} listed in {frame_id}.dialogue_ids but "
                     f"frame is outside temporal span "
-                    f"({dnode.start_frame}→{dnode.end_frame})"
+                    f"({start_frame}→{end_frame})"
                 ),
                 frame_id=frame_id,
                 severity="warning",
             ))
 
-        # Check DIALOGUE_SPANS edge exists
+        if did not in graph.dialogue:
+            continue
+
+        # Check legacy DIALOGUE_SPANS edge exists
         has_spans_edge = any(
             e.source_id == did
             and e.target_id == frame_id
@@ -2539,10 +2563,11 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                 severity="warning",
             ))
 
-        # Check SPOKEN_BY edge exists
+        # Check legacy SPOKEN_BY edge exists
+        speaker_cast_id = str(dialogue.get("cast_id") or "").strip()
         has_spoken_edge = any(
             e.source_id == did
-            and e.target_id == dnode.cast_id
+            and e.target_id == speaker_cast_id
             and e.edge_type == EdgeType.SPOKEN_BY
             for e in graph.edges
         )
@@ -2550,9 +2575,9 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
             conflicts.append(ContinuityConflict(
                 conflict_type="missing_spoken_by_edge",
                 node_id=did,
-                conflicting_node_id=dnode.cast_id,
+                conflicting_node_id=speaker_cast_id,
                 reason=(
-                    f"No SPOKEN_BY edge from {did} → {dnode.cast_id}"
+                    f"No SPOKEN_BY edge from {did} → {speaker_cast_id}"
                 ),
                 frame_id=frame_id,
                 severity="warning",
@@ -2575,15 +2600,18 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
         ))
     # Check reverse: frame is within a dialogue span but has no dialogue_ids
     if not frame.dialogue_ids:
-        for did, dnode in graph.dialogue.items():
-            if _frame_in_span(graph, frame_id, dnode.start_frame, dnode.end_frame):
+        for dialogue in iter_frame_dialogue_records(graph):
+            did = str(dialogue.get("dialogue_id") or "").strip()
+            start_frame = str(dialogue.get("start_frame") or dialogue.get("frame_id") or "")
+            end_frame = str(dialogue.get("end_frame") or start_frame)
+            if did and _frame_in_span(graph, frame_id, start_frame, end_frame):
                 conflicts.append(ContinuityConflict(
                     conflict_type="dialogue_span_not_linked",
                     node_id=did,
                     conflicting_node_id=frame_id,
                     reason=(
-                        f"Dialogue {did} span ({dnode.start_frame}→"
-                        f"{dnode.end_frame}) covers {frame_id} but "
+                        f"Dialogue {did} span ({start_frame}→"
+                        f"{end_frame}) covers {frame_id} but "
                         f"frame has no dialogue_ids set"
                     ),
                     frame_id=frame_id,
@@ -2592,19 +2620,20 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                 break  # One warning is enough per frame
 
     # 10. Reaction frame validation
-    #     If this frame is listed as a reaction_frame for a dialogue node,
+    #     If this frame is listed as a reaction_frame for a dialogue record,
     #     the dialogue speaker should NOT be the camera subject here.
-    for did, dnode in graph.dialogue.items():
-        if frame_id in (dnode.reaction_frame_ids or []):
+    for did, dialogue in records_by_id.items():
+        if frame_id in set(dialogue.get("reaction_frame_ids") or []):
+            speaker_cast_id = str(dialogue.get("cast_id") or "").strip()
             for cs in frame_cast_states:
-                if cs.cast_id == dnode.cast_id and cs.frame_role == "subject":
+                if cs.cast_id == speaker_cast_id and cs.frame_role == "subject":
                     conflicts.append(ContinuityConflict(
                         conflict_type="reaction_frame_shows_speaker",
                         node_id=did,
                         conflicting_node_id=frame_id,
                         reason=(
                             f"{frame_id} is a reaction_frame for {did} but "
-                            f"the speaker {dnode.cast_id} is the subject — "
+                            f"the speaker {speaker_cast_id} is the subject; "
                             f"reaction frames should show the listener"
                         ),
                         frame_id=frame_id,
@@ -2618,7 +2647,7 @@ def check_dialogue_ordering(graph: NarrativeGraph) -> list[ContinuityConflict]:
     """Validate dialogue ordering is monotonically consistent with frame order.
 
     Checks:
-    1. dialogue_order list has monotonically increasing 'order' field
+    1. dialogue records have monotonically increasing 'order' field
     2. start_frame of each dialogue is at or after the start_frame of the previous
     3. Every dialogue's primary_visual_frame, start_frame, end_frame exist in graph
     """
@@ -2626,48 +2655,64 @@ def check_dialogue_ordering(graph: NarrativeGraph) -> list[ContinuityConflict]:
 
     prev_order = -1
     prev_start_idx = -1
+    dialogue_records = list(iter_frame_dialogue_records(graph))
+    records_by_id = {
+        str(record.get("dialogue_id") or ""): record
+        for record in dialogue_records
+        if str(record.get("dialogue_id") or "")
+    }
 
     for did in graph.dialogue_order:
-        dnode = graph.dialogue.get(did)
-        if not dnode:
+        if did not in records_by_id:
             conflicts.append(ContinuityConflict(
                 conflict_type="dialogue_order_dangling",
                 node_id=did,
                 conflicting_node_id=None,
-                reason=f"Dialogue {did} in dialogue_order but not in graph.dialogue",
+                reason=f"Dialogue {did} in dialogue_order but no dialogue record exists",
                 frame_id="",
                 severity="error",
             ))
+
+    for record in dialogue_records:
+        did = str(record.get("dialogue_id") or "").strip()
+        if not did:
             continue
+        start_frame = str(record.get("start_frame") or record.get("frame_id") or "").strip()
+        end_frame = str(record.get("end_frame") or start_frame).strip()
+        primary_frame = str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
+        try:
+            order = int(record.get("order", 0) or 0)
+        except (TypeError, ValueError):
+            order = 0
 
         # 1. Order field monotonic
-        if dnode.order <= prev_order:
+        if order <= prev_order:
             conflicts.append(ContinuityConflict(
                 conflict_type="dialogue_order_non_monotonic",
                 node_id=did,
                 conflicting_node_id=None,
                 reason=(
-                    f"Dialogue {did} order={dnode.order} is not greater "
+                    f"Dialogue {did} order={order} is not greater "
                     f"than previous order={prev_order}"
                 ),
-                frame_id=dnode.primary_visual_frame,
+                frame_id=primary_frame,
                 severity="error",
             ))
-        prev_order = dnode.order
+        prev_order = order
 
         # 2. Temporal ordering vs frame_order
         try:
-            start_idx = graph.frame_order.index(dnode.start_frame)
+            start_idx = graph.frame_order.index(start_frame)
             if start_idx < prev_start_idx:
                 conflicts.append(ContinuityConflict(
                     conflict_type="dialogue_temporal_regression",
                     node_id=did,
                     conflicting_node_id=None,
                     reason=(
-                        f"Dialogue {did} start_frame={dnode.start_frame} "
+                        f"Dialogue {did} start_frame={start_frame} "
                         f"appears earlier in frame_order than previous dialogue's start"
                     ),
-                    frame_id=dnode.start_frame,
+                    frame_id=start_frame,
                     severity="warning",
                 ))
             prev_start_idx = start_idx
@@ -2675,17 +2720,17 @@ def check_dialogue_ordering(graph: NarrativeGraph) -> list[ContinuityConflict]:
             conflicts.append(ContinuityConflict(
                 conflict_type="dialogue_frame_missing",
                 node_id=did,
-                conflicting_node_id=dnode.start_frame,
-                reason=f"Dialogue {did} start_frame={dnode.start_frame} not in frame_order",
-                frame_id=dnode.start_frame,
+                conflicting_node_id=start_frame,
+                reason=f"Dialogue {did} start_frame={start_frame} not in frame_order",
+                frame_id=start_frame,
                 severity="error",
             ))
 
         # 3. All referenced frames exist
         for label, fid in [
-            ("start_frame", dnode.start_frame),
-            ("end_frame", dnode.end_frame),
-            ("primary_visual_frame", dnode.primary_visual_frame),
+            ("start_frame", start_frame),
+            ("end_frame", end_frame),
+            ("primary_visual_frame", primary_frame),
         ]:
             if fid not in graph.frames:
                 conflicts.append(ContinuityConflict(
@@ -2699,18 +2744,18 @@ def check_dialogue_ordering(graph: NarrativeGraph) -> list[ContinuityConflict]:
 
         # end_frame must be at or after start_frame
         try:
-            si = graph.frame_order.index(dnode.start_frame)
-            ei = graph.frame_order.index(dnode.end_frame)
+            si = graph.frame_order.index(start_frame)
+            ei = graph.frame_order.index(end_frame)
             if ei < si:
                 conflicts.append(ContinuityConflict(
                     conflict_type="dialogue_span_inverted",
                     node_id=did,
                     conflicting_node_id=None,
                     reason=(
-                        f"Dialogue {did} end_frame={dnode.end_frame} "
-                        f"comes before start_frame={dnode.start_frame}"
+                        f"Dialogue {did} end_frame={end_frame} "
+                        f"comes before start_frame={start_frame}"
                     ),
-                    frame_id=dnode.start_frame,
+                    frame_id=start_frame,
                     severity="error",
                 ))
         except ValueError:

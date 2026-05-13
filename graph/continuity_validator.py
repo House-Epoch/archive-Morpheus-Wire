@@ -39,6 +39,7 @@ from typing import Any, Optional
 
 if __package__:
     from .api import get_frame_cast_records
+    from .frame_dialogue import dialogue_records_by_id, frame_dialogue_records, iter_frame_dialogue_records
     from .reference_collector import pose_state_from_cast_state
     from .schema import (
         NarrativeGraph,
@@ -55,6 +56,7 @@ else:
     # Direct CLI execution: add repo root to path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from graph.api import get_frame_cast_records
+    from graph.frame_dialogue import dialogue_records_by_id, frame_dialogue_records, iter_frame_dialogue_records
     from graph.reference_collector import pose_state_from_cast_state
     from graph.schema import (
         NarrativeGraph,
@@ -321,49 +323,59 @@ def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
 # ─── Check c: Dialogue coverage ───────────────────────────────────────────────
 
 def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
-    """c. Every dialogue frame has a DialogueNode; every DialogueNode has edges."""
+    """c. Every dialogue frame has a dialogue record; legacy records have edges."""
     issues = []
 
-    # c1. is_dialogue=True frames must have at least one DialogueNode referencing them
+    # c1. is_dialogue=True frames must have at least one dialogue record referencing them
     for frame_id, frame in graph.frames.items():
         if not frame.is_dialogue:
             continue
         spans_sources = _rev(idx, EdgeType.DIALOGUE_SPANS, frame_id)
-        if not spans_sources and not frame.dialogue_ids:
+        if not spans_sources and not frame.dialogue_ids and not frame_dialogue_records(graph, frame_id):
             issues.append(_issue(
                 "ERROR",
                 frame_id,
                 "DIALOGUE_FRAME_UNCOVERED",
-                f"Frame {frame_id} is_dialogue=True but no DialogueNode references it",
+                f"Frame {frame_id} is_dialogue=True but no dialogue record references it",
             ))
 
-    # c2–c4. Per-DialogueNode checks
-    for dlg_id, dlg in graph.dialogue.items():
-        anchor = dlg.primary_visual_frame or dlg_id
+    # c2-c4. Per-dialogue checks. Edge checks remain legacy-only while
+    # dialogue ownership migrates onto FrameNode.
+    for dlg in iter_frame_dialogue_records(graph):
+        dlg_id = str(dlg.get("dialogue_id") or "").strip()
+        if not dlg_id:
+            continue
+        primary_frame = str(dlg.get("primary_visual_frame") or dlg.get("frame_id") or "").strip()
+        cast_id = str(dlg.get("cast_id") or "").strip()
+        anchor = primary_frame or dlg_id
 
         # c2. primary_visual_frame must exist
-        if dlg.primary_visual_frame not in graph.frames:
+        if primary_frame not in graph.frames:
             issues.append(_issue(
                 "ERROR",
-                dlg.primary_visual_frame or dlg_id,
+                primary_frame or dlg_id,
                 "DIALOGUE_ORPHAN_VISUAL_FRAME",
-                f"DialogueNode {dlg_id} primary_visual_frame '{dlg.primary_visual_frame}' "
+                f"Dialogue {dlg_id} primary_visual_frame '{primary_frame}' "
                 f"not in graph.frames",
             ))
 
-        # c3. SPOKEN_BY edge must exist
+        if dlg_id not in graph.dialogue:
+            continue
+
+        # c3. Legacy SPOKEN_BY edge must exist
         spoken_targets = _fwd(idx, dlg_id, EdgeType.SPOKEN_BY)
         if not spoken_targets:
             issues.append(_issue(
                 "ERROR",
                 anchor,
                 "MISSING_SPOKEN_BY_EDGE",
-                f"DialogueNode {dlg_id} has no SPOKEN_BY edge (cast_id={dlg.cast_id})",
+                f"Dialogue {dlg_id} has no SPOKEN_BY edge (cast_id={cast_id})",
             ))
 
-        # c4. DIALOGUE_SPANS edges must cover start_frame..end_frame range
+        # c4. Legacy DIALOGUE_SPANS edges must cover start_frame..end_frame range
         spans_targets = _fwd(idx, dlg_id, EdgeType.DIALOGUE_SPANS)
-        start, end = dlg.start_frame, dlg.end_frame
+        start = str(dlg.get("start_frame") or dlg.get("frame_id") or "").strip()
+        end = str(dlg.get("end_frame") or start).strip()
         if graph.frame_order and start in graph.frame_order and end in graph.frame_order:
             s = graph.frame_order.index(start)
             e = graph.frame_order.index(end)
@@ -376,7 +388,7 @@ def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
                 "ERROR",
                 start,
                 "MISSING_DIALOGUE_SPANS_EDGE",
-                f"DialogueNode {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
+                f"Dialogue {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
             ))
 
     return issues
@@ -1009,13 +1021,13 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
                 issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_SPOKEN_BY_EDGE":
-            # Extract dialogue_id from message: "DialogueNode {dlg_id} has no SPOKEN_BY"
+            # Extract dialogue_id from message: "Dialogue {dlg_id} has no SPOKEN_BY"
             msg = issue.get("message", "")
             import re as _re
-            m = _re.search(r"DialogueNode (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
+            m = _re.search(r"Dialogue(?:Node)? (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
             if m:
                 dlg_id, cast_id = m.group(1), m.group(2)
-                dlg = graph.dialogue.get(dlg_id)
+                dlg = dialogue_records_by_id(graph).get(dlg_id)
                 if dlg and cast_id:
                     if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
                         graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
@@ -1027,7 +1039,7 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
             # Extract dlg_id and missing frame list from message
             msg = issue.get("message", "")
             import re as _re
-            m_dlg = _re.search(r"DialogueNode (\S+) missing", msg)
+            m_dlg = _re.search(r"Dialogue(?:Node)? (\S+) missing", msg)
             m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
             if m_dlg and m_frames:
                 dlg_id = m_dlg.group(1)

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 
-from graph.api import get_frame_context, query_graph
+from graph.api import build_shot_packet, check_dialogue_ordering, get_frame_context, query_graph
 from graph.materializer import materialize_dialogue
+from graph.prompt_assembler import _build_dialogue_coverage, _resolve_video_duration
 from graph.schema import (
     BeatNode,
     FrameDialogueEnvironment,
@@ -147,6 +148,34 @@ def test_get_frame_context_resolves_dialogue_id_reaction_link() -> None:
 
     assert context["dialogue"][0]["dialogue_id"] == "dlg_f_001_01"
     assert context["dialogue"][0]["primary_visual_frame"] == "f_001"
+
+
+def test_prompt_assembler_reads_frame_owned_dialogue_extension_plan() -> None:
+    graph = _frame_dialogue_graph()
+    context = get_frame_context(graph, "f_001")
+    packet = build_shot_packet(graph, "f_001")
+
+    coverage = _build_dialogue_coverage(graph, "f_001", context, packet)
+    duration = _resolve_video_duration(
+        graph,
+        "f_001",
+        context["frame"],
+        packet,
+        coverage,
+        primary_voice_tempo="",
+    )
+
+    assert coverage[0]["dialogue_id"] == "dlg_f_001_01"
+    assert coverage[0]["video_extension_required"] is True
+    assert duration["dialogue_extension_required"] is True
+    assert duration["dialogue_extension_plans"][0]["dialogue_text"] == "They're early."
+    assert duration["dialogue_extension_plans"][0]["extension_count"] == 1
+
+
+def test_dialogue_ordering_accepts_frame_owned_dialogue() -> None:
+    graph = _frame_dialogue_graph()
+
+    assert check_dialogue_ordering(graph) == []
 
 
 def test_video_bundle_planner_carries_frame_owned_dialogue_ids(tmp_path) -> None:

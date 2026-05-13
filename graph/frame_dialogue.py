@@ -89,6 +89,7 @@ def frame_dialogue_record(
         "end_frame": frame.frame_id,
         "primary_visual_frame": frame.frame_id,
         "reaction_frame_ids": [],
+        "frame_segments": [],
         "frame_id": frame.frame_id,
         "line": text,
         "raw_line": text,
@@ -116,6 +117,10 @@ def frame_dialogue_record(
         legacy_values = {
             "order": getattr(legacy, "order", record["order"]),
             "reaction_frame_ids": list(getattr(legacy, "reaction_frame_ids", []) or []),
+            "frame_segments": [
+                segment.model_dump(mode="json") if hasattr(segment, "model_dump") else dict(segment)
+                for segment in list(getattr(legacy, "frame_segments", []) or [])
+            ],
             "env_tags": getattr(legacy, "env_tags", "") or "",
             "env_location": getattr(legacy, "env_location", None),
             "env_distance": getattr(legacy, "env_distance", None),
@@ -143,6 +148,10 @@ def legacy_dialogue_record(dialogue_id: str, dialogue: Any) -> dict[str, Any]:
         "end_frame": getattr(dialogue, "end_frame", "") or frame_id,
         "primary_visual_frame": frame_id,
         "reaction_frame_ids": list(getattr(dialogue, "reaction_frame_ids", []) or []),
+        "frame_segments": [
+            segment.model_dump(mode="json") if hasattr(segment, "model_dump") else dict(segment)
+            for segment in list(getattr(dialogue, "frame_segments", []) or [])
+        ],
         "frame_id": frame_id,
         "line": getattr(dialogue, "line", "") or getattr(dialogue, "raw_line", "") or "",
         "raw_line": getattr(dialogue, "raw_line", "") or getattr(dialogue, "line", "") or "",

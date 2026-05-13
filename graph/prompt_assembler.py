@@ -24,15 +24,16 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from .schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
-    LocationNode, DialogueNode, FramePropVisible,
+    LocationNode, FramePropVisible,
     LightingDirection, LightingQuality,
     Posture, EmotionalArc, FrameComposition, FrameEnvironment,
     FramePromptNode,
 )
+from .frame_dialogue import dialogue_records_by_id
 from .reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
@@ -207,7 +208,7 @@ DIALOGUE_SHOT_COMPOSITION_LIBRARY = {
     },
 }
 
-# DialogueNode.env_medium → audio quality modifier for delivery instructions
+# Dialogue env_medium → audio quality modifier for delivery instructions
 ENV_MEDIUM_AUDIO = {
     "radio":     "transmitted through radio — static-filtered, compressed frequency",
     "comms":     "over communications channel — digital clarity with slight compression",
@@ -1500,10 +1501,14 @@ def _split_span_text_chunk(text: str, chunk_index: int, total_chunks: int) -> st
     return " ".join(words[start:end])
 
 
-def _dialogue_role_for_frame(dialogue_node: DialogueNode, frame_id: str, span_frames: list[str]) -> str:
-    if frame_id == dialogue_node.primary_visual_frame:
+def _dialogue_record_value(dialogue_record: dict[str, Any], key: str, default: Any = "") -> Any:
+    return dialogue_record.get(key, default)
+
+
+def _dialogue_role_for_frame(dialogue_record: dict[str, Any], frame_id: str, span_frames: list[str]) -> str:
+    if frame_id == _dialogue_record_value(dialogue_record, "primary_visual_frame"):
         return "speaker_sync"
-    if frame_id in (dialogue_node.reaction_frame_ids or []):
+    if frame_id in set(_dialogue_record_value(dialogue_record, "reaction_frame_ids", []) or []):
         return "listener_reaction"
     if span_frames:
         if frame_id == span_frames[0]:
@@ -1532,30 +1537,36 @@ def _build_dialogue_coverage(
 
     visible_cast_ids = set(packet.visible_cast_ids)
     cast_name_by_id = {cast.cast_id: cast.name for cast in graph.cast.values()}
+    records_by_id = dialogue_records_by_id(graph)
 
     coverage: list[dict[str, object]] = []
     for turn in packet.audio.turns:
-        dnode = graph.dialogue.get(turn.dialogue_id)
-        if dnode is None:
+        dialogue = records_by_id.get(turn.dialogue_id)
+        if dialogue is None:
             continue
 
-        span_frames = _span_frame_ids(graph, dnode.start_frame, dnode.end_frame)
+        span_frames = _span_frame_ids(
+            graph,
+            str(dialogue.get("start_frame") or dialogue.get("frame_id") or ""),
+            str(dialogue.get("end_frame") or dialogue.get("start_frame") or dialogue.get("frame_id") or ""),
+        )
         if not span_frames:
             span_frames = [frame_id]
         try:
             span_index = span_frames.index(frame_id) + 1
         except ValueError:
             span_index = 1
-        role = _dialogue_role_for_frame(dnode, frame_id, span_frames)
+        role = _dialogue_role_for_frame(dialogue, frame_id, span_frames)
         role_policy = DIALOGUE_SHOT_COMPOSITION_LIBRARY[role]
-        listener_ids = [cast_id for cast_id in sorted(visible_cast_ids) if cast_id != dnode.cast_id]
+        speaker_cast_id = str(dialogue.get("cast_id") or "")
+        listener_ids = [cast_id for cast_id in sorted(visible_cast_ids) if cast_id != speaker_cast_id]
         listener_names = [cast_name_by_id.get(cast_id, cast_id) for cast_id in listener_ids]
 
         coverage.append({
-            "dialogue_id": dnode.dialogue_id,
-            "speaker": dnode.speaker,
-            "speaker_cast_id": dnode.cast_id,
-            "speaker_visible": dnode.cast_id in visible_cast_ids,
+            "dialogue_id": str(dialogue.get("dialogue_id") or turn.dialogue_id),
+            "speaker": str(dialogue.get("speaker") or ""),
+            "speaker_cast_id": speaker_cast_id,
+            "speaker_visible": speaker_cast_id in visible_cast_ids,
             "listener_names": listener_names,
             "span_frames": span_frames,
             "span_index": span_index,
@@ -1567,13 +1578,14 @@ def _build_dialogue_coverage(
             "duration_weight": role_policy["duration_weight"],
             "padding_weight": role_policy["padding_weight"],
             "line_chunk": turn.line or "",
-            "env_intensity": turn.env_intensity or "",
-            "video_extension_required": bool(getattr(dnode, "video_extension_required", False)),
-            "video_extension_count": int(getattr(dnode, "video_extension_count", 0) or 0),
-            "video_extension_total_duration_sec": float(getattr(dnode, "video_extension_total_duration_sec", 0.0) or 0.0),
-            "video_extension_segment_duration_sec": int(getattr(dnode, "video_extension_segment_duration_sec", 0) or 0),
-            "video_extension_prompt": getattr(dnode, "video_extension_prompt", "") or "",
-            "primary_clip_duration_sec": getattr(dnode, "primary_clip_duration_sec", None),
+            "line": str(dialogue.get("line") or dialogue.get("raw_line") or turn.line or ""),
+            "env_intensity": str(dialogue.get("env_intensity") or turn.env_intensity or ""),
+            "video_extension_required": bool(dialogue.get("video_extension_required", False)),
+            "video_extension_count": int(dialogue.get("video_extension_count", 0) or 0),
+            "video_extension_total_duration_sec": float(dialogue.get("video_extension_total_duration_sec", 0.0) or 0.0),
+            "video_extension_segment_duration_sec": int(dialogue.get("video_extension_segment_duration_sec", 0) or 0),
+            "video_extension_prompt": str(dialogue.get("video_extension_prompt") or ""),
+            "primary_clip_duration_sec": dialogue.get("primary_clip_duration_sec"),
         })
 
     coverage.sort(key=lambda item: next(
@@ -1930,21 +1942,23 @@ def _tempo_units_per_second(tempo: str = "", env_intensity: str = "") -> float:
 
 def _allocate_dialogue_span_duration(
     graph: NarrativeGraph,
-    dialogue_node: DialogueNode,
+    dialogue_record: dict[str, Any],
     *,
     frame_id: str,
     tempo: str = "",
     env_intensity: str = "",
 ) -> float:
-    span_frames = _span_frame_ids(graph, dialogue_node.start_frame, dialogue_node.end_frame)
+    start_frame = str(dialogue_record.get("start_frame") or dialogue_record.get("frame_id") or "")
+    end_frame = str(dialogue_record.get("end_frame") or start_frame)
+    span_frames = _span_frame_ids(graph, start_frame, end_frame)
     if not span_frames:
         span_frames = [frame_id]
 
-    full_line = _normalize_ws(dialogue_node.raw_line or dialogue_node.line)
+    full_line = _normalize_ws(str(dialogue_record.get("raw_line") or dialogue_record.get("line") or ""))
     full_timing = _estimate_dialogue_timing(
         [full_line] if full_line else [],
         tempo=tempo,
-        env_intensity=env_intensity or dialogue_node.env_intensity or "",
+        env_intensity=env_intensity or str(dialogue_record.get("env_intensity") or ""),
     )
 
     extra_budget = max(
@@ -1954,7 +1968,7 @@ def _allocate_dialogue_span_duration(
 
     weighted_frames: list[tuple[str, float]] = []
     for idx, span_frame_id in enumerate(span_frames):
-        role = _dialogue_role_for_frame(dialogue_node, span_frame_id, span_frames)
+        role = _dialogue_role_for_frame(dialogue_record, span_frame_id, span_frames)
         role_policy = DIALOGUE_SHOT_COMPOSITION_LIBRARY[role]
         chunk_text = _split_span_text_chunk(full_line, idx, len(span_frames)) if full_line else ""
         chunk_units = max(_count_dialogue_units(chunk_text), 1)
@@ -2035,28 +2049,29 @@ def _resolve_video_duration(
             duration_candidates.append(("dialogue_timing", float(dialogue_timing["recommended_duration"])))
 
         seen_dialogues: set[str] = set()
+        records_by_id = dialogue_records_by_id(graph)
         for item in dialogue_coverage:
             dialogue_id = str(item["dialogue_id"])
             if dialogue_id in seen_dialogues:
                 continue
             seen_dialogues.add(dialogue_id)
-            dnode = graph.dialogue.get(dialogue_id)
-            if dnode is None:
+            dialogue = records_by_id.get(dialogue_id)
+            if dialogue is None:
                 continue
-            if getattr(dnode, "video_extension_required", False):
+            if bool(dialogue.get("video_extension_required", False)):
                 extension_plans.append({
                     "dialogue_id": dialogue_id,
-                    "dialogue_text": getattr(dnode, "line", "") or getattr(dnode, "raw_line", "") or "",
-                    "speaker": getattr(dnode, "speaker", "") or "",
-                    "primary_clip_duration_sec": float(getattr(dnode, "primary_clip_duration_sec", 0.0) or 0.0),
-                    "extension_count": int(getattr(dnode, "video_extension_count", 0) or 0),
-                    "extension_total_duration_sec": float(getattr(dnode, "video_extension_total_duration_sec", 0.0) or 0.0),
-                    "extension_segment_duration_sec": int(getattr(dnode, "video_extension_segment_duration_sec", 0) or 0),
-                    "extension_prompt": getattr(dnode, "video_extension_prompt", "") or "",
+                    "dialogue_text": str(dialogue.get("line") or dialogue.get("raw_line") or ""),
+                    "speaker": str(dialogue.get("speaker") or ""),
+                    "primary_clip_duration_sec": float(dialogue.get("primary_clip_duration_sec", 0.0) or 0.0),
+                    "extension_count": int(dialogue.get("video_extension_count", 0) or 0),
+                    "extension_total_duration_sec": float(dialogue.get("video_extension_total_duration_sec", 0.0) or 0.0),
+                    "extension_segment_duration_sec": int(dialogue.get("video_extension_segment_duration_sec", 0) or 0),
+                    "extension_prompt": str(dialogue.get("video_extension_prompt") or ""),
                 })
             allocated = _allocate_dialogue_span_duration(
                 graph,
-                dnode,
+                dialogue,
                 frame_id=frame_id,
                 tempo=primary_voice_tempo,
                 env_intensity=str(item.get("env_intensity") or env_intensity or ""),
