@@ -12,8 +12,9 @@ $APP_DIR/pipeline/orchestrator.py (package shell)
 `run_pipeline.py` remains the delegated legacy runner until the phase modules
 are fully extracted. Phase 0 scaffold verification, the Phase 1 creative
 outline driver, the Phase 2 writer checkpoint, the Phase 3 graphing driver,
-and the Phase 4 reference driver now live under `pipeline/phases/`, with
-legacy helper internals still delegated during the staged split.
+the Phase 4 reference driver, and the Phase 5 frame driver now live under
+`pipeline/phases/`, with legacy helper internals still delegated during the
+staged split.
 
 ## What It Does
 

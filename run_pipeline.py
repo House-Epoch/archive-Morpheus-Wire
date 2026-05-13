@@ -69,6 +69,7 @@ from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_ou
 from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
+from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -11940,110 +11941,44 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
 
 def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 5 -- Generate final frames."""
-    log_header("PHASE 5 -- Final Frame Generation")
-    emit_substage(phase=5, stage="5", label="Generating final frames")
-    timer = Timer()
-    phase_timers["phase_5"] = timer
-    base = PROJECT_DIR
+    """Phase 5 -- final frame generation driver."""
 
-    # ── World-lock readiness gate (AUDIT-2 from 2026-05-02 fine-tuning audit) ──
-    # The orchid-gambit project completed Phase 4 with manifest.worldGrounding=null
-    # and silently composed 0 frames. Phase 5 SHOULD never run when world grounding
-    # is missing — without an era lock, the frame composer renders entities in a
-    # generic Hollywood envelope rather than the project's chosen world. Hard-gate
-    # at the entry of Phase 5 so the failure surfaces as a clear, recoverable
-    # blocker instead of mysterious unbranded output.
-    #
-    # Soft escape via env so a forced run can override (e.g. local debugging
-    # without entity_enricher available).
-    if not dry_run:
-        manifest = read_manifest()
-        world_grounding = manifest.get("worldGrounding") or {}
-        world_era = (world_grounding.get("era") or "").strip()
-        force_skip = os.getenv("MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK", "0").strip().lower() in {"1", "true", "yes"}
-        entity_enrich_enabled = os.getenv(
-            "MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE", "0"
-        ).strip().lower() in {"1", "true", "yes", "on"}
-        if not world_era and not force_skip:
-            if not entity_enrich_enabled:
-                log_warn(
-                    "Phase 5 world-lock check soft-skipped because Phase 2 entity "
-                    "enrichment is disabled; proceeding with Stage 1 entity fields."
-                )
-            else:
-                log_err(
-                    "Phase 5 hard-gate: manifest.worldGrounding is missing or empty. "
-                    "Phase 2 entity_enrichment did not establish a world lock — frames "
-                    "would render in a generic envelope. Re-run Phase 2 with the "
-                    "entity enricher enabled (MORPHEUSWIRE_PHASE2_ENTITY_ENRICH_ENABLE=1 "
-                    "and XAI_API_KEY set) to populate worldGrounding before Phase 5."
-                )
-                fail(
-                    "Phase 5 blocked by missing world lock — Phase 2 entity_enrichment "
-                    "must populate manifest.worldGrounding.era. Set "
-                    "MORPHEUSWIRE_PHASE5_SKIP_WORLD_LOCK_CHECK=1 to bypass for debugging."
-                )
-        if world_era:
-            log_ok(f"Phase 5 world-lock check passed — era: {world_era}")
-
-    # ── Asset readiness gate — core reference assets must exist ──
-    if not dry_run:
+    def graph_store_factory(*args, **kwargs):
         from graph.store import GraphStore
-        _store = GraphStore(str(PROJECT_DIR))
-        _graph = _store.load()
 
-        audit = _audit_phase4_assets()
+        return GraphStore(*args, **kwargs)
 
-        # Regen missing cast/location/prop assets
-        if audit["missing_cast"] or audit["missing_locations"] or audit["missing_props"]:
-            log_warn(f"Phase 5 asset audit: {audit['total_missing']} missing asset(s)")
-            if audit["missing_cast"]:
-                log_warn(f"  Cast: {', '.join(audit['missing_cast'])}")
-            if audit["missing_locations"]:
-                log_warn(f"  Locations: {', '.join(audit['missing_locations'])}")
-            if audit["missing_props"]:
-                log_warn(f"  Props: {', '.join(audit['missing_props'])}")
-            log("Falling back to Phase 4 reference regen for missing items...")
-            _programmatic_asset_validation_and_regen(base)
-
-    if FRAME_CONTINUITY_LADDER:
-        log(
-            "Generating final frames with the sequential continuity ladder "
-            f"(same-location lookback={FRAME_CONTINUITY_LOOKBACK})..."
-        )
-    else:
-        log(f"Generating final frames with a continuously topped-up pool ({FRAME_GEN_CONCURRENCY} concurrent workers)...")
-    generated, skipped, failed = _generate_final_frames(dry_run)
-    log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
-
-    if not dry_run:
-        log("Refreshing prompt audit logs from graph-backed composed frames...")
-        phase4_assemble = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-             "--project-dir", str(PROJECT_DIR)],
-            cwd=PROJECT_DIR, label="graph_assemble_prompts_phase4")
-        if phase4_assemble.returncode == 0:
-            _run_project_report(PROJECT_DIR)
-        log_ok("Prompt audit logs refreshed with final composed frames")
-
-    if not dry_run:
-        log("Files created by Phase 5:")
-        list_dir_files(base / "frames" / "composed")
-        created_files = collect_files_in(base / "frames" / "composed")
-        save_phase_report(5, timer, "phase_5_sequential_generation", None, created_files)
-
-        if not run_quality_gate(5, base):
-            log_warn("Phase 5 quality gate has warnings — proceeding")
-
-    if failed > 0:
-        raise RuntimeError(
-            f"Phase 5 final frame generation failed for {failed} frame(s); "
-            "not advancing to video generation with missing composed frames."
-        )
-
-    advance_phase(5, 6, dry_run)
-    log_ok(f"Phase 5 complete in {timer.elapsed_str()}")
+    return run_phase_5_frames(
+        Phase5FramesContext(
+            project_dir=PROJECT_DIR,
+            skills_dir=SKILLS_DIR,
+            phase_timers=phase_timers,
+            frame_continuity_ladder=FRAME_CONTINUITY_LADDER,
+            frame_continuity_lookback=FRAME_CONTINUITY_LOOKBACK,
+            frame_gen_concurrency=FRAME_GEN_CONCURRENCY,
+            timer_factory=Timer,
+            read_manifest=read_manifest,
+            graph_store_factory=graph_store_factory,
+            audit_phase4_assets=_audit_phase4_assets,
+            programmatic_asset_validation_and_regen=_programmatic_asset_validation_and_regen,
+            generate_final_frames=_generate_final_frames,
+            stream_subprocess=_stream_subprocess,
+            run_project_report=_run_project_report,
+            list_dir_files=list_dir_files,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            run_quality_gate=run_quality_gate,
+            advance_phase=advance_phase,
+            fail=fail,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            log_err=log_err,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
