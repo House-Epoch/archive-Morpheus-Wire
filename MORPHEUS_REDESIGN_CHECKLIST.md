@@ -253,10 +253,12 @@
   - Added `persistence.alpha` with whitelist access-state helpers, contact request create/list/status helpers, beta signup create/list/status helpers, alpha feedback create/list/resolve helpers, table constants, and public-email/status normalization. Route caller migration remains deferred to 5.1m.
 - [x] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
   - Added `PersistenceBundle` / `bundle_from_client()` as a typed domain view over one configured Supabase persistence client, exposing projects, graph snapshots, pipeline jobs/events/reports, grants, teams, usage, assets, and alpha-access domains for the 5.1m caller migration.
-- [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
+- [x] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
   - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
   - Continued by migrating `web_gateway.py` to project/assets/pipeline job/event domain accessors; project listing renames now live on `persistence.projects.Projects`.
+  - Continued by migrating `server.py` direct persistence acquisition to project/assets/graph snapshot/pipeline job/event domain accessors; only compatibility scheduling and event-sink helper imports remain.
 - [ ] **5.1n** Delete `supabase_persistence.py`
+  - Next: move compatibility scheduling/event-sink/shutdown helpers out of `supabase_persistence.py`, then delete the facade once imports in `run_pipeline.py`, `server.py`, `web_gateway.py`, `workspace_api.py`, `graph/store.py`, and `workers/supabase_pipeline_worker.py` are gone.
 
 ### Directory Moves & Restructuring
 - [ ] **5.2** Move `handlers/` → `pipeline/handlers/`

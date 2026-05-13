@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T11:05:07.024786+00:00`
+- Generated at: `2026-05-13T11:10:25.328300+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `182`
-- Internal dependency edges: `451`
+- Internal dependency edges: `455`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -14,48 +14,48 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `run_pipeline` -> `40` internal imports
+- `server` -> `23` internal imports
 - `web_gateway` -> `22` internal imports
-- `server` -> `19` internal imports
-- `persistence` -> `12` internal imports
 - `supabase_persistence` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `10` internal imports
 - `llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `handlers.base` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
+- `handlers.base` -> `8` internal imports
+- `handlers` -> `7` internal imports
+- `graph.continuity_validator` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
-- `graph.continuity_validator` -> `7` internal imports
-- `handlers` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
+- `team_console_api` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `tests.test_media_content_types` -> `5` internal imports
+- `graph.cc_parser` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `28` internal dependents
 - `supabase_persistence` <- `22` internal dependents
 - `media_paths` <- `19` internal dependents
-- `graph.api` <- `18` internal dependents
 - `graph.store` <- `18` internal dependents
+- `graph.api` <- `18` internal dependents
 - `run_pipeline` <- `15` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `llm.xai_client` <- `13` internal dependents
-- `persistence` <- `11` internal dependents
+- `persistence` <- `12` internal dependents
 - `graph.prompt_assembler` <- `11` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
-- `graph.cc_parser` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
+- `graph.cc_parser` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
 - `persistence.projects` <- `7` internal dependents
 - `handlers.models` <- `7` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `6` internal dependents
 - `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
-- `persistence.usage` <- `6` internal dependents
 
 ## Standard Library Modules
 
@@ -560,6 +560,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `llm.xai_client`
 - `server` -> `media.downsample`
 - `server` -> `media_paths`
+- `server` -> `persistence`
+- `server` -> `persistence.assets`
+- `server` -> `persistence.pipeline_events`
+- `server` -> `persistence.pipeline_jobs`
 - `server` -> `runtime_logging`
 - `server` -> `screenwire_contracts`
 - `server` -> `supabase_persistence`

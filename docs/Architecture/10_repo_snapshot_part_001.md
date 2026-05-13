@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:05:06.989403+00:00`
+- Generated at: `2026-05-13T11:10:25.292067+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `604`
 - Text files embedded: `570`
 - Binary files summarized: `34`
-- Total bytes scanned: `12415543`
+- Total bytes scanned: `12416510`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6837,10 +6837,12 @@ CMD ["/app/bin/start-service.sh"]
   - Added `persistence.alpha` with whitelist access-state helpers, contact request create/list/status helpers, beta signup create/list/status helpers, alpha feedback create/list/resolve helpers, table constants, and public-email/status normalization. Route caller migration remains deferred to 5.1m.
 - [x] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
   - Added `PersistenceBundle` / `bundle_from_client()` as a typed domain view over one configured Supabase persistence client, exposing projects, graph snapshots, pipeline jobs/events/reports, grants, teams, usage, assets, and alpha-access domains for the 5.1m caller migration.
-- [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
+- [x] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
   - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
   - Continued by migrating `web_gateway.py` to project/assets/pipeline job/event domain accessors; project listing renames now live on `persistence.projects.Projects`.
+  - Continued by migrating `server.py` direct persistence acquisition to project/assets/graph snapshot/pipeline job/event domain accessors; only compatibility scheduling and event-sink helper imports remain.
 - [ ] **5.1n** Delete `supabase_persistence.py`
+  - Next: move compatibility scheduling/event-sink/shutdown helpers out of `supabase_persistence.py`, then delete the facade once imports in `run_pipeline.py`, `server.py`, `web_gateway.py`, `workspace_api.py`, `graph/store.py`, and `workers/supabase_pipeline_worker.py` are gone.
 
 ### Directory Moves & Restructuring
 - [ ] **5.2** Move `handlers/` → `pipeline/handlers/`
@@ -159361,12 +159363,19 @@ from workspace_api import (
     write_context_review_from_graph,
     write_ui_phase_report,
 )
+from persistence import (
+    get_assets_persistence,
+    get_graph_snapshots_persistence,
+    get_persistence_bundle,
+    get_pipeline_events_persistence,
+    get_pipeline_jobs_persistence,
+    get_projects_persistence,
+)
+from persistence.assets import should_persist_rel_path
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
 from supabase_persistence import (
-    SCREENWIRE_PIPELINE_EVENTS_TABLE,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    get_supabase_persistence,
     prefer_remote_graph_source,
-    should_persist_rel_path,
     sync_graph_snapshot_to_local,
 )
 
@@ -159727,9 +159736,9 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
     if project_dir.exists():
         return project_dir
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_persistence_bundle(http_client)
     if persistence is not None:
-        row = await persistence.fetch_project(normalized)
+        row = await persistence.projects.fetch_project(normalized)
         if row is not None:
             # CONCURRENCY_ROADMAP A4 — scaffold-only hydrate.
             #
@@ -159749,7 +159758,7 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
             # assembly reading reference image dimensions, etc.) hit
             # download_storage_object on demand — that's already the
             # fallback inside graph/reference_collector.py and friends.
-            hydrated = await persistence.hydrate_project_tree(
+            hydrated = await persistence.assets.hydrate_project_tree(
                 normalized,
                 PROJECTS_ROOT,
                 scaffold_only=True,
@@ -159781,7 +159790,7 @@ def _extract_project_id_from_path(path: str) -> str | None:
 
 
 def _queue_execution_enabled() -> bool:
-    return get_supabase_persistence(http_client) is not None
+    return get_pipeline_jobs_persistence(http_client) is not None
 
 
 def _service_build_revision() -> str:
@@ -160567,7 +160576,7 @@ async def lifespan(app: FastAPI):
     global http_client, server_loop
     http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_projects_persistence(http_client)
     # Forward every WARNING+ log_event from handlers/base, web gateway,
     # server.py, and the pipeline into screenwire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
@@ -161406,7 +161415,7 @@ async def _sync_changed_chat_coordination_files(
     if not changed:
         return
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_graph_snapshots_persistence(http_client)
     if persistence is None:
         return
 
@@ -161692,7 +161701,7 @@ def _record_cover_upload_meta(project_dir: Path) -> None:
 async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
     if not rel_paths:
         return
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
     delete_asset = getattr(persistence, "delete_asset_by_rel_path", None) if persistence is not None else None
     if delete_asset is None:
         return
@@ -161716,7 +161725,7 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
     normalized = Path(rel_path).as_posix().lstrip("./")
     if not normalized or not should_persist_rel_path(normalized):
         return None
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
     if persistence is None:
         return None
     target = (project_dir / normalized).resolve()
@@ -161745,7 +161754,7 @@ async def _project_file_response(project_dir: Path, requested_path: str):
     if not str(target).startswith(str(project_dir.resolve())):
         raise HTTPException(status_code=403, detail="Requested path escapes project root")
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
     is_media = Path(normalized).suffix.lower() in _MEDIA_SUFFIXES
     if persistence is not None and should_persist_rel_path(normalized):
         try:
@@ -162344,7 +162353,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
     if not _queue_execution_enabled():
         return local_workers
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     if persistence is None:
         raise HTTPException(
             status_code=503,
@@ -162430,7 +162439,7 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
 
 
 async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     if persistence is None:
         return
     try:
@@ -163060,7 +163069,7 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
 
 
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     if persistence is None:
         return None
     try:
@@ -163078,7 +163087,7 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
 
 
 async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     if persistence is None:
         return None
     get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
@@ -163414,7 +163423,7 @@ async def _completed_queue_job_covers_dirty_state(
     target_phase: int,
     invalidations: dict[str, Any],
 ) -> dict[str, Any] | None:
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     if persistence is None:
         return None
     get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
@@ -163456,7 +163465,7 @@ async def _clear_queue_invalidations_covered_by_completion(
         *range(1, int(target_phase) + 1),
         not_after=completed_at,
     )
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
     ensure_asset_synced = getattr(persistence, "ensure_asset_synced", None) if persistence is not None else None
     if ensure_asset_synced is None:
         return
@@ -163488,7 +163497,7 @@ async def _cancel_queue_job(
     request: Request | WebSocket | None = None,
     invalidate: bool = True,
 ) -> None:
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     if persistence is None:
         raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
@@ -163711,7 +163720,7 @@ async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> 
     # "Click to upload" in the studio timeline UI forever.
     if SINGLE_PROJECT_DIR is not None and not _SPAWN_OWNER_USER_ID:
         return
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
     if persistence is None:
         return
     # When a per-project sidecar is spawned with PROJECT_DIR pointing
@@ -164044,10 +164053,10 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # whose downstream phases are already marked dirty (the local state
     # intentionally cleared them, likely via mark_pipeline_invalidation).
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
-    persistence = get_supabase_persistence(http_client)
-    if persistence is not None:
+    persistence_bundle = get_persistence_bundle(http_client)
+    if persistence_bundle is not None:
         try:
-            db_approvals = await persistence.fetch_user_project_approvals(project_id)
+            db_approvals = await persistence_bundle.projects.fetch_user_project_approvals(project_id)
         except Exception as exc:
             log_event(
                 logging.getLogger("PipelineCatchup"),
@@ -164102,7 +164111,9 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # cap version.
     try:
         heal_result = await _maybe_heal_stale_rep_converge_block(
-            project_id, manifest, persistence
+            project_id,
+            manifest,
+            persistence_bundle.pipeline_events if persistence_bundle is not None else None,
         )
     except Exception as exc:
         log_exception_with_context(
@@ -164263,7 +164274,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         completion_state_phase_4=bool(completion_state.get(4, False)),
     )
     if desynced_phases:
-        persistence = get_supabase_persistence(http_client)
+        persistence = get_assets_persistence(http_client)
         if persistence is None:
             log_event(
                 logging.getLogger("PipelineCatchup"),
@@ -164816,7 +164827,7 @@ async def _sync_checkpoint_state_to_supabase(
     *,
     current_gate: str | None,
 ) -> None:
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_projects_persistence(http_client)
     if persistence is None:
         return
     try:
@@ -165160,7 +165171,7 @@ async def _spawn_pipeline_phase_job(
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
     if _queue_execution_enabled():
-        persistence = get_supabase_persistence(http_client)
+        persistence = get_pipeline_jobs_persistence(http_client)
         if persistence is None:
             raise RuntimeError("Supabase persistence is required for queue execution mode.")
 
@@ -165456,7 +165467,7 @@ async def _spawn_pipeline_phase_job(
     # on handoff failure; it must never fall through to this subprocess path.
     # Persistence is still used opportunistically so manual local runs can sync
     # artifacts, but production/parity runs should use queue mode instead.
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
 
     dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
     if dirty_preproduction_phase is not None:
@@ -165658,7 +165669,7 @@ async def health():
     a green status while the database is unreachable. This handler MUST
     never raise — any failure is captured and reported as a degraded state.
     """
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(http_client)
     supabase_configured = persistence is not None
     supabase_status: str = "ok"
 
@@ -165740,13 +165751,14 @@ async def get_project_thumbnail(
     try:
         normalized = Path(requested_path).as_posix().lstrip("./")
         target = (project_dir / normalized).resolve()
+        persistence = get_assets_persistence(http_client)
         if (
             not target.exists()
-            and get_supabase_persistence(http_client) is not None
+            and persistence is not None
             and should_persist_rel_path(normalized)
         ):
             try:
-                target = await get_supabase_persistence(http_client).mirror_remote_asset_to_cache(project_dir, normalized)  # type: ignore[union-attr]
+                target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
             except FileNotFoundError:
                 pass
         return _thumbnail_response(
@@ -165781,13 +165793,14 @@ async def get_project_scoped_thumbnail(
     project_dir = _assert_project(project_id)
     normalized = Path(requested_path).as_posix().lstrip("./")
     target = (project_dir / normalized).resolve()
+    persistence = get_assets_persistence(http_client)
     if (
         not target.exists()
-        and get_supabase_persistence(http_client) is not None
+        and persistence is not None
         and should_persist_rel_path(normalized)
     ):
         try:
-            target = await get_supabase_persistence(http_client).mirror_remote_asset_to_cache(project_dir, normalized)  # type: ignore[union-attr]
+            target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
         except FileNotFoundError:
             pass
     return _thumbnail_response(
@@ -165825,14 +165838,14 @@ async def post_schema_refresh(project_id: str):
     # Push the patched graph + manifest to Supabase Storage. Failures
     # propagate so the studio sees an actual error instead of a silent
     # "applied=true" while storage still has the old bytes.
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_persistence_bundle(http_client)
     if persistence is not None:
         for rel in ("graph/narrative_graph.json", "project_manifest.json"):
             target = (project_dir / rel).resolve()
             if not target.exists():
                 continue
             try:
-                await persistence.ensure_asset_synced(
+                await persistence.assets.ensure_asset_synced(
                     project_dir, rel, local_path=target,
                 )
             except Exception as exc:
@@ -165856,7 +165869,7 @@ async def post_schema_refresh(project_id: str):
         # appears to work but is reverted within seconds the next time a
         # cold pod hydrates the graph from the snapshot table.
         try:
-            await persistence.upsert_graph_snapshot(
+            await persistence.graph_snapshots.upsert_graph_snapshot(
                 project_dir, reason="schema_refresh_lift",
             )
         except Exception as exc:
@@ -166075,7 +166088,7 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_concept_update")
         await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_projects_persistence(http_client)
     if persistence is not None:
         try:
             await persistence.ensure_project(PROJECT_DIR, include_graph_snapshot=True)
@@ -166785,7 +166798,7 @@ async def download_project_frame_images(project_id: str):
         ],
         key=lambda item: int(item.get("sequence") or 0),
     )
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_assets_persistence(http_client)
     tmp = tempfile.NamedTemporaryFile(
         prefix=f"{_zip_safe_name(project_id, 'project')}_frames_",
         suffix=".zip",
@@ -167175,7 +167188,7 @@ async def get_project_events(
     the screenwire_pipeline_events table has not been created yet (graceful
     degrade during migration rollout)."""
     _assert_project(project_id)
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_events_persistence(http_client)
     if persistence is None:
         return {"items": [], "supported": False}
     try:
@@ -167221,7 +167234,7 @@ async def get_project_event_detail(project_id: str, event_id: str):
     single pipeline event.  Used by the Worker Overlay when the user clicks
     a failure row to inspect the full trace bundle."""
     _assert_project(project_id)
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_events_persistence(http_client)
     if persistence is None:
         raise HTTPException(status_code=503, detail="Persistence unavailable")
     try:
@@ -167264,7 +167277,7 @@ async def cancel_project_workers(project_id: str, request: Request):
 @app.post("/api/workers/{worker_id}/cancel")
 async def cancel_worker(worker_id: str, request: Request):
     if _queue_execution_enabled():
-        persistence = get_supabase_persistence(http_client)
+        persistence = get_pipeline_jobs_persistence(http_client)
         if persistence is None:
             raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
         job = await persistence.find_pipeline_job_by_key(worker_id)
@@ -167298,7 +167311,7 @@ async def heal_rep_converge_block(project_id: str):
     primary path; this endpoint is the manual override.
     """
     _assert_project(project_id)
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_events_persistence(http_client)
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
     result = await _maybe_heal_stale_rep_converge_block(
         project_id, manifest, persistence, force=True
@@ -167355,7 +167368,7 @@ async def clear_worker_failure(project_id: str, worker_id: str):
             detail="Queue execution is disabled; clear-failure only applies to queue-mode jobs.",
         )
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_pipeline_events_persistence(http_client)
     if persistence is None:
         raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
 
@@ -167487,7 +167500,7 @@ async def retry_worker(project_id: str, worker_id: str):
     if _queue_execution_enabled():
         failed_job = await _failed_queue_job(project_id, worker_id)
         if failed_job is None:
-            persistence = get_supabase_persistence(http_client)
+            persistence = get_pipeline_jobs_persistence(http_client)
             if persistence is None:
                 raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
             get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
@@ -199501,7 +199514,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
                 {"id": "local-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "local-dev"}},
             ]
 
-    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
@@ -199589,7 +199602,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
                 {"id": "target-queued-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
             ]
 
-    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 

@@ -72,7 +72,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
                 {"id": "local-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "local-dev"}},
             ]
 
-    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
@@ -160,7 +160,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
                 {"id": "target-queued-row", "created_at": "2026-05-06T00:00:01+00:00", "payload": {"worker_origin": "deploy-hermetic-v2"}},
             ]
 
-    monkeypatch.setattr(server, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: FakePersistence())
 
     workers = asyncio.run(server._project_workers_payload_async("project_1"))
 
