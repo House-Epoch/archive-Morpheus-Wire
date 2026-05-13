@@ -2286,14 +2286,14 @@ except Exception as _metrics_exc:  # pragma: no cover - defensive import guard
     )
 
 # OBJ-018b: Idempotency-Key middleware, re-enabled as a pure ASGI class
-# (`IdempotencyASGIMiddleware` in idempotency.py). Non-eligible requests
+# (`IdempotencyASGIMiddleware` in core/idempotency.py). Non-eligible requests
 # are passed straight through `self.app(scope, receive, send)` with no
 # response wrapping, so GETs on /bridge/* and /runtime/* (the regression
 # that forced the 7431471 hotfix) behave exactly as if the middleware
 # were absent. The cache path only activates for
 # POST/PUT/PATCH/DELETE with an `Idempotency-Key` header.
 try:
-    from idempotency import IdempotencyASGIMiddleware, prune_expired_idempotency_cache
+    from core.idempotency import IdempotencyASGIMiddleware, prune_expired_idempotency_cache
     app.add_middleware(IdempotencyASGIMiddleware)
 except Exception as _idempotency_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(

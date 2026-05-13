@@ -13,6 +13,7 @@ graph TD
     build_architecture_reports["build_architecture_reports"]
     circuit_breaker["circuit_breaker"]
     core["core"]
+    core_idempotency["core.idempotency"]
     core_trace_cache["core.trace_cache"]
     create_project["create_project"]
     error_responses["error_responses"]
@@ -56,7 +57,6 @@ graph TD
     graph_store["graph.store"]
     graph_video_bundle_planner["graph.video_bundle_planner"]
     graph_video_prompt_node["graph.video_prompt_node"]
-    idempotency["idempotency"]
     image_tagger["image_tagger"]
     infra_cost_tracker["infra_cost_tracker"]
     media_downsample["media.downsample"]
@@ -182,6 +182,7 @@ graph TD
     tests_test_alpha_gating_access_routes["tests.test_alpha_gating_access_routes"]
     tests_test_alpha_gating_feedback_routes["tests.test_alpha_gating_feedback_routes"]
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
+    tests_test_core_idempotency["tests.test_core_idempotency"]
     tests_test_core_trace_cache["tests.test_core_trace_cache"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
@@ -719,6 +720,7 @@ graph TD
     tests_test_cast_identity_quality --> pipeline
     tests_test_cast_identity_quality --> pipeline_cast_identity_quality
     tests_test_cast_identity_quality --> pipeline_legacy_runner
+    tests_test_core_idempotency --> core_idempotency
     tests_test_core_trace_cache --> core
     tests_test_core_trace_cache --> core_trace_cache
     tests_test_dialogue_extension_tracking --> pipeline
@@ -957,10 +959,10 @@ graph TD
     web_gateway --> alpha_gating_routes_feedback
     web_gateway --> body_limit
     web_gateway --> circuit_breaker
+    web_gateway --> core_idempotency
     web_gateway --> error_responses
     web_gateway --> gateway_metrics
     web_gateway --> graph_api
-    web_gateway --> idempotency
     web_gateway --> infra_cost_tracker
     web_gateway --> media_mirror
     web_gateway --> media_paths

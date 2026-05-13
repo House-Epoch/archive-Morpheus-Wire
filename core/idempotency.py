@@ -16,7 +16,7 @@ iterates `response.body_iterator`, which corrupts `FileResponse` /
 `RedirectResponse` / `StreamingResponse` payloads even on routes the
 dispatch function passes through untouched. In prod it broke `/bridge/*`
 GETs (project list, cover redirects) and had to be hot-disabled (commit
-7431471) — see `web_gateway.py` import guard.
+7431471) - see `web_gateway.py` import guard.
 
 This rewrite implements the middleware as a plain ASGI class with an
 `async __call__(self, scope, receive, send)`. Key properties:
@@ -65,7 +65,7 @@ from typing import Any, Awaitable, Callable, Iterable
 
 import httpx
 
-logger = logging.getLogger("gateway.idempotency")
+logger = logging.getLogger("core.idempotency")
 
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
