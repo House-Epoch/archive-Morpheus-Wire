@@ -16,6 +16,7 @@ graph TD
     core_gateway_metrics["core.gateway_metrics"]
     core_idempotency["core.idempotency"]
     core_quotas["core.quotas"]
+    core_telemetry["core.telemetry"]
     core_trace_cache["core.trace_cache"]
     core_usage_tracking["core.usage_tracking"]
     create_project["create_project"]
@@ -177,7 +178,6 @@ graph TD
     server["server"]
     supabase_cache["supabase_cache"]
     team_console_api["team_console_api"]
-    telemetry["telemetry"]
     tests["tests"]
     tests_conftest["tests.conftest"]
     tests_test_access_tiers["tests.test_access_tiers"]
@@ -188,6 +188,7 @@ graph TD
     tests_test_core_gateway_metrics["tests.test_core_gateway_metrics"]
     tests_test_core_idempotency["tests.test_core_idempotency"]
     tests_test_core_quotas["tests.test_core_quotas"]
+    tests_test_core_telemetry["tests.test_core_telemetry"]
     tests_test_core_trace_cache["tests.test_core_trace_cache"]
     tests_test_core_usage_tracking["tests.test_core_usage_tracking"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
@@ -391,16 +392,16 @@ graph TD
     graph_qa_agent --> graph_progress_markers
     graph_qa_agent --> graph_schema
     graph_qa_agent --> pipeline_llm_xai_client
+    graph_reference_collector --> core_telemetry
     graph_reference_collector --> graph_api
     graph_reference_collector --> graph_schema
     graph_reference_collector --> graph_store
     graph_reference_collector --> pipeline_handlers_location_grid
-    graph_reference_collector --> telemetry
+    graph_runtime_state --> core_telemetry
     graph_runtime_state --> graph_materializer
     graph_runtime_state --> graph_schema
     graph_runtime_state --> graph_store
     graph_runtime_state --> media_paths
-    graph_runtime_state --> telemetry
     graph_scene_mapper --> pipeline_graph_scene_map
     graph_scene_mapper --> pipeline_graph_scene_map_mapper
     graph_scene_pack_builder --> pipeline_graph_scene_map
@@ -483,6 +484,7 @@ graph TD
     pipeline_graph_parser_core --> graph_manifest_parser_v3
     pipeline_graph_parser_core --> graph_schema
     pipeline_graph_prompt_assembler --> pipeline_graph_prompt_assembler_core
+    pipeline_graph_prompt_assembler_core --> core_telemetry
     pipeline_graph_prompt_assembler_core --> graph_api
     pipeline_graph_prompt_assembler_core --> graph_frame_dialogue
     pipeline_graph_prompt_assembler_core --> graph_reference_collector
@@ -490,7 +492,6 @@ graph TD
     pipeline_graph_prompt_assembler_core --> graph_store
     pipeline_graph_prompt_assembler_core --> graph_video_prompt_node
     pipeline_graph_prompt_assembler_core --> media_paths
-    pipeline_graph_prompt_assembler_core --> telemetry
     pipeline_graph_prompt_assembler_refiner --> pipeline_llm_xai_client
     pipeline_graph_scene_map --> pipeline_graph_scene_map_mapper
     pipeline_graph_scene_map --> pipeline_graph_scene_map_pack_builder
@@ -524,13 +525,13 @@ graph TD
     pipeline_handlers --> pipeline_handlers_video_clip
     pipeline_handlers --> pipeline_handlers_xai_image
     pipeline_handlers_base --> core_circuit_breaker
+    pipeline_handlers_base --> core_telemetry
     pipeline_handlers_base --> core_usage_tracking
     pipeline_handlers_base --> persistence
     pipeline_handlers_base --> pipeline_handlers_models
     pipeline_handlers_base --> pipeline_handlers_xai_image
     pipeline_handlers_base --> rep_health_coordinator
     pipeline_handlers_base --> runtime_logging
-    pipeline_handlers_base --> telemetry
     pipeline_handlers_cast_image --> media_paths
     pipeline_handlers_cast_image --> pipeline_handlers_base
     pipeline_handlers_cast_image --> pipeline_handlers_models
@@ -552,6 +553,7 @@ graph TD
     pipeline_handlers_xai_image --> pipeline_handlers_models
     pipeline_handlers_xai_image --> pipeline_handlers_reference_pack
     pipeline_handlers_xai_image --> pipeline_llm_xai_client
+    pipeline_legacy_runner --> core_telemetry
     pipeline_legacy_runner --> core_usage_tracking
     pipeline_legacy_runner --> graph
     pipeline_legacy_runner --> graph_api
@@ -613,7 +615,6 @@ graph TD
     pipeline_legacy_runner --> pipeline_schema_rep_rounds
     pipeline_legacy_runner --> pipeline_whisper_check
     pipeline_legacy_runner --> screenwire_contracts
-    pipeline_legacy_runner --> telemetry
     pipeline_legacy_runner --> video_prompt_projection
     pipeline_legacy_runner --> workspace_api
     pipeline_llm --> pipeline_llm_morpheus_agent
@@ -674,6 +675,7 @@ graph TD
     scripts_generate_phase_comparison_report --> pipeline_graph_prompt_assembler
     scripts_sync_projects_to_supabase --> persistence
     server --> core_quotas
+    server --> core_telemetry
     server --> core_usage_tracking
     server --> graph_api
     server --> graph_reference_collector
@@ -693,7 +695,6 @@ graph TD
     server --> pipeline_llm_xai_client
     server --> pipeline_orchestrator
     server --> runtime_logging
-    server --> telemetry
     server --> web_routes_agents
     server --> web_routes_chat
     server --> web_routes_concept
@@ -736,6 +737,7 @@ graph TD
     tests_test_core_idempotency --> core_idempotency
     tests_test_core_quotas --> core
     tests_test_core_quotas --> core_quotas
+    tests_test_core_telemetry --> core_telemetry
     tests_test_core_trace_cache --> core
     tests_test_core_trace_cache --> core_trace_cache
     tests_test_core_usage_tracking --> core_usage_tracking

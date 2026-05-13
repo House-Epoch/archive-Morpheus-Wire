@@ -43,7 +43,7 @@ from graph.api import (
     get_frame_context,
     build_shot_packet,
 )
-from telemetry import current_run_id
+from core.telemetry import current_run_id
 from media_paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
 

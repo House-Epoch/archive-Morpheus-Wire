@@ -110,7 +110,7 @@ from screenwire_contracts import (
     derive_output_size_label_from_frame_budget,
     minimum_scene_count_for_frame_budget,
 )
-from telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
+from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
 from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
 

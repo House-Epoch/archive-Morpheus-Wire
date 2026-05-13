@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Iterable
 
 from media_paths import validate_graph_media_path
-from telemetry import iso_now
+from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
 from .schema import NarrativeGraph, Provenance

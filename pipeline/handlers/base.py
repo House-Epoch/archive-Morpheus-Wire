@@ -40,7 +40,7 @@ from tenacity import (
 )
 
 from runtime_logging import log_event, log_exception
-from telemetry import build_request_headers
+from core.telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
 

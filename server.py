@@ -68,7 +68,7 @@ from graph.api import (
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
-from telemetry import activate_run_context, current_phase, current_run_id, emit_event
+from core.telemetry import activate_run_context, current_phase, current_run_id, emit_event
 from workspace_api import (
     append_ui_event,
     build_frame_context,

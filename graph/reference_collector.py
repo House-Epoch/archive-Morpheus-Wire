@@ -31,7 +31,7 @@ from .api import (
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
 from .store import GraphStore
-from telemetry import current_run_id
+from core.telemetry import current_run_id
 
 logger = logging.getLogger("graph.reference_collector")
 

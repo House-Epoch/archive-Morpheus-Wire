@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:52:48.500003+00:00`
+- Generated at: `2026-05-13T23:54:23.463846+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `763`
-- Text files embedded: `729`
+- Included files: `764`
+- Text files embedded: `730`
 - Binary files summarized: `34`
-- Total bytes scanned: `12832488`
+- Total bytes scanned: `12834135`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3498,7 +3498,7 @@ reach for the volume only when you need a file the SQL row references.
 
 | Path | Contents |
 |---|---|
-| `/data/projects/{project_id}/logs/telemetry/events.jsonl` | Full (INFO-level included) `emit_event` stream for that project (`telemetry.py:117`) |
+| `/data/projects/{project_id}/logs/telemetry/events.jsonl` | Full (INFO-level included) `emit_event` stream for that project (`core/telemetry.py`) |
 | `/data/projects/{project_id}/logs/pipeline/ui_events.jsonl` | UI-side worker events (`workspace_api.py:542`) |
 | `/data/projects/{project_id}/logs/{agent_id}/events.jsonl` | Per-phase agent events (`run_pipeline.py:1498`) |
 | `/data/projects/{project_id}/logs/production_coordinator/composition_ledger.jsonl` | Phase 4 frame composition ledger (`server.py:5600`) |
@@ -6897,7 +6897,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `core/quotas.py`
   - [x] `core/usage_tracking.py`
   - [x] `core/gateway_metrics.py`
-  - [ ] `telemetry.py`
+  - [x] `core/telemetry.py`
   - [ ] `runtime_logging.py` → `core/logging.py`
   - [ ] `alerts.py`
   - [x] `core/trace_cache.py`
@@ -88648,6 +88648,133 @@ def check_team_quota_sync(
         raise
 ```
 
+## `core/telemetry.py`
+
+```python
+from __future__ import annotations
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+import json
+import os
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+RUN_ID_ENV = "SCREENWIRE_RUN_ID"
+PHASE_ENV = "SCREENWIRE_PHASE"
+
+_RUN_ID_CONTEXT: ContextVar[str] = ContextVar("screenwire_run_id", default="")
+_PHASE_CONTEXT: ContextVar[str] = ContextVar("screenwire_phase", default="")
+
+
+def generate_run_id() -> str:
+    """Return a UUID4 hex run identifier."""
+    return uuid.uuid4().hex
+
+
+def iso_now() -> str:
+    """Return a timezone-aware ISO-8601 timestamp."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def current_run_id(default: str = "") -> str:
+    return _RUN_ID_CONTEXT.get() or os.getenv(RUN_ID_ENV, default)
+
+
+def current_phase(default: str = "") -> str:
+    return _PHASE_CONTEXT.get() or os.getenv(PHASE_ENV, default)
+
+
+@contextmanager
+def activate_run_context(*, run_id: str = "", phase: str = ""):
+    """Temporarily bind run context to the current thread/task."""
+    run_token = _RUN_ID_CONTEXT.set(run_id or current_run_id())
+    phase_token = _PHASE_CONTEXT.set(phase or current_phase())
+    try:
+        yield
+    finally:
+        _RUN_ID_CONTEXT.reset(run_token)
+        _PHASE_CONTEXT.reset(phase_token)
+
+
+def with_run_context(
+    env: dict[str, str] | None = None,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict[str, str]:
+    """Return an environment dict with the active run context injected."""
+    merged = dict(env or {})
+    resolved_run_id = run_id or current_run_id()
+    resolved_phase = phase or current_phase()
+    if resolved_run_id:
+        merged[RUN_ID_ENV] = resolved_run_id
+    if resolved_phase:
+        merged[PHASE_ENV] = resolved_phase
+    return merged
+
+
+def build_request_headers(
+    *,
+    run_id: str = "",
+    phase: str = "",
+    frame_id: str = "",
+    asset_id: str = "",
+) -> dict[str, str]:
+    """Build request headers for upstream API correlation."""
+    headers: dict[str, str] = {}
+    resolved_run_id = run_id or current_run_id()
+    resolved_phase = phase or current_phase()
+
+    if resolved_run_id:
+        headers["X-ScreenWire-Run-Id"] = resolved_run_id
+    if resolved_phase:
+        headers["X-ScreenWire-Phase"] = resolved_phase
+    if frame_id:
+        headers["X-ScreenWire-Frame-Id"] = frame_id
+    if asset_id:
+        headers["X-ScreenWire-Asset-Id"] = asset_id
+    return headers
+
+
+def emit_event(
+    project_dir: str | Path | None,
+    *,
+    event: str,
+    level: str = "INFO",
+    run_id: str = "",
+    phase: str = "",
+    frame_id: str = "",
+    asset_id: str = "",
+    handler: str = "",
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Append a structured event to logs/telemetry/events.jsonl."""
+    entry: dict[str, Any] = {
+        "timestamp": iso_now(),
+        "level": level,
+        "event": event,
+        "run_id": run_id or current_run_id() or None,
+        "phase": phase or current_phase() or None,
+        "frame_id": frame_id or None,
+        "asset_id": asset_id or None,
+        "handler": handler or None,
+    }
+    if details:
+        entry.update(details)
+
+    if project_dir is not None:
+        path = Path(project_dir) / "logs" / "telemetry" / "events.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    return entry
+```
+
 ## `core/trace_cache.py`
 
 ```python
@@ -105343,7 +105470,7 @@ from .api import (
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
 from .store import GraphStore
-from telemetry import current_run_id
+from core.telemetry import current_run_id
 
 logger = logging.getLogger("graph.reference_collector")
 
@@ -106286,7 +106413,7 @@ from pathlib import Path
 from typing import Iterable
 
 from media_paths import validate_graph_media_path
-from telemetry import iso_now
+from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
 from .schema import NarrativeGraph, Provenance
@@ -120209,7 +120336,7 @@ from graph.runtime_state import (
 from graph.schema import CastStateVariant
 from graph.store import GraphStore
 from media_paths import cast_composite_path, cast_variant_path, entity_image_candidates
-from telemetry import current_phase, current_run_id
+from core.telemetry import current_phase, current_run_id
 
 
 SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
@@ -130980,7 +131107,7 @@ from graph.api import (
     get_frame_context,
     build_shot_packet,
 )
-from telemetry import current_run_id
+from core.telemetry import current_run_id
 from media_paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
 
@@ -138943,7 +139070,7 @@ from tenacity import (
 )
 
 from runtime_logging import log_event, log_exception
-from telemetry import build_request_headers
+from core.telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
 
@@ -142374,7 +142501,7 @@ from screenwire_contracts import (
     derive_output_size_label_from_frame_budget,
     minimum_scene_count_for_frame_budget,
 )
-from telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
+from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
 from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
 
@@ -169801,7 +169928,7 @@ from graph.api import (
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
-from telemetry import activate_run_context, current_phase, current_run_id, emit_event
+from core.telemetry import activate_run_context, current_phase, current_run_id, emit_event
 from workspace_api import (
     append_ui_event,
     build_frame_context,
@@ -193376,133 +193503,6 @@ async def delete_news_post(team_id: str, post_id: str, request: Request) -> JSON
     return JSONResponse({"ok": True, "deleted": bool(rows)})
 ```
 
-## `telemetry.py`
-
-```python
-from __future__ import annotations
-
-from contextlib import contextmanager
-from contextvars import ContextVar
-import json
-import os
-import uuid
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
-
-
-RUN_ID_ENV = "SCREENWIRE_RUN_ID"
-PHASE_ENV = "SCREENWIRE_PHASE"
-
-_RUN_ID_CONTEXT: ContextVar[str] = ContextVar("screenwire_run_id", default="")
-_PHASE_CONTEXT: ContextVar[str] = ContextVar("screenwire_phase", default="")
-
-
-def generate_run_id() -> str:
-    """Return a UUID4 hex run identifier."""
-    return uuid.uuid4().hex
-
-
-def iso_now() -> str:
-    """Return a timezone-aware ISO-8601 timestamp."""
-    return datetime.now(timezone.utc).isoformat()
-
-
-def current_run_id(default: str = "") -> str:
-    return _RUN_ID_CONTEXT.get() or os.getenv(RUN_ID_ENV, default)
-
-
-def current_phase(default: str = "") -> str:
-    return _PHASE_CONTEXT.get() or os.getenv(PHASE_ENV, default)
-
-
-@contextmanager
-def activate_run_context(*, run_id: str = "", phase: str = ""):
-    """Temporarily bind run context to the current thread/task."""
-    run_token = _RUN_ID_CONTEXT.set(run_id or current_run_id())
-    phase_token = _PHASE_CONTEXT.set(phase or current_phase())
-    try:
-        yield
-    finally:
-        _RUN_ID_CONTEXT.reset(run_token)
-        _PHASE_CONTEXT.reset(phase_token)
-
-
-def with_run_context(
-    env: dict[str, str] | None = None,
-    *,
-    run_id: str = "",
-    phase: str = "",
-) -> dict[str, str]:
-    """Return an environment dict with the active run context injected."""
-    merged = dict(env or {})
-    resolved_run_id = run_id or current_run_id()
-    resolved_phase = phase or current_phase()
-    if resolved_run_id:
-        merged[RUN_ID_ENV] = resolved_run_id
-    if resolved_phase:
-        merged[PHASE_ENV] = resolved_phase
-    return merged
-
-
-def build_request_headers(
-    *,
-    run_id: str = "",
-    phase: str = "",
-    frame_id: str = "",
-    asset_id: str = "",
-) -> dict[str, str]:
-    """Build request headers for upstream API correlation."""
-    headers: dict[str, str] = {}
-    resolved_run_id = run_id or current_run_id()
-    resolved_phase = phase or current_phase()
-
-    if resolved_run_id:
-        headers["X-ScreenWire-Run-Id"] = resolved_run_id
-    if resolved_phase:
-        headers["X-ScreenWire-Phase"] = resolved_phase
-    if frame_id:
-        headers["X-ScreenWire-Frame-Id"] = frame_id
-    if asset_id:
-        headers["X-ScreenWire-Asset-Id"] = asset_id
-    return headers
-
-
-def emit_event(
-    project_dir: str | Path | None,
-    *,
-    event: str,
-    level: str = "INFO",
-    run_id: str = "",
-    phase: str = "",
-    frame_id: str = "",
-    asset_id: str = "",
-    handler: str = "",
-    details: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Append a structured event to logs/telemetry/events.jsonl."""
-    entry: dict[str, Any] = {
-        "timestamp": iso_now(),
-        "level": level,
-        "event": event,
-        "run_id": run_id or current_run_id() or None,
-        "phase": phase or current_phase() or None,
-        "frame_id": frame_id or None,
-        "asset_id": asset_id or None,
-        "handler": handler or None,
-    }
-    if details:
-        entry.update(details)
-
-    if project_dir is not None:
-        path = Path(project_dir) / "logs" / "telemetry" / "events.jsonl"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-    return entry
-```
-
 ## `templates/confirmation.html`
 
 ```html
@@ -194500,6 +194500,67 @@ def test_check_team_quota_blocks_and_emits_alerts(monkeypatch) -> None:
         "tierguard_threshold_crossed",
         "tierguard_trip",
     ]
+```
+
+## `tests/test_core_telemetry.py`
+
+```python
+from __future__ import annotations
+
+import json
+
+from core.telemetry import (
+    PHASE_ENV,
+    RUN_ID_ENV,
+    activate_run_context,
+    build_request_headers,
+    current_phase,
+    current_run_id,
+    emit_event,
+    with_run_context,
+)
+
+
+def test_run_context_drives_headers_and_env(monkeypatch) -> None:
+    monkeypatch.delenv(RUN_ID_ENV, raising=False)
+    monkeypatch.delenv(PHASE_ENV, raising=False)
+
+    with activate_run_context(run_id="run-a", phase="phase-1"):
+        assert current_run_id() == "run-a"
+        assert current_phase() == "phase-1"
+        assert build_request_headers(frame_id="f_001", asset_id="asset-a") == {
+            "X-ScreenWire-Run-Id": "run-a",
+            "X-ScreenWire-Phase": "phase-1",
+            "X-ScreenWire-Frame-Id": "f_001",
+            "X-ScreenWire-Asset-Id": "asset-a",
+        }
+        assert with_run_context({"EXISTING": "1"}) == {
+            "EXISTING": "1",
+            RUN_ID_ENV: "run-a",
+            PHASE_ENV: "phase-1",
+        }
+
+    assert current_run_id() == ""
+    assert current_phase() == ""
+
+
+def test_emit_event_writes_project_telemetry_jsonl(tmp_path) -> None:
+    entry = emit_event(
+        tmp_path,
+        event="phase_started",
+        level="INFO",
+        run_id="run-a",
+        phase="phase-1",
+        frame_id="f_001",
+        details={"phase_number": 1},
+    )
+
+    assert entry["event"] == "phase_started"
+    assert entry["phase_number"] == 1
+
+    events_path = tmp_path / "logs" / "telemetry" / "events.jsonl"
+    rows = [json.loads(line) for line in events_path.read_text().splitlines()]
+    assert rows == [entry]
 ```
 
 ## `tests/test_core_trace_cache.py`
