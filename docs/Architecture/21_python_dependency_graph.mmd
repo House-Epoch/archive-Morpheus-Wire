@@ -13,13 +13,13 @@ graph TD
     build_architecture_reports["build_architecture_reports"]
     core["core"]
     core_circuit_breaker["core.circuit_breaker"]
+    core_gateway_metrics["core.gateway_metrics"]
     core_idempotency["core.idempotency"]
     core_quotas["core.quotas"]
     core_trace_cache["core.trace_cache"]
     core_usage_tracking["core.usage_tracking"]
     create_project["create_project"]
     error_responses["error_responses"]
-    gateway_metrics["gateway_metrics"]
     generate_project_cover["generate_project_cover"]
     graph["graph"]
     graph_api["graph.api"]
@@ -185,6 +185,7 @@ graph TD
     tests_test_alpha_gating_feedback_routes["tests.test_alpha_gating_feedback_routes"]
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
     tests_test_core_circuit_breaker["tests.test_core_circuit_breaker"]
+    tests_test_core_gateway_metrics["tests.test_core_gateway_metrics"]
     tests_test_core_idempotency["tests.test_core_idempotency"]
     tests_test_core_quotas["tests.test_core_quotas"]
     tests_test_core_trace_cache["tests.test_core_trace_cache"]
@@ -716,7 +717,7 @@ graph TD
     server --> web_routes_workers
     server --> web_routes_workspace
     server --> workspace_api
-    team_console_api --> gateway_metrics
+    team_console_api --> core_gateway_metrics
     team_console_api --> observability_anomaly_detector
     team_console_api --> observability_audit_log
     team_console_api --> observability_health_score
@@ -730,6 +731,8 @@ graph TD
     tests_test_cast_identity_quality --> pipeline_legacy_runner
     tests_test_core_circuit_breaker --> core
     tests_test_core_circuit_breaker --> core_circuit_breaker
+    tests_test_core_gateway_metrics --> core
+    tests_test_core_gateway_metrics --> core_gateway_metrics
     tests_test_core_idempotency --> core_idempotency
     tests_test_core_quotas --> core
     tests_test_core_quotas --> core_quotas
@@ -956,7 +959,7 @@ graph TD
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_concept --> screenwire_contracts
     web_routes_entities --> image_tagger
-    web_routes_gateway_health --> gateway_metrics
+    web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> observability_pii_redactor
     web_routes_gateway_health --> team_console_api
     web_sidecar --> server
@@ -967,10 +970,10 @@ graph TD
     web_gateway --> alpha_gating_routes_feedback
     web_gateway --> body_limit
     web_gateway --> core_circuit_breaker
+    web_gateway --> core_gateway_metrics
     web_gateway --> core_idempotency
     web_gateway --> core_usage_tracking
     web_gateway --> error_responses
-    web_gateway --> gateway_metrics
     web_gateway --> graph_api
     web_gateway --> infra_cost_tracker
     web_gateway --> media_mirror

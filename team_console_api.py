@@ -2169,11 +2169,11 @@ async def team_traffic_metrics(team_id: str, request: Request) -> JSONResponse:
     await _ensure_team_member(team_id, viewer["token"])
 
     try:
-        from gateway_metrics import get_metrics_collector
+        from core.gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
         metrics = collector.snapshot()
     except ImportError:
-        metrics = {"error": "gateway_metrics module not available"}
+        metrics = {"error": "core.gateway_metrics module not available"}
 
     return JSONResponse({
         "traffic": metrics,
@@ -2789,7 +2789,7 @@ async def health_score_endpoint(
 
     # 1. Gateway metrics
     try:
-        from gateway_metrics import get_metrics_collector
+        from core.gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
         snapshot = collector.snapshot()
         windows = snapshot.get("windows", {})
@@ -2881,7 +2881,7 @@ async def anomaly_detection_endpoint(
     historical_rpms: list[float] = []
 
     try:
-        from gateway_metrics import get_metrics_collector
+        from core.gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
         snapshot = collector.snapshot()
         windows = snapshot.get("windows", {})
@@ -3181,7 +3181,7 @@ async def diagnostics_endpoint(
     # Health score
     try:
         from observability.health_score import HealthSignals, compute_health_score
-        from gateway_metrics import get_metrics_collector
+        from core.gateway_metrics import get_metrics_collector
 
         signals = HealthSignals()
         collector = get_metrics_collector()
@@ -3220,7 +3220,7 @@ async def diagnostics_endpoint(
 
     # Traffic snapshot
     try:
-        from gateway_metrics import get_metrics_collector
+        from core.gateway_metrics import get_metrics_collector
         collector = get_metrics_collector()
         diagnostic["traffic"] = collector.snapshot()
     except Exception:  # noqa: bare-except-ok
@@ -3491,7 +3491,7 @@ async def operations_log(
     # --- 4. Gateway metrics snapshots as system log entries ---
     if log_type is None or log_type in ("system", "all"):
         try:
-            from gateway_metrics import get_metrics_collector
+            from core.gateway_metrics import get_metrics_collector
             collector = get_metrics_collector()
             metrics = collector.snapshot()
             windows = metrics.get("windows", {})

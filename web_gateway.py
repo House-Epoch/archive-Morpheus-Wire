@@ -2278,7 +2278,7 @@ except Exception as _body_limit_exc:  # pragma: no cover - defensive import guar
 # CORS preflight responses are still tracked, and BEFORE the
 # correlation middleware so timing includes the full request lifecycle.
 try:
-    from gateway_metrics import MetricsMiddleware
+    from core.gateway_metrics import MetricsMiddleware
     app.add_middleware(MetricsMiddleware)
 except Exception as _metrics_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(

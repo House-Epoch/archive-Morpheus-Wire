@@ -5,7 +5,7 @@ time windows.  Designed for single-replica Railway deployments; the
 data is process-local and resets on restart — no external dependencies.
 
 Usage:
-    from gateway_metrics import get_metrics_collector, MetricsMiddleware
+    from core.gateway_metrics import get_metrics_collector, MetricsMiddleware
 
     app.add_middleware(MetricsMiddleware)
     collector = get_metrics_collector()

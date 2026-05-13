@@ -117,7 +117,7 @@ async def ingest_client_error(request: Request, *, deps: GatewayHealthDependenci
 
 def ops_metrics_response() -> Response:
     try:
-        from gateway_metrics import get_metrics_collector
+        from core.gateway_metrics import get_metrics_collector
 
         collector = get_metrics_collector()
         return Response(

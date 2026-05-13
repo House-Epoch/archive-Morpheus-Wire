@@ -308,7 +308,7 @@
   - [x] `core/circuit_breaker.py`
   - [x] `core/quotas.py`
   - [x] `core/usage_tracking.py`
-  - [ ] `gateway_metrics.py`
+  - [x] `core/gateway_metrics.py`
   - [ ] `telemetry.py`
   - [ ] `runtime_logging.py` → `core/logging.py`
   - [ ] `alerts.py`
