@@ -2860,7 +2860,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
     else:
         creative_text = co.read_text(encoding="utf-8")
         frame_markers = re.findall(
-            r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|ADDITION_JUSTIFICATION:)(.+)$",
+            r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|BEAT:|BEAT_STAGING:|SCENE:|SCENE_STAGING:|DLG:|ADDITION_JUSTIFICATION:)(.+)$",
             creative_text,
             flags=re.MULTILINE,
         )
@@ -3022,14 +3022,14 @@ def quality_gate_phase_2(base: Path) -> list[str]:
             log_warn(f"Could not parse scene_map.json for completeness check: {exc}")
             expected_scene_count = 0
         if expected_scene_count > 0:
-            # Count ///SCENE: blocks in the produced output
-            scene_blocks = re.findall(r"^///SCENE:\s", creative_text, flags=re.MULTILINE)
+            # Count explicit beat/scene blocks in the produced output.
+            scene_blocks = re.findall(r"^///(?:BEAT|SCENE):\s", creative_text, flags=re.MULTILINE)
             actual_scene_count = len(scene_blocks)
             coverage_ratio = actual_scene_count / expected_scene_count
             if actual_scene_count < expected_scene_count:
                 issues.append(
                     f"Scene coverage incomplete: wrote {actual_scene_count}/{expected_scene_count} "
-                    f"explicit ///SCENE blocks from scene_map.json ({coverage_ratio:.0%})."
+                    f"explicit ///BEAT/SCENE blocks from scene_map.json ({coverage_ratio:.0%})."
                 )
             else:
                 log(
@@ -3897,7 +3897,7 @@ def _detect_scene_numbers_from_skeleton(skeleton_path: Path) -> list[int]:
     if header_matches:
         return sorted(header_matches)
 
-    tag_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    tag_count = len(re.findall(r"^///(?:BEAT|SCENE):\s*", text, re.MULTILINE))
     return list(range(1, tag_count + 1))
 
 
@@ -3968,7 +3968,7 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
     text = creative_path.read_text(encoding="utf-8", errors="replace")
 
     contract_re = _re.compile(
-        r"///FRAME_CONTRACT: scene_id=(scene_\w+) \| local_frame=(\d+)\n(.*?)(?=^///|\Z)",
+        r"///FRAME_CONTRACT:\s*(?:beat_id|scene_id)=((?:scene|beat)_\w+) \| local_frame=(\d+)\n(.*?)(?=^///|\Z)",
         _re.MULTILINE | _re.DOTALL,
     )
     cast_field_re = _re.compile(r"\|\s*cast\.([^.]+)\.([^:]+):\s*(.*)")
@@ -4101,19 +4101,19 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
             f"{expected_frame_budget} from frameBudget"
         )
 
-    scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    scene_count = len(re.findall(r"^///(?:BEAT|SCENE):\s*", text, re.MULTILINE))
     min_scene_count = _phase_1_min_scene_count(project_dir)
     if scene_count < min_scene_count:
         issues.append(
-            f"only {scene_count} explicit ///SCENE tags found; expected at least {min_scene_count}"
+            f"only {scene_count} explicit ///BEAT/SCENE tags found; expected at least {min_scene_count}"
         )
     scene_map_count = _phase_1_scene_map_count(project_dir)
     if scene_map_count and scene_count < scene_map_count:
         issues.append(
-            f"only {scene_count} explicit ///SCENE tags found; expected {scene_map_count} "
+            f"only {scene_count} explicit ///BEAT/SCENE tags found; expected {scene_map_count} "
             "from source_files/scene_map.json"
         )
-    scene_tag_matches = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
+    scene_tag_matches = list(re.finditer(r"^///(?:BEAT|SCENE):\s*(.*)$", text, re.MULTILINE))
     scenes_without_frames: list[str] = []
     for index, match in enumerate(scene_tag_matches):
         block_end = scene_tag_matches[index + 1].start() if index + 1 < len(scene_tag_matches) else len(text)
@@ -4158,7 +4158,7 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         if max_referenced_scene > scene_count:
             issues.append(
                 f"skeleton references scene_{max_referenced_scene:02d} but only defines "
-                f"{scene_count} explicit ///SCENE blocks"
+                f"{scene_count} explicit ///BEAT/SCENE blocks"
             )
 
     if "## B. Character Roster" not in text:
@@ -4176,7 +4176,13 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
     reference_scope_fields: list[dict[str, str]] = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:") or stripped.startswith("///FRAME:"):
+        if (
+            stripped.startswith("///BEAT:")
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///BEAT_STAGING:")
+            or stripped.startswith("///SCENE_STAGING:")
+            or stripped.startswith("///FRAME:")
+        ):
             reference_scope_fields.append(_parse_pipe_tag_fields(stripped.split(":", 1)[1]))
         elif stripped.startswith("| start:") or stripped.startswith("| mid:") or stripped.startswith("| end:"):
             reference_scope_fields.append(_parse_pipe_tag_fields(stripped))
@@ -4806,7 +4812,7 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
         "\"fields\": { \"screen_position\": \"cast_id=frame_center\" } } ], "
         "\"notes\": [\"short optional note\"] }\n\n"
         "General graph-healing method:\n"
-        "- Treat ///CAST, ///LOCATION, ///PROP, ///SCENE, and neighboring ///FRAME tags as the canonical graph shape.\n"
+        "- Treat ///CAST, ///LOCATION, ///PROP, ///BEAT, and neighboring ///FRAME tags as the canonical graph shape.\n"
         "- For missing/null/malformed fields, infer the smallest valid value from same-frame entity ids, "
         "previous/next frame continuity, and the semantic meaning of the field.\n"
         "- Preserve canonical ids exactly. Do not combine multiple personas into one entity.\n"
@@ -4979,7 +4985,7 @@ def _parse_slash_tag_fields(text: str) -> dict[str, str]:
 
 def _phase1_block_after_tag(text: str, start_index: int) -> str:
     match = re.search(
-        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
+        r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|BEAT|BEAT_STAGING|SCENE|SCENE_STAGING|FRAME|FRAME_CONTRACT|DLG|ADDITION_JUSTIFICATION):",
         text[start_index:],
         flags=re.MULTILINE,
     )
@@ -5193,10 +5199,10 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     if not valid_mapped_scenes:
         return {"applied": False, "reason": "empty_valid_scene_map"}
 
-    scene_count = len(re.findall(r"^///SCENE:\s*", text, re.MULTILINE))
+    scene_count = len(re.findall(r"^///(?:BEAT|SCENE):\s*", text, re.MULTILINE))
     frame_count = len(re.findall(r"^///FRAME:\s*", text, re.MULTILINE))
     frame_budget = _project_frame_budget(project_dir)
-    scene_tags_for_repair = list(re.finditer(r"^///SCENE:\s*(.*)$", text, re.MULTILINE))
+    scene_tags_for_repair = list(re.finditer(r"^///(?:BEAT|SCENE):\s*(.*)$", text, re.MULTILINE))
     scenes_missing_frames = 0
     for index, match in enumerate(scene_tags_for_repair):
         block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
@@ -5277,7 +5283,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             extra_location_tags.extend(_synthetic_phase1_location_tags(location_id, hint))
         return location_id
 
-    scene_blocks: list[str] = ["## E. Per-Scene Construction Specs — ///SCENE, ///SCENE_STAGING, ///DLG Tags"]
+    scene_blocks: list[str] = ["## E. Per-Beat Construction Specs — ///BEAT, ///BEAT_STAGING, ///DLG Tags"]
     allocated_frame_counts = _phase1_allocated_scene_frame_counts(
         valid_mapped_scenes,
         frame_budget,
@@ -5307,12 +5313,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         camera_cycle = ("north", "east", "south", "west", "above", "low")
         scene_blocks.append("")
         scene_blocks.append(
-            f"///SCENE: id={scene_id} | title={title} | location={location_id} | "
+            f"///BEAT: id={scene_id} | title={title} | location={location_id} | "
             f"time_of_day={time_of_day} | int_ext={_phase1_scene_int_ext(location_hint)} | "
             f"cast={cast_csv} | mood={mood} | pacing={pacing} | "
             f"cast_states={cast_states} | props={prop_csv} | provenance=source"
         )
-        scene_blocks.append(f"///SCENE_STAGING: id={scene_id} | location={location_id}")
+        scene_blocks.append(f"///BEAT_STAGING: id={scene_id} | location={location_id}")
         staging_targets = cast_ids[:4]
         if staging_targets:
             start = " | ".join(
@@ -5416,8 +5422,12 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         "Deterministic scene-map repair applied after the skeleton writer returned placeholders. No new source beats were invented; missing structural tags were rebuilt from scene_map.json.",
     ])
 
-    split_match = re.search(r"^## E\. Per-Scene Construction Specs\b.*$", text, flags=re.MULTILINE)
-    prefix = text[:split_match.start()] if split_match else re.split(r"^///SCENE:\s", text, maxsplit=1, flags=re.MULTILINE)[0]
+    split_match = re.search(r"^## E\. Per-(?:Scene|Beat) Construction Specs\b.*$", text, flags=re.MULTILINE)
+    prefix = (
+        text[:split_match.start()]
+        if split_match
+        else re.split(r"^///(?:BEAT|SCENE):\s", text, maxsplit=1, flags=re.MULTILINE)[0]
+    )
     cleaned_prefix_lines = []
     for line in prefix.splitlines():
         if re.search(r"Additional .* follow|Continuing for all|same pattern for brevity|Repeat full block", line, re.IGNORECASE):
@@ -5462,7 +5472,7 @@ def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list
     scene_tags_by_number: dict[int, str] = {}
     if skeleton_path.exists():
         skeleton_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-        for match in re.finditer(r"^///SCENE:\s*.+$", skeleton_text, flags=re.MULTILINE):
+        for match in re.finditer(r"^///(?:BEAT|SCENE):\s*.+$", skeleton_text, flags=re.MULTILINE):
             tag = match.group(0).strip()
             id_match = re.search(r"\bid\s*=\s*scene_?0*(\d+)\b", tag, flags=re.IGNORECASE)
             if id_match:
@@ -5485,12 +5495,12 @@ def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list
             text = re.sub(r"\n\s*```\s*$", "", text).strip()
             expected_scene_id = f"scene_{scene_num:02d}"
             has_expected_scene_tag = re.search(
-                rf"^///SCENE:\s*.*\bid\s*=\s*{re.escape(expected_scene_id)}\b",
+                rf"^///(?:BEAT|SCENE):\s*.*\bid\s*=\s*{re.escape(expected_scene_id)}\b",
                 text,
                 flags=re.MULTILINE | re.IGNORECASE,
             )
             if not has_expected_scene_tag:
-                scene_tag = scene_tags_by_number.get(scene_num) or f"///SCENE: id={expected_scene_id}"
+                scene_tag = scene_tags_by_number.get(scene_num) or f"///BEAT: id={expected_scene_id}"
                 text = scene_tag + "\n\n" + text
             assembled_parts.append(text)
 
@@ -5533,11 +5543,11 @@ def _assemble_creative_output_from_drafts(project_dir: Path, scene_numbers: list
 
 
 _MARKER_LINE_RE = re.compile(
-    r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|SCENE:|SCENE_STAGING:|DLG:|"
+    r"^///\s+(?!CAST:|LOCATION:|LOCATION_DIR:|PROP:|BEAT:|BEAT_STAGING:|SCENE:|SCENE_STAGING:|DLG:|"
     r"ADDITION_JUSTIFICATION:|FRAME_CONTRACT:|CONTRACT:|SENSITIVITY:)(.+)$"
 )
 _FRAME_CONTRACT_HEADER_RE = re.compile(r"^///FRAME_CONTRACT:\s*(.*)$")
-_SCENE_TAG_RE = re.compile(r"^///SCENE:\s*(.+)$")
+_SCENE_TAG_RE = re.compile(r"^///(?:BEAT|SCENE):\s*(.+)$")
 
 
 def _parse_marker_fields(marker_body: str) -> dict[str, str]:
@@ -5617,7 +5627,7 @@ def _stub_frame_contract_for_legacy(
     visual_flow = "dialogue" if has_dlg else ("establishment" if local_frame == 1 else "motion")
 
     lines = [
-        f"///FRAME_CONTRACT: scene_id={scene_id} | local_frame={local_frame}",
+        f"///FRAME_CONTRACT: beat_id={scene_id} | local_frame={local_frame}",
         f"| action_summary: Frame {local_frame} of {scene_id}: {pacing} beat in {location}",
         (
             f"| video_optimized_prompt_block: {shot.lower()} of "
@@ -5936,7 +5946,7 @@ def _extract_scene_draft_from_worker_output(scene_num: int, result: subprocess.C
     lines = [_clean_agent_stream_line(line) for line in combined.splitlines()]
     start_index: int | None = None
     for index, line in enumerate(lines):
-        if line.startswith("///SCENE:") and re.search(
+        if line.startswith(("///BEAT:", "///SCENE:")) and re.search(
             rf"\bid\s*=\s*{re.escape(expected_scene_id)}\b",
             line,
             flags=re.IGNORECASE,
@@ -5953,7 +5963,7 @@ def _extract_scene_draft_from_worker_output(scene_num: int, result: subprocess.C
         captured.append(line)
 
     text = "\n".join(captured).strip()
-    if not text.startswith("///SCENE:"):
+    if not text.startswith(("///BEAT:", "///SCENE:")):
         return ""
     if "///FRAME_CONTRACT:" not in text or "///CONTRACT:" not in text or "///SENSITIVITY:" not in text:
         return ""
@@ -6584,7 +6594,7 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
         issues.append("creative_output/manifest.md missing ///Cast nodes")
     if not re.search(r"^///\s*Locations?(?:\b|_)|^///LOCATION:", text, flags=re.MULTILINE | re.IGNORECASE):
         issues.append("creative_output/manifest.md missing ///Location nodes")
-    if not re.search(r"^///\s*Beats?\b|^--Beat\b|^///SCENE:", text, flags=re.MULTILINE | re.IGNORECASE):
+    if not re.search(r"^///\s*Beats?\b|^--Beat\b|^///BEAT:|^///SCENE:", text, flags=re.MULTILINE | re.IGNORECASE):
         issues.append("creative_output/manifest.md missing ///Beats sections")
     if not re.search(r"^---Frame\b|^//:\s*Frames?\b|^///\s+", text, flags=re.MULTILINE | re.IGNORECASE):
         issues.append("creative_output/manifest.md missing frame sections")
@@ -8031,7 +8041,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "Do NOT proceed to Phase 2 or Phase 3. Skeleton ONLY. "
         "Stop after the skeleton is complete and update your state.\n\n"
         "NON-NEGOTIABLE OUTPUT CONTRACT:\n"
-        "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///SCENE, and ///FRAME tag explicitly.\n"
+        "- Write every required ///CAST, ///LOCATION, ///LOCATION_DIR, ///PROP, ///BEAT, and ///FRAME tag explicitly.\n"
         "- Use renderable section labels in this order where applicable: **Summary, **Beats, **Cast, **Location, **Props, **Setting. Keep canonical /// tags inside those readable blocks so both UI and graph parser see the same data.\n"
         "- **Summary is only scene entry and exit conditions. Do not put camera, frame, beat, shot, dialogue, or staging details in **Summary; those belong under **Beats as ///FRAME tags.\n"
         "- Parse grammar: /// is a main graph tag; //: is an embedded child record under the previous main tag; /: is a field. Use //:variants for cast/prop variants and //:sublocations for embedded location subareas, with bracketed /: fields.\n"
@@ -8041,10 +8051,10 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         "- Every scene section must include exact Stage 1 frame blueprints as ///FRAME tags. One ///FRAME tag equals one intended graph frame; Stage 2 may enrich it but must not invent the scene's frame count.\n"
         "- Stage 1 owns the baseline frame states. Every ///FRAME must include per-visible-cast maps for screen_position, looking_at, facing_towards, eye_direction, frame_role, posture, emotion, emotion_intensity, action, movement, acting_cue, and voice_quality, plus frame background_sound/background_action/ambient_motion when knowable. Stage 2 may enrich weak values, not create the first state from nothing.\n"
         "- In every per-visible-cast map, the left-side keys must exactly match the individual cast ids listed in that same ///FRAME cast= field. Do not use aliases, shortened ids, or aggregate keys such as cast_rita, cast_others, cast_team, or cast_rangers; if background fighters or crowds matter, describe them in background_action instead.\n"
-        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: scene=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | screen_position=cast_id=... | looking_at=cast_id=... | facing_towards=cast_id=... | eye_direction=cast_id=... | frame_role=cast_id=... | posture=cast_id=... | emotion=cast_id=... | emotion_intensity=cast_id=... | action=cast_id=... | movement=cast_id=... | acting_cue=cast_id=... | voice_quality=cast_id=... | background_sound=... | background_action=... | ambient_motion=... | has_dialogue=true|false | dialogue=... | description=...\n"
+        "- Do not write legacy numbered [camera: ...] beat lines. Convert every camera beat into ///FRAME: beat=scene_XX | local_frame=N | camera=... | shot_type_tag=... | location=loc_... | cast=cast_id[:state_tag],... | props=prop_id,... | screen_position=cast_id=... | looking_at=cast_id=... | facing_towards=cast_id=... | eye_direction=cast_id=... | frame_role=cast_id=... | posture=cast_id=... | emotion=cast_id=... | emotion_intensity=cast_id=... | action=cast_id=... | movement=cast_id=... | acting_cue=cast_id=... | voice_quality=cast_id=... | background_sound=... | background_action=... | ambient_motion=... | has_dialogue=true|false | dialogue=... | description=...\n"
         "- One cast ID equals one persona/body/voice/continuity track. Split Reporter 1 and Reporter 2 into separate ///CAST tags; named individuals such as Zane must have their own ///CAST tag.\n"
         "- Never use aggregate cast IDs such as cast_reporters, cast_team, cast_all, cast_all_rangers, cast_crowd, cast_students, or cast_guards. True crowds are background action, not cast entities.\n"
-        "- If you claim N scenes, you must emit N distinct explicit ///SCENE blocks and N distinct scene sections.\n"
+        "- If you claim N scenes, you must emit N distinct explicit ///BEAT blocks and N distinct scene sections.\n"
         "- Do NOT summarize omitted sections.\n"
         "- Do NOT write placeholder notes like 'additional scenes follow', 'remaining scenes cover', "
         "'continuing with full scenes', 'actual file', or 'note on remaining scenes'.\n"
@@ -8466,7 +8476,7 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         f"  2. Write Scene {scene_num} prose to: creative_output/scenes/scene_{scene_num:02d}_draft.md\n"
         "  3. Include or print the required ///CONTRACT and ///SENSITIVITY blocks.\n"
         f"  4. Print 'Scene {scene_num} complete.' and STOP.\n\n"
-        "The first non-empty line of the scene draft MUST be the exact ///SCENE tag for this assigned scene, copied from outline_skeleton.md.\n"
+        "The first non-empty line of the scene draft MUST be the exact ///BEAT tag for this assigned scene, copied from outline_skeleton.md.\n"
         "Write plain Markdown with real newline characters. Never write escaped newlines like &#10;, literal \\n, HTML <br>, JSON string payloads, or fenced code blocks around the draft.\n"
         "Format: screenplay/novel hybrid. One parser frame marker plus the following visual paragraph = one frame.\n"
         "Every visual paragraph MUST be preceded by a parser frame marker line in this exact shape:\n"
@@ -8771,7 +8781,7 @@ _PHASE2_HEALER_BLOCKED_FIELDS = {
     "summary",
 }
 _PHASE2_NON_FRAME_TAG_RE = re.compile(
-    r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|SCENE|SCENE_STAGING|FRAME_CONTRACT|"
+    r"^///(?:CAST|LOCATION|LOCATION_DIR|PROP|BEAT|BEAT_STAGING|SCENE|SCENE_STAGING|FRAME_CONTRACT|"
     r"CONTRACT|SENSITIVITY|ADDITION_JUSTIFICATION|DLG|DIALOGUE|DIALGOUE):"
 )
 
@@ -9181,8 +9191,8 @@ def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
             if line.startswith(("///CAST:", "///LOCATION:", "///PROP:")):
                 skeleton_context.append(line)
                 continue
-            if line.startswith("///SCENE:"):
-                fields = _parse_pipe_tag_fields(line.removeprefix("///SCENE:").strip())
+            if line.startswith(("///BEAT:", "///SCENE:")):
+                fields = _parse_pipe_tag_fields(line.split(":", 1)[1].strip())
                 scene_id = _phase2_normalize_scene_id(fields.get("id"))
                 if not issue_scenes or scene_id in issue_scenes:
                     skeleton_context.append(line)

@@ -91,7 +91,7 @@ def _extract_dialogue_by_scene(skeleton_text: str) -> dict[str, dict[str, list[s
     current_scene = ""
     for raw_line in skeleton_text.splitlines():
         line = raw_line.strip()
-        scene_match = re.match(r"^///SCENE:\s*(.+)$", line)
+        scene_match = re.match(r"^///(?:BEAT|SCENE):\s*(.+)$", line)
         if scene_match:
             id_match = re.search(r"(?:^|\|)\s*id=([^|]+)", scene_match.group(1))
             current_scene = id_match.group(1).strip() if id_match else ""
@@ -117,14 +117,14 @@ def _extract_dialogue_by_scene(skeleton_text: str) -> dict[str, dict[str, list[s
 
 def _extract_scene_summary(skeleton_text: str, scene_id: str) -> str:
     pattern = re.compile(
-        rf"^///SCENE:\s*.*\bid={re.escape(scene_id)}\b.*$",
+        rf"^///(?:BEAT|SCENE):\s*.*\bid={re.escape(scene_id)}\b.*$",
         re.MULTILINE,
     )
     match = pattern.search(skeleton_text)
     if not match:
         return ""
     start = match.end()
-    next_match = re.search(r"^///SCENE:\s", skeleton_text[start:], flags=re.MULTILINE)
+    next_match = re.search(r"^///(?:BEAT|SCENE):\s", skeleton_text[start:], flags=re.MULTILINE)
     end = start + next_match.start() if next_match else len(skeleton_text)
     block = skeleton_text[start:end]
     lines: list[str] = []

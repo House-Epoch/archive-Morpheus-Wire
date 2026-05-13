@@ -1491,7 +1491,7 @@ def _phase_1_scene_state(project_dir: Path, checkpoint: dict[str, Any]) -> tuple
         if header_matches:
             expected_scene_count = len(header_matches)
         else:
-            expected_scene_count = len(re.findall(r"^///SCENE:\s*", skeleton_text, re.MULTILINE))
+            expected_scene_count = len(re.findall(r"^///(?:BEAT|SCENE):\s*", skeleton_text, re.MULTILINE))
 
     completed_scene_count = _safe_int(checkpoint.get("completed_scene_count"), 0)
     if completed_scene_count <= 0 and scenes_dir.exists():
@@ -2898,7 +2898,7 @@ def _graph_data(project_dir: Path) -> dict[str, Any]:
 
 
 def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
-    """Fallback: parse ///SCENE tags from creative_output/scenes/ when graph is empty."""
+    """Fallback: parse ///BEAT/SCENE tags from creative_output/scenes/ when graph is empty."""
     import re
     scenes_dir = project_dir / "creative_output" / "scenes"
     if not scenes_dir.is_dir():
@@ -2906,7 +2906,7 @@ def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for scene_file in sorted(scenes_dir.glob("scene_*_draft.md")):
         text = scene_file.read_text(encoding="utf-8", errors="replace")
-        m = re.search(r"///SCENE:\s*(.*)", text)
+        m = re.search(r"///(?:BEAT|SCENE):\s*(.*)", text)
         if not m:
             continue
         tags: dict[str, str] = {}
@@ -3203,7 +3203,7 @@ def _outline_cam(value: Any, fallback_index: int = 0) -> str:
 
 
 def _outline_scene_blocks(markdown: str) -> list[tuple[str, str, int]]:
-    matches = list(re.finditer(r"^///SCENE:\s*(.*)$", markdown, re.MULTILINE))
+    matches = list(re.finditer(r"^///(?:BEAT|SCENE):\s*(.*)$", markdown, re.MULTILINE))
     blocks: list[tuple[str, str, int]] = []
     for index, match in enumerate(matches):
         fields = _parse_outline_tag_fields(match.group(1))
@@ -3230,7 +3230,13 @@ def _outline_section_text(scene_block: str, section_name: str) -> str:
             continue
         if not active:
             continue
-        if stripped.startswith("///FRAME:") or stripped.startswith("///SCENE:") or stripped.startswith("///SCENE_STAGING:"):
+        if (
+            stripped.startswith("///FRAME:")
+            or stripped.startswith("///BEAT:")
+            or stripped.startswith("///SCENE:")
+            or stripped.startswith("///BEAT_STAGING:")
+            or stripped.startswith("///SCENE_STAGING:")
+        ):
             break
         collected.append(raw_line)
     return "\n".join(collected).strip()
@@ -3271,7 +3277,9 @@ def _legacy_outline_beat_lines(scene_block: str) -> list[str]:
             continue
         if active and (
             re.match(r"^(?:#+\s*)?(?:\*\*)?(dialogue|exit|continuity|visual|summary|cast|location|props|setting)\b", lower)
+            or stripped.startswith("///BEAT:")
             or stripped.startswith("///SCENE:")
+            or stripped.startswith("///BEAT_STAGING:")
             or stripped.startswith("///SCENE_STAGING:")
         ):
             break

@@ -215,6 +215,9 @@ def test_phase1_scene_map_repair_allocates_exact_frame_budget(tmp_path):
     assert result["applied"] is True
     assert result["frame_count"] == 5
     assert normalize["frame_count"] == 5
+    assert text.count("///BEAT:") == 2
+    assert text.count("///BEAT_STAGING:") == 2
+    assert "///SCENE:" not in text
     assert text.count("///FRAME:") == 5
     assert run_pipeline._phase_1_skeleton_issues(tmp_path) == []
 
