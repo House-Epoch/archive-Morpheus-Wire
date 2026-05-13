@@ -25,7 +25,7 @@ initiative you are working on.
 | HTTP worker count | Single uvicorn process, no `--workers` ([web_gateway.py:2474](../web_gateway.py)) | Gunicorn + 2-4 uvicorn workers per CPU | HIGH |
 | DB connection pool | httpx → Supabase REST, `timeout=10`, no pool sizing | Supabase Pooler port 6543 or asyncpg pool (min=5/max=20) | HIGH |
 | Idempotency keys | None; only job table has `(project_id, job_key)` composite | Stripe-style `Idempotency-Key` header, 24h Redis window | HIGH |
-| Rate limiting | `tier_guard` on job *initiation* only; no per-endpoint / per-IP limits | `slowapi` token bucket per user + Cloudflare edge | HIGH |
+| Rate limiting | `core.quotas` on job *initiation* only; no per-endpoint / per-IP limits | `slowapi` token bucket per user + Cloudflare edge | HIGH |
 | Sidecar single-writer | Two sessions on same project share one sidecar with no locking ([web_gateway.py:932](../web_gateway.py)) | Session-bound writer lease; others read-only with "someone else is editing" banner | CRITICAL if multi-user |
 | Job queue | Supabase table polled every 2s by workers ([workers/supabase_pipeline_worker.py:33](../workers/supabase_pipeline_worker.py)) | Redis-backed BullMQ/ARQ with visibility timeout, DLQ, checkpoints | MEDIUM |
 | Worker job timeout | None; runaway subprocess blocks worker forever | Hard deadline (30 min) + heartbeat zombie kill | MEDIUM |

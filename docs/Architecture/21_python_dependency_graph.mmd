@@ -14,6 +14,7 @@ graph TD
     core["core"]
     core_circuit_breaker["core.circuit_breaker"]
     core_idempotency["core.idempotency"]
+    core_quotas["core.quotas"]
     core_trace_cache["core.trace_cache"]
     create_project["create_project"]
     error_responses["error_responses"]
@@ -184,6 +185,7 @@ graph TD
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
     tests_test_core_circuit_breaker["tests.test_core_circuit_breaker"]
     tests_test_core_idempotency["tests.test_core_idempotency"]
+    tests_test_core_quotas["tests.test_core_quotas"]
     tests_test_core_trace_cache["tests.test_core_trace_cache"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
@@ -298,7 +300,6 @@ graph TD
     tests_test_workspace_timeline_video_pushes["tests.test_workspace_timeline_video_pushes"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
     tests_test_xai_image_handler["tests.test_xai_image_handler"]
-    tier_guard["tier_guard"]
     tools_audit_harness["tools.audit_harness"]
     tools_audit_media["tools.audit_media"]
     tools_morpheus_lint["tools.morpheus_lint"]
@@ -338,6 +339,9 @@ graph TD
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
     workspace_api["workspace_api"]
     build_architecture_reports --> media_paths
+    core_quotas --> alerts
+    core_quotas --> persistence
+    core_quotas --> usage_tracking
     create_project --> persistence
     create_project --> screenwire_contracts
     error_responses --> graph_api
@@ -665,6 +669,7 @@ graph TD
     scripts_generate_phase_comparison_report --> pipeline_graph_parser
     scripts_generate_phase_comparison_report --> pipeline_graph_prompt_assembler
     scripts_sync_projects_to_supabase --> persistence
+    server --> core_quotas
     server --> graph_api
     server --> graph_reference_collector
     server --> graph_runtime_state
@@ -684,7 +689,6 @@ graph TD
     server --> pipeline_orchestrator
     server --> runtime_logging
     server --> telemetry
-    server --> tier_guard
     server --> usage_tracking
     server --> web_routes_agents
     server --> web_routes_chat
@@ -724,6 +728,8 @@ graph TD
     tests_test_core_circuit_breaker --> core
     tests_test_core_circuit_breaker --> core_circuit_breaker
     tests_test_core_idempotency --> core_idempotency
+    tests_test_core_quotas --> core
+    tests_test_core_quotas --> core_quotas
     tests_test_core_trace_cache --> core
     tests_test_core_trace_cache --> core_trace_cache
     tests_test_dialogue_extension_tracking --> pipeline
@@ -940,9 +946,6 @@ graph TD
     tests_test_xai_client_json_parse --> pipeline_llm_xai_client
     tests_test_xai_image_handler --> pipeline_handlers
     tests_test_xai_image_handler --> server
-    tier_guard --> alerts
-    tier_guard --> persistence
-    tier_guard --> usage_tracking
     tools_audit_harness --> graph_guiding_agents
     train_agent --> pipeline_llm_xai_client
     usage_tracking --> persistence

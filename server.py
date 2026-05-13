@@ -5791,7 +5791,7 @@ async def _spawn_pipeline_phase_job(
     # environments, and enterprise (null-limit) tiers — so this is safe
     # to keep hot on every queue insert.
     try:
-        from tier_guard import check_team_quota, resolve_team_id_for_project
+        from core.quotas import check_team_quota, resolve_team_id_for_project
 
         team_id = await resolve_team_id_for_project(project_id)
         decision = await check_team_quota(

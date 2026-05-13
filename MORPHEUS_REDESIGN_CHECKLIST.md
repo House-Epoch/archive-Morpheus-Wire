@@ -306,7 +306,7 @@
 - [ ] **5.13** Collect `core/` infra:
   - [x] `core/idempotency.py`
   - [x] `core/circuit_breaker.py`
-  - [ ] `tier_guard.py` → `core/quotas.py`
+  - [x] `core/quotas.py`
   - [ ] `usage_tracking.py`
   - [ ] `gateway_metrics.py`
   - [ ] `telemetry.py`

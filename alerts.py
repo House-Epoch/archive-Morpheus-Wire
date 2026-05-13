@@ -69,7 +69,7 @@ async def dispatch_alert(
     """Dispatch an alert to the configured webhook, if any.
 
     Parameters match the existing call sites throughout the codebase
-    (web_gateway.py, tier_guard.py). Extra keyword arguments are
+    (web_gateway.py, core/quotas.py). Extra keyword arguments are
     included in the JSON payload under ``details``.
     """
     if not _WEBHOOK_URL:

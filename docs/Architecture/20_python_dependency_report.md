@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T23:46:07.515067+00:00`
+- Generated at: `2026-05-13T23:48:33.735193+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `338`
-- Internal dependency edges: `666`
+- Python modules indexed: `339`
+- Internal dependency edges: `668`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -16,57 +16,57 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `64` internal imports
 - `server` -> `44` internal imports
 - `web_gateway` -> `30` internal imports
-- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `graph.api` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `workspace_api` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
-- `tests.test_frame_owned_dialogue` -> `5` internal imports
+- `team_console_api` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.materializer` -> `5` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `media_paths` <- `22` internal dependents
 - `graph.store` <- `22` internal dependents
+- `media_paths` <- `22` internal dependents
 - `pipeline` <- `20` internal dependents
 - `graph.api` <- `19` internal dependents
 - `workspace_api` <- `14` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.legacy_runner` <- `13` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `runtime_logging` <- `9` internal dependents
-- `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `9` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
+- `persistence.runtime` <- `9` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `video_prompt_projection` <- `7` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `275` time(s)
+- `__future__` referenced `276` time(s)
 - `pathlib` referenced `200` time(s)
-- `typing` referenced `191` time(s)
+- `typing` referenced `192` time(s)
 - `json` referenced `106` time(s)
 - `dataclasses` referenced `83` time(s)
 - `os` referenced `77` time(s)
 - `logging` referenced `69` time(s)
-- `asyncio` referenced `65` time(s)
+- `asyncio` referenced `66` time(s)
 - `datetime` referenced `63` time(s)
 - `re` referenced `61` time(s)
 - `sys` referenced `50` time(s)
@@ -141,6 +141,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core` -> `core/__init__.py`
 - `core.circuit_breaker` -> `core/circuit_breaker.py`
 - `core.idempotency` -> `core/idempotency.py`
+- `core.quotas` -> `core/quotas.py`
 - `core.trace_cache` -> `core/trace_cache.py`
 - `create_project` -> `create_project.py`
 - `error_responses` -> `error_responses.py`
@@ -311,6 +312,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_cast_identity_quality` -> `tests/test_cast_identity_quality.py`
 - `tests.test_core_circuit_breaker` -> `tests/test_core_circuit_breaker.py`
 - `tests.test_core_idempotency` -> `tests/test_core_idempotency.py`
+- `tests.test_core_quotas` -> `tests/test_core_quotas.py`
 - `tests.test_core_trace_cache` -> `tests/test_core_trace_cache.py`
 - `tests.test_dialogue_extension_tracking` -> `tests/test_dialogue_extension_tracking.py`
 - `tests.test_entity_media_canonicalization` -> `tests/test_entity_media_canonicalization.py`
@@ -425,7 +427,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_timeline_video_pushes` -> `tests/test_workspace_timeline_video_pushes.py`
 - `tests.test_xai_client_json_parse` -> `tests/test_xai_client_json_parse.py`
 - `tests.test_xai_image_handler` -> `tests/test_xai_image_handler.py`
-- `tier_guard` -> `tier_guard.py`
 - `tools.audit_harness` -> `tools/audit_harness.py`
 - `tools.audit_media` -> `tools/audit_media.py`
 - `tools.morpheus_lint` -> `tools/morpheus_lint.py`
@@ -468,6 +469,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Internal Dependency Edges
 
 - `build_architecture_reports` -> `media_paths`
+- `core.quotas` -> `alerts`
+- `core.quotas` -> `persistence`
+- `core.quotas` -> `usage_tracking`
 - `create_project` -> `persistence`
 - `create_project` -> `screenwire_contracts`
 - `error_responses` -> `graph.api`
@@ -795,6 +799,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.generate_phase_comparison_report` -> `pipeline.graph.parser`
 - `scripts.generate_phase_comparison_report` -> `pipeline.graph.prompt_assembler`
 - `scripts.sync_projects_to_supabase` -> `persistence`
+- `server` -> `core.quotas`
 - `server` -> `graph.api`
 - `server` -> `graph.reference_collector`
 - `server` -> `graph.runtime_state`
@@ -814,7 +819,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `pipeline.orchestrator`
 - `server` -> `runtime_logging`
 - `server` -> `telemetry`
-- `server` -> `tier_guard`
 - `server` -> `usage_tracking`
 - `server` -> `web.routes.agents`
 - `server` -> `web.routes.chat`
@@ -854,6 +858,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_core_circuit_breaker` -> `core`
 - `tests.test_core_circuit_breaker` -> `core.circuit_breaker`
 - `tests.test_core_idempotency` -> `core.idempotency`
+- `tests.test_core_quotas` -> `core`
+- `tests.test_core_quotas` -> `core.quotas`
 - `tests.test_core_trace_cache` -> `core`
 - `tests.test_core_trace_cache` -> `core.trace_cache`
 - `tests.test_dialogue_extension_tracking` -> `pipeline`
@@ -1070,9 +1076,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_xai_client_json_parse` -> `pipeline.llm.xai_client`
 - `tests.test_xai_image_handler` -> `pipeline.handlers`
 - `tests.test_xai_image_handler` -> `server`
-- `tier_guard` -> `alerts`
-- `tier_guard` -> `persistence`
-- `tier_guard` -> `usage_tracking`
 - `tools.audit_harness` -> `graph.guiding_agents`
 - `train_agent` -> `pipeline.llm.xai_client`
 - `usage_tracking` -> `persistence`

@@ -1,4 +1,4 @@
-"""Tier-aware quota enforcement for the Team Console.
+"""Billing quota enforcement for the Team Console.
 
 The gateway and the worker both call `check_team_quota()` before spending
 money on a pipeline run. The guard returns a structured decision that
@@ -38,7 +38,7 @@ from usage_tracking import get_usage_tracker
 # logic here; only add a hook at the existing trip sites.
 from alerts import dispatch_alert
 
-logger = logging.getLogger("team_console.tier_guard")
+logger = logging.getLogger("core.quotas")
 
 
 TEAMS_TABLE = "screenwire_teams"

@@ -561,8 +561,8 @@ deploy-time env change takes effect without a restart.
 | Site | File | Alert type | Level |
 |---|---|---|---|
 | Gateway circuit-breaker `on_open` | `web_gateway.py` startup hook attaches `register_circuit_breaker_alerts` to every breaker in the process-wide registry | `circuit_breaker_open` | ERROR |
-| Tierguard quota block | `tier_guard.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
-| Tierguard threshold crossing | `tier_guard.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
+| Quota block | `core/quotas.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
+| Quota threshold crossing | `core/quotas.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
 | Stalled-project sweep | `web_gateway.py:_run_stalled_project_sweep_once` — running jobs > threshold_min with latest event level=error | `stalled_project` | ERROR |
 | Worker job failed (wave 4) | `workers/supabase_pipeline_worker.py` — same event shape as the pipeline_events emit | `worker_job_failed` | ERROR |
 
@@ -684,7 +684,7 @@ Added in migration `20260421220000_team_console_usage.sql`.
 |---|---|
 | `screenwire_usage_jobs` | One row per billable pipeline phase / generate_* call |
 | `screenwire_token_usage` | One row per LLM call with provider/model/input/output/reasoning/cached breakdown and cost |
-| `screenwire_usage_alerts` | Open quota / cost-spike alerts (fired by `tier_guard.check_team_quota`) |
+| `screenwire_usage_alerts` | Open quota / cost-spike alerts (fired by `core.quotas.check_team_quota`) |
 | `screenwire_project_usage_daily` | Rollup powering the dashboard trends chart |
 | `screenwire_model_pricing` | Time-versioned rate card; trigger `compute_screenwire_token_cost` uses it to reprice on insert |
 
