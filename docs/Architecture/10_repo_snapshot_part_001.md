@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T04:21:33.871173+00:00`
+- Generated at: `2026-05-13T04:24:35.832422+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12399289`
+- Total bytes scanned: `12399232`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -88010,7 +88010,7 @@ def query_graph(
 
     Examples:
         query_graph(g, "cast", {"name": "Mei"})
-        query_graph(g, "frame", {"scene_id": "scene_02"})
+        query_graph(g, "frame", {"beat_id": "beat_02"})
     """
     registry_map = {
         "cast": graph.cast,
@@ -89754,7 +89754,7 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
     4. Bidirectional link consistency: previous_frame_id / next_frame_id
        must be reciprocal (A.next=B ↔ B.prev=A).
     5. Continuity chain validation: if continuity_chain is True, same
-       scene_id and location_id as previous frame.
+       beat_id and location_id as previous frame.
     6. Sequence index ordering: sequence_index must be monotonically
        increasing along the chain.
     7. FOLLOWS edge existence: a FOLLOWS edge must exist between
@@ -96842,16 +96842,16 @@ def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
     return sorted(graph.frames.values(), key=lambda f: f.sequence_index)
 
 
-def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
+def _beat_frames_ordered(graph: NarrativeGraph, beat_id: str) -> list[FrameNode]:
     """Return FrameNodes for a beat in sequence order."""
-    scene = graph.beats.get(scene_id)
-    if not scene:
+    beat = graph.beats.get(beat_id)
+    if not beat:
         return []
     if graph.frame_order:
-        scene_set = set(scene.frame_ids)
+        beat_frame_ids = set(beat.frame_ids)
         return [graph.frames[fid] for fid in graph.frame_order
-                if fid in scene_set and fid in graph.frames]
-    return [graph.frames[fid] for fid in scene.frame_ids if fid in graph.frames]
+                if fid in beat_frame_ids and fid in graph.frames]
+    return [graph.frames[fid] for fid in beat.frame_ids if fid in graph.frames]
 
 
 def _get_cast_state(
@@ -97372,18 +97372,18 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
     """
     issues = []
 
-    for scene_id, scene in graph.beats.items():
-        if not scene.staging_plan:
+    for beat_id, beat in graph.beats.items():
+        if not beat.staging_plan:
             continue
 
-        scene_frames = _scene_frames_ordered(graph, scene_id)
-        total = len(scene_frames)
+        beat_frames = _beat_frames_ordered(graph, beat_id)
+        total = len(beat_frames)
         if total == 0:
             continue
 
-        for pos_idx, frame in enumerate(scene_frames):
+        for pos_idx, frame in enumerate(beat_frames):
             ratio = pos_idx / max(total - 1, 1) if total > 1 else 0.0
-            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(scene, ratio)
+            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(beat, ratio)
             if now_beat is None:
                 continue
 
@@ -97645,13 +97645,13 @@ def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, t
     return False
 
 
-def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
+def _infer_beat_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
     """Try to infer a beat id for an orphan frame from adjacent frames in frame_order."""
     if not graph.frame_order or frame_id not in graph.frame_order:
         # Fall back: look for any beat that lists this frame
-        for scene_id, scene in graph.beats.items():
-            if frame_id in scene.frame_ids:
-                return scene_id
+        for beat_id, beat in graph.beats.items():
+            if frame_id in beat.frame_ids:
+                return beat_id
         return None
 
     idx = graph.frame_order.index(frame_id)
@@ -97692,25 +97692,25 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
 
         elif check == "MISSING_BELONGS_TO_SCENE":
             frame = graph.frames.get(frame_id)
-            scene_id = (frame.beat_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
-            if scene_id and scene_id in graph.beats:
-                if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
-                    graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
+            beat_id = (frame.beat_id if frame else None) or _infer_beat_for_orphan(graph, frame_id)
+            if beat_id and beat_id in graph.beats:
+                if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, beat_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, beat_id))
                 if frame and not frame.beat_id:
-                    frame.beat_id = scene_id
-                scene = graph.beats[scene_id]
-                if frame_id not in scene.frame_ids:
-                    scene.frame_ids.append(frame_id)
+                    frame.beat_id = beat_id
+                beat = graph.beats[beat_id]
+                if frame_id not in beat.frame_ids:
+                    beat.frame_ids.append(frame_id)
                 issue["auto_fixed"] = True
             else:
                 issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_AT_LOCATION":
             frame = graph.frames.get(frame_id)
-            scene_id = frame.beat_id if frame else None
+            beat_id = frame.beat_id if frame else None
             location_id = None
-            if scene_id and scene_id in graph.beats:
-                location_id = graph.beats[scene_id].location_id
+            if beat_id and beat_id in graph.beats:
+                location_id = graph.beats[beat_id].location_id
             if location_id and location_id in graph.locations:
                 if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
                     graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))
@@ -139520,9 +139520,9 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
 
     shot_packet_dir = project_dir / "frames" / "shot_packets"
 
-    scene_cast_usage: dict[str, set[str]] = {
-        scene_id: set(scene.cast_present or [])
-        for scene_id, scene in graph.beats.items()
+    beat_cast_usage: dict[str, set[str]] = {
+        beat_id: set(beat.cast_present or [])
+        for beat_id, beat in graph.beats.items()
     }
     for frame_id in graph.frame_order:
         frame = graph.frames.get(frame_id)
@@ -139543,18 +139543,18 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
                 visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
             except Exception:
                 visible_cast_ids = []
-        scene_cast_usage.setdefault(frame.beat_id, set()).update(
+        beat_cast_usage.setdefault(frame.beat_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )
 
     changed = False
-    for scene_id, cast_ids in scene_cast_usage.items():
-        scene = graph.beats.get(scene_id)
-        if scene is None:
+    for beat_id, cast_ids in beat_cast_usage.items():
+        beat = graph.beats.get(beat_id)
+        if beat is None:
             continue
         resolved = sorted(cast_ids)
-        if resolved != list(scene.cast_present or []):
-            scene.cast_present = resolved
+        if resolved != list(beat.cast_present or []):
+            beat.cast_present = resolved
             changed = True
 
     if changed:
@@ -140495,9 +140495,9 @@ def quality_gate_phase_3(base: Path) -> list[str]:
             except Exception:
                 visible_cast_ids = raw_visible_cast_ids
 
-            scene = graph.beats.get(frame.beat_id)
-            scene_cast_ids = set(getattr(scene, "cast_present", []) or [])
-            extra_cast = [cast_id for cast_id in visible_cast_ids if cast_id not in scene_cast_ids]
+            beat = graph.beats.get(frame.beat_id)
+            beat_cast_ids = set(getattr(beat, "cast_present", []) or [])
+            extra_cast = [cast_id for cast_id in visible_cast_ids if cast_id not in beat_cast_ids]
             if extra_cast:
                 scene_cast_conflicts.append(
                     f"{frame_id} ({frame.beat_id}) has visible cast not in beat.cast_present: {', '.join(extra_cast)}"
@@ -149457,9 +149457,9 @@ def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
     location_id = str(getattr(frame, "location_id", "") or "").strip()
     if location_id:
         return location_id
-    scene_id = str(getattr(frame, "beat_id", "") or "").strip()
-    scene = graph.beats.get(scene_id) if scene_id else None
-    return str(getattr(scene, "location_id", "") or "").strip() if scene is not None else ""
+    beat_id = str(getattr(frame, "beat_id", "") or "").strip()
+    beat = graph.beats.get(beat_id) if beat_id else None
+    return str(getattr(beat, "location_id", "") or "").strip() if beat is not None else ""
 
 
 def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
@@ -149475,9 +149475,9 @@ def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
             if cast_id:
                 visible.add(cast_id)
     if not visible and frame is not None:
-        scene_id = str(getattr(frame, "beat_id", "") or "").strip()
-        scene = graph.beats.get(scene_id) if scene_id else None
-        for cast_id in getattr(scene, "cast_present", []) or []:
+        beat_id = str(getattr(frame, "beat_id", "") or "").strip()
+        beat = graph.beats.get(beat_id) if beat_id else None
+        for cast_id in getattr(beat, "cast_present", []) or []:
             cast_id = str(cast_id or "").strip()
             if cast_id:
                 visible.add(cast_id)

@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-05-13T04:21:33.908086+00:00`
+- Generated at: `2026-05-13T04:24:35.870004+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -14,9 +14,9 @@
 
 - `apps`: `216` files, `5843204` bytes
 - `supabase`: `69` files, `253949` bytes
-- `.`: `47` files, `2208026` bytes
+- `.`: `47` files, `2207998` bytes
 - `tests`: `42` files, `350672` bytes
-- `graph`: `34` files, `1468937` bytes
+- `graph`: `34` files, `1468908` bytes
 - `skills`: `31` files, `189122` bytes
 - `agent_prompts`: `27` files, `324095` bytes
 - `AGENT_READ_HERE_FIRST`: `18` files, `296376` bytes
@@ -41,7 +41,7 @@
 
 ## Largest Files
 
-- `run_pipeline.py`: `631697` bytes
+- `run_pipeline.py`: `631669` bytes
 - `apps/morpheus-studio/playwright-report/index.html`: `529636` bytes
 - `server.py`: `420231` bytes
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
@@ -64,11 +64,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260513T042133Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260513T042133Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260513T042133Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260513T042133Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260513T042133Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260513T042435Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260513T042435Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260513T042435Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260513T042435Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260513T042435Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

@@ -451,7 +451,7 @@ def query_graph(
 
     Examples:
         query_graph(g, "cast", {"name": "Mei"})
-        query_graph(g, "frame", {"scene_id": "scene_02"})
+        query_graph(g, "frame", {"beat_id": "beat_02"})
     """
     registry_map = {
         "cast": graph.cast,
@@ -2195,7 +2195,7 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
     4. Bidirectional link consistency: previous_frame_id / next_frame_id
        must be reciprocal (A.next=B ↔ B.prev=A).
     5. Continuity chain validation: if continuity_chain is True, same
-       scene_id and location_id as previous frame.
+       beat_id and location_id as previous frame.
     6. Sequence index ordering: sequence_index must be monotonically
        increasing along the chain.
     7. FOLLOWS edge existence: a FOLLOWS edge must exist between
