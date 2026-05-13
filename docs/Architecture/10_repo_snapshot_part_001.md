@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T19:50:19.360313+00:00`
+- Generated at: `2026-05-13T19:53:25.388029+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `648`
-- Text files embedded: `614`
+- Included files: `650`
+- Text files embedded: `616`
 - Binary files summarized: `34`
-- Total bytes scanned: `12521032`
+- Total bytes scanned: `12523805`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140555,6 +140555,7 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
@@ -149996,113 +149997,15 @@ def _phase_3a_build_or_resume_graph(
 
 
 def _phase_3_text_source_paths(project_dir: Path) -> list[Path]:
-    creative_dir = project_dir / "creative_output"
-    paths = [
-        creative_dir / "manifest.md",
-        creative_dir / "outline_skeleton.md",
-        creative_dir / "creative_output.md",
-    ]
-    scenes_dir = creative_dir / "scenes"
-    if scenes_dir.exists():
-        paths.extend(sorted(scenes_dir.glob("scene_*_draft.md")))
-    return [path for path in paths if path.exists()]
+    return _phase3_graph_staleness.phase_3_text_source_paths(project_dir)
 
 
 def _resumed_graph_missing_world_lock(project_dir: Path, graph: Any) -> int:
-    """Count entities whose outline tag declares ``era=`` but whose
-    resumed graph node carries an empty era field.
-
-    Mirrors the staleness predicate in
-    `workspace_api.detect_schema_staleness` but operates on the in-memory
-    graph object rather than re-loading from disk. A non-zero return is
-    the signal for `_phase_3a_build_or_resume_graph` to fall through to
-    the parser instead of trusting the resumed graph.
-
-    Pure / read-only.
-    """
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if not skeleton_path.exists():
-        return 0
-    try:
-        outline_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return 0
-
-    cast_re = re.compile(r"^///CAST:\s*(.+)$", re.MULTILINE)
-    loc_re = re.compile(r"^///LOCATION:\s*(.+)$", re.MULTILINE)
-    prop_re = re.compile(r"^///PROP:\s*(.+)$", re.MULTILINE)
-    kv_re = re.compile(r"([\w\-]+)\s*=\s*(.*)$")
-
-    def _fields(line_body: str) -> dict[str, str]:
-        fields: dict[str, str] = {}
-        segs = line_body.split(" | ") if " | " in line_body else line_body.split("|")
-        for seg in segs:
-            seg = seg.strip()
-            m = kv_re.match(seg)
-            if m:
-                fields[m.group(1).strip()] = m.group(2).strip()
-        return fields
-
-    cast_map = getattr(graph, "cast", {}) or {}
-    loc_map = getattr(graph, "locations", {}) or {}
-    prop_map = getattr(graph, "props", {}) or {}
-    stale = 0
-
-    for m in cast_re.finditer(outline_text):
-        f = _fields(m.group(1))
-        cid = f.get("id") or ""
-        if not cid or not f.get("era"):
-            continue
-        node = cast_map.get(cid)
-        identity = getattr(node, "identity", None) if node is not None else None
-        node_era = (getattr(identity, "era", "") or "").strip() if identity is not None else ""
-        if not node_era:
-            stale += 1
-
-    for m in loc_re.finditer(outline_text):
-        f = _fields(m.group(1))
-        lid = f.get("id") or ""
-        if not lid or not f.get("era"):
-            continue
-        node = loc_map.get(lid)
-        node_era = (getattr(node, "era", "") or "").strip() if node is not None else ""
-        if not node_era:
-            stale += 1
-
-    for m in prop_re.finditer(outline_text):
-        f = _fields(m.group(1))
-        pid = f.get("id") or ""
-        if not pid or not f.get("era"):
-            continue
-        node = prop_map.get(pid)
-        node_era = (getattr(node, "era", "") or "").strip() if node is not None else ""
-        if not node_era:
-            stale += 1
-
-    return stale
+    return _phase3_graph_staleness.resumed_graph_missing_world_lock(project_dir, graph)
 
 
 def _phase_3_text_sources_newer_than_graph(project_dir: Path) -> tuple[bool, Path, float, float]:
-    """Return whether Phase 3's text inputs are newer than its graph artifact.
-
-    Phase 3 must be a deterministic projection of Phase 2 text. A cached graph
-    is only reusable when it is at least as fresh as the authoritative text
-    files. This catches normal Phase 2 re-runs as well as manual text edits
-    that did not leave a pipeline invalidation marker behind.
-    """
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    graph_mtime = graph_path.stat().st_mtime if graph_path.exists() else 0.0
-    newest_path = project_dir / "creative_output" / "creative_output.md"
-    newest_mtime = 0.0
-    for path in _phase_3_text_source_paths(project_dir):
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        if mtime > newest_mtime:
-            newest_mtime = mtime
-            newest_path = path
-    return bool(newest_mtime and newest_mtime > graph_mtime), newest_path, newest_mtime, graph_mtime
+    return _phase3_graph_staleness.phase_3_text_sources_newer_than_graph(project_dir)
 
 
 def _write_parser_seed_sidecar(store, graph) -> None:
@@ -159144,6 +159047,110 @@ def auto_coerce_phase_2_schema_misses(
                 pass
 
     return notes
+```
+
+## `pipeline/phase3_graph_staleness.py`
+
+```python
+"""Phase 3 graph cache staleness checks."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+
+def phase_3_text_source_paths(project_dir: Path) -> list[Path]:
+    creative_dir = project_dir / "creative_output"
+    paths = [
+        creative_dir / "manifest.md",
+        creative_dir / "outline_skeleton.md",
+        creative_dir / "creative_output.md",
+    ]
+    scenes_dir = creative_dir / "scenes"
+    if scenes_dir.exists():
+        paths.extend(sorted(scenes_dir.glob("scene_*_draft.md")))
+    return [path for path in paths if path.exists()]
+
+
+def resumed_graph_missing_world_lock(project_dir: Path, graph: Any) -> int:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    if not skeleton_path.exists():
+        return 0
+    try:
+        outline_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+
+    cast_re = re.compile(r"^///CAST:\s*(.+)$", re.MULTILINE)
+    loc_re = re.compile(r"^///LOCATION:\s*(.+)$", re.MULTILINE)
+    prop_re = re.compile(r"^///PROP:\s*(.+)$", re.MULTILINE)
+    kv_re = re.compile(r"([\w\-]+)\s*=\s*(.*)$")
+
+    def fields(line_body: str) -> dict[str, str]:
+        parsed: dict[str, str] = {}
+        segments = line_body.split(" | ") if " | " in line_body else line_body.split("|")
+        for segment in segments:
+            segment = segment.strip()
+            match = kv_re.match(segment)
+            if match:
+                parsed[match.group(1).strip()] = match.group(2).strip()
+        return parsed
+
+    cast_map = getattr(graph, "cast", {}) or {}
+    loc_map = getattr(graph, "locations", {}) or {}
+    prop_map = getattr(graph, "props", {}) or {}
+    stale = 0
+
+    for match in cast_re.finditer(outline_text):
+        parsed = fields(match.group(1))
+        cast_id = parsed.get("id") or ""
+        if not cast_id or not parsed.get("era"):
+            continue
+        node = cast_map.get(cast_id)
+        identity = getattr(node, "identity", None) if node is not None else None
+        node_era = (getattr(identity, "era", "") or "").strip() if identity is not None else ""
+        if not node_era:
+            stale += 1
+
+    for match in loc_re.finditer(outline_text):
+        parsed = fields(match.group(1))
+        location_id = parsed.get("id") or ""
+        if not location_id or not parsed.get("era"):
+            continue
+        node = loc_map.get(location_id)
+        node_era = (getattr(node, "era", "") or "").strip() if node is not None else ""
+        if not node_era:
+            stale += 1
+
+    for match in prop_re.finditer(outline_text):
+        parsed = fields(match.group(1))
+        prop_id = parsed.get("id") or ""
+        if not prop_id or not parsed.get("era"):
+            continue
+        node = prop_map.get(prop_id)
+        node_era = (getattr(node, "era", "") or "").strip() if node is not None else ""
+        if not node_era:
+            stale += 1
+
+    return stale
+
+
+def phase_3_text_sources_newer_than_graph(project_dir: Path) -> tuple[bool, Path, float, float]:
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_mtime = graph_path.stat().st_mtime if graph_path.exists() else 0.0
+    newest_path = project_dir / "creative_output" / "creative_output.md"
+    newest_mtime = 0.0
+    for path in phase_3_text_source_paths(project_dir):
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            continue
+        if mtime > newest_mtime:
+            newest_mtime = mtime
+            newest_path = path
+    return bool(newest_mtime and newest_mtime > graph_mtime), newest_path, newest_mtime, graph_mtime
 ```
 
 ## `pipeline/phase3_media_snapshot.py`
@@ -200343,6 +200350,88 @@ def test_auto_coerce_phase2_schema_misses_reassembles_after_draft_patch(tmp_path
     assert "| dialogue.coverage: reaction" in draft_path.read_text(encoding="utf-8")
     creative_output = (tmp_path / "creative_output" / "creative_output.md").read_text(encoding="utf-8")
     assert "| dialogue.coverage: reaction" in creative_output
+```
+
+## `tests/test_phase3_graph_staleness.py`
+
+```python
+import os
+from types import SimpleNamespace
+
+from pipeline.phase3_graph_staleness import (
+    phase_3_text_source_paths,
+    phase_3_text_sources_newer_than_graph,
+    resumed_graph_missing_world_lock,
+)
+
+
+def test_phase3_text_source_paths_include_existing_scene_drafts(tmp_path):
+    creative = tmp_path / "creative_output"
+    scenes = creative / "scenes"
+    scenes.mkdir(parents=True)
+    (creative / "manifest.md").write_text("manifest", encoding="utf-8")
+    (creative / "creative_output.md").write_text("output", encoding="utf-8")
+    (scenes / "scene_02_draft.md").write_text("scene 2", encoding="utf-8")
+    (scenes / "notes.md").write_text("ignored", encoding="utf-8")
+
+    paths = [path.relative_to(tmp_path).as_posix() for path in phase_3_text_source_paths(tmp_path)]
+
+    assert paths == [
+        "creative_output/manifest.md",
+        "creative_output/creative_output.md",
+        "creative_output/scenes/scene_02_draft.md",
+    ]
+
+
+def test_resumed_graph_missing_world_lock_counts_entities_with_missing_era(tmp_path):
+    creative = tmp_path / "creative_output"
+    creative.mkdir()
+    (creative / "outline_skeleton.md").write_text(
+        "\n".join(
+            [
+                "///CAST: id=cast_mei | era=1980s",
+                "///CAST: id=cast_lin | era=1980s",
+                "///LOCATION: id=loc_shop | era=1980s",
+                "///PROP: id=prop_flower | era=1980s",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    graph = SimpleNamespace(
+        cast={
+            "cast_mei": SimpleNamespace(identity=SimpleNamespace(era="")),
+            "cast_lin": SimpleNamespace(identity=SimpleNamespace(era="1980s")),
+        },
+        locations={"loc_shop": SimpleNamespace(era="")},
+        props={"prop_flower": SimpleNamespace(era="1980s")},
+    )
+
+    assert resumed_graph_missing_world_lock(tmp_path, graph) == 2
+
+
+def test_phase3_text_sources_newer_than_graph_uses_newest_text_source(tmp_path):
+    graph_dir = tmp_path / "graph"
+    creative = tmp_path / "creative_output"
+    scenes = creative / "scenes"
+    graph_dir.mkdir()
+    scenes.mkdir(parents=True)
+    graph_path = graph_dir / "narrative_graph.json"
+    output_path = creative / "creative_output.md"
+    scene_path = scenes / "scene_01_draft.md"
+    graph_path.write_text("{}", encoding="utf-8")
+    output_path.write_text("output", encoding="utf-8")
+    scene_path.write_text("scene", encoding="utf-8")
+    os.utime(graph_path, (100, 100))
+    os.utime(output_path, (110, 110))
+    os.utime(scene_path, (120, 120))
+
+    dirty, newest_path, newest_mtime, graph_mtime = phase_3_text_sources_newer_than_graph(tmp_path)
+
+    assert dirty is True
+    assert newest_path == scene_path
+    assert newest_mtime == 120
+    assert graph_mtime == 100
 ```
 
 ## `tests/test_phase3_media_snapshot.py`
