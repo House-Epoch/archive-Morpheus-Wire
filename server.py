@@ -127,6 +127,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.concept import ConceptRouteDependencies, create_concept_router
 from web.routes.cover import CoverRouteDependencies, create_cover_router
 from web.routes.current_project import (
     CurrentProjectRouteDependencies,
@@ -6514,16 +6515,18 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_concept_router(
+        ConceptRouteDependencies(
+            creative_concept_payload=_creative_concept_payload,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/concept")
-async def get_project_concept(project_id: str):
-    return _creative_concept_payload(project_id)
-
 
 @app.post("/api/projects/{project_id}/concept")
 async def set_project_concept(project_id: str, payload: dict[str, Any]):

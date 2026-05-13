@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:41:47.840081+00:00`
+- Generated at: `2026-05-13T21:44:10.350291+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `704`
-- Text files embedded: `670`
+- Included files: `706`
+- Text files embedded: `672`
 - Binary files summarized: `34`
-- Total bytes scanned: `12676283`
+- Total bytes scanned: `12677743`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168110,6 +168110,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.concept import ConceptRouteDependencies, create_concept_router
 from web.routes.cover import CoverRouteDependencies, create_cover_router
 from web.routes.current_project import (
     CurrentProjectRouteDependencies,
@@ -174497,16 +174498,18 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_concept_router(
+        ConceptRouteDependencies(
+            creative_concept_payload=_creative_concept_payload,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/concept")
-async def get_project_concept(project_id: str):
-    return _creative_concept_payload(project_id)
-
 
 @app.post("/api/projects/{project_id}/concept")
 async def set_project_concept(project_id: str, payload: dict[str, Any]):
@@ -207440,6 +207443,36 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
     assert persisted["phases"]["phase_5"]["status"] == "ready"
 ```
 
+## `tests/test_sidecar_concept_route.py`
+
+```python
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.concept import ConceptRouteDependencies, create_concept_router
+
+
+def test_concept_route_returns_creative_concept_payload() -> None:
+    seen: list[str] = []
+    app = FastAPI()
+    app.include_router(
+        create_concept_router(
+            ConceptRouteDependencies(
+                creative_concept_payload=lambda project_id: seen.append(project_id)
+                or {"projectId": project_id, "sourceText": "Idea"},
+            )
+        )
+    )
+
+    response = TestClient(app).get("/api/projects/demo/concept")
+
+    assert response.status_code == 200
+    assert response.json() == {"projectId": "demo", "sourceText": "Idea"}
+    assert seen == ["demo"]
+```
+
 ## `tests/test_sidecar_cover_route.py`
 
 ```python
@@ -212908,6 +212941,33 @@ if __name__ == "__main__":
 
 ```python
 """FastAPI route modules for gateway and sidecar entrypoints."""
+```
+
+## `web/routes/concept.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class ConceptRouteDependencies:
+    creative_concept_payload: Callable[[str], dict[str, Any]]
+
+
+def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/concept")
+    async def get_project_concept(project_id: str) -> dict[str, Any]:
+        return deps.creative_concept_payload(project_id)
+
+    return router
 ```
 
 ## `web/routes/cover.py`
