@@ -69,6 +69,27 @@ from persistence.teams import (
     normalize_team_role,
     stable_team_slug,
 )
+from persistence.usage import (
+    MODEL_PRICING_COLUMNS,
+    SCREENWIRE_MODEL_PRICING_TABLE,
+    SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
+    SCREENWIRE_TEAM_USAGE_MTD_RPC,
+    SCREENWIRE_TOKEN_USAGE_TABLE,
+    SCREENWIRE_USAGE_ALERTS_TABLE,
+    SCREENWIRE_USAGE_JOBS_TABLE,
+    SCREENWIRE_USAGE_QUOTAS_TABLE,
+    TOKEN_REQUEST_KINDS,
+    TOKEN_USAGE_COLUMNS,
+    USAGE_ALERT_COLUMNS,
+    USAGE_ALERT_SEVERITIES,
+    USAGE_JOB_COLUMNS,
+    USAGE_JOB_STATUSES,
+    USAGE_QUOTA_COLUMNS,
+    Usage,
+    normalize_token_request_kind,
+    normalize_usage_alert_severity,
+    normalize_usage_job_status,
+)
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -261,7 +282,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(Teams):
+class SupabasePersistence(Usage):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try

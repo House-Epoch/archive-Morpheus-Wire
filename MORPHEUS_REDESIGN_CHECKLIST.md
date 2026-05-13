@@ -245,7 +245,8 @@
   - Added `persistence.grants.Grants` for access-grant lookup, expired trial lookup, grant list/upsert/update/revoke helpers, active-grant filtering, and grant table constants. Caller migration remains deferred to 5.1m.
 - [x] **5.1h** Create `persistence/teams.py` (`Teams`)
   - Added `persistence.teams.Teams` for team row lookup/list/create/update, membership upsert/list/fetch, owner/project team resolution, project attach helpers, team table constants, role normalization, and stable team slugging. Caller migration remains deferred to 5.1m.
-- [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
+- [x] **5.1i** Create `persistence/usage.py` (`Usage`)
+  - Added `persistence.usage.Usage` for usage jobs, token usage, usage alerts, quota overrides, quota/MTD RPC wrappers, pricing reads, usage table constants, and status/kind/severity normalization. The background `usage_tracking.py` queue remains in place until the 5.1m caller migration.
 - [ ] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
 - [ ] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
 - [ ] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`

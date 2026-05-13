@@ -6,6 +6,7 @@ from persistence.pipeline_jobs import PipelineJobs
 from persistence.pipeline_reports import PipelineReports
 from persistence.projects import Projects
 from persistence.teams import Teams
+from persistence.usage import Usage
 
 __all__ = [
     "GraphSnapshots",
@@ -17,4 +18,5 @@ __all__ = [
     "SupabaseClient",
     "SupabaseSettings",
     "Teams",
+    "Usage",
 ]
