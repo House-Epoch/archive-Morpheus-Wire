@@ -25,6 +25,9 @@ from graph.schema import (
     FrameNode,
     FrameCastVisible,
     FrameDialogueTurn,
+    DialogueNode,
+    ShotNeighborBeat,
+    ShotPacket,
     NarrativeGraph,
     Provenance,
     FieldProvenance,
@@ -200,6 +203,41 @@ def test_frame_node_roundtrip():
             emotion="tense",
         )
     )
+
+
+def test_beat_aliases_for_legacy_scene_fields():
+    frame = FrameNode(frame_id="frame_1", beat_id="beat_1", sequence_index=0)
+    assert frame.beat_id == "beat_1"
+    assert frame.parent_beat_id == "beat_1"
+    assert frame.scene_id == "beat_1"
+    frame.beat_id = "beat_2"
+    assert frame.parent_beat_id == "beat_2"
+    assert frame.scene_id == "beat_2"
+
+    dialogue = DialogueNode.model_validate({
+        "dialogue_id": "dlg_1",
+        "beat_id": "beat_1",
+        "order": 1,
+        "speaker": "Test",
+        "cast_id": "cast_test",
+        "start_frame": "frame_1",
+        "end_frame": "frame_1",
+        "primary_visual_frame": "frame_1",
+    })
+    assert dialogue.beat_id == "beat_1"
+    assert dialogue.scene_id == "beat_1"
+
+    neighbor = ShotNeighborBeat(beat_id="beat_1")
+    assert neighbor.beat_id == "beat_1"
+    assert neighbor.scene_id == "beat_1"
+
+    packet = ShotPacket.model_validate({
+        "frame_id": "frame_1",
+        "beat_id": "beat_1",
+        "sequence_index": 0,
+    })
+    assert packet.beat_id == "beat_1"
+    assert packet.scene_id == "beat_1"
 
 
 def test_narrative_graph_store_roundtrip(tmp_path: Path):

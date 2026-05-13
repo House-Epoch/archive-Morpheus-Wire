@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T03:58:51.302531+00:00`
+- Generated at: `2026-05-13T04:01:17.005646+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12393186`
+- Total bytes scanned: `12397037`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -119391,6 +119391,37 @@ class FrameNode(BaseModel):
     remake: bool = False
     cinematic_tag: CinematicTag = Field(default_factory=CinematicTag)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        beat_id = migrated.get("beat_id") or migrated.get("parent_beat_id") or ""
+        scene_id = migrated.get("scene_id") or ""
+        if beat_id and not migrated.get("parent_beat_id"):
+            migrated["parent_beat_id"] = beat_id
+        if not scene_id and migrated.get("parent_beat_id"):
+            migrated["scene_id"] = migrated["parent_beat_id"]
+        return migrated
+
+    @model_validator(mode="after")
+    def _sync_parent_beat_id(self) -> "FrameNode":
+        if not self.parent_beat_id:
+            self.parent_beat_id = self.scene_id
+        if not self.scene_id:
+            self.scene_id = self.parent_beat_id
+        return self
+
+    @property
+    def beat_id(self) -> str:
+        return self.parent_beat_id or self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.parent_beat_id = value or ""
+        self.scene_id = self.parent_beat_id
+
     # Simplified Manifest Agent graph fields. These are the direct parse
     # target for Stage 1; legacy nested fields below are compatibility shims
     # until validators, UI, and prompt assembly are fully migrated.
@@ -119511,6 +119542,24 @@ class DialogueNode(BaseModel):
     scene_id: str
     order: int                              # Global sequential order
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id") and migrated.get("beat_id"):
+            migrated["scene_id"] = migrated.get("beat_id")
+        return migrated
+
+    @property
+    def beat_id(self) -> str:
+        return self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.scene_id = value or ""
+
     # Speaker
     speaker: str                            # Character name
     cast_id: str
@@ -119571,6 +119620,24 @@ class ShotNeighborBeat(BaseModel):
     formula_tag: Optional[str] = None
     scene_id: Optional[str] = None
     is_dialogue: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id") and migrated.get("beat_id"):
+            migrated["scene_id"] = migrated.get("beat_id")
+        return migrated
+
+    @property
+    def beat_id(self) -> Optional[str]:
+        return self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: Optional[str]) -> None:
+        self.scene_id = value or None
 
 
 class ShotAudioTurn(BaseModel):
@@ -119653,6 +119720,24 @@ class ShotPacket(BaseModel):
     background: list[str] = Field(default_factory=list)
     shot_intent: ShotIntent = Field(default_factory=ShotIntent)
     audio: ShotAudioBeat = Field(default_factory=ShotAudioBeat)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id") and migrated.get("beat_id"):
+            migrated["scene_id"] = migrated.get("beat_id")
+        return migrated
+
+    @property
+    def beat_id(self) -> str:
+        return self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.scene_id = value or ""
 
 
 class CastPromptNode(BaseModel):
@@ -198746,6 +198831,9 @@ from graph.schema import (
     FrameNode,
     FrameCastVisible,
     FrameDialogueTurn,
+    DialogueNode,
+    ShotNeighborBeat,
+    ShotPacket,
     NarrativeGraph,
     Provenance,
     FieldProvenance,
@@ -198921,6 +199009,41 @@ def test_frame_node_roundtrip():
             emotion="tense",
         )
     )
+
+
+def test_beat_aliases_for_legacy_scene_fields():
+    frame = FrameNode(frame_id="frame_1", beat_id="beat_1", sequence_index=0)
+    assert frame.beat_id == "beat_1"
+    assert frame.parent_beat_id == "beat_1"
+    assert frame.scene_id == "beat_1"
+    frame.beat_id = "beat_2"
+    assert frame.parent_beat_id == "beat_2"
+    assert frame.scene_id == "beat_2"
+
+    dialogue = DialogueNode.model_validate({
+        "dialogue_id": "dlg_1",
+        "beat_id": "beat_1",
+        "order": 1,
+        "speaker": "Test",
+        "cast_id": "cast_test",
+        "start_frame": "frame_1",
+        "end_frame": "frame_1",
+        "primary_visual_frame": "frame_1",
+    })
+    assert dialogue.beat_id == "beat_1"
+    assert dialogue.scene_id == "beat_1"
+
+    neighbor = ShotNeighborBeat(beat_id="beat_1")
+    assert neighbor.beat_id == "beat_1"
+    assert neighbor.scene_id == "beat_1"
+
+    packet = ShotPacket.model_validate({
+        "frame_id": "frame_1",
+        "beat_id": "beat_1",
+        "sequence_index": 0,
+    })
+    assert packet.beat_id == "beat_1"
+    assert packet.scene_id == "beat_1"
 
 
 def test_narrative_graph_store_roundtrip(tmp_path: Path):

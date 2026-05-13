@@ -1052,6 +1052,37 @@ class FrameNode(BaseModel):
     remake: bool = False
     cinematic_tag: CinematicTag = Field(default_factory=CinematicTag)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        beat_id = migrated.get("beat_id") or migrated.get("parent_beat_id") or ""
+        scene_id = migrated.get("scene_id") or ""
+        if beat_id and not migrated.get("parent_beat_id"):
+            migrated["parent_beat_id"] = beat_id
+        if not scene_id and migrated.get("parent_beat_id"):
+            migrated["scene_id"] = migrated["parent_beat_id"]
+        return migrated
+
+    @model_validator(mode="after")
+    def _sync_parent_beat_id(self) -> "FrameNode":
+        if not self.parent_beat_id:
+            self.parent_beat_id = self.scene_id
+        if not self.scene_id:
+            self.scene_id = self.parent_beat_id
+        return self
+
+    @property
+    def beat_id(self) -> str:
+        return self.parent_beat_id or self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.parent_beat_id = value or ""
+        self.scene_id = self.parent_beat_id
+
     # Simplified Manifest Agent graph fields. These are the direct parse
     # target for Stage 1; legacy nested fields below are compatibility shims
     # until validators, UI, and prompt assembly are fully migrated.
@@ -1172,6 +1203,24 @@ class DialogueNode(BaseModel):
     scene_id: str
     order: int                              # Global sequential order
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id") and migrated.get("beat_id"):
+            migrated["scene_id"] = migrated.get("beat_id")
+        return migrated
+
+    @property
+    def beat_id(self) -> str:
+        return self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.scene_id = value or ""
+
     # Speaker
     speaker: str                            # Character name
     cast_id: str
@@ -1232,6 +1281,24 @@ class ShotNeighborBeat(BaseModel):
     formula_tag: Optional[str] = None
     scene_id: Optional[str] = None
     is_dialogue: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id") and migrated.get("beat_id"):
+            migrated["scene_id"] = migrated.get("beat_id")
+        return migrated
+
+    @property
+    def beat_id(self) -> Optional[str]:
+        return self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: Optional[str]) -> None:
+        self.scene_id = value or None
 
 
 class ShotAudioTurn(BaseModel):
@@ -1314,6 +1381,24 @@ class ShotPacket(BaseModel):
     background: list[str] = Field(default_factory=list)
     shot_intent: ShotIntent = Field(default_factory=ShotIntent)
     audio: ShotAudioBeat = Field(default_factory=ShotAudioBeat)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_beat_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id") and migrated.get("beat_id"):
+            migrated["scene_id"] = migrated.get("beat_id")
+        return migrated
+
+    @property
+    def beat_id(self) -> str:
+        return self.scene_id
+
+    @beat_id.setter
+    def beat_id(self, value: str) -> None:
+        self.scene_id = value or ""
 
 
 class CastPromptNode(BaseModel):
