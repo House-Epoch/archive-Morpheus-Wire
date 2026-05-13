@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T05:22:22.823000+00:00`
+- Generated at: `2026-05-13T05:32:46.526932+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `575`
-- Text files embedded: `541`
+- Included files: `576`
+- Text files embedded: `542`
 - Binary files summarized: `34`
-- Total bytes scanned: `12437833`
+- Total bytes scanned: `12448589`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6741,8 +6741,8 @@ CMD ["/app/bin/start-service.sh"]
 ### Cluster 3 Part A — Dialogue Collapse
 - [ ] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
 - [ ] **3.19** Migrate dialogue fields to `FrameNode`
-  - In progress: schema/load migration, frame context, graph dialogue queries, materializer, dialogue validator summaries, QA tidier, prompt assembly, continuity checks, graph API dialogue ordering, and video bundle planner now read frame-owned dialogue first.
-  - Remaining: reroute/delete legacy `DialogueNode` callsites in parser, graph mutation/provenance compatibility surfaces, and workspace compatibility surfaces.
+  - In progress: schema/load migration, frame context, graph dialogue queries, materializer, dialogue validator summaries, QA tidier, prompt assembly, continuity checks, graph API dialogue ordering, workspace timeline/context fallbacks, run-pipeline dialogue gates, and video bundle planner now read frame-owned dialogue first.
+  - Remaining: reroute/delete legacy `DialogueNode` callsites in parser and graph mutation/provenance compatibility surfaces.
 - [x] **3.20** Add `dialogue_environment` sub-field to `FrameNode`
   - `FrameNode` now owns `dialogue_environment` plus dialogue video-extension runtime fields.
 
@@ -140972,10 +140972,11 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     try:
         from graph.store import GraphStore
         from graph.api import build_shot_packet, get_frame_cast_records
+        from graph.frame_dialogue import iter_frame_dialogue_records
 
-        def _dialogue_requires_visible_primary_speaker(frame, dialogue_node, visible_cast_ids) -> bool:
-            cast_id = (getattr(dialogue_node, "cast_id", "") or "").lower()
-            speaker = (getattr(dialogue_node, "speaker", "") or "").lower()
+        def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
+            cast_id = str(dialogue_record.get("cast_id") or "").lower()
+            speaker = str(dialogue_record.get("speaker") or "").lower()
             source_text = (getattr(frame, "source_text", "") or "").lower()
             if any(
                 token in f"{cast_id} {speaker} {source_text}"
@@ -141002,24 +141003,30 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
         store = GraphStore(str(base))
         graph = store.load()
+        dialogue_records = list(iter_frame_dialogue_records(graph))
+        dialogue_records_by_id_map = {
+            str(record.get("dialogue_id") or ""): record
+            for record in dialogue_records
+            if str(record.get("dialogue_id") or "")
+        }
         skeleton_path = base / "creative_output" / "outline_skeleton.md"
         if skeleton_path.exists():
             skeleton_text = skeleton_path.read_text(encoding="utf-8")
             authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
-            if authored_dialogue_tags and authored_dialogue_tags != len(graph.dialogue):
+            if authored_dialogue_tags and authored_dialogue_tags != len(dialogue_records):
                 issues.append(
                     f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
-                    f"but graph.dialogue has {len(graph.dialogue)} node(s)"
+                    f"but graph has {len(dialogue_records)} dialogue record(s)"
                 )
 
         primary_dialogue_frames = {
-            str(dialogue_node.primary_visual_frame or "").strip()
-            for dialogue_node in graph.dialogue.values()
-            if str(dialogue_node.primary_visual_frame or "").strip()
+            str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
+            for record in dialogue_records
+            if str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
         }
-        if len(graph.dialogue) > len(primary_dialogue_frames):
+        if len(dialogue_records) > len(primary_dialogue_frames):
             issues.append(
-                f"Dialogue coverage mismatch: {len(graph.dialogue)} dialogue node(s) but only "
+                f"Dialogue coverage mismatch: {len(dialogue_records)} dialogue record(s) but only "
                 f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
             )
 
@@ -141063,16 +141070,17 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
             if frame.dialogue_ids:
                 for dialogue_id in frame.dialogue_ids:
-                    dialogue_node = graph.dialogue.get(dialogue_id)
-                    if not dialogue_node:
+                    dialogue_record = dialogue_records_by_id_map.get(dialogue_id)
+                    if not dialogue_record:
                         continue
+                    speaker_cast_id = str(dialogue_record.get("cast_id") or "").strip()
                     if (
-                        dialogue_node.primary_visual_frame == frame_id
-                        and _dialogue_requires_visible_primary_speaker(frame, dialogue_node, visible_cast_ids)
-                        and dialogue_node.cast_id not in visible_cast_ids
+                        dialogue_record.get("primary_visual_frame") == frame_id
+                        and _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids)
+                        and speaker_cast_id not in visible_cast_ids
                     ):
                         dialogue_presence_conflicts.append(
-                            f"{frame_id}: primary dialogue speaker {dialogue_node.cast_id} missing from visible cast"
+                            f"{frame_id}: primary dialogue speaker {speaker_cast_id} missing from visible cast"
                         )
 
         if missing_manifest_frames:
@@ -201443,6 +201451,118 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert signature == ""
 ```
 
+## `tests/test_workspace_frame_dialogue.py`
+
+```python
+from __future__ import annotations
+
+import json
+
+from workspace_api import (
+    _build_dialogue_blocks,
+    _frame_dialogue_records_from_graph,
+    _graph_dialogue_lines,
+)
+
+
+def _write_graph(project_dir, graph: dict) -> None:
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+
+def _frame_owned_graph() -> dict:
+    return {
+        "frames": {
+            "f_001": {
+                "frame_id": "f_001",
+                "scene_id": "beat_1",
+                "parent_beat_id": "beat_1",
+                "sequence_index": 0,
+                "is_dialogue": True,
+                "dialogue": [
+                    {
+                        "speaker_tag": "Nova",
+                        "cast_id": "cast_nova",
+                        "tone_delivery": "hushed",
+                        "text": "They're early.",
+                        "text_coordinate": "dlg_f_001_01",
+                    }
+                ],
+                "dialogue_environment": {
+                    "medium": "radio",
+                    "intensity": "quiet",
+                    "atmosphere": ["static"],
+                },
+                "estimated_dialogue_duration_sec": 5.0,
+                "primary_clip_duration_sec": 4.0,
+                "video_extension_required": True,
+                "video_extension_count": 1,
+                "video_extension_total_duration_sec": 7.0,
+                "video_extension_paths": ["video/extensions/f_001_ext_001.mp4"],
+                "video_extension_prompts": ["Continue: They're early."],
+            },
+            "f_002": {
+                "frame_id": "f_002",
+                "scene_id": "beat_1",
+                "parent_beat_id": "beat_1",
+                "sequence_index": 1,
+                "dialogue_ids": ["dlg_f_001_01"],
+            },
+        },
+        "frame_order": ["f_001", "f_002"],
+        "dialogue": {},
+        "dialogue_order": [],
+    }
+
+
+def test_workspace_dialogue_lines_read_frame_owned_dialogue() -> None:
+    graph = _frame_owned_graph()
+
+    lines = _graph_dialogue_lines(graph)
+
+    assert len(lines) == 1
+    assert lines[0]["dialogueId"] == "dlg_f_001_01"
+    assert lines[0]["line"] == "They're early."
+    assert lines[0]["castId"] == "cast_nova"
+    assert lines[0]["primaryVisualFrame"] == "f_001"
+    assert lines[0]["reactionFrameIds"] == ["f_002"]
+    assert lines[0]["videoExtensionRequired"] is True
+    assert lines[0]["videoExtensionPrompt"] == "Continue: They're early."
+
+
+def test_workspace_dialogue_blocks_fallback_to_frame_owned_graph(tmp_path) -> None:
+    _write_graph(tmp_path, _frame_owned_graph())
+    timeline_frames = [
+        {"id": "f_001", "sequence": 1, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+        {"id": "f_002", "sequence": 2, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+    ]
+
+    blocks = _build_dialogue_blocks(tmp_path, timeline_frames)
+
+    assert len(blocks) == 1
+    assert blocks[0]["id"] == "dlg_f_001_01"
+    assert blocks[0]["text"] == "They're early."
+    assert blocks[0]["linkedFrameIds"] == ["f_001", "f_002"]
+    assert blocks[0]["reactionFrameIds"] == ["f_002"]
+    assert blocks[0]["videoExtensionRequired"] is True
+
+
+def test_workspace_reaction_frame_context_resolves_frame_owned_dialogue() -> None:
+    graph = _frame_owned_graph()
+
+    records = _frame_dialogue_records_from_graph(graph["frames"]["f_002"], graph)
+
+    assert records == [
+        {
+            "speaker": "Nova",
+            "castId": "cast_nova",
+            "line": "They're early.",
+            "performanceNote": "hushed",
+        }
+    ]
+```
+
 ## `tests/test_workspace_timeline_video_pushes.py`
 
 ```python
@@ -214695,6 +214815,7 @@ def delete_graph_node(
     *,
     modified_by: str = "ui",
 ) -> None:
+    from graph.frame_dialogue import iter_frame_dialogue_records
     from graph.runtime_state import save_graph_projection
     from graph.store import GraphStore
 
@@ -214708,7 +214829,7 @@ def delete_graph_node(
         raise KeyError(node_id)
 
     if normalized_type == "cast":
-        if any(dialogue.cast_id == node_id for dialogue in graph.dialogue.values()):
+        if any(record.get("cast_id") == node_id for record in iter_frame_dialogue_records(graph)):
             raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
         for scene in graph.beats.values():
             scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
@@ -214905,15 +215026,8 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
         return None
 
     scenes = graph.get("scenes") or {}
-    dialogue = graph.get("dialogue") or {}
-
     frame_scene = scenes.get(frame.get("scene_id")) if isinstance(scenes, dict) else None
-    frame_dialogue = []
-    if isinstance(dialogue, dict):
-        for dialogue_id in frame.get("dialogue_ids") or []:
-            item = dialogue.get(dialogue_id)
-            if isinstance(item, dict):
-                frame_dialogue.append(item)
+    frame_dialogue = _frame_dialogue_records_from_graph(frame, graph)
 
     frame_cast_states = [
         state for state in (frame.get("cast_visible") or [])
@@ -217532,6 +217646,27 @@ def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, A
     if records:
         return records
 
+    graph_lines = {
+        str(item.get("dialogueId") or ""): item
+        for item in _graph_dialogue_lines(graph)
+        if str(item.get("dialogueId") or "")
+    }
+    for dialogue_id in frame.get("dialogue_ids") or []:
+        item = graph_lines.get(str(dialogue_id))
+        if not item:
+            continue
+        line = str(item.get("rawLine") or item.get("line") or "").strip()
+        if not line:
+            continue
+        records.append({
+            "speaker": str(item.get("speaker") or "").strip(),
+            "castId": str(item.get("castId") or "").strip(),
+            "line": line,
+            "performanceNote": str(item.get("performanceDirection") or item.get("performanceNote") or "").strip(),
+        })
+    if records:
+        return records
+
     dialogue_nodes = graph.get("dialogue") if isinstance(graph.get("dialogue"), dict) else {}
     for dialogue_id in frame.get("dialogue_ids") or []:
         node = dialogue_nodes.get(str(dialogue_id)) if isinstance(dialogue_nodes, dict) else None
@@ -218474,6 +218609,192 @@ def _graph_registry(graph: dict[str, Any], registry_name: str) -> dict[str, dict
     return {str(key): value for key, value in registry.items() if isinstance(value, dict)}
 
 
+def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return dialogue.json-shaped rows from frame-owned dialogue or legacy registry."""
+    frames = _graph_registry(graph, "frames")
+    legacy_dialogue = _graph_registry(graph, "dialogue")
+    frame_order = [
+        str(frame_id)
+        for frame_id in (graph.get("frame_order") or [])
+        if str(frame_id) in frames
+    ]
+    frame_order.extend(frame_id for frame_id in frames.keys() if frame_id not in frame_order)
+
+    linked_frames_by_dialogue: dict[str, list[str]] = defaultdict(list)
+    for frame_id in frame_order:
+        frame = frames.get(frame_id) or {}
+        for dialogue_id in frame.get("dialogue_ids") or []:
+            dialogue_id = str(dialogue_id or "").strip()
+            if dialogue_id and frame_id not in linked_frames_by_dialogue[dialogue_id]:
+                linked_frames_by_dialogue[dialogue_id].append(frame_id)
+
+    def _extension_prompts(frame: dict[str, Any], legacy: dict[str, Any]) -> list[str]:
+        prompts = [
+            str(prompt).strip()
+            for prompt in (
+                frame.get("video_extension_prompts")
+                or legacy.get("video_extension_prompts")
+                or []
+            )
+            if str(prompt).strip()
+        ]
+        single_prompt = str(legacy.get("video_extension_prompt") or "").strip()
+        if single_prompt and single_prompt not in prompts:
+            prompts.insert(0, single_prompt)
+        return prompts
+
+    def _segments(legacy: dict[str, Any]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for index, seg in enumerate(legacy.get("frame_segments") or []):
+            if not isinstance(seg, dict):
+                continue
+            frame_id = str(seg.get("frame_id") or "").strip()
+            text = str(seg.get("text") or "").strip()
+            if not frame_id or not text:
+                continue
+            out.append({"frameId": frame_id, "text": text, "order": int(seg.get("order", index) or 0)})
+        return out
+
+    def _line_from_values(
+        *,
+        dialogue_id: str,
+        frame_id: str,
+        frame: dict[str, Any],
+        legacy: dict[str, Any],
+        turn: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        turn = turn or {}
+        line = str(
+            turn.get("text")
+            or turn.get("raw_line")
+            or turn.get("line")
+            or legacy.get("raw_line")
+            or legacy.get("line")
+            or ""
+        ).strip()
+        cast_id = str(turn.get("cast_id") or legacy.get("cast_id") or "").strip()
+        speaker = str(
+            turn.get("speaker_tag")
+            or turn.get("speaker")
+            or legacy.get("speaker")
+            or cast_id
+            or "UNKNOWN"
+        ).strip()
+        primary_frame = str(
+            legacy.get("primary_visual_frame")
+            or legacy.get("start_frame")
+            or frame_id
+        ).strip()
+        start_frame = str(legacy.get("start_frame") or primary_frame).strip()
+        end_frame = str(legacy.get("end_frame") or start_frame).strip()
+        reaction_ids = [
+            str(fid).strip()
+            for fid in list(legacy.get("reaction_frame_ids") or []) + linked_frames_by_dialogue.get(dialogue_id, [])
+            if str(fid).strip() and str(fid).strip() != primary_frame
+        ]
+        reaction_ids = list(dict.fromkeys(reaction_ids))
+        environment = frame.get("dialogue_environment") if isinstance(frame.get("dialogue_environment"), dict) else {}
+        prompts = _extension_prompts(frame, legacy)
+        return {
+            "dialogueId": dialogue_id,
+            "line": line,
+            "rawLine": str(legacy.get("raw_line") or line).strip(),
+            "speaker": speaker,
+            "castId": cast_id,
+            "performanceDirection": str(
+                turn.get("tone_delivery")
+                or turn.get("performance_direction")
+                or legacy.get("performance_direction")
+                or ""
+            ).strip(),
+            "primaryVisualFrame": primary_frame,
+            "reactionFrameIds": reaction_ids,
+            "frameId": primary_frame,
+            "startFrameId": start_frame,
+            "endFrameId": end_frame,
+            "frameSegments": _segments(legacy),
+            "estimatedDurationSec": legacy.get("estimated_duration_sec") or frame.get("estimated_dialogue_duration_sec"),
+            "primaryClipDurationSec": legacy.get("primary_clip_duration_sec") or frame.get("primary_clip_duration_sec"),
+            "videoExtensionRequired": bool(legacy.get("video_extension_required") or frame.get("video_extension_required")),
+            "videoExtensionCount": int(legacy.get("video_extension_count") or frame.get("video_extension_count") or 0),
+            "videoExtensionTotalDurationSec": _safe_float(
+                legacy.get("video_extension_total_duration_sec") or frame.get("video_extension_total_duration_sec"),
+                0.0,
+            ),
+            "videoExtensionSegmentDurationSec": int(legacy.get("video_extension_segment_duration_sec") or 0),
+            "videoExtensionPrompt": str(legacy.get("video_extension_prompt") or (prompts[0] if prompts else "") or ""),
+            "videoExtensionPaths": list(legacy.get("video_extension_paths") or frame.get("video_extension_paths") or []),
+            "envMedium": legacy.get("env_medium") or environment.get("medium"),
+            "envIntensity": legacy.get("env_intensity") or environment.get("intensity"),
+            "envAtmosphere": legacy.get("env_atmosphere") or environment.get("atmosphere") or [],
+        }
+
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for frame_id in frame_order:
+        frame = frames.get(frame_id) or {}
+        turns = frame.get("dialogue") or []
+        if not isinstance(turns, list):
+            turns = [turns]
+        for index, raw_turn in enumerate(turns, start=1):
+            if isinstance(raw_turn, str):
+                turn = {"text": raw_turn}
+            elif isinstance(raw_turn, dict):
+                turn = raw_turn
+            else:
+                continue
+            line = str(turn.get("text") or turn.get("raw_line") or turn.get("line") or "").strip()
+            cast_id = str(turn.get("cast_id") or "").strip()
+            if not line and not cast_id:
+                continue
+            dialogue_id = str(
+                turn.get("text_coordinate")
+                or turn.get("dialogue_id")
+                or f"{frame_id}_dialogue_{index:02d}"
+            ).strip()
+            if not dialogue_id:
+                continue
+            rows.append(
+                _line_from_values(
+                    dialogue_id=dialogue_id,
+                    frame_id=frame_id,
+                    frame=frame,
+                    legacy=legacy_dialogue.get(dialogue_id, {}),
+                    turn=turn,
+                )
+            )
+            seen.add(dialogue_id)
+
+    dialogue_order = [
+        str(dialogue_id)
+        for dialogue_id in (graph.get("dialogue_order") or [])
+        if str(dialogue_id) in legacy_dialogue
+    ]
+    dialogue_order.extend(
+        dialogue_id
+        for dialogue_id, _item in sorted(
+            legacy_dialogue.items(),
+            key=lambda item: (int(item[1].get("order") or 0), item[0]),
+        )
+        if dialogue_id not in dialogue_order
+    )
+    for dialogue_id in dialogue_order:
+        if dialogue_id in seen:
+            continue
+        legacy = legacy_dialogue.get(dialogue_id) or {}
+        primary_frame = str(legacy.get("primary_visual_frame") or legacy.get("start_frame") or "").strip()
+        frame = frames.get(primary_frame) or {}
+        rows.append(
+            _line_from_values(
+                dialogue_id=dialogue_id,
+                frame_id=primary_frame,
+                frame=frame,
+                legacy=legacy,
+            )
+        )
+    return [row for row in rows if str(row.get("line") or row.get("rawLine") or "").strip()]
+
+
 def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: str) -> list[dict[str, Any]]:
     registry = _graph_registry(graph, registry_name)
     return [
@@ -219305,42 +219626,7 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
     raw = load_json(dialogue_path, {"dialogue": []})
     lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
     if not lines:
-        graph_dialogue = _graph_registry(graph, "dialogue")
-        lines = [
-            {
-                "dialogueId": dialogue_id,
-                "line": item.get("line") or item.get("raw_line") or "",
-                "rawLine": item.get("raw_line") or item.get("line") or "",
-                "speaker": item.get("speaker") or item.get("cast_id") or "UNKNOWN",
-                "castId": item.get("cast_id") or "",
-                "primaryVisualFrame": item.get("primary_visual_frame"),
-                "reactionFrameIds": item.get("reaction_frame_ids") or [],
-                "frameId": item.get("primary_visual_frame"),
-                # New: surface the temporal span + per-frame caption chunks
-                # so the UI can advance captions frame-by-frame instead of
-                # blasting the whole line on a single frame.
-                "startFrameId": item.get("start_frame"),
-                "endFrameId": item.get("end_frame"),
-                "frameSegments": [
-                    {
-                        "frameId": seg.get("frame_id"),
-                        "text": seg.get("text"),
-                        "order": seg.get("order", 0),
-                    }
-                    for seg in (item.get("frame_segments") or [])
-                    if isinstance(seg, dict) and seg.get("frame_id")
-                ],
-                "estimatedDurationSec": item.get("estimated_duration_sec"),
-                "primaryClipDurationSec": item.get("primary_clip_duration_sec"),
-                "videoExtensionRequired": item.get("video_extension_required"),
-                "videoExtensionCount": item.get("video_extension_count"),
-                "videoExtensionTotalDurationSec": item.get("video_extension_total_duration_sec"),
-                "videoExtensionSegmentDurationSec": item.get("video_extension_segment_duration_sec"),
-                "videoExtensionPrompt": item.get("video_extension_prompt"),
-                "videoExtensionPaths": item.get("video_extension_paths") or [],
-            }
-            for dialogue_id, item in graph_dialogue.items()
-        ]
+        lines = _graph_dialogue_lines(graph)
     frame_index = {frame["id"]: frame["sequence"] for frame in timeline_frames}
     frame_duration = {frame["id"]: frame["duration"] for frame in timeline_frames}
 

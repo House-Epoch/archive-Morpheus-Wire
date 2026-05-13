@@ -3119,10 +3119,11 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     try:
         from graph.store import GraphStore
         from graph.api import build_shot_packet, get_frame_cast_records
+        from graph.frame_dialogue import iter_frame_dialogue_records
 
-        def _dialogue_requires_visible_primary_speaker(frame, dialogue_node, visible_cast_ids) -> bool:
-            cast_id = (getattr(dialogue_node, "cast_id", "") or "").lower()
-            speaker = (getattr(dialogue_node, "speaker", "") or "").lower()
+        def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
+            cast_id = str(dialogue_record.get("cast_id") or "").lower()
+            speaker = str(dialogue_record.get("speaker") or "").lower()
             source_text = (getattr(frame, "source_text", "") or "").lower()
             if any(
                 token in f"{cast_id} {speaker} {source_text}"
@@ -3149,24 +3150,30 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
         store = GraphStore(str(base))
         graph = store.load()
+        dialogue_records = list(iter_frame_dialogue_records(graph))
+        dialogue_records_by_id_map = {
+            str(record.get("dialogue_id") or ""): record
+            for record in dialogue_records
+            if str(record.get("dialogue_id") or "")
+        }
         skeleton_path = base / "creative_output" / "outline_skeleton.md"
         if skeleton_path.exists():
             skeleton_text = skeleton_path.read_text(encoding="utf-8")
             authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
-            if authored_dialogue_tags and authored_dialogue_tags != len(graph.dialogue):
+            if authored_dialogue_tags and authored_dialogue_tags != len(dialogue_records):
                 issues.append(
                     f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
-                    f"but graph.dialogue has {len(graph.dialogue)} node(s)"
+                    f"but graph has {len(dialogue_records)} dialogue record(s)"
                 )
 
         primary_dialogue_frames = {
-            str(dialogue_node.primary_visual_frame or "").strip()
-            for dialogue_node in graph.dialogue.values()
-            if str(dialogue_node.primary_visual_frame or "").strip()
+            str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
+            for record in dialogue_records
+            if str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
         }
-        if len(graph.dialogue) > len(primary_dialogue_frames):
+        if len(dialogue_records) > len(primary_dialogue_frames):
             issues.append(
-                f"Dialogue coverage mismatch: {len(graph.dialogue)} dialogue node(s) but only "
+                f"Dialogue coverage mismatch: {len(dialogue_records)} dialogue record(s) but only "
                 f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
             )
 
@@ -3210,16 +3217,17 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
             if frame.dialogue_ids:
                 for dialogue_id in frame.dialogue_ids:
-                    dialogue_node = graph.dialogue.get(dialogue_id)
-                    if not dialogue_node:
+                    dialogue_record = dialogue_records_by_id_map.get(dialogue_id)
+                    if not dialogue_record:
                         continue
+                    speaker_cast_id = str(dialogue_record.get("cast_id") or "").strip()
                     if (
-                        dialogue_node.primary_visual_frame == frame_id
-                        and _dialogue_requires_visible_primary_speaker(frame, dialogue_node, visible_cast_ids)
-                        and dialogue_node.cast_id not in visible_cast_ids
+                        dialogue_record.get("primary_visual_frame") == frame_id
+                        and _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids)
+                        and speaker_cast_id not in visible_cast_ids
                     ):
                         dialogue_presence_conflicts.append(
-                            f"{frame_id}: primary dialogue speaker {dialogue_node.cast_id} missing from visible cast"
+                            f"{frame_id}: primary dialogue speaker {speaker_cast_id} missing from visible cast"
                         )
 
         if missing_manifest_frames:

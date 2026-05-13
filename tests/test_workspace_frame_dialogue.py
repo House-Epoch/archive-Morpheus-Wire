@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+
+from workspace_api import (
+    _build_dialogue_blocks,
+    _frame_dialogue_records_from_graph,
+    _graph_dialogue_lines,
+)
+
+
+def _write_graph(project_dir, graph: dict) -> None:
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+
+def _frame_owned_graph() -> dict:
+    return {
+        "frames": {
+            "f_001": {
+                "frame_id": "f_001",
+                "scene_id": "beat_1",
+                "parent_beat_id": "beat_1",
+                "sequence_index": 0,
+                "is_dialogue": True,
+                "dialogue": [
+                    {
+                        "speaker_tag": "Nova",
+                        "cast_id": "cast_nova",
+                        "tone_delivery": "hushed",
+                        "text": "They're early.",
+                        "text_coordinate": "dlg_f_001_01",
+                    }
+                ],
+                "dialogue_environment": {
+                    "medium": "radio",
+                    "intensity": "quiet",
+                    "atmosphere": ["static"],
+                },
+                "estimated_dialogue_duration_sec": 5.0,
+                "primary_clip_duration_sec": 4.0,
+                "video_extension_required": True,
+                "video_extension_count": 1,
+                "video_extension_total_duration_sec": 7.0,
+                "video_extension_paths": ["video/extensions/f_001_ext_001.mp4"],
+                "video_extension_prompts": ["Continue: They're early."],
+            },
+            "f_002": {
+                "frame_id": "f_002",
+                "scene_id": "beat_1",
+                "parent_beat_id": "beat_1",
+                "sequence_index": 1,
+                "dialogue_ids": ["dlg_f_001_01"],
+            },
+        },
+        "frame_order": ["f_001", "f_002"],
+        "dialogue": {},
+        "dialogue_order": [],
+    }
+
+
+def test_workspace_dialogue_lines_read_frame_owned_dialogue() -> None:
+    graph = _frame_owned_graph()
+
+    lines = _graph_dialogue_lines(graph)
+
+    assert len(lines) == 1
+    assert lines[0]["dialogueId"] == "dlg_f_001_01"
+    assert lines[0]["line"] == "They're early."
+    assert lines[0]["castId"] == "cast_nova"
+    assert lines[0]["primaryVisualFrame"] == "f_001"
+    assert lines[0]["reactionFrameIds"] == ["f_002"]
+    assert lines[0]["videoExtensionRequired"] is True
+    assert lines[0]["videoExtensionPrompt"] == "Continue: They're early."
+
+
+def test_workspace_dialogue_blocks_fallback_to_frame_owned_graph(tmp_path) -> None:
+    _write_graph(tmp_path, _frame_owned_graph())
+    timeline_frames = [
+        {"id": "f_001", "sequence": 1, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+        {"id": "f_002", "sequence": 2, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+    ]
+
+    blocks = _build_dialogue_blocks(tmp_path, timeline_frames)
+
+    assert len(blocks) == 1
+    assert blocks[0]["id"] == "dlg_f_001_01"
+    assert blocks[0]["text"] == "They're early."
+    assert blocks[0]["linkedFrameIds"] == ["f_001", "f_002"]
+    assert blocks[0]["reactionFrameIds"] == ["f_002"]
+    assert blocks[0]["videoExtensionRequired"] is True
+
+
+def test_workspace_reaction_frame_context_resolves_frame_owned_dialogue() -> None:
+    graph = _frame_owned_graph()
+
+    records = _frame_dialogue_records_from_graph(graph["frames"]["f_002"], graph)
+
+    assert records == [
+        {
+            "speaker": "Nova",
+            "castId": "cast_nova",
+            "line": "They're early.",
+            "performanceNote": "hushed",
+        }
+    ]
