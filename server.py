@@ -149,6 +149,7 @@ from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
+from web.routes.workers import WorkerRouteDependencies, create_worker_router
 
 from pipeline.handlers import (
     get_handler,
@@ -6642,385 +6643,34 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/workers")
-async def get_project_workers(project_id: str):
-    _assert_project(project_id)
-    await _ensure_pipeline_catchup(project_id)
-    return await _project_workers_payload_async(project_id)
-
-
-@app.get("/api/projects/{project_id}/events")
-async def get_project_events(
-    project_id: str,
-    level: str | None = None,
-    event: str | None = None,
-    since: str | None = None,
-    limit: int = 50,
-):
-    """Read recent structured pipeline events for this project. Backs the
-    Recent Failures / activity panel in the worker overlay. Returns [] when
-    the screenwire_pipeline_events table has not been created yet (graceful
-    degrade during migration rollout)."""
-    _assert_project(project_id)
-    persistence = get_pipeline_events_persistence(http_client)
-    if persistence is None:
-        return {"items": [], "supported": False}
-    try:
-        rows = await persistence.list_pipeline_events(
-            project_id,
-            level=level,
-            event=event,
-            since=since,
-            limit=max(1, min(int(limit or 50), 500)),
+app.include_router(
+    create_worker_router(
+        WorkerRouteDependencies(
+            assert_project=_assert_project,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            project_workers_payload=_project_workers_payload_async,
+            get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
+            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
+            pipeline_events_table=SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            log_exception=log_exception_with_context,
+            queue_execution_enabled=_queue_execution_enabled,
+            active_queue_jobs=_active_queue_jobs,
+            queue_job_stop_phase_and_approvals=_queue_job_stop_phase_and_approvals,
+            cancel_queue_job=_cancel_queue_job,
+            running_cancellable_jobs=_running_cancellable_jobs,
+            cancel_ui_pipeline_job=_cancel_ui_pipeline_job,
+            ui_pipeline_jobs=ui_pipeline_jobs,
+            load_json=load_json,
+            maybe_heal_stale_rep_converge_block=_maybe_heal_stale_rep_converge_block,
+            catchup_last_run=_catchup_last_run,
+            current_request_user_ctx=current_request_user_ctx,
+            resolve_worker_origin=_resolve_worker_origin,
+            failed_queue_job=_failed_queue_job,
+            spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+            pipeline_spawn_kwargs=_pipeline_spawn_kwargs,
         )
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "pipeline_events_read_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        return {"items": [], "supported": True, "error": "read_failed"}
-    return {"items": [_promote_event_trace_fields(r) for r in rows], "supported": True}
-
-
-def _promote_event_trace_fields(row: dict) -> dict:
-    """Pull correlation_id and trace_id out of the JSONB details column to
-    the top-level response so the UI can render deep-link badges without
-    parsing nested JSONB.  details is left intact for backwards compat."""
-    details: dict = row.get("details") or {}
-    promoted = dict(row)
-    if "correlation_id" not in promoted:
-        cid = details.get("correlation_id")
-        if cid:
-            promoted["correlation_id"] = cid
-    if "trace_id" not in promoted:
-        tid = details.get("trace_id")
-        if tid:
-            promoted["trace_id"] = tid
-    return promoted
-
-
-@app.get("/api/projects/{project_id}/events/{event_id}")
-async def get_project_event_detail(project_id: str, event_id: str):
-    """Return the full event row (including complete details JSONB) for a
-    single pipeline event.  Used by the Worker Overlay when the user clicks
-    a failure row to inspect the full trace bundle."""
-    _assert_project(project_id)
-    persistence = get_pipeline_events_persistence(http_client)
-    if persistence is None:
-        raise HTTPException(status_code=503, detail="Persistence unavailable")
-    try:
-        rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_EVENTS_TABLE,
-            filters={"id": f"eq.{event_id}", "project_id": f"eq.{project_id}", "limit": "1"},
-        )
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "pipeline_event_detail_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        raise HTTPException(status_code=500, detail="read_failed")
-    if not rows:
-        raise HTTPException(status_code=404, detail="Event not found")
-    return _promote_event_trace_fields(rows[0])
-
-
-@app.post("/api/projects/{project_id}/workers/cancel")
-async def cancel_project_workers(project_id: str, request: Request):
-    _assert_project(project_id)
-    cancelled_ids: list[str] = []
-    if _queue_execution_enabled():
-        for job in await _active_queue_jobs(project_id):
-            if _queue_job_stop_phase_and_approvals(job) is None:
-                continue
-            await _cancel_queue_job(job, request=request)
-            cancelled_ids.append(str(job.get("job_key") or ""))
-        return {"cancelled": cancelled_ids}
-
-    for job in list(_running_cancellable_jobs()):
-        await _cancel_ui_pipeline_job(job)
-        cancelled_ids.append(str(job.get("id") or ""))
-    return {"cancelled": cancelled_ids}
-
-
-@app.post("/api/workers/{worker_id}/cancel")
-async def cancel_worker(worker_id: str, request: Request):
-    if _queue_execution_enabled():
-        persistence = get_pipeline_jobs_persistence(http_client)
-        if persistence is None:
-            raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-        job = await persistence.find_pipeline_job_by_key(worker_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-        status = str(job.get("status") or "")
-        if status not in {"queued", "running"} or _queue_job_stop_phase_and_approvals(job) is None:
-            raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
-        await _cancel_queue_job(job, request=request)
-        return {"cancelled": worker_id}
-
-    job = ui_pipeline_jobs.get(worker_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-    if job.get("status") != "running" or _job_stop_phase_and_approvals(job) is None:
-        raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
-    await _cancel_ui_pipeline_job(job)
-    return {"cancelled": worker_id}
-
-
-@app.post("/api/projects/{project_id}/heal-rep-converge")
-async def heal_rep_converge_block(project_id: str):
-    """Operator escape hatch: force-clear a Phase-2 ``rep_did_not_converge``
-    block and wipe the failed `preproduction_build` queue row so the next
-    catch-up tick re-runs Phase 2 under the current REP round cap.
-
-    Bypasses the cap-version-stale predicate and the idempotency tag —
-    useful when an operator wants to retry independent of automatic
-    self-heal (which fires once per cap version per project). The
-    automatic version that runs from `_ensure_pipeline_catchup` is the
-    primary path; this endpoint is the manual override.
-    """
-    _assert_project(project_id)
-    persistence = get_pipeline_events_persistence(http_client)
-    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    result = await _maybe_heal_stale_rep_converge_block(
-        project_id, manifest, persistence, force=True
     )
-    if result is None:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "not_blocked_on_rep_converge",
-                "message": (
-                    "Project is not currently blocked on phase_2 with "
-                    "reason='rep_did_not_converge'."
-                ),
-            },
-        )
-    # Bust the catch-up debounce cache so the next request re-evaluates.
-    _catchup_last_run.pop(project_id, None)
-    return {
-        "projectId": project_id,
-        "healed": True,
-        "fromVersion": result["from_version"],
-        "toVersion": result["to_version"],
-        "priorCap": result["prior_cap"],
-        "clearedJobKeys": result["cleared_job_keys"],
-        "healedAt": result["healed_at"],
-        "nextStep": (
-            "Catch-up will re-queue Phase 2 (preproduction_build) on the "
-            "next workspace poll."
-        ),
-    }
-
-
-@app.post("/api/projects/{project_id}/workers/{worker_id}/clear-failure")
-async def clear_worker_failure(project_id: str, worker_id: str):
-    """Explicit operator action to clear the dead_lettered flag and reset
-    attempt_count so a subsequent /retry is allowed.
-
-    Phase-3 loop fix (2026-04-24). Without this endpoint, the retry
-    workflow silently flipped dead-lettered rows back to status='queued'
-    with attempt_count still at the cap — the claim RPC would bump the
-    counter and the reclaim policy would dead-letter without running,
-    producing the observed "3 dead-letters in 13 minutes" symptom on
-    `interknotted_*`. Calling this endpoint before /retry forces
-    attempt_count to 0 and wipes the dead_lettered stamp as an atomic
-    operation so the follow-up retry starts from a clean slate.
-
-    Response: the updated row (for operator confirmation).
-    """
-    _assert_project(project_id)
-
-    if not _queue_execution_enabled():
-        raise HTTPException(
-            status_code=503,
-            detail="Queue execution is disabled; clear-failure only applies to queue-mode jobs.",
-        )
-
-    persistence = get_pipeline_events_persistence(http_client)
-    if persistence is None:
-        raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-
-    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-    if get_pipeline_job is None:
-        raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-
-    row = await get_pipeline_job(project_id, worker_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-
-    payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
-    status = str(row.get("status") or "").strip().lower()
-    is_dead_lettered = bool(payload.get("dead_lettered"))
-    is_error = status == "error"
-
-    if not is_dead_lettered and not is_error:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "not_failed",
-                "job_key": worker_id,
-                "status": status,
-                "message": (
-                    f"Worker '{worker_id}' has status '{status}' — "
-                    "clear-failure only applies to failed / dead-lettered rows."
-                ),
-            },
-        )
-
-    # Wipe the failure markers AND reset attempt_count so the next claim
-    # gets a fresh counter. Preserve the prior failure cause under
-    # `prior_failure_cause` so the observability UI can still narrate the
-    # underlying symptom that led here.
-    prior_failure_cause = (
-        str(payload.get("failure_cause") or "").strip() or None
-    )
-    prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
-    cleared_payload = {
-        key: value
-        for key, value in payload.items()
-        if key not in {
-            "dead_lettered",
-            "dead_lettered_at",
-            "dead_lettered_by",
-            "failure_cause",
-            "attempt_count",
-            "last_claim_at",
-        }
-    }
-    if prior_failure_cause:
-        cleared_payload["prior_failure_cause"] = prior_failure_cause
-    cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
-    cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
-    # Preserve the worker_origin tag across clear/retry so the claim RPC
-    # keeps routing the row to the right worker class (local-dev vs
-    # deploy). If the prior row lacked the tag (pre-filter rows), stamp
-    # it fresh from the current environment.
-    if not cleared_payload.get("worker_origin"):
-        cleared_payload["worker_origin"] = _resolve_worker_origin()
-
-    active_phase = int(row.get("active_phase") or 0) or None
-    target_phase = int(row.get("target_phase") or 0) or None
-
-    _clear_owner = current_request_user_ctx()
-    updated = await persistence.update_pipeline_job(
-        project_id=project_id,
-        job_key=worker_id,
-        status="error",
-        progress=int(row.get("progress") or 0),
-        message=(
-            f"Failure cleared (prior attempts: {prior_attempt_count}). "
-            "Call /retry to re-queue."
-        ),
-        active_phase=active_phase,
-        target_phase=target_phase,
-        cancel_requested=False,
-        payload=cleared_payload,
-        result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
-        worker_name=str(row.get("worker_name") or ""),
-        owner_user_id=_clear_owner.get("id") or None,
-        owner_email=_clear_owner.get("email") or None,
-        attempt_count=0,
-        next_eligible_at=None,
-    )
-
-    try:
-        await persistence.append_pipeline_event(
-            project_id=project_id,
-            event="worker_job_failure_cleared",
-            level="info",
-            job_key=worker_id,
-            message=(
-                f"Operator cleared failure on '{worker_id}' "
-                f"(prior_attempts={prior_attempt_count}, "
-                f"prior_failure_cause={prior_failure_cause or 'none'})"
-            ),
-            details={
-                "prior_attempts": prior_attempt_count,
-                "prior_failure_cause": prior_failure_cause,
-                "dead_lettered_was": is_dead_lettered,
-            },
-        )
-    except Exception as exc:  # pragma: no cover - observability only
-        log_exception_with_context(
-            "Queue",
-            "worker_job_failure_cleared_event_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            job_key=worker_id,
-        )
-
-    return {
-        "jobKey": worker_id,
-        "projectId": project_id,
-        "status": str(updated.get("status") or "error"),
-        "priorAttemptCount": prior_attempt_count,
-        "priorFailureCause": prior_failure_cause,
-        "deadLetteredCleared": is_dead_lettered,
-        "nextStep": f"POST /api/projects/{project_id}/workers/{worker_id}/retry",
-    }
-
-
-@app.post("/api/projects/{project_id}/workers/{worker_id}/retry")
-async def retry_worker(project_id: str, worker_id: str):
-    _assert_project(project_id)
-
-    if _queue_execution_enabled():
-        failed_job = await _failed_queue_job(project_id, worker_id)
-        if failed_job is None:
-            persistence = get_pipeline_jobs_persistence(http_client)
-            if persistence is None:
-                raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-            job = (
-                await get_pipeline_job(project_id, worker_id)
-                if get_pipeline_job is not None
-                else None
-            )
-            if job is None:
-                raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-            raise HTTPException(
-                status_code=409,
-                detail=f"Worker '{worker_id}' is not in a retryable failed state",
-            )
-
-        target_phase = int(failed_job.get("target_phase") or 0)
-        if target_phase <= 0:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Worker '{worker_id}' does not have a retryable target phase",
-            )
-        return await _spawn_pipeline_phase_job(
-            worker_id,
-            target_phase,
-            **_pipeline_spawn_kwargs(worker_id, target_phase),
-        )
-
-    job = ui_pipeline_jobs.get(worker_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-    if str(job.get("status") or "").strip().lower() != "error":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Worker '{worker_id}' is not in a retryable failed state",
-        )
-    target_phase = int(job.get("targetPhase") or 0)
-    if target_phase <= 0:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Worker '{worker_id}' does not have a retryable target phase",
-        )
-    return await _spawn_pipeline_phase_job(
-        worker_id,
-        target_phase,
-        **_pipeline_spawn_kwargs(worker_id, target_phase),
-    )
+)
 
 
 @app.get("/api/projects/{project_id}/chat")

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T22:25:33.996203+00:00`
+- Generated at: `2026-05-13T22:31:50.125657+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `296`
-- Internal dependency edges: `610`
+- Python modules indexed: `298`
+- Internal dependency edges: `612`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -14,64 +14,64 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `pipeline.legacy_runner` -> `61` internal imports
-- `server` -> `37` internal imports
+- `server` -> `38` internal imports
 - `web_gateway` -> `22` internal imports
-- `workers.supabase_pipeline_worker` -> `12` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
+- `workers.supabase_pipeline_worker` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
 - `team_console_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `pipeline.handlers.xai_image` -> `5` internal imports
-- `tests.test_media_content_types` -> `5` internal imports
+- `graph.materializer` -> `5` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `media_paths` <- `21` internal dependents
 - `graph.store` <- `21` internal dependents
+- `media_paths` <- `21` internal dependents
 - `graph.api` <- `19` internal dependents
 - `pipeline` <- `16` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
 - `workspace_api` <- `14` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
 - `pipeline.legacy_runner` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
+- `server` <- `7` internal dependents
 - `video_prompt_projection` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `237` time(s)
-- `pathlib` referenced `181` time(s)
-- `typing` referenced `167` time(s)
-- `json` referenced `99` time(s)
+- `__future__` referenced `239` time(s)
+- `pathlib` referenced `183` time(s)
+- `typing` referenced `169` time(s)
+- `json` referenced `100` time(s)
 - `os` referenced `73` time(s)
-- `dataclasses` referenced `70` time(s)
-- `logging` referenced `62` time(s)
+- `dataclasses` referenced `71` time(s)
+- `logging` referenced `63` time(s)
 - `asyncio` referenced `61` time(s)
-- `datetime` referenced `59` time(s)
+- `datetime` referenced `60` time(s)
 - `re` referenced `58` time(s)
 - `sys` referenced `49` time(s)
 - `time` referenced `38` time(s)
-- `collections` referenced `35` time(s)
+- `collections` referenced `36` time(s)
 - `argparse` referenced `24` time(s)
 - `subprocess` referenced `24` time(s)
 - `hashlib` referenced `23` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `60` time(s)
+- `fastapi` referenced `63` time(s)
 - `PIL` referenced `22` time(s)
 - `httpx` referenced `20` time(s)
 - `pytest` referenced `16` time(s)
@@ -381,6 +381,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_schema_routes` -> `tests/test_sidecar_schema_routes.py`
 - `tests.test_sidecar_skeleton_route` -> `tests/test_sidecar_skeleton_route.py`
 - `tests.test_sidecar_timeline_route` -> `tests/test_sidecar_timeline_route.py`
+- `tests.test_sidecar_workers_route` -> `tests/test_sidecar_workers_route.py`
 - `tests.test_sidecar_workspace_route` -> `tests/test_sidecar_workspace_route.py`
 - `tests.test_slash_outline_parser` -> `tests/test_slash_outline_parser.py`
 - `tests.test_stale_running_repair` -> `tests/test_stale_running_repair.py`
@@ -417,6 +418,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.schema` -> `web/routes/schema.py`
 - `web.routes.skeleton` -> `web/routes/skeleton.py`
 - `web.routes.timeline` -> `web/routes/timeline.py`
+- `web.routes.workers` -> `web/routes/workers.py`
 - `web.routes.workspace` -> `web/routes/workspace.py`
 - `web.sidecar` -> `web/sidecar.py`
 - `web_gateway` -> `web_gateway.py`
@@ -781,6 +783,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `web.routes.schema`
 - `server` -> `web.routes.skeleton`
 - `server` -> `web.routes.timeline`
+- `server` -> `web.routes.workers`
 - `server` -> `web.routes.workspace`
 - `server` -> `workspace_api`
 - `team_console_api` -> `gateway_metrics`
@@ -958,6 +961,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_schema_routes` -> `web.routes.schema`
 - `tests.test_sidecar_skeleton_route` -> `web.routes.skeleton`
 - `tests.test_sidecar_timeline_route` -> `web.routes.timeline`
+- `tests.test_sidecar_workers_route` -> `web.routes.workers`
 - `tests.test_sidecar_workspace_route` -> `web.routes.workspace`
 - `tests.test_slash_outline_parser` -> `graph.schema`
 - `tests.test_slash_outline_parser` -> `pipeline.graph.parser`
