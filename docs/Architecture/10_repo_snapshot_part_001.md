@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:37:50.169448+00:00`
+- Generated at: `2026-05-13T21:40:04.523717+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `700`
-- Text files embedded: `666`
+- Included files: `702`
+- Text files embedded: `668`
 - Binary files summarized: `34`
-- Total bytes scanned: `12670140`
+- Total bytes scanned: `12672943`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168120,6 +168120,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
@@ -174470,73 +174471,26 @@ app.include_router(
 )
 
 
+def _downsample_many_for_r2v(sources: list[Path], output_dir: Path, *, letterbox: bool):
+    from media.downsample import downsample_many
+
+    return downsample_many(sources, output_dir, letterbox=letterbox)
+
+
+app.include_router(
+    create_r2v_router(
+        R2VRouteDependencies(
+            assert_project=_assert_project,
+            downsample_many=_downsample_many_for_r2v,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+        )
+    )
+)
+
+
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.post("/api/projects/{project_id}/r2v/downsample")
-async def post_r2v_downsample(project_id: str):
-    """Pre-downsample a project's composed frames + cast composites for r2v.
-
-    Legacy projects (and any project where the model wrote frames at full
-    resolution) push reference images that are too big for xai/grok-imagine-r2v,
-    which surfaces as E9243 "unexpected error handling prediction" mid-run.
-    The fresh-run path in handlers/video_clip.py already pre-downsizes — this
-    endpoint applies the same logic retroactively to anything already on disk
-    (and, if the asset is registered with Supabase, syncs the downsampled
-    sibling so r2v gets a small URL on the next pull).
-
-    Outputs land at:
-      • frames/composed_video_input/<frame_id>.jpg  (1280×720 JPEG, no letterbox)
-      • cast/composites_video_input/<cast_id>.jpg   (1280×720 letterboxed)
-
-    Returns a count summary so the studio can render an "N frames prepped"
-    toast.
-    """
-    project_dir = _assert_project(project_id)
-    from media.downsample import downsample_many
-
-    composed = project_dir / "frames" / "composed"
-    cast_composites = project_dir / "cast" / "composites"
-
-    composed_out = project_dir / "frames" / "composed_video_input"
-    cast_out = project_dir / "cast" / "composites_video_input"
-
-    composed_sources = sorted(composed.glob("*.png")) + sorted(composed.glob("*.jpg"))
-    cast_sources = sorted(cast_composites.glob("*.png")) + sorted(cast_composites.glob("*.jpg"))
-
-    # Composed frames: no letterbox (frame is already 16:9 from the renderer).
-    composed_results = downsample_many(composed_sources, composed_out, letterbox=False)
-    # Cast composites: source is 1:1 square — letterbox onto a 16:9 canvas so
-    # r2v gets uniform reference dimensions matching the composed frame.
-    cast_results = downsample_many(cast_sources, cast_out, letterbox=True)
-
-    # Sync each newly-written downsample to Supabase so r2v can pull via URL.
-    applied = 0
-    for r in composed_results + cast_results:
-        if r.applied:
-            applied += 1
-            try:
-                await _sync_project_asset_if_needed(
-                    project_dir,
-                    r.dest.relative_to(project_dir).as_posix(),
-                )
-            except Exception as exc:
-                logging.getLogger("R2VDownsample").warning(
-                    "Sync failed for %s: %s", r.dest, exc,
-                    extra={"event": "r2v_downsample_sync_failed", "project_id": project_id},
-                )
-
-    return {
-        "applied": applied,
-        "composed": [r.to_dict() for r in composed_results],
-        "cast": [r.to_dict() for r in cast_results],
-        "summary": (
-            f"Downsampled {applied} asset"
-            f"{'s' if applied != 1 else ''} for r2v video generation."
-        ),
-    }
-
 
 @app.get("/api/projects/{project_id}/diagnostics")
 async def get_workspace_diagnostics(project_id: str):
@@ -207975,6 +207929,87 @@ def test_project_scoped_thumbnail_route_uses_asserted_project(tmp_path: Path) ->
     assert thumbnail_calls == [(project_dir, "frames/f_001.png")]
 ```
 
+## `tests/test_sidecar_r2v_route.py`
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.r2v import R2VRouteDependencies, create_r2v_router
+
+
+@dataclass
+class _DownsampleResult:
+    dest: Path
+    applied: bool
+
+    def to_dict(self) -> dict:
+        return {"dest": self.dest.as_posix(), "applied": self.applied}
+
+
+def test_r2v_downsample_route_downsamples_and_syncs_applied_outputs(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    composed_dir = project_dir / "frames" / "composed"
+    cast_dir = project_dir / "cast" / "composites"
+    composed_dir.mkdir(parents=True)
+    cast_dir.mkdir(parents=True)
+    (composed_dir / "f_002.jpg").write_bytes(b"jpg")
+    (composed_dir / "f_001.png").write_bytes(b"png")
+    (cast_dir / "cast_b.jpg").write_bytes(b"jpg")
+    calls: list[tuple[list[Path], Path, bool]] = []
+    sync_calls: list[tuple[Path, str | Path]] = []
+
+    def downsample_many(sources: list[Path], output_dir: Path, *, letterbox: bool) -> list[_DownsampleResult]:
+        calls.append((sources, output_dir, letterbox))
+        if letterbox:
+            return [_DownsampleResult(output_dir / "cast_b.jpg", True)]
+        return [
+            _DownsampleResult(output_dir / "f_001.jpg", True),
+            _DownsampleResult(output_dir / "f_002.jpg", False),
+        ]
+
+    async def sync_asset(project_dir_arg: Path, rel_path: str | Path) -> None:
+        sync_calls.append((project_dir_arg, rel_path))
+
+    app = FastAPI()
+    app.include_router(
+        create_r2v_router(
+            R2VRouteDependencies(
+                assert_project=lambda project_id: project_dir if project_id == "project-a" else project_dir,
+                downsample_many=downsample_many,
+                sync_project_asset_if_needed=sync_asset,
+            )
+        )
+    )
+
+    response = TestClient(app).post("/api/projects/project-a/r2v/downsample")
+
+    assert response.status_code == 200
+    assert response.json()["applied"] == 2
+    assert response.json()["summary"] == "Downsampled 2 assets for r2v video generation."
+    assert calls == [
+        (
+            [composed_dir / "f_001.png", composed_dir / "f_002.jpg"],
+            project_dir / "frames" / "composed_video_input",
+            False,
+        ),
+        (
+            [cast_dir / "cast_b.jpg"],
+            project_dir / "cast" / "composites_video_input",
+            True,
+        ),
+    ]
+    assert sync_calls == [
+        (project_dir, "frames/composed_video_input/f_001.jpg"),
+        (project_dir, "cast/composites_video_input/cast_b.jpg"),
+    ]
+```
+
 ## `tests/test_sidecar_schema_routes.py`
 
 ```python
@@ -213116,6 +213151,76 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
             fmt=format,
             quality=q,
         )
+
+    return router
+```
+
+## `web/routes/r2v.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class R2VRouteDependencies:
+    assert_project: Callable[[str], Path]
+    downsample_many: Callable[..., list[Any]]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+
+
+def create_r2v_router(deps: R2VRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/api/projects/{project_id}/r2v/downsample")
+    async def post_r2v_downsample(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+
+        composed = project_dir / "frames" / "composed"
+        cast_composites = project_dir / "cast" / "composites"
+
+        composed_out = project_dir / "frames" / "composed_video_input"
+        cast_out = project_dir / "cast" / "composites_video_input"
+
+        composed_sources = sorted(composed.glob("*.png")) + sorted(composed.glob("*.jpg"))
+        cast_sources = sorted(cast_composites.glob("*.png")) + sorted(cast_composites.glob("*.jpg"))
+
+        composed_results = deps.downsample_many(composed_sources, composed_out, letterbox=False)
+        cast_results = deps.downsample_many(cast_sources, cast_out, letterbox=True)
+
+        applied = 0
+        for result in composed_results + cast_results:
+            if result.applied:
+                applied += 1
+                try:
+                    await deps.sync_project_asset_if_needed(
+                        project_dir,
+                        result.dest.relative_to(project_dir).as_posix(),
+                    )
+                except Exception as exc:  # noqa: BLE001 - best-effort asset mirror
+                    logging.getLogger("R2VDownsample").warning(
+                        "Sync failed for %s: %s",
+                        result.dest,
+                        exc,
+                        extra={"event": "r2v_downsample_sync_failed", "project_id": project_id},
+                    )
+
+        return {
+            "applied": applied,
+            "composed": [result.to_dict() for result in composed_results],
+            "cast": [result.to_dict() for result in cast_results],
+            "summary": (
+                f"Downsampled {applied} asset"
+                f"{'s' if applied != 1 else ''} for r2v video generation."
+            ),
+        }
 
     return router
 ```
