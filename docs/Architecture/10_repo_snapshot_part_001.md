@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:13:22.367984+00:00`
+- Generated at: `2026-05-13T20:21:10.488599+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `655`
-- Text files embedded: `621`
+- Included files: `657`
+- Text files embedded: `623`
 - Binary files summarized: `34`
-- Total bytes scanned: `12535791`
+- Total bytes scanned: `12542998`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140528,15 +140528,11 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from media_paths import (
-    cast_composite_path,
     cast_composite_candidates,
-    cast_composites_dir,
     frame_composed_dir,
-    location_primary_dir,
     frame_image_path,
     frame_video_path,
     location_primary_path,
-    prop_generated_dir,
     prop_image_path,
     video_clips_dir,
 )
@@ -140555,6 +140551,7 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
@@ -150193,90 +150190,27 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _programmatic_image_checks(base: Path) -> list[str]:
-    """Run programmatic checks on generated images. Returns list of issues."""
-    issues = []
-    for subdir, label in [
-        (base / cast_composites_dir(), "cast composite"),
-        (base / location_primary_dir(), "location image"),
-        (base / prop_generated_dir(), "prop image"),
-    ]:
-        if not subdir.exists():
-            continue
-        for img in subdir.glob("*.png"):
-            if img.stat().st_size < 10240:
-                issues.append(f"{label} {img.name} is {img.stat().st_size} bytes — likely corrupt")
-    return issues
+    return _phase4_asset_validation.programmatic_image_checks(base)
 
 
 # Maps project aspectRatio (from onboarding_config.json) → expected image size key.
 # Cast composites are always portrait_9_16 regardless of project AR and are excluded
 # from this check. Location and prop prompts must match the project's declared AR.
-_AR_TO_SIZE_MAP: dict[str, str] = {
-    "16:9": "landscape_16_9",
-    "9:16": "portrait_9_16",
-    "4:3": "landscape_4_3",
-    "1:1": "square_hd",
-}
-
-MIN_VALID_SIZE = 10240  # 10KB — anything smaller is likely corrupt/empty
-MAX_REGEN_ATTEMPTS = 2
-LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+_AR_TO_SIZE_MAP: dict[str, str] = _phase4_asset_validation.AR_TO_SIZE_MAP
+MIN_VALID_SIZE = _phase4_asset_validation.MIN_VALID_SIZE
+MAX_REGEN_ATTEMPTS = _phase4_asset_validation.MAX_REGEN_ATTEMPTS
+LOCKED_ENTITY_IMAGE_STATUSES = _phase4_asset_validation.LOCKED_ENTITY_IMAGE_STATUSES
 
 
 def _phase4_entity_image_status(node: Any, target: str) -> str:
-    if target == "cast":
-        return str(getattr(node, "composite_status", "") or "").strip().lower()
-    return str(getattr(node, "image_status", "") or "").strip().lower()
+    return _phase4_asset_validation.phase4_entity_image_status(node, target)
 
 
 def _phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str, entity_id: str) -> bool:
-    """Keep late user/agent reference locks from being clobbered by Phase 4."""
-    try:
-        current = store.load()
-    except Exception:
-        return False
-
-    if target == "cast":
-        current_node = current.cast.get(entity_id)
-        graph_node = graph.cast.get(entity_id)
-        status_field = "composite_status"
-        path_field = "composite_path"
-    elif target == "location":
-        current_node = current.locations.get(entity_id)
-        graph_node = graph.locations.get(entity_id)
-        status_field = "image_status"
-        path_field = "primary_image_path"
-    elif target == "prop":
-        current_node = current.props.get(entity_id)
-        graph_node = graph.props.get(entity_id)
-        status_field = "image_status"
-        path_field = "image_path"
-    else:
-        return False
-
-    if current_node is None or graph_node is None:
-        return False
-    status = str(getattr(current_node, status_field, "") or "").strip().lower()
-    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
-        return False
-    setattr(graph_node, status_field, getattr(current_node, status_field, ""))
-    setattr(graph_node, path_field, getattr(current_node, path_field, ""))
-    for field in ("storage_object_path", "storage_bucket"):
-        value = str(getattr(current_node, field, "") or "").strip()
-        if value:
-            setattr(graph_node, field, value)
-    return True
+    return _phase4_asset_validation.phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id)
 
 
 def _programmatic_asset_validation_and_regen(base: Path) -> None:
-    """Programmatic replacement for the image_verifier agent.
-
-    For each asset type (cast/location/prop):
-      1. Build the canonical prompt from the graph.
-      2. Check if the output image exists and is valid (>10KB).
-      3. Re-generate missing or corrupt images via sw_fresh_generation.
-      4. Write successful asset paths back into the graph and re-project manifest.
-    """
     from pipeline.graph.prompt_assembler import (
         assemble_composite_prompt,
         assemble_location_prompt,
@@ -150290,135 +150224,28 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
     )
     from graph.store import GraphStore
 
-    stats = {"reviewed": 0, "missing_regen": 0, "corrupt_regen": 0, "regen_ok": 0, "regen_fail": 0}
-
-    # Load the project's declared aspect ratio once so we can validate prompt sizes
-    # against it before calling sw_fresh_generation.  Cast composites are always
-    # portrait_9_16 and are excluded from this check (see _AR_TO_SIZE_MAP).
-    _onboarding = _read_onboarding_config(base)
-    project_ar: str = str(_onboarding.get("aspectRatio", "")).strip()
-    run_id = os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID)
-    phase = os.environ.get(PHASE_ENV, "")
-    store = GraphStore(str(base))
-    graph = store.load()
-    graph_dirty = False
-
-    prompt_builders = {
-        "cast": (graph.cast, assemble_composite_prompt),
-        "location": (graph.locations, assemble_location_prompt),
-        "prop": (graph.props, assemble_prop_prompt),
-    }
-
-    for target, (registry, prompt_builder) in prompt_builders.items():
-        for entity_id in sorted(registry.keys()):
-            node = registry.get(entity_id)
-            prompt_data = prompt_builder(graph, entity_id)
-            output_path = base / prompt_data["out_path"]
-            prompt_file = base / {
-                "cast": f"cast/prompts/{entity_id}_composite.json",
-                "location": f"locations/prompts/{entity_id}_location.json",
-                "prop": f"props/prompts/{entity_id}_prop.json",
-            }[target]
-            stats["reviewed"] += 1
-            status = _phase4_entity_image_status(node, target)
-            if status in LOCKED_ENTITY_IMAGE_STATUSES:
-                if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
-                    log_ok(f"Locked {target} image preserved: {output_path.name} ({status})")
-                else:
-                    log_warn(
-                        f"Locked {target} image missing/corrupt and will not be regenerated: "
-                        f"{output_path.name} ({status})"
-                    )
-                continue
-
-            needs_regen = False
-            if not output_path.exists():
-                log_warn(f"Missing {target} image: {output_path.name}")
-                stats["missing_regen"] += 1
-                needs_regen = True
-            elif output_path.stat().st_size < MIN_VALID_SIZE:
-                log_warn(f"Corrupt {target} image ({output_path.stat().st_size}B): {output_path.name}")
-                stats["corrupt_regen"] += 1
-                needs_regen = True
-
-            if needs_regen:
-                gen_prompt = prompt_data.get("prompt", prompt_data.get("text", ""))
-                if not gen_prompt:
-                    log_warn(f"  No prompt available for {entity_id} — skipping regen")
-                    stats["regen_fail"] += 1
-                    continue
-
-                try:
-                    size = _resolve_regen_image_size(prompt_data, prompt_file=prompt_file)
-                except ValueError as exc:
-                    log_warn(f"  {exc} — skipping regen")
-                    stats["regen_fail"] += 1
-                    continue
-
-                if target in ("location", "prop") and project_ar:
-                    expected_size = _AR_TO_SIZE_MAP.get(project_ar, "landscape_16_9")
-                    if size != expected_size:
-                        log_warn(
-                            f"  {prompt_file.name}: aspect ratio mismatch — "
-                            f"prompt size={size!r} but project aspectRatio={project_ar!r} "
-                            f"expects {expected_size!r}. Proceeding with prompt value."
-                        )
-
-                regen_ok = False
-                for attempt in range(1, MAX_REGEN_ATTEMPTS + 1):
-                    log(f"  Regenerating {output_path.name} (attempt {attempt}/{MAX_REGEN_ATTEMPTS})...")
-                    regen_result = _stream_subprocess(
-                        [
-                            sys.executable,
-                            str(SKILLS_DIR / "sw_fresh_generation"),
-                            "--prompt",
-                            gen_prompt,
-                            "--size",
-                            size,
-                            "--out",
-                            str(output_path),
-                            "--run-id",
-                            run_id,
-                            "--phase",
-                            phase,
-                        ],
-                        cwd=base,
-                        timeout=120,
-                        label=f"regen_{entity_id}",
-                    )
-                    if regen_result.returncode == 0 and output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
-                        log_ok(f"  Regenerated {output_path.name} successfully")
-                        regen_ok = True
-                        break
-                    gen_prompt = gen_prompt.replace("sexy", "").replace("violent", "").replace("bloody", "").strip()
-
-                if regen_ok:
-                    stats["regen_ok"] += 1
-                else:
-                    stats["regen_fail"] += 1
-                    log_warn(f"  Failed to regenerate {output_path.name} after {MAX_REGEN_ATTEMPTS} attempts — skipping")
-                    continue
-
-            if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
-                if _phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id):
-                    graph_dirty = True
-                    continue
-                rel_path = str(output_path.relative_to(base))
-                if target == "cast":
-                    mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
-                elif target == "location":
-                    mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
-                elif target == "prop":
-                    mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
-                graph_dirty = True
-
-    if graph_dirty:
-        save_graph_projection(graph, base, store=store)
-        log_ok("Graph and manifest refreshed from validated asset outputs")
-
-    log(f"Asset validation complete: {stats['reviewed']} reviewed, "
-        f"{stats['missing_regen']} missing, {stats['corrupt_regen']} corrupt, "
-        f"{stats['regen_ok']} regenerated OK, {stats['regen_fail']} failed")
+    _phase4_asset_validation.programmatic_asset_validation_and_regen(
+        base,
+        _phase4_asset_validation.Phase4AssetValidationContext(
+            skills_dir=SKILLS_DIR,
+            pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
+            phase=os.environ.get(PHASE_ENV, ""),
+            graph_store_factory=GraphStore,
+            read_onboarding_config=_read_onboarding_config,
+            resolve_regen_image_size=_resolve_regen_image_size,
+            stream_subprocess=_stream_subprocess,
+            assemble_composite_prompt=assemble_composite_prompt,
+            assemble_location_prompt=assemble_location_prompt,
+            assemble_prop_prompt=assemble_prop_prompt,
+            mark_cast_asset=mark_cast_asset,
+            mark_location_asset=mark_location_asset,
+            mark_prop_asset=mark_prop_asset,
+            save_graph_projection=save_graph_projection,
+            log=log,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+    )
 
 
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
@@ -150455,68 +150282,9 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _audit_phase4_assets() -> dict:
-    """Check that all expected Phase 4 assets exist before composing frames.
-
-    Returns dict with:
-        ready: bool — True if all critical assets present
-        missing_cast: list[str] — cast IDs with missing/corrupt composites
-        missing_locations: list[str] — location IDs with missing/corrupt images
-        missing_props: list[str] — prop IDs with missing/corrupt images
-        total_missing: int
-    """
     from graph.store import GraphStore
 
-    store = GraphStore(str(PROJECT_DIR))
-    graph = store.load()
-    base = PROJECT_DIR
-
-    missing_cast = []
-    missing_locations = []
-    missing_props = []
-
-    # Cast composites
-    for cast_id, cast in graph.cast.items():
-        if cast.composite_path:
-            p = base / cast.composite_path
-            if not p.exists() or p.stat().st_size < MIN_VALID_SIZE:
-                missing_cast.append(cast_id)
-        else:
-            # No path recorded — check expected location
-            expected = base / cast_composite_path(cast_id)
-            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
-                missing_cast.append(cast_id)
-
-    # Location images
-    for loc_id, loc in graph.locations.items():
-        if loc.primary_image_path:
-            p = base / loc.primary_image_path
-            if not p.exists() or p.stat().st_size < MIN_VALID_SIZE:
-                missing_locations.append(loc_id)
-        else:
-            expected = base / location_primary_path(loc_id)
-            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
-                missing_locations.append(loc_id)
-
-    # Prop images
-    for prop_id, prop in graph.props.items():
-        if prop.image_path:
-            p = base / prop.image_path
-            if not p.exists() or p.stat().st_size < MIN_VALID_SIZE:
-                missing_props.append(prop_id)
-        else:
-            expected = base / prop_image_path(prop_id)
-            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
-                missing_props.append(prop_id)
-
-    total = len(missing_cast) + len(missing_locations) + len(missing_props)
-
-    return {
-        "ready": total == 0,
-        "missing_cast": missing_cast,
-        "missing_locations": missing_locations,
-        "missing_props": missing_props,
-        "total_missing": total,
-    }
+    return _phase4_asset_validation.audit_phase4_assets(PROJECT_DIR, graph_store_factory=GraphStore)
 
 
 def _run_final_frame_worker(
@@ -159399,6 +159167,305 @@ def ensure_phase_3_simplified_contract(
         f"(origin={origin}, {len(verified_graph.beats)} beat(s), "
         f"{len(verified_graph.frames)} frame(s))"
     )
+```
+
+## `pipeline/phase4_asset_validation.py`
+
+```python
+"""Phase 4 asset validation, regeneration, and audit helpers."""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from media_paths import (
+    cast_composite_path,
+    cast_composites_dir,
+    location_primary_dir,
+    location_primary_path,
+    prop_generated_dir,
+    prop_image_path,
+)
+
+AR_TO_SIZE_MAP: dict[str, str] = {
+    "16:9": "landscape_16_9",
+    "9:16": "portrait_9_16",
+    "4:3": "landscape_4_3",
+    "1:1": "square_hd",
+}
+
+MIN_VALID_SIZE = 10240
+MAX_REGEN_ATTEMPTS = 2
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+
+@dataclass(frozen=True)
+class Phase4AssetValidationContext:
+    skills_dir: Path
+    pipeline_run_id: str
+    phase: str
+    graph_store_factory: Callable[[str], Any]
+    read_onboarding_config: Callable[[Path], dict[str, Any]]
+    resolve_regen_image_size: Callable[..., str]
+    stream_subprocess: Callable[..., Any]
+    assemble_composite_prompt: Callable[[Any, str], dict[str, Any]]
+    assemble_location_prompt: Callable[[Any, str], dict[str, Any]]
+    assemble_prop_prompt: Callable[[Any, str], dict[str, Any]]
+    mark_cast_asset: Callable[..., None]
+    mark_location_asset: Callable[..., None]
+    mark_prop_asset: Callable[..., None]
+    save_graph_projection: Callable[..., None]
+    log: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    python_executable: str = sys.executable
+
+
+def programmatic_image_checks(base: Path) -> list[str]:
+    """Run programmatic checks on generated images."""
+    issues: list[str] = []
+    for subdir, label in [
+        (base / cast_composites_dir(), "cast composite"),
+        (base / location_primary_dir(), "location image"),
+        (base / prop_generated_dir(), "prop image"),
+    ]:
+        if not subdir.exists():
+            continue
+        for image_path in subdir.glob("*.png"):
+            if image_path.stat().st_size < MIN_VALID_SIZE:
+                issues.append(f"{label} {image_path.name} is {image_path.stat().st_size} bytes - likely corrupt")
+    return issues
+
+
+def phase4_entity_image_status(node: Any, target: str) -> str:
+    if target == "cast":
+        return str(getattr(node, "composite_status", "") or "").strip().lower()
+    return str(getattr(node, "image_status", "") or "").strip().lower()
+
+
+def phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str, entity_id: str) -> bool:
+    """Keep late user/agent reference locks from being clobbered by Phase 4."""
+    try:
+        current = store.load()
+    except Exception:
+        return False
+
+    if target == "cast":
+        current_node = current.cast.get(entity_id)
+        graph_node = graph.cast.get(entity_id)
+        status_field = "composite_status"
+        path_field = "composite_path"
+    elif target == "location":
+        current_node = current.locations.get(entity_id)
+        graph_node = graph.locations.get(entity_id)
+        status_field = "image_status"
+        path_field = "primary_image_path"
+    elif target == "prop":
+        current_node = current.props.get(entity_id)
+        graph_node = graph.props.get(entity_id)
+        status_field = "image_status"
+        path_field = "image_path"
+    else:
+        return False
+
+    if current_node is None or graph_node is None:
+        return False
+    status = str(getattr(current_node, status_field, "") or "").strip().lower()
+    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+        return False
+    setattr(graph_node, status_field, getattr(current_node, status_field, ""))
+    setattr(graph_node, path_field, getattr(current_node, path_field, ""))
+    for field in ("storage_object_path", "storage_bucket"):
+        value = str(getattr(current_node, field, "") or "").strip()
+        if value:
+            setattr(graph_node, field, value)
+    return True
+
+
+def programmatic_asset_validation_and_regen(base: Path, context: Phase4AssetValidationContext) -> None:
+    """Validate entity assets, regenerate missing/corrupt outputs, and reproject graph state."""
+    stats = {"reviewed": 0, "missing_regen": 0, "corrupt_regen": 0, "regen_ok": 0, "regen_fail": 0}
+
+    onboarding = context.read_onboarding_config(base)
+    project_ar = str(onboarding.get("aspectRatio", "")).strip()
+    run_id = context.pipeline_run_id
+    phase = context.phase
+    store = context.graph_store_factory(str(base))
+    graph = store.load()
+    graph_dirty = False
+
+    prompt_builders = {
+        "cast": (graph.cast, context.assemble_composite_prompt),
+        "location": (graph.locations, context.assemble_location_prompt),
+        "prop": (graph.props, context.assemble_prop_prompt),
+    }
+
+    for target, (registry, prompt_builder) in prompt_builders.items():
+        for entity_id in sorted(registry.keys()):
+            node = registry.get(entity_id)
+            prompt_data = prompt_builder(graph, entity_id)
+            output_path = base / prompt_data["out_path"]
+            prompt_file = base / {
+                "cast": f"cast/prompts/{entity_id}_composite.json",
+                "location": f"locations/prompts/{entity_id}_location.json",
+                "prop": f"props/prompts/{entity_id}_prop.json",
+            }[target]
+            stats["reviewed"] += 1
+            status = phase4_entity_image_status(node, target)
+            if status in LOCKED_ENTITY_IMAGE_STATUSES:
+                if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                    context.log_ok(f"Locked {target} image preserved: {output_path.name} ({status})")
+                else:
+                    context.log_warn(
+                        f"Locked {target} image missing/corrupt and will not be regenerated: "
+                        f"{output_path.name} ({status})"
+                    )
+                continue
+
+            needs_regen = False
+            if not output_path.exists():
+                context.log_warn(f"Missing {target} image: {output_path.name}")
+                stats["missing_regen"] += 1
+                needs_regen = True
+            elif output_path.stat().st_size < MIN_VALID_SIZE:
+                context.log_warn(f"Corrupt {target} image ({output_path.stat().st_size}B): {output_path.name}")
+                stats["corrupt_regen"] += 1
+                needs_regen = True
+
+            if needs_regen:
+                gen_prompt = prompt_data.get("prompt", prompt_data.get("text", ""))
+                if not gen_prompt:
+                    context.log_warn(f"  No prompt available for {entity_id} - skipping regen")
+                    stats["regen_fail"] += 1
+                    continue
+
+                try:
+                    size = context.resolve_regen_image_size(prompt_data, prompt_file=prompt_file)
+                except ValueError as exc:
+                    context.log_warn(f"  {exc} - skipping regen")
+                    stats["regen_fail"] += 1
+                    continue
+
+                if target in ("location", "prop") and project_ar:
+                    expected_size = AR_TO_SIZE_MAP.get(project_ar, "landscape_16_9")
+                    if size != expected_size:
+                        context.log_warn(
+                            f"  {prompt_file.name}: aspect ratio mismatch - "
+                            f"prompt size={size!r} but project aspectRatio={project_ar!r} "
+                            f"expects {expected_size!r}. Proceeding with prompt value."
+                        )
+
+                regen_ok = False
+                for attempt in range(1, MAX_REGEN_ATTEMPTS + 1):
+                    context.log(f"  Regenerating {output_path.name} (attempt {attempt}/{MAX_REGEN_ATTEMPTS})...")
+                    regen_result = context.stream_subprocess(
+                        [
+                            context.python_executable,
+                            str(context.skills_dir / "sw_fresh_generation"),
+                            "--prompt",
+                            gen_prompt,
+                            "--size",
+                            size,
+                            "--out",
+                            str(output_path),
+                            "--run-id",
+                            run_id,
+                            "--phase",
+                            phase,
+                        ],
+                        cwd=base,
+                        timeout=120,
+                        label=f"regen_{entity_id}",
+                    )
+                    if regen_result.returncode == 0 and output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                        context.log_ok(f"  Regenerated {output_path.name} successfully")
+                        regen_ok = True
+                        break
+                    gen_prompt = gen_prompt.replace("sexy", "").replace("violent", "").replace("bloody", "").strip()
+
+                if regen_ok:
+                    stats["regen_ok"] += 1
+                else:
+                    stats["regen_fail"] += 1
+                    context.log_warn(f"  Failed to regenerate {output_path.name} after {MAX_REGEN_ATTEMPTS} attempts - skipping")
+                    continue
+
+            if output_path.exists() and output_path.stat().st_size >= MIN_VALID_SIZE:
+                if phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id):
+                    graph_dirty = True
+                    continue
+                rel_path = str(output_path.relative_to(base))
+                if target == "cast":
+                    context.mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
+                elif target == "location":
+                    context.mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
+                elif target == "prop":
+                    context.mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="asset_validation", phase=phase)
+                graph_dirty = True
+
+    if graph_dirty:
+        context.save_graph_projection(graph, base, store=store)
+        context.log_ok("Graph and manifest refreshed from validated asset outputs")
+
+    context.log(
+        f"Asset validation complete: {stats['reviewed']} reviewed, "
+        f"{stats['missing_regen']} missing, {stats['corrupt_regen']} corrupt, "
+        f"{stats['regen_ok']} regenerated OK, {stats['regen_fail']} failed"
+    )
+
+
+def audit_phase4_assets(project_dir: Path, *, graph_store_factory: Callable[[str], Any]) -> dict[str, Any]:
+    """Check that all expected Phase 4 assets exist before composing frames."""
+    store = graph_store_factory(str(project_dir))
+    graph = store.load()
+    base = project_dir
+
+    missing_cast: list[str] = []
+    missing_locations: list[str] = []
+    missing_props: list[str] = []
+
+    for cast_id, cast in graph.cast.items():
+        if cast.composite_path:
+            path = base / cast.composite_path
+            if not path.exists() or path.stat().st_size < MIN_VALID_SIZE:
+                missing_cast.append(cast_id)
+        else:
+            expected = base / cast_composite_path(cast_id)
+            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
+                missing_cast.append(cast_id)
+
+    for location_id, location in graph.locations.items():
+        if location.primary_image_path:
+            path = base / location.primary_image_path
+            if not path.exists() or path.stat().st_size < MIN_VALID_SIZE:
+                missing_locations.append(location_id)
+        else:
+            expected = base / location_primary_path(location_id)
+            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
+                missing_locations.append(location_id)
+
+    for prop_id, prop in graph.props.items():
+        if prop.image_path:
+            path = base / prop.image_path
+            if not path.exists() or path.stat().st_size < MIN_VALID_SIZE:
+                missing_props.append(prop_id)
+        else:
+            expected = base / prop_image_path(prop_id)
+            if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
+                missing_props.append(prop_id)
+
+    total = len(missing_cast) + len(missing_locations) + len(missing_props)
+
+    return {
+        "ready": total == 0,
+        "missing_cast": missing_cast,
+        "missing_locations": missing_locations,
+        "missing_props": missing_props,
+        "total_missing": total,
+    }
 ```
 
 ## `pipeline/phases/__init__.py`
@@ -201012,6 +201079,147 @@ def test_phase3_postprocessing_surfaces_video_direction_error_details(tmp_path: 
 
     with pytest.raises(RuntimeError, match="Validator reported: dialogue too long"):
         run_phase_3_postprocessing(tmp_path, context)
+```
+
+## `tests/test_phase4_asset_validation.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from media_paths import cast_composite_path
+from pipeline.phase4_asset_validation import (
+    MIN_VALID_SIZE,
+    Phase4AssetValidationContext,
+    audit_phase4_assets,
+    phase4_preserve_locked_entity_from_disk,
+    programmatic_asset_validation_and_regen,
+    programmatic_image_checks,
+)
+
+
+class FakeStore:
+    def __init__(self, graph: Any):
+        self.graph = graph
+
+    def load(self):
+        return self.graph
+
+
+def _write_min_valid_asset(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
+
+
+def test_programmatic_image_checks_reports_small_generated_images(tmp_path: Path) -> None:
+    image_path = tmp_path / "cast" / "composites" / "cast_a.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"tiny")
+
+    assert programmatic_image_checks(tmp_path) == [
+        "cast composite cast_a.png is 4 bytes - likely corrupt"
+    ]
+
+
+def test_phase4_preserve_locked_entity_from_disk_copies_upload_metadata() -> None:
+    disk_graph = SimpleNamespace(
+        cast={
+            "cast_a": SimpleNamespace(
+                composite_status="user_uploaded",
+                composite_path="cast/composites/cast_a_upload.png",
+                storage_object_path="project/cast/cast_a_upload.png",
+                storage_bucket="assets",
+            )
+        },
+        locations={},
+        props={},
+    )
+    worker_graph = SimpleNamespace(
+        cast={
+            "cast_a": SimpleNamespace(
+                composite_status="generated",
+                composite_path="cast/composites/cast_a_old.png",
+                storage_object_path="",
+                storage_bucket="",
+            )
+        },
+        locations={},
+        props={},
+    )
+
+    assert phase4_preserve_locked_entity_from_disk(FakeStore(disk_graph), worker_graph, "cast", "cast_a")
+    assert worker_graph.cast["cast_a"].composite_status == "user_uploaded"
+    assert worker_graph.cast["cast_a"].composite_path == "cast/composites/cast_a_upload.png"
+    assert worker_graph.cast["cast_a"].storage_object_path == "project/cast/cast_a_upload.png"
+    assert worker_graph.cast["cast_a"].storage_bucket == "assets"
+
+
+def test_programmatic_asset_validation_skips_locked_valid_upload(tmp_path: Path) -> None:
+    graph = SimpleNamespace(
+        cast={
+            "cast_a": SimpleNamespace(
+                composite_status="user_uploaded",
+                composite_path="cast/composites/cast_a.png",
+            )
+        },
+        locations={},
+        props={},
+    )
+    _write_min_valid_asset(tmp_path / "cast" / "composites" / "cast_a.png")
+    saved: list[Any] = []
+
+    def fail_stream(*args, **kwargs):
+        raise AssertionError("locked valid uploads must not regenerate")
+
+    context = Phase4AssetValidationContext(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run_1",
+        phase="phase_4",
+        graph_store_factory=lambda project_dir: FakeStore(graph),
+        read_onboarding_config=lambda project_dir: {},
+        resolve_regen_image_size=lambda prompt_data, *, prompt_file: "landscape_16_9",
+        stream_subprocess=fail_stream,
+        assemble_composite_prompt=lambda graph, entity_id: {
+            "out_path": "cast/composites/cast_a.png",
+            "prompt": "portrait",
+        },
+        assemble_location_prompt=lambda graph, entity_id: {},
+        assemble_prop_prompt=lambda graph, entity_id: {},
+        mark_cast_asset=lambda *args, **kwargs: None,
+        mark_location_asset=lambda *args, **kwargs: None,
+        mark_prop_asset=lambda *args, **kwargs: None,
+        save_graph_projection=lambda *args, **kwargs: saved.append(args),
+        log=lambda message: None,
+        log_ok=lambda message: None,
+        log_warn=lambda message: None,
+        python_executable="python",
+    )
+
+    programmatic_asset_validation_and_regen(tmp_path, context)
+
+    assert saved == []
+
+
+def test_audit_phase4_assets_reports_missing_defaults(tmp_path: Path) -> None:
+    graph = SimpleNamespace(
+        cast={"cast_a": SimpleNamespace(composite_path="")},
+        locations={"loc_a": SimpleNamespace(primary_image_path="")},
+        props={"prop_a": SimpleNamespace(image_path="")},
+    )
+    _write_min_valid_asset(tmp_path / cast_composite_path("cast_a"))
+
+    result = audit_phase4_assets(tmp_path, graph_store_factory=lambda project_dir: FakeStore(graph))
+
+    assert result == {
+        "ready": False,
+        "missing_cast": [],
+        "missing_locations": ["loc_a"],
+        "missing_props": ["prop_a"],
+        "total_missing": 2,
+    }
 ```
 
 ## `tests/test_phase6_export_readiness.py`
