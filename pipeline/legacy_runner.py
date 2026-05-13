@@ -80,6 +80,7 @@ from pipeline import phase6_frame_worklist as _phase6_frame_worklist
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_planning as _phase6_video_planning
+from pipeline import phase6_video_generation_worker as _phase6_video_generation_worker
 from pipeline import phase6_video_refine as _phase6_video_refine
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
@@ -10623,99 +10624,31 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
                 gen_queue.task_done()
                 break
             try:
-                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path, extension_plan, update_frame_ids, ref_images, prompt_sheet_video_text = item
-                log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
-                result = _generate_video_clip(
-                    fid,
-                    image_path,
-                    video_prompt,
-                    dur,
-                    out_path,
-                    dialogue_text,
-                    ref_images,
-                    prompt_sheet_video_text,
-                    dry_run,
-                )
-                final_video_path = out_path
-                extension_failed = False
-                dialogue_completion_plan = extension_plan
-                if (
-                    dialogue_completion_plan is None
-                    and dialogue_text.strip()
-                    and _dialogue_transcription_can_track(dry_run=dry_run)
-                ):
-                    dialogue_completion_plan = _build_transcript_dialogue_extension_plan(
-                        dialogue_text=dialogue_text,
-                        fallback_prompt=video_prompt,
-                        duration=dur,
-                    )
-                if (result is None or result.returncode == 0) and dialogue_completion_plan and out_path.exists():
-                    requested_count = int(dialogue_completion_plan.get("extension_count") or 1)
-                    if requested_count > _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS:
-                        log_warn(
-                            f"  {fid}: dialogue extension needs {requested_count} segment(s); "
-                            f"capping chained extension at {_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}"
-                        )
-                    extension_duration = int(
-                        dialogue_completion_plan.get("extension_segment_duration_sec")
-                        or _VIDEO_EXTENSION_SEGMENT_SECONDS
-                    )
-                    extension_prompt = str(dialogue_completion_plan.get("extension_prompt") or video_prompt).strip()
-                    extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
-                    log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → verifying/extending dialogue clip")
-                    ext_result = _extend_dialogue_clip_from_remaining_text(
-                        fid,
-                        out_path,
-                        dialogue_completion_plan,
-                        fallback_prompt=extension_prompt,
-                        original_dialogue_text=dialogue_text,
-                        duration=extension_duration,
-                        out_path=extended_out_path,
+                generation_result = _phase6_video_generation_worker.process_generation_item(
+                    item,
+                    context=_phase6_video_generation_worker.VideoGenerationWorkerContext(
+                        project_dir=base,
                         dry_run=dry_run,
-                    )
-                    if ext_result is None or ext_result.returncode == 0:
-                        final_video_path = extended_out_path if extended_out_path.exists() else out_path
-                        if extended_out_path.exists() or dry_run:
-                            with stats_lock:
-                                stats["extended"] += 1
-                    else:
-                        extension_failed = True
-                        with stats_lock:
-                            stats["extension_failed"] += 1
-                        log_err(f"  {fid} dialogue extension failed (exit={ext_result.returncode})")
-                done = 0
-                generated_ok = 0
-                generated_skipped = 0
-                generated_failed = 0
-                status = "complete"
-                color = CYAN
+                        max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+                        extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+                        cyan=CYAN,
+                        yellow=YELLOW,
+                        red=RED,
+                        generate_video_clip=_generate_video_clip,
+                        dialogue_transcription_can_track=_dialogue_transcription_can_track,
+                        build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
+                        extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
+                        project_relative_path=project_relative_path,
+                        log=log,
+                        log_warn=log_warn,
+                        log_err=log_err,
+                    ),
+                    total=total,
+                )
                 with stats_lock:
-                    if result is None:
-                        stats["gen_skipped"] += 1
-                        if final_video_path.exists():
-                            rel_path = project_relative_path(base, final_video_path) or str(final_video_path)
-                            for update_fid in update_frame_ids:
-                                video_updates[update_fid] = rel_path
-                        if extension_failed:
-                            status = "skipped (extension failed)"
-                            color = YELLOW
-                        else:
-                            status = "skipped" if not dialogue_completion_plan else "dialogue verified/extended"
-                            color = YELLOW if not dialogue_completion_plan else CYAN
-                    elif result.returncode == 0:
-                        stats["generated"] += 1
-                        if final_video_path.exists():
-                            rel_path = project_relative_path(base, final_video_path) or str(final_video_path)
-                            for update_fid in update_frame_ids:
-                                video_updates[update_fid] = rel_path
-                        if extension_failed:
-                            status = "generated (extension failed)"
-                            color = YELLOW
-                    else:
-                        stats["gen_failed"] += 1
-                        status = f"failed (exit={result.returncode})"
-                        color = RED
-                        log_err(f"  {fid} clip generation failed (exit={result.returncode})")
+                    for stat_key, increment in generation_result.stats_delta.items():
+                        stats[stat_key] += increment
+                    video_updates.update(generation_result.video_updates)
                     done = stats["generated"] + stats["gen_skipped"] + stats["gen_failed"]
                     generated_ok = stats["generated"]
                     generated_skipped = stats["gen_skipped"]
@@ -10726,10 +10659,10 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
                     total=max(total_generation_items, 1),
                 )
                 live_log(
-                    f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
+                    f"  [Video {done}/{max(total_generation_items, 1)}] {generation_result.fid} {generation_result.status} "
                     f"({generated_ok} generated, {generated_skipped} skipped, "
                     f"{generated_failed} failed{eta_suffix})",
-                    color=color,
+                    color=generation_result.color,
                 )
             finally:
                 gen_queue.task_done()
