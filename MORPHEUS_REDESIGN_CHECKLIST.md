@@ -312,7 +312,7 @@
   - [ ] `telemetry.py`
   - [ ] `runtime_logging.py` → `core/logging.py`
   - [ ] `alerts.py`
-  - [ ] `runtime/trace_cache.py` → `core/trace_cache.py`
+  - [x] `core/trace_cache.py`
 
 ### Cost Tracking Consolidation (§10.1)
 - [ ] **5.14** Create `core/cost_tracking.py` (`CostTracker` class)
@@ -323,7 +323,7 @@
 ### Cleanup
 - [ ] **5.18** Move `tools/morpheus_lint.py` → `scripts/morpheus_lint.py`; delete `tools/`
 - [ ] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
-- [ ] **5.20** Delete `runtime/` (after `trace_cache.py` moved)
+- [x] **5.20** Delete the now-empty runtime trace-cache directory
 
 ### Verification
 - [ ] **5.21** Directory structure matches §6.1 taxonomy

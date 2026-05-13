@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:38:50.561360+00:00`
+- Generated at: `2026-05-13T23:41:17.462614+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `756`
-- Text files embedded: `722`
+- Included files: `758`
+- Text files embedded: `724`
 - Binary files summarized: `34`
-- Total bytes scanned: `12824214`
+- Total bytes scanned: `12823381`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3278,8 +3278,8 @@ worker  ──(SCREENWIRE_CORRELATION_ID + OTEL_TRACE_PARENT env)──▶ run_p
 
 ### Phase-1 session-trace cache
 
-`runtime/trace_cache.py` ships a tiny SQLite-backed cache
-(`session_id → trace_id, traceparent`) at `runtime/trace_cache.db`.
+`core/trace_cache.py` ships the session-trace cache stub
+(`session_id → trace_id, traceparent`).
 Public API: `record_session_trace`, `lookup_session_trace`,
 `purge_session`, `purge_expired`. **Best-effort only** — never gate a
 critical path on a hit. Session-scoped TTL defaults to 1 hour.
@@ -3292,7 +3292,7 @@ The follow-up infra ticket will:
 
 1. Provision Redis (Railway add-on or external) and expose
    `MORPHEUSWIRE_REDIS_URL`.
-2. Swap `runtime/trace_cache.py`'s SQLite implementation for a
+2. Swap `core/trace_cache.py`'s stub implementation for a
    `redis-py` client. The public API
    (`record_session_trace` / `lookup_session_trace` / etc.) stays
    identical so callers don't change.
@@ -6900,7 +6900,7 @@ CMD ["/app/bin/start-service.sh"]
   - [ ] `telemetry.py`
   - [ ] `runtime_logging.py` → `core/logging.py`
   - [ ] `alerts.py`
-  - [ ] `runtime/trace_cache.py` → `core/trace_cache.py`
+  - [x] `core/trace_cache.py`
 
 ### Cost Tracking Consolidation (§10.1)
 - [ ] **5.14** Create `core/cost_tracking.py` (`CostTracker` class)
@@ -6911,7 +6911,7 @@ CMD ["/app/bin/start-service.sh"]
 ### Cleanup
 - [ ] **5.18** Move `tools/morpheus_lint.py` → `scripts/morpheus_lint.py`; delete `tools/`
 - [ ] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
-- [ ] **5.20** Delete `runtime/` (after `trace_cache.py` moved)
+- [x] **5.20** Delete the now-empty runtime trace-cache directory
 
 ### Verification
 - [ ] **5.21** Directory structure matches §6.1 taxonomy
@@ -87534,6 +87534,75 @@ def get_breaker(
     return breaker
 ```
 
+## `core/__init__.py`
+
+```python
+"""Cross-cutting core infrastructure."""
+```
+
+## `core/trace_cache.py`
+
+```python
+"""
+core/trace_cache.py - Session-to-trace cache.
+
+STATUS: PLANNED / NOT YET IMPLEMENTED
+
+This module is documented in AGENT_READ_HERE_FIRST/OBSERVABILITY.md as the
+home for a session-trace cache that maps session_id to trace_id/traceparent.
+It does not exist in production yet. The current architecture uses in-process
+OpenTelemetry spans plus ad-hoc traceparent forwarding.
+
+Why this file is a stub:
+1. SQLite would bottleneck multi-replica deployments because each gateway
+   replica would have its own isolated file.
+2. Redis is the correct backend, but infra is not provisioned yet.
+
+The public API is intentionally small so callers do not change when Redis
+lands:
+    async def record_session_trace(session_id, trace_id, traceparent) -> None
+    async def lookup_session_trace(session_id) -> dict | None
+    async def expire_session_trace(session_id) -> None
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+_logger = logging.getLogger("core.trace_cache")
+_warned_once = False
+
+
+def _warn_once() -> None:
+    global _warned_once
+    if not _warned_once:
+        _warned_once = True
+        _logger.warning(
+            "trace_cache is a documented stub (Redis backend not provisioned). "
+            "See core/trace_cache.py for the Redis upgrade roadmap."
+        )
+
+
+async def record_session_trace(session_id: str, trace_id: str, traceparent: str) -> None:
+    """Map a session ID to its W3C trace context."""
+    _warn_once()
+    # TODO: implement Redis SETEX after MORPHEUSWIRE_REDIS_URL is available.
+
+
+async def lookup_session_trace(session_id: str) -> dict[str, Any] | None:
+    """Return the trace context for a session, or None if unknown."""
+    _warn_once()
+    # TODO: implement Redis GET after MORPHEUSWIRE_REDIS_URL is available.
+    return None
+
+
+async def expire_session_trace(session_id: str) -> None:
+    """Remove a session from the cache."""
+    _warn_once()
+    # TODO: implement Redis DEL after MORPHEUSWIRE_REDIS_URL is available.
+```
+
 ## `create_project.py`
 
 ```python
@@ -163993,102 +164062,6 @@ opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0
 opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
 ```
 
-## `runtime/trace_cache.py`
-
-```python
-"""
-runtime/trace_cache.py — Session-to-Trace Cache
-===============================================
-
-**STATUS: PLANNED / NOT YET IMPLEMENTED**
-
-This module is documented in ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md`` as the
-home for a session-trace cache that maps ``session_id → (trace_id, traceparent)``.
-It does **not** exist in production yet. The current architecture uses
-in-process OpenTelemetry spans + ad-hoc traceparent forwarding (see
-``workers/supabase_pipeline_worker.py`` and ``graph/api.py``).
-
-Why this file is a stub
------------------------
-1. **SQLite bottleneck on multi-replica deployments.**
-   The originally-planned SQLite-backed cache (``runtime/trace_cache.db``)
-   works fine for a single gateway instance, but breaks on Railway when
-   multiple web-gateway replicas run concurrently — each replica would have
-   its own isolated SQLite file and cache misses would dominate.
-
-2. **Redis is the correct backend, but infra is not provisioned yet.**
-   A Redis-backed implementation (via ``redis-py``) is the follow-up ticket.
-   The public API will remain identical so callers don't change.
-
-Planned public API
-------------------
-
-.. code-block:: python
-
-    async def record_session_trace(session_id: str, trace_id: str, traceparent: str) -> None: ...
-    async def lookup_session_trace(session_id: str) -> dict | None: ...
-    async def expire_session_trace(session_id: str) -> None: ...
-
-Redis upgrade path (Phase-2)
-----------------------------
-1. Provision Redis (Railway add-on or external) and expose
-   ``MORPHEUSWIRE_REDIS_URL``.
-2. Swap the SQLite stub below for a ``redis-py`` client with the same
-   public API.
-3. Stand up an OTel collector that the gateway and worker both export to
-   via ``OTEL_EXPORTER_OTLP_ENDPOINT``. Once live, the existing exporter
-   wiring in ``observability.otel_setup`` will ship spans automatically.
-
-Until that ticket lands, in-process spans + the local traceparent
-forwarding in ``workers/supabase_pipeline_worker.py`` are sufficient for
-single-instance Railway deployments.
-
-@AI_STATUS:PLANNED
-@AI_REASONING: Operational risk #4 from 2026-04-29 audit — documenting the
-SQLite bottleneck instead of shipping a broken multi-replica cache.
-"""
-
-from __future__ import annotations
-
-import logging
-from typing import Any
-
-_logger = logging.getLogger("runtime.trace_cache")
-
-# Placeholder implementation — logs a warning on first use so operators know
-# the cache is not yet backed by persistent storage.
-_warned_once = False
-
-
-def _warn_once() -> None:
-    global _warned_once
-    if not _warned_once:
-        _warned_once = True
-        _logger.warning(
-            "trace_cache is a documented stub (SQLite bottleneck). "
-            "See runtime/trace_cache.py for the Redis upgrade roadmap."
-        )
-
-
-async def record_session_trace(session_id: str, trace_id: str, traceparent: str) -> None:
-    """Map a session ID to its W3C trace context."""
-    _warn_once()
-    # TODO: implement Redis SETEX after MORPHEUSWIRE_REDIS_URL is available
-
-
-async def lookup_session_trace(session_id: str) -> dict[str, Any] | None:
-    """Return the trace context for a session, or None if unknown."""
-    _warn_once()
-    # TODO: implement Redis GET after MORPHEUSWIRE_REDIS_URL is available
-    return None
-
-
-async def expire_session_trace(session_id: str) -> None:
-    """Remove a session from the cache."""
-    _warn_once()
-    # TODO: implement Redis DEL after MORPHEUSWIRE_REDIS_URL is available
-```
-
 ## `runtime_logging.py`
 
 ```python
@@ -167105,12 +167078,12 @@ def generate_pdf(output_path: Path) -> None:
         },
         {
             "title": "Fix 4 — Redis Trace Cache Roadmap Documentation",
-            "file": "runtime/trace_cache.py, AGENT_READ_HERE_FIRST/OBSERVABILITY.md",
-            "risk": "The SQLite-backed trace cache (runtime/trace_cache.db) was documented "
+            "file": "core/trace_cache.py, AGENT_READ_HERE_FIRST/OBSERVABILITY.md",
+            "risk": "The Redis-backed trace cache was documented "
                     "in architecture docs but did not exist on disk. Once Railway scales "
                     "to multiple gateway replicas, per-instance SQLite files would break "
                     "session-to-trace lookups.",
-            "remedy": "Created runtime/trace_cache.py as a documented stub with the full "
+            "remedy": "Created core/trace_cache.py as a documented stub with the full "
                       "Redis upgrade path, planned public API, and a _warn_once() guard "
                       "that logs a clear warning on first use. The file explicitly calls "
                       "out the SQLite bottleneck and references the Phase-2 infra ticket.",
@@ -167158,7 +167131,7 @@ def generate_pdf(output_path: Path) -> None:
         "☐ strict_mode=True in validate_continuity() raises on unfixable ERROR/WARN",
         "☐ handlers/video_clip.py finally block unlinks both JPEG and PNG temp files",
         "☐ No bare 'except Exception: pass' blocks remain without DEBUG telemetry",
-        "☐ runtime/trace_cache.py exists and warns on first use",
+        "☐ core/trace_cache.py exists and warns on first use",
         "☐ _verify_upload_cache_control() is called after every storage upload",
     ]
     for chk in checks:
@@ -193158,6 +193131,35 @@ def test_legacy_runner_keeps_compatibility_wrappers() -> None:
     assert legacy_runner._is_aggregate_cast_identifier("cast_crowd")
     assert legacy_runner._edit_distance_le_one("maya", "maia")
     assert legacy_runner._suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
+```
+
+## `tests/test_core_trace_cache.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+
+from core import trace_cache
+
+
+def test_trace_cache_stub_public_api_warns_once(caplog) -> None:
+    trace_cache._warned_once = False
+
+    async def _exercise() -> None:
+        await trace_cache.record_session_trace("session-a", "trace-a", "traceparent-a")
+        assert await trace_cache.lookup_session_trace("session-a") is None
+        await trace_cache.expire_session_trace("session-a")
+
+    asyncio.run(_exercise())
+
+    warnings = [
+        record
+        for record in caplog.records
+        if record.name == "core.trace_cache"
+        and "trace_cache is a documented stub" in record.getMessage()
+    ]
+    assert len(warnings) == 1
 ```
 
 ## `tests/test_dialogue_extension_tracking.py`

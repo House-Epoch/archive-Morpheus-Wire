@@ -444,8 +444,8 @@ worker  ──(SCREENWIRE_CORRELATION_ID + OTEL_TRACE_PARENT env)──▶ run_p
 
 ### Phase-1 session-trace cache
 
-`runtime/trace_cache.py` ships a tiny SQLite-backed cache
-(`session_id → trace_id, traceparent`) at `runtime/trace_cache.db`.
+`core/trace_cache.py` ships the session-trace cache stub
+(`session_id → trace_id, traceparent`).
 Public API: `record_session_trace`, `lookup_session_trace`,
 `purge_session`, `purge_expired`. **Best-effort only** — never gate a
 critical path on a hit. Session-scoped TTL defaults to 1 hour.
@@ -458,7 +458,7 @@ The follow-up infra ticket will:
 
 1. Provision Redis (Railway add-on or external) and expose
    `MORPHEUSWIRE_REDIS_URL`.
-2. Swap `runtime/trace_cache.py`'s SQLite implementation for a
+2. Swap `core/trace_cache.py`'s stub implementation for a
    `redis-py` client. The public API
    (`record_session_trace` / `lookup_session_trace` / etc.) stays
    identical so callers don't change.

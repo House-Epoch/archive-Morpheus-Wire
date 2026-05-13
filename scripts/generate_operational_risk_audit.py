@@ -98,12 +98,12 @@ def generate_pdf(output_path: Path) -> None:
         },
         {
             "title": "Fix 4 — Redis Trace Cache Roadmap Documentation",
-            "file": "runtime/trace_cache.py, AGENT_READ_HERE_FIRST/OBSERVABILITY.md",
-            "risk": "The SQLite-backed trace cache (runtime/trace_cache.db) was documented "
+            "file": "core/trace_cache.py, AGENT_READ_HERE_FIRST/OBSERVABILITY.md",
+            "risk": "The Redis-backed trace cache was documented "
                     "in architecture docs but did not exist on disk. Once Railway scales "
                     "to multiple gateway replicas, per-instance SQLite files would break "
                     "session-to-trace lookups.",
-            "remedy": "Created runtime/trace_cache.py as a documented stub with the full "
+            "remedy": "Created core/trace_cache.py as a documented stub with the full "
                       "Redis upgrade path, planned public API, and a _warn_once() guard "
                       "that logs a clear warning on first use. The file explicitly calls "
                       "out the SQLite bottleneck and references the Phase-2 infra ticket.",
@@ -151,7 +151,7 @@ def generate_pdf(output_path: Path) -> None:
         "☐ strict_mode=True in validate_continuity() raises on unfixable ERROR/WARN",
         "☐ handlers/video_clip.py finally block unlinks both JPEG and PNG temp files",
         "☐ No bare 'except Exception: pass' blocks remain without DEBUG telemetry",
-        "☐ runtime/trace_cache.py exists and warns on first use",
+        "☐ core/trace_cache.py exists and warns on first use",
         "☐ _verify_upload_cache_control() is called after every storage upload",
     ]
     for chk in checks:
