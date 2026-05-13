@@ -125,6 +125,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.agents import AgentRouteDependencies, create_agent_router
 from web.routes.chat import ChatRouteDependencies, create_chat_router
 from web.routes.concept import ConceptRouteDependencies, create_concept_router
 from web.routes.context_review import (
@@ -1251,22 +1252,6 @@ class ExtendVideoRequest(BaseModel):
 
 class UploadToReplicateRequest(BaseModel):
     file_path: str
-
-
-class SpawnAgentRequest(BaseModel):
-    agent_id: str
-    system_prompt: str
-    cwd: str
-    model: str = DEFAULT_REASONING_MODEL
-
-
-class SendDirectiveRequest(BaseModel):
-    agent_id: str
-    message: str
-
-
-class KillAgentRequest(BaseModel):
-    agent_id: str
 
 
 # ---------------------------------------------------------------------------
@@ -6712,41 +6697,18 @@ app.include_router(
 )
 
 
-# ---------------------------------------------------------------------------
-# Agent Management Routes
-# ---------------------------------------------------------------------------
-
-@app.post("/api/agents/spawn")
-async def api_spawn_agent(req: SpawnAgentRequest):
-    proc = await agent_mgr.spawn_agent(req.agent_id, req.system_prompt, req.cwd, req.model)
-    return {"agent_id": req.agent_id, "pid": proc.pid, "status": "alive"}
-
-
-@app.post("/api/agents/directive")
-async def api_send_directive(req: SendDirectiveRequest):
-    try:
-        await agent_mgr.send_directive(req.agent_id, req.message)
-        return {"agent_id": req.agent_id, "sent": True}
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-
-
-@app.post("/api/agents/kill")
-async def api_kill_agent(req: KillAgentRequest):
-    await agent_mgr.kill_agent(req.agent_id)
-    return {"agent_id": req.agent_id, "killed": True}
-
-
-@app.post("/api/agents/kill-all")
-async def api_kill_all_agents():
-    await agent_mgr.kill_all()
-    return {"killed": True}
-
-
-@app.get("/api/agents/{agent_id}/status")
-async def api_agent_status(agent_id: str):
-    status = agent_mgr.get_status(agent_id)
-    return {"agent_id": agent_id, "status": status}
+app.include_router(
+    create_agent_router(
+        AgentRouteDependencies(
+            spawn_agent=agent_mgr.spawn_agent,
+            send_directive=agent_mgr.send_directive,
+            kill_agent=agent_mgr.kill_agent,
+            kill_all=agent_mgr.kill_all,
+            get_status=agent_mgr.get_status,
+            default_model=DEFAULT_REASONING_MODEL,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------

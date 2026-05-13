@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:40:50.007862+00:00`
+- Generated at: `2026-05-13T22:42:45.660582+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `726`
-- Text files embedded: `692`
+- Included files: `728`
+- Text files embedded: `694`
 - Binary files summarized: `34`
-- Total bytes scanned: `12775619`
+- Total bytes scanned: `12780478`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168108,6 +168108,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.agents import AgentRouteDependencies, create_agent_router
 from web.routes.chat import ChatRouteDependencies, create_chat_router
 from web.routes.concept import ConceptRouteDependencies, create_concept_router
 from web.routes.context_review import (
@@ -169234,22 +169235,6 @@ class ExtendVideoRequest(BaseModel):
 
 class UploadToReplicateRequest(BaseModel):
     file_path: str
-
-
-class SpawnAgentRequest(BaseModel):
-    agent_id: str
-    system_prompt: str
-    cwd: str
-    model: str = DEFAULT_REASONING_MODEL
-
-
-class SendDirectiveRequest(BaseModel):
-    agent_id: str
-    message: str
-
-
-class KillAgentRequest(BaseModel):
-    agent_id: str
 
 
 # ---------------------------------------------------------------------------
@@ -174695,41 +174680,18 @@ app.include_router(
 )
 
 
-# ---------------------------------------------------------------------------
-# Agent Management Routes
-# ---------------------------------------------------------------------------
-
-@app.post("/api/agents/spawn")
-async def api_spawn_agent(req: SpawnAgentRequest):
-    proc = await agent_mgr.spawn_agent(req.agent_id, req.system_prompt, req.cwd, req.model)
-    return {"agent_id": req.agent_id, "pid": proc.pid, "status": "alive"}
-
-
-@app.post("/api/agents/directive")
-async def api_send_directive(req: SendDirectiveRequest):
-    try:
-        await agent_mgr.send_directive(req.agent_id, req.message)
-        return {"agent_id": req.agent_id, "sent": True}
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-
-
-@app.post("/api/agents/kill")
-async def api_kill_agent(req: KillAgentRequest):
-    await agent_mgr.kill_agent(req.agent_id)
-    return {"agent_id": req.agent_id, "killed": True}
-
-
-@app.post("/api/agents/kill-all")
-async def api_kill_all_agents():
-    await agent_mgr.kill_all()
-    return {"killed": True}
-
-
-@app.get("/api/agents/{agent_id}/status")
-async def api_agent_status(agent_id: str):
-    status = agent_mgr.get_status(agent_id)
-    return {"agent_id": agent_id, "status": status}
+app.include_router(
+    create_agent_router(
+        AgentRouteDependencies(
+            spawn_agent=agent_mgr.spawn_agent,
+            send_directive=agent_mgr.send_directive,
+            kill_agent=agent_mgr.kill_agent,
+            kill_all=agent_mgr.kill_all,
+            get_status=agent_mgr.get_status,
+            default_model=DEFAULT_REASONING_MODEL,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
@@ -205821,6 +205783,120 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
     assert persisted["phases"]["phase_5"]["status"] == "ready"
 ```
 
+## `tests/test_sidecar_agent_routes.py`
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.agents import AgentRouteDependencies, create_agent_router
+
+
+@dataclass
+class FakeProcess:
+    pid: int
+
+
+def _client_for(
+    *,
+    calls: list[tuple[str, Any]] | None = None,
+    directive_missing: bool = False,
+    status: str = "alive",
+) -> TestClient:
+    async def spawn_agent(agent_id: str, system_prompt: str, cwd: str, model: str) -> FakeProcess:
+        if calls is not None:
+            calls.append(("spawn", (agent_id, system_prompt, cwd, model)))
+        return FakeProcess(pid=4242)
+
+    async def send_directive(agent_id: str, message: str) -> None:
+        if calls is not None:
+            calls.append(("directive", (agent_id, message)))
+        if directive_missing:
+            raise ValueError(f"Agent '{agent_id}' not found or stdin unavailable")
+
+    async def kill_agent(agent_id: str) -> None:
+        if calls is not None:
+            calls.append(("kill", agent_id))
+
+    async def kill_all() -> None:
+        if calls is not None:
+            calls.append(("kill_all", None))
+
+    app = FastAPI()
+    app.include_router(
+        create_agent_router(
+            AgentRouteDependencies(
+                spawn_agent=spawn_agent,
+                send_directive=send_directive,
+                kill_agent=kill_agent,
+                kill_all=kill_all,
+                get_status=lambda _agent_id: status,
+                default_model="default-reasoning",
+            )
+        )
+    )
+    return TestClient(app)
+
+
+def test_agent_management_routes_delegate_to_process_manager() -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(calls=calls)
+
+    spawn_response = client.post(
+        "/api/agents/spawn",
+        json={"agent_id": "agent-1", "system_prompt": "System", "cwd": "/tmp/project"},
+    )
+    directive_response = client.post(
+        "/api/agents/directive",
+        json={"agent_id": "agent-1", "message": "Continue"},
+    )
+    status_response = client.get("/api/agents/agent-1/status")
+    kill_response = client.post("/api/agents/kill", json={"agent_id": "agent-1"})
+    kill_all_response = client.post("/api/agents/kill-all")
+
+    assert spawn_response.json() == {"agent_id": "agent-1", "pid": 4242, "status": "alive"}
+    assert directive_response.json() == {"agent_id": "agent-1", "sent": True}
+    assert status_response.json() == {"agent_id": "agent-1", "status": "alive"}
+    assert kill_response.json() == {"agent_id": "agent-1", "killed": True}
+    assert kill_all_response.json() == {"killed": True}
+    assert calls == [
+        ("spawn", ("agent-1", "System", "/tmp/project", "default-reasoning")),
+        ("directive", ("agent-1", "Continue")),
+        ("kill", "agent-1"),
+        ("kill_all", None),
+    ]
+
+
+def test_spawn_agent_route_uses_requested_model() -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(calls=calls)
+
+    response = client.post(
+        "/api/agents/spawn",
+        json={"agent_id": "agent-1", "system_prompt": "System", "cwd": "/tmp/project", "model": "custom-model"},
+    )
+
+    assert response.status_code == 200
+    assert calls == [("spawn", ("agent-1", "System", "/tmp/project", "custom-model"))]
+
+
+def test_send_directive_maps_missing_agent_to_404() -> None:
+    client = _client_for(directive_missing=True)
+
+    response = client.post(
+        "/api/agents/directive",
+        json={"agent_id": "missing-agent", "message": "Continue"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Agent 'missing-agent' not found or stdin unavailable"}
+```
+
 ## `tests/test_sidecar_chat_route.py`
 
 ```python
@@ -213253,6 +213329,80 @@ if __name__ == "__main__":
 
 ```python
 """FastAPI route modules for gateway and sidecar entrypoints."""
+```
+
+## `web/routes/agents.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+
+class SpawnAgentRequest(BaseModel):
+    agent_id: str
+    system_prompt: str
+    cwd: str
+    model: str | None = None
+
+
+class SendDirectiveRequest(BaseModel):
+    agent_id: str
+    message: str
+
+
+class KillAgentRequest(BaseModel):
+    agent_id: str
+
+
+@dataclass(frozen=True)
+class AgentRouteDependencies:
+    spawn_agent: Callable[[str, str, str, str], Awaitable[Any]]
+    send_directive: Callable[[str, str], Awaitable[None]]
+    kill_agent: Callable[[str], Awaitable[None]]
+    kill_all: Callable[[], Awaitable[None]]
+    get_status: Callable[[str], str]
+    default_model: str
+
+
+def create_agent_router(deps: AgentRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/api/agents/spawn")
+    async def api_spawn_agent(req: SpawnAgentRequest) -> dict[str, Any]:
+        model = req.model if req.model is not None else deps.default_model
+        proc = await deps.spawn_agent(req.agent_id, req.system_prompt, req.cwd, model)
+        return {"agent_id": req.agent_id, "pid": proc.pid, "status": "alive"}
+
+    @router.post("/api/agents/directive")
+    async def api_send_directive(req: SendDirectiveRequest) -> dict[str, Any]:
+        try:
+            await deps.send_directive(req.agent_id, req.message)
+            return {"agent_id": req.agent_id, "sent": True}
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @router.post("/api/agents/kill")
+    async def api_kill_agent(req: KillAgentRequest) -> dict[str, Any]:
+        await deps.kill_agent(req.agent_id)
+        return {"agent_id": req.agent_id, "killed": True}
+
+    @router.post("/api/agents/kill-all")
+    async def api_kill_all_agents() -> dict[str, bool]:
+        await deps.kill_all()
+        return {"killed": True}
+
+    @router.get("/api/agents/{agent_id}/status")
+    async def api_agent_status(agent_id: str) -> dict[str, str]:
+        status = deps.get_status(agent_id)
+        return {"agent_id": agent_id, "status": status}
+
+    return router
 ```
 
 ## `web/routes/chat.py`
