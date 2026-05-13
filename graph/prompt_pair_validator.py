@@ -300,7 +300,7 @@ def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
     for part in (
         shot_packet.current_beat,
         shot_packet.video_optimized_prompt_block,
-        shot_packet.shot_intent.beat_turn,
+        shot_packet.shot_description,
     ):
         if part:
             parts.append(part)

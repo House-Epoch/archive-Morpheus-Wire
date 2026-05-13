@@ -39,7 +39,6 @@ from .schema import (
     LocationNode,
     PropNode, FramePropVisible,
     BeatNode, FrameNode, FrameDialogueEnvironment, FrameDialogueTurn,
-    ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
 from .frame_prompt_packet import (
@@ -828,6 +827,37 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     }
 
 
+def _frame_shot_description_text(frame: FrameNode) -> str:
+    """Return the canonical shot prose, with legacy fields as load fallback."""
+    primary = str(getattr(frame, "shot_description", "") or "").strip()
+    if primary:
+        return primary
+
+    composition = getattr(frame, "composition", None)
+    directing = getattr(frame, "directing", None)
+    parts = [
+        getattr(composition, "shot", "") if composition is not None else "",
+        f"{getattr(composition, 'angle', '')} angle" if composition is not None and getattr(composition, "angle", "") else "",
+        getattr(composition, "movement", "") if composition is not None else "",
+        f"focus on {getattr(composition, 'focus', '')}" if composition is not None and getattr(composition, "focus", "") else "",
+        f"placement {getattr(composition, 'placement', '')}" if composition is not None and getattr(composition, "placement", "") else "",
+        f"grouping {getattr(composition, 'grouping', '')}" if composition is not None and getattr(composition, "grouping", "") else "",
+        f"rule {getattr(composition, 'rule', '')}" if composition is not None and getattr(composition, "rule", "") else "",
+        getattr(directing, "dramatic_purpose", "") if directing is not None else "",
+        getattr(directing, "beat_turn", "") if directing is not None else "",
+        f"POV owner: {getattr(directing, 'pov_owner', '')}" if directing is not None and getattr(directing, "pov_owner", "") else "",
+        f"Viewer learns: {getattr(directing, 'viewer_knowledge_delta', '')}" if directing is not None and getattr(directing, "viewer_knowledge_delta", "") else "",
+        f"Power dynamic: {getattr(directing, 'power_dynamic', '')}" if directing is not None and getattr(directing, "power_dynamic", "") else "",
+        f"Tension source: {getattr(directing, 'tension_source', '')}" if directing is not None and getattr(directing, "tension_source", "") else "",
+        f"Camera motivation: {getattr(directing, 'camera_motivation', '')}" if directing is not None and getattr(directing, "camera_motivation", "") else "",
+        f"Movement motivation: {getattr(directing, 'movement_motivation', '')}" if directing is not None and getattr(directing, "movement_motivation", "") else "",
+        f"Movement path: {getattr(directing, 'movement_path', '')}" if directing is not None and getattr(directing, "movement_path", "") else "",
+        f"Reaction target: {getattr(directing, 'reaction_target', '')}" if directing is not None and getattr(directing, "reaction_target", "") else "",
+        f"Transition in: {getattr(composition, 'transition', '')}" if composition is not None and getattr(composition, "transition", "") else "",
+    ]
+    return " | ".join(_dedupe_preserve_order([str(part).strip() for part in parts if str(part).strip()]))
+
+
 def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
     """Build the canonical deterministic shot packet for a frame.
 
@@ -930,27 +960,6 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket
     )
     background = _build_background_lines(frame, ctx)
 
-    intent = ShotIntent(
-        shot=frame.composition.shot,
-        angle=frame.composition.angle,
-        movement=frame.composition.movement,
-        focus=frame.composition.focus,
-        placement=frame.composition.placement,
-        grouping=frame.composition.grouping,
-        transition=frame.composition.transition,
-        rule=frame.composition.rule,
-        dramatic_purpose=frame.directing.dramatic_purpose,
-        beat_turn=frame.directing.beat_turn,
-        pov_owner=frame.directing.pov_owner,
-        viewer_knowledge_delta=frame.directing.viewer_knowledge_delta,
-        power_dynamic=frame.directing.power_dynamic,
-        tension_source=frame.directing.tension_source,
-        camera_motivation=frame.directing.camera_motivation,
-        movement_motivation=frame.directing.movement_motivation,
-        movement_path=frame.directing.movement_path,
-        reaction_target=frame.directing.reaction_target,
-    )
-
     # Prepend any user/LLM-authored composition.blocking text as the first
     # BLOCKING line. This was previously written to the graph and round-
     # tripped through the manifest but silently dropped at prompt assembly,
@@ -979,7 +988,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket
         location_invariants=location_invariants,
         blocking=blocking,
         background=background,
-        shot_intent=intent,
+        shot_description=_frame_shot_description_text(frame),
         audio=audio,
     )
 
@@ -1172,7 +1181,7 @@ def _build_frame_visible_blocking(graph: NarrativeGraph, frame: FrameNode) -> li
 
 
 def _shot_implied_subject_count(frame: FrameNode) -> int:
-    shot = ((getattr(frame, "composition", None) and frame.composition.shot) or "").lower()
+    shot = _frame_shot_description_text(frame).lower()
     if "two_shot" in shot or "two shot" in shot:
         return 2
     if "three_shot" in shot or "three shot" in shot:
@@ -1597,10 +1606,9 @@ def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
     direction captured on FrameComposition.
 
     Only the free-text `blocking` field is surfaced here because it has
-    no other path into the prompt. The structured composition fields —
-    placement, grouping, transition, rule — are already rendered by
-    SHOT INTENT (see ``_shot_intent_lines`` in prompt_assembler), so
-    emitting them here too would double-count them in the final prompt.
+    no other path into the prompt. The structured composition fields are
+    already folded into the frame shot description, so emitting them here
+    too would double-count them in the final prompt.
     """
     blocking = (getattr(composition, "blocking", None) or "").strip()
     if not blocking:

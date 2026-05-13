@@ -3699,14 +3699,9 @@ def _video_generation_preflight_error() -> str | None:
         except Exception as exc:
             return f"Video generation preflight failed for {frame_id}: {exc}"
 
-        shot_intent = getattr(packet, "shot_intent", None)
         missing: list[str] = []
-        if not str(getattr(shot_intent, "shot", "") or "").strip():
-            missing.append("shot")
-        if not str(getattr(shot_intent, "angle", "") or "").strip():
-            missing.append("angle")
-        if not str(getattr(shot_intent, "movement", "") or "").strip():
-            missing.append("movement")
+        if not str(getattr(packet, "shot_description", "") or "").strip():
+            missing.append("shot_description")
         if missing:
             return f"{frame_id}: incomplete shot packet for video prompt assembly; missing {', '.join(missing)}"
     return None

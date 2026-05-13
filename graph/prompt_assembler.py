@@ -9,7 +9,7 @@ Final image and video prompts are assembled from a frame prompt packet
 per frame. Storyboards remain continuity-guidance refs only and are not
 treated as final-frame outputs.
 
-Shared core sections (SHOT INTENT, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
+Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
 are built once by _build_core_sections() and consumed by both
 assemble_image_prompt() and assemble_video_prompt().
 
@@ -582,34 +582,8 @@ def _format_section(title: str, lines: list[str]) -> str:
     return f"{title}:\n" + "\n".join(f"- {line}" for line in cleaned)
 
 
-def _shot_intent_lines(packet) -> list[str]:
-    intent = packet.shot_intent
-    composition_bits = [
-        intent.shot,
-        f"{intent.angle} angle" if intent.angle else "",
-        intent.movement,
-        f"focus on {intent.focus}" if intent.focus else "",
-        # Pre-existed on FrameComposition but never reached the prompt
-        # because ShotIntent didn't carry them — now surfaced so the
-        # image model sees the authored composition details.
-        f"placement {intent.placement}" if getattr(intent, "placement", None) else "",
-        f"grouping {intent.grouping}" if getattr(intent, "grouping", None) else "",
-        f"rule {intent.rule}" if getattr(intent, "rule", None) else "",
-    ]
-    return [
-        " | ".join(part for part in composition_bits if part),
-        intent.dramatic_purpose or "",
-        intent.beat_turn or "",
-        f"POV owner: {intent.pov_owner}" if intent.pov_owner else "",
-        f"Viewer learns: {intent.viewer_knowledge_delta}" if intent.viewer_knowledge_delta else "",
-        f"Power dynamic: {intent.power_dynamic}" if intent.power_dynamic else "",
-        f"Tension source: {intent.tension_source}" if intent.tension_source else "",
-        f"Camera motivation: {intent.camera_motivation}" if intent.camera_motivation else "",
-        f"Movement motivation: {intent.movement_motivation}" if intent.movement_motivation else "",
-        f"Movement path: {intent.movement_path}" if intent.movement_path else "",
-        f"Reaction target: {intent.reaction_target}" if intent.reaction_target else "",
-        f"Transition in: {intent.transition}" if getattr(intent, "transition", None) else "",
-    ]
+def _shot_description_lines(packet) -> list[str]:
+    return [getattr(packet, "shot_description", "")]
 
 
 _PURE_BLACK_TOKENS = (
@@ -780,8 +754,11 @@ def _is_single_subject_dialogue_coverage(packet, mode: str) -> bool:
         return False
     if not packet.audio.dialogue_present:
         return False
-    shot = _compact_text(packet.shot_intent.shot).lower()
-    return shot in {"close_up", "medium_shot", "medium_close_up", "closeup"}
+    shot = _compact_text(getattr(packet, "shot_description", "")).lower()
+    return any(
+        token in shot
+        for token in {"close_up", "medium_shot", "medium_close_up", "closeup", "close up", "medium shot"}
+    )
 
 
 def _is_group_cast_frame(packet, mode: str) -> bool:
@@ -1287,8 +1264,7 @@ def _cast_blocking_names(packet, lines: list[str]) -> list[str]:
 def _shot_descriptor_text(packet, frame) -> str:
     parts = [
         _resolve_shot_description(frame),
-        _compact_text(packet.shot_intent.shot),
-        _compact_text(packet.shot_intent.dramatic_purpose),
+        _compact_text(getattr(packet, "shot_description", "")),
         _compact_text(packet.current_beat),
     ]
     return " ".join(part for part in parts if part).lower()
@@ -1660,16 +1636,9 @@ def _motion_continuity_lines(frame: dict, packet) -> list[str]:
 
 
 def _require_video_shot_payload(frame_id: str, packet) -> None:
-    missing = []
-    if not _compact_text(packet.shot_intent.shot):
-        missing.append("shot")
-    if not _compact_text(packet.shot_intent.angle):
-        missing.append("angle")
-    if not _compact_text(packet.shot_intent.movement):
-        missing.append("movement")
-    if missing:
+    if not _compact_text(getattr(packet, "shot_description", "")):
         raise ValueError(
-            f"{frame_id}: incomplete shot packet for video prompt assembly; missing {', '.join(missing)}"
+            f"{frame_id}: incomplete frame prompt packet for video prompt assembly; missing shot_description"
         )
 
 
@@ -1684,7 +1653,7 @@ def _assemble_prompt_sections(
 ) -> list[str]:
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
-        _format_section("SHOT INTENT", _shot_intent_lines(packet)),
+        _format_section("SHOT DESCRIPTION", _shot_description_lines(packet)),
         _format_section("CONTINUITY", _continuity_lines(packet)),
         _format_section("SUBJECT COUNT", [f"Exactly {packet.subject_count} visible subject(s)."]),
         _format_section("CAST INVARIANTS", packet.cast_invariants),
@@ -1779,7 +1748,7 @@ def _build_core_sections(
     """Build the shared prompt sections consumed by both image and video assembly.
 
     Returns a dict with keys:
-        shot_intent    — SHOT INTENT section string
+        shot_description — SHOT DESCRIPTION section string
         continuity     — CONTINUITY section string
         visual_anchors — VISUAL ANCHORS section string (empty string when refs is None)
         audio_context  — AUDIO CONTEXT section string (dialogue presence + performance
@@ -1794,8 +1763,8 @@ def _build_core_sections(
                      VISUAL ANCHORS bullet so the generator knows each ref's purpose.
                      Pass None (default) to skip the section — fully backward compatible.
     """
-    # SHOT INTENT — cinematic tag, directing, composition
-    shot_intent = _format_section("SHOT INTENT", _shot_intent_lines(packet))
+    # SHOT DESCRIPTION — canonical FrameNode composition prose
+    shot_description = _format_section("SHOT DESCRIPTION", _shot_description_lines(packet))
 
     # CONTINUITY — beat context (cast/prop/location invariants remain separate sections
     # built by each caller so their section keys are preserved for video compression)
@@ -1836,7 +1805,7 @@ def _build_core_sections(
     audio_context = _format_section("AUDIO CONTEXT", audio_ctx_lines)
 
     return {
-        "shot_intent": shot_intent,
+        "shot_description": shot_description,
         "continuity": continuity,
         "pose_lock": pose_lock,
         "position_blocks": position_blocks,
@@ -1858,7 +1827,7 @@ _VIDEO_PROMPT_TIER2_SHRINK_ORDER = (
     "BLOCKING:",
     "DIALOGUE COVERAGE:",
     "CONTINUITY:",
-    "SHOT INTENT:",
+    "SHOT DESCRIPTION:",
     "CAST INVARIANTS:",
     "SUBJECT COUNT:",
     "NEGATIVE CONSTRAINTS:",
@@ -2598,7 +2567,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
             cast_bible_snapshot, _cast_blocking_names(packet, image_blocking_lines)
         )
 
-    # Shared core: SHOT INTENT, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT
+    # Shared core: SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT
     core = _build_core_sections(
         packet,
         frame,
@@ -2650,7 +2619,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         special_handling,
-        core["shot_intent"],
+        core["shot_description"],
         core["position_blocks"] if prompt_mode not in {"pure_black", "loading_wheel", "title_card"} else "",
         _format_section(
             "CONTINUITY",
@@ -2882,7 +2851,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     shot_type = _ct_field(_ct_vid, "ai_prompt_language")
     camera_movement = (
         _modifier_to_camera_movement(_ct_field(_ct_vid, "modifier"))
-        or packet.shot_intent.movement
+        or "as described"
     )
     tag = _ct_field(_ct_vid, "tag")
 
@@ -3008,6 +2977,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     video_background_lines = list(packet.background)
     dialogue_coverage_lines = _dialogue_coverage_lines(dialogue_coverage, for_video=True)
     dialogue_guard_lines = _dialogue_prompt_guard_lines(dialogue_coverage)
+    frame_scalar = (
+        (lambda key: str(frame.get(key, "") or "").strip())
+        if isinstance(frame, dict)
+        else (lambda key: str(getattr(frame, key, "") or "").strip())
+    )
+    sfx_text = frame_scalar("sfx_description")
+    if not sfx_text:
+        sfx_text = "; ".join(_normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer))
     ambient_sound_text = "; ".join(
         _normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer)
     ) or frame_scalar("ambient_sound")
@@ -3024,7 +3001,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         background_visual_description=frame_scalar("background_visual_description"),
         sfx_description=sfx_text,
         atmospheric_sound_description=frame_scalar("atmospheric_sound_description"),
-        shot_description=frame_scalar("shot_description"),
+        shot_description=frame_scalar("shot_description") or packet.shot_description,
         lighting=frame_scalar("lighting"),
         emotion=frame_scalar("emotion"),
     )
@@ -3034,13 +3011,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         *packet.blocking,
     ]
     camera_lines = [
-        f"Shot: {packet.shot_intent.shot or shot_type}",
-        f"Angle: {packet.shot_intent.angle}",
+        f"Shot description: {packet.shot_description or shot_type}",
         f"Motion: {camera_movement}",
         kinetic_hint,
         _ct_vid_dof,
-        f"POV owner: {packet.shot_intent.pov_owner}" if packet.shot_intent.pov_owner else "",
-        f"Camera motivation: {packet.shot_intent.camera_motivation}" if packet.shot_intent.camera_motivation else "",
     ]
     motion_lines = _motion_continuity_lines(frame, packet)
     if not motion_lines:
@@ -3064,15 +3038,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     ]
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
-    frame_scalar = (
-        (lambda key: str(frame.get(key, "") or "").strip())
-        if isinstance(frame, dict)
-        else (lambda key: str(getattr(frame, key, "") or "").strip())
-    )
     dialogue_text = " ".join(dialogue_line_all) if dialogue_line_all else ""
-    sfx_text = frame_scalar("sfx_description")
-    if not sfx_text:
-        sfx_text = "; ".join(_normalize_ws(layer) for layer in packet.audio.ambient_layers if _normalize_ws(layer))
     tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
     speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
 
@@ -3101,7 +3067,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "background_visual_description": frame_scalar("background_visual_description"),
         "sfx_description": sfx_text,
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
-        "shot_description": frame_scalar("shot_description"),
+        "shot_description": frame_scalar("shot_description") or packet.shot_description,
         "lighting": frame_scalar("lighting"),
         "emotion": frame_scalar("emotion"),
         "voice_delivery": dialogue_delivery,
@@ -3117,7 +3083,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
         "cinematic_tag": tag,
-        "shot_type": packet.shot_intent.shot or shot_type,
+        "shot_type": shot_type or packet.shot_description,
         "camera_motion": camera_movement,
         "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
         "dialogue_present": packet.audio.dialogue_present,
@@ -3501,8 +3467,7 @@ def _build_cell_prompt(graph: NarrativeGraph, frame_id: str) -> str:
         packet.current_beat,
         f"Subjects: {packet.subject_count}.",
         "Shot: " + " | ".join(part for part in [
-            packet.shot_intent.shot,
-            packet.shot_intent.angle,
+            packet.shot_description,
         ] if part),
         "Blocking: " + "; ".join(packet.blocking[:2]) if packet.blocking else "",
         "Background: " + "; ".join(packet.background[:2]) if packet.background else "",

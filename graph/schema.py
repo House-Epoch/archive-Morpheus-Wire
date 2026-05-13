@@ -1240,36 +1240,6 @@ class FrameNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Shot Description Compatibility ─────────────────────────────────────────
-
-
-class ShotIntent(BaseModel):
-    """The directorial intent the downstream generators should preserve."""
-
-    formula_tag: Optional[str] = None
-    shot: Optional[str] = None
-    angle: Optional[str] = None
-    movement: Optional[str] = None
-    focus: Optional[str] = None
-    # Composition detail fields — authored by the enricher or the user via
-    # the DetailPanel. Previously these lived only on FrameComposition and
-    # never reached the prompt because ShotIntent didn't carry them.
-    placement: Optional[str] = None         # Rule-of-thirds position
-    grouping: Optional[str] = None          # How multiple subjects are arranged
-    transition: Optional[str] = None        # Transition from previous frame
-    rule: Optional[str] = None              # Composition rule applied
-    dramatic_purpose: Optional[str] = None
-    beat_turn: Optional[str] = None
-    pov_owner: Optional[str] = None
-    viewer_knowledge_delta: Optional[str] = None
-    power_dynamic: Optional[str] = None
-    tension_source: Optional[str] = None
-    camera_motivation: Optional[str] = None
-    movement_motivation: Optional[str] = None
-    movement_path: Optional[str] = None
-    reaction_target: Optional[str] = None
-
-
 class CastPromptNode(BaseModel):
     """Prompt-facing cast packet built from CastNode plus state variants."""
 

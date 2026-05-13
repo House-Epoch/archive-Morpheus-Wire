@@ -11,7 +11,45 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, model_validator
 
-from .schema import ShotIntent
+
+_LEGACY_SHOT_INTENT_FIELDS = (
+    "formula_tag",
+    "shot",
+    "angle",
+    "movement",
+    "focus",
+    "placement",
+    "grouping",
+    "transition",
+    "rule",
+    "dramatic_purpose",
+    "beat_turn",
+    "pov_owner",
+    "viewer_knowledge_delta",
+    "power_dynamic",
+    "tension_source",
+    "camera_motivation",
+    "movement_motivation",
+    "movement_path",
+    "reaction_target",
+)
+
+
+def _legacy_shot_description(value: object) -> str:
+    if not value:
+        return ""
+    if isinstance(value, dict):
+        parts = [str(value.get(field) or "").strip() for field in _LEGACY_SHOT_INTENT_FIELDS]
+    else:
+        parts = [str(getattr(value, field, "") or "").strip() for field in _LEGACY_SHOT_INTENT_FIELDS]
+    seen: set[str] = set()
+    unique = []
+    for part in parts:
+        if not part or part in seen:
+            continue
+        seen.add(part)
+        unique.append(part)
+    return " | ".join(unique)
 
 
 class FrameNeighborBeat(BaseModel):
@@ -86,7 +124,7 @@ class FramePromptPacket(BaseModel):
     location_invariants: list[str] = Field(default_factory=list)
     blocking: list[str] = Field(default_factory=list)
     background: list[str] = Field(default_factory=list)
-    shot_intent: ShotIntent = Field(default_factory=ShotIntent)
+    shot_description: str = ""
     audio: FrameAudioBeat = Field(default_factory=FrameAudioBeat)
 
     @model_validator(mode="before")
@@ -97,6 +135,8 @@ class FramePromptPacket(BaseModel):
         migrated = dict(data)
         if not migrated.get("beat_id") and "scene_id" in migrated:
             migrated["beat_id"] = migrated.get("scene_id")
+        if not migrated.get("shot_description") and migrated.get("shot_intent"):
+            migrated["shot_description"] = _legacy_shot_description(migrated.get("shot_intent"))
         return migrated
 
     @property

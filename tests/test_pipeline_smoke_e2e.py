@@ -645,7 +645,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
                 "props/generated/prop_signal_pager.png",
             ],
         )
-        self.assertIn("SHOT INTENT:", image_prompt["prompt"])
+        self.assertIn("SHOT DESCRIPTION:", image_prompt["prompt"])
         self.assertIn("CONTINUITY:", image_prompt["prompt"])
         self.assertIn("reading the vibrating pager", image_prompt["prompt"])
         self.assertIn("pivot from surveillance into immediate threat", image_prompt["prompt"])
