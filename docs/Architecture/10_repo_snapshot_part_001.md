@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T06:08:25.664568+00:00`
+- Generated at: `2026-05-13T06:17:40.614061+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `578`
-- Text files embedded: `544`
+- Included files: `579`
+- Text files embedded: `545`
 - Binary files summarized: `34`
-- Total bytes scanned: `12463851`
+- Total bytes scanned: `12463741`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6755,7 +6755,8 @@ CMD ["/app/bin/start-service.sh"]
   - Defaults: Replicate `vaibhavs10/incredibly-fast-whisper`, OpenAI `whisper-1` fallback, 0.96 completion threshold, 7s extension segments, 3s tail seed.
 
 ### Cluster 1 — Shot/Storyboard
-- [ ] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
+- [x] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
+  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only.
 - [ ] **3.28** Delete `ShotIntent`; collapse 19 fields into `FrameNode.shot_description`
 
 ### Cluster 2 — Frame Sub-Object Wrappers
@@ -87604,9 +87605,14 @@ from .schema import (
     LocationNode,
     PropNode, FramePropVisible,
     BeatNode, FrameNode, FrameDialogueEnvironment, FrameDialogueTurn,
-    StoryboardGrid, ShotMatchGroup,
-    ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
+    ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
+)
+from .frame_prompt_packet import (
+    FrameAudioBeat,
+    FrameAudioTurn,
+    FrameNeighborBeat,
+    FramePromptPacket,
 )
 from .frame_dialogue import (
     dialogue_records_by_id,
@@ -88388,7 +88394,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     }
 
 
-def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
+def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
     """Build the canonical deterministic shot packet for a frame.
 
     The packet consolidates neighboring beats, continuity deltas, invariants,
@@ -88521,7 +88527,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     if authored_blocking:
         blocking = [authored_blocking, *blocking]
 
-    return ShotPacket(
+    return FramePromptPacket(
         frame_id=frame.frame_id,
         beat_id=frame.beat_id,
         sequence_index=frame.sequence_index,
@@ -88544,7 +88550,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     )
 
 
-def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: ShotAudioBeat) -> str:
+def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: FrameAudioBeat) -> str:
     parts = [
         frame.narrative_beat,
         frame.action_summary,
@@ -88595,8 +88601,8 @@ def _dedupe_preserve_order(values: list[str]) -> list[str]:
     return ordered
 
 
-def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
-    turns: list[ShotAudioTurn] = []
+def _build_audio_from_frame_dialogue(frame: FrameNode) -> FrameAudioBeat:
+    turns: list[FrameAudioTurn] = []
     environment = getattr(frame, "dialogue_environment", None)
     for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
         text = str(getattr(turn, "text", "") or "").strip()
@@ -88605,7 +88611,7 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
         if not text and not cast_id:
             continue
         turns.append(
-            ShotAudioTurn(
+            FrameAudioTurn(
                 dialogue_id=str(getattr(turn, "text_coordinate", "") or f"{frame.frame_id}_dialogue_{index:02d}"),
                 cast_id=cast_id,
                 speaker=speaker,
@@ -88616,7 +88622,7 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
                 env_atmosphere=list(getattr(environment, "atmosphere", []) or []) if environment is not None else [],
             )
         )
-    return ShotAudioBeat(
+    return FrameAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
     )
@@ -88743,7 +88749,7 @@ def _shot_implied_subject_count(frame: FrameNode) -> int:
 def _primary_visual_dialogue_cast_ids(
     graph: NarrativeGraph,
     frame_id: str,
-    audio: ShotAudioBeat,
+    audio: FrameAudioBeat,
 ) -> list[str]:
     cast_ids: list[str] = []
     records_by_id = dialogue_records_by_id(graph)
@@ -88793,7 +88799,7 @@ def _mentioned_cast_ids(graph: NarrativeGraph, text: str) -> list[str]:
     return _dedupe_preserve_order([cast_id for _, cast_id in mentions])
 
 
-def _looks_screen_mediated_human_beat(text: str, audio: ShotAudioBeat) -> bool:
+def _looks_screen_mediated_human_beat(text: str, audio: FrameAudioBeat) -> bool:
     has_screen_context = any(token in text for token in _SCREEN_CONTEXT_TOKENS)
     has_human_signal = audio.dialogue_present or any(token in text for token in _SCREEN_HUMAN_TOKENS)
     return has_screen_context and has_human_signal
@@ -88819,7 +88825,7 @@ def _infer_visible_cast_ids(
     prev_frame: FrameNode | None,
     next_frame: FrameNode | None,
     ctx: dict[str, Any],
-    audio: ShotAudioBeat,
+    audio: FrameAudioBeat,
     visible_cast_states: list[FrameCastVisible],
 ) -> list[str]:
     explicit_ids = [state.cast_id for state in visible_cast_states]
@@ -88891,7 +88897,7 @@ def _resolve_subject_count(
     *,
     frame: FrameNode,
     ctx: dict[str, Any],
-    audio: ShotAudioBeat,
+    audio: FrameAudioBeat,
     visible_cast_states: list[FrameCastVisible],
     inferred_visible_cast_ids: list[str],
 ) -> int:
@@ -88927,10 +88933,10 @@ def _resolve_subject_count(
     return 0
 
 
-def _neighbor_beat(frame: Optional[FrameNode]) -> Optional[ShotNeighborBeat]:
+def _neighbor_beat(frame: Optional[FrameNode]) -> Optional[FrameNeighborBeat]:
     if frame is None:
         return None
-    return ShotNeighborBeat(
+    return FrameNeighborBeat(
         frame_id=frame.frame_id,
         narrative_beat=frame.narrative_beat,
         action_summary=frame.action_summary,
@@ -89402,12 +89408,12 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     return _dedupe_preserve_order(lines)
 
 
-def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
+def _build_audio_beat(ctx: dict) -> FrameAudioBeat:
     dialogue_nodes = ctx.get("dialogue", [])
-    turns: list[ShotAudioTurn] = []
+    turns: list[FrameAudioTurn] = []
 
     for dnode in dialogue_nodes:
-        turns.append(ShotAudioTurn(
+        turns.append(FrameAudioTurn(
             dialogue_id=dnode.get("dialogue_id", ""),
             cast_id=dnode.get("cast_id", ""),
             speaker=dnode.get("speaker", ""),
@@ -89419,7 +89425,7 @@ def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
             env_atmosphere=dnode.get("env_atmosphere", []) or [],
         ))
 
-    return ShotAudioBeat(
+    return FrameAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
     )
@@ -89833,6 +89839,15 @@ def upsert_node(
 
     if node_type == "dialogue":
         return _upsert_frame_dialogue_record(graph, data, prov)
+    if node_type == "storyboard_grid":
+        node_id = str(data.get("grid_id") or "").strip()
+        if not node_id:
+            raise ValueError("Missing required ID field: grid_id")
+        existing = graph.storyboard_grids.get(node_id)
+        merged = dict(existing or {})
+        merged.update(data)
+        graph.storyboard_grids[node_id] = merged
+        return merged
 
     type_to_model = {
         "cast": (CastNode, graph.cast, "cast_id"),
@@ -89841,7 +89856,6 @@ def upsert_node(
         "beat": (BeatNode, graph.beats, "beat_id"),
         "scene": (BeatNode, graph.beats, "beat_id"),
         "frame": (FrameNode, graph.frames, "frame_id"),
-        "storyboard_grid": (StoryboardGrid, graph.storyboard_grids, "grid_id"),
     }
 
     if node_type not in type_to_model:
@@ -90693,7 +90707,13 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
     ]:
         if node_id in registry:
             node = registry[node_id]
-            prov = node.provenance if hasattr(node, "provenance") else None
+            prov = node.get("provenance") if isinstance(node, dict) else (node.provenance if hasattr(node, "provenance") else None)
+            if isinstance(prov, dict):
+                return {
+                    "registry": registry_name,
+                    "node_id": node_id,
+                    "provenance": prov,
+                }
             if prov:
                 return {
                     "registry": registry_name,
@@ -91150,7 +91170,7 @@ def _should_flush_storyboard_batch(
     return len(current_batch) >= MIN_GRID_SIZE
 
 
-def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
+def build_storyboard_grids(graph: NarrativeGraph) -> list[dict[str, Any]]:
     """Partition frame_order into small sequential guidance grids.
 
     Grids are capped at 6 frames and break early when a new frame changes the
@@ -91164,7 +91184,7 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
     Returns the list of grids created.
     """
     graph.storyboard_grids.clear()
-    grids: list[StoryboardGrid] = []
+    grids: list[dict[str, Any]] = []
 
     if not graph.frame_order:
         return grids
@@ -91180,8 +91200,8 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
         grid_id = f"grid_{grid_idx + 1:02d}"
         rows, cols = _grid_layout(len(current_batch))
 
-        # Gather beat IDs, cast, props. StoryboardGrid still serializes this
-        # as scene_ids until that compatibility contract is migrated.
+        # Gather beat IDs, cast, props. Retired storyboard-guidance payloads
+        # stay as raw dicts for compatibility with old project manifests.
         scene_ids: set[str] = set()
         all_cast: set[str] = set()
         all_props: set[str] = set()
@@ -91197,18 +91217,27 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
 
         cell_map = {i: fid for i, fid in enumerate(current_batch)}
 
-        grid = StoryboardGrid(
-            grid_id=grid_id,
-            frame_ids=list(current_batch),
-            frame_count=len(current_batch),
-            rows=rows,
-            cols=cols,
-            scene_ids=sorted(scene_ids),
-            break_reason=reason,
-            cast_present=sorted(all_cast),
-            props_present=sorted(all_props),
-            cell_map=cell_map,
-            provenance=Provenance(
+        grid = {
+            "grid_id": grid_id,
+            "frame_ids": list(current_batch),
+            "frame_count": len(current_batch),
+            "rows": rows,
+            "cols": cols,
+            "scene_ids": sorted(scene_ids),
+            "break_reason": reason,
+            "cast_present": sorted(all_cast),
+            "props_present": sorted(all_props),
+            "previous_grid_id": None,
+            "next_grid_id": None,
+            "storyboard_prompt_path": None,
+            "composite_image_path": None,
+            "cell_image_dir": None,
+            "storyboard_status": "pending",
+            "storyboard_history": [],
+            "cell_map": cell_map,
+            "shot_match_groups": [],
+            "shot_matching_status": "pending",
+            "provenance": Provenance(
                 source_prose_chunk=(
                     f"Auto-built storyboard grid from sequential frames "
                     f"{current_batch[0]} through {current_batch[-1]} "
@@ -91216,8 +91245,8 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
                 ),
                 generated_by="graph_build_grids",
                 confidence=1.0,
-            ),
-        )
+            ).model_dump(mode="json"),
+        }
         graph.storyboard_grids[grid_id] = grid
         grids.append(grid)
         grid_idx += 1
@@ -91245,12 +91274,12 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
     _flush_batch("end")
 
     # Wire previous/next pointers
-    grid_ids = [g.grid_id for g in grids]
+    grid_ids = [str(g.get("grid_id") or "") for g in grids]
     for i, g in enumerate(grids):
         if i > 0:
-            g.previous_grid_id = grid_ids[i - 1]
+            g["previous_grid_id"] = grid_ids[i - 1]
         if i < len(grids) - 1:
-            g.next_grid_id = grid_ids[i + 1]
+            g["next_grid_id"] = grid_ids[i + 1]
 
     graph.seeded_domains["storyboard_grids"] = True
     return grids
@@ -91264,25 +91293,28 @@ def get_frame_cell_image(graph: NarrativeGraph, frame_id: str) -> str | None:
     then falls back to legacy indexed naming (frame_NNN.png).
     """
     for grid in graph.storyboard_grids.values():
-        if frame_id in grid.frame_ids:
-            if not grid.cell_image_dir:
+        frame_ids = list(grid.get("frame_ids") or []) if isinstance(grid, dict) else []
+        if frame_id in frame_ids:
+            cell_image_dir = str(grid.get("cell_image_dir") or "") if isinstance(grid, dict) else ""
+            if not cell_image_dir:
                 return None
             # Return frame-ID-named cell path (new naming convention)
-            return f"{grid.cell_image_dir}/{frame_id}.png"
+            return f"{cell_image_dir}/{frame_id}.png"
     return None
 
 
-def match_shots_in_grid(graph: NarrativeGraph, grid: StoryboardGrid) -> list[ShotMatchGroup]:
+def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dict[str, Any]]:
     """Group frames in a grid by shared shot setup for visual consistency.
 
     Groups by (cinematic_tag.tag, visible_cast_set, composition.shot, composition.angle).
-    Buckets with 2+ frames become ShotMatchGroups.
+    Buckets with 2+ frames become raw match-group dictionaries.
     """
     from collections import defaultdict
 
     buckets: dict[str, list[str]] = defaultdict(list)
 
-    for fid in grid.frame_ids:
+    frame_ids = list(grid.get("frame_ids") or [])
+    for fid in frame_ids:
         frame = graph.frames.get(fid)
         if not frame:
             continue
@@ -91298,21 +91330,21 @@ def match_shots_in_grid(graph: NarrativeGraph, grid: StoryboardGrid) -> list[Sho
         key = f"{ct_tag}_{shot}_{angle}_{','.join(visible_cast)}"
         buckets[key].append(fid)
 
-    groups: list[ShotMatchGroup] = []
+    groups: list[dict[str, Any]] = []
     group_idx = 0
     for basis, frame_ids in buckets.items():
         if len(frame_ids) >= 2:
-            smg = ShotMatchGroup(
-                group_id=f"smg_{grid.grid_id}_{group_idx:02d}",
-                frame_ids=frame_ids,
-                match_basis=basis,
-                confidence=1.0,
-            )
+            smg = {
+                "group_id": f"smg_{grid.get('grid_id')}_{group_idx:02d}",
+                "frame_ids": frame_ids,
+                "match_basis": basis,
+                "confidence": 1.0,
+            }
             groups.append(smg)
             group_idx += 1
 
-    grid.shot_match_groups = groups
-    grid.shot_matching_status = "matched"
+    grid["shot_match_groups"] = groups
+    grid["shot_matching_status"] = "matched"
     return groups
 ```
 
@@ -101931,6 +101963,119 @@ __all__ = [
 ]
 ```
 
+## `graph/frame_prompt_packet.py`
+
+```python
+"""Runtime prompt packet structures derived from FrameNode data.
+
+These are not graph schema nodes. They are transient assembly objects used by
+prompt builders and validators while the prompt layer moves toward direct
+FramePromptNode usage.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from pydantic import BaseModel, Field, model_validator
+
+from .schema import ShotIntent
+
+
+class FrameNeighborBeat(BaseModel):
+    """Previous/next frame context used when assembling continuity-aware prompts."""
+
+    frame_id: Optional[str] = None
+    narrative_beat: str = ""
+    action_summary: str = ""
+    formula_tag: Optional[str] = None
+    beat_id: Optional[str] = None
+    is_dialogue: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_scene_payload(cls, data):
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("beat_id") and "scene_id" in migrated:
+            migrated["beat_id"] = migrated.get("scene_id")
+        return migrated
+
+    @property
+    def scene_id(self) -> Optional[str]:
+        return self.beat_id
+
+    @scene_id.setter
+    def scene_id(self, value: Optional[str]) -> None:
+        self.beat_id = value or None
+
+
+class FrameAudioTurn(BaseModel):
+    """A single audible dialogue turn during the frame."""
+
+    dialogue_id: str = ""
+    cast_id: str = ""
+    speaker: str = ""
+    line: str = ""
+    performance_direction: str = ""
+    env_intensity: Optional[str] = None
+    env_distance: Optional[str] = None
+    env_medium: Optional[str] = None
+    env_atmosphere: list[str] = Field(default_factory=list)
+
+
+class FrameAudioBeat(BaseModel):
+    """Native-audio context passed into image/video prompt assembly."""
+
+    dialogue_present: bool = False
+    turns: list[FrameAudioTurn] = Field(default_factory=list)
+    ambient_layers: list[str] = Field(default_factory=list)
+    background_music: Optional[str] = None
+
+
+class FramePromptPacket(BaseModel):
+    """Transient per-frame prompt packet derived from canonical graph nodes."""
+
+    frame_id: str
+    beat_id: str
+    sequence_index: int
+    location_id: Optional[str] = None
+    subject_count: int = 0
+    visible_cast_ids: list[str] = Field(default_factory=list)
+    visible_prop_ids: list[str] = Field(default_factory=list)
+    previous_beat: Optional[FrameNeighborBeat] = None
+    current_beat: str = ""
+    video_optimized_prompt_block: str = ""
+    next_beat: Optional[FrameNeighborBeat] = None
+    continuity_deltas: list[str] = Field(default_factory=list)
+    cast_invariants: list[str] = Field(default_factory=list)
+    prop_invariants: list[str] = Field(default_factory=list)
+    location_invariants: list[str] = Field(default_factory=list)
+    blocking: list[str] = Field(default_factory=list)
+    background: list[str] = Field(default_factory=list)
+    shot_intent: ShotIntent = Field(default_factory=ShotIntent)
+    audio: FrameAudioBeat = Field(default_factory=FrameAudioBeat)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_scene_payload(cls, data):
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("beat_id") and "scene_id" in migrated:
+            migrated["beat_id"] = migrated.get("scene_id")
+        return migrated
+
+    @property
+    def scene_id(self) -> str:
+        return self.beat_id
+
+    @scene_id.setter
+    def scene_id(self, value: str) -> None:
+        self.beat_id = value or ""
+```
+
 ## `graph/frame_prompt_refiner.py`
 
 ```python
@@ -104521,33 +104666,35 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
     # Storyboard grids
     manifest["storyboardGrids"] = [
         {
-            "gridId": g.grid_id,
-            "frameIds": g.frame_ids,
-            "frameCount": g.frame_count,
-            "rows": g.rows,
-            "cols": g.cols,
-            "beatIds": g.scene_ids,
-            "sceneIds": g.scene_ids,
-            "breakReason": g.break_reason,
-            "previousGridId": g.previous_grid_id,
-            "nextGridId": g.next_grid_id,
-            "compositeImagePath": g.composite_image_path,
-            "cellImageDir": g.cell_image_dir,
-            "cellMap": {str(k): v for k, v in g.cell_map.items()},
-            "castPresent": g.cast_present,
-            "propsPresent": g.props_present,
-            "storyboardStatus": g.storyboard_status,
+            "gridId": g.get("grid_id"),
+            "frameIds": g.get("frame_ids") or [],
+            "frameCount": g.get("frame_count") or len(g.get("frame_ids") or []),
+            "rows": g.get("rows") or 1,
+            "cols": g.get("cols") or 1,
+            "beatIds": g.get("scene_ids") or [],
+            "sceneIds": g.get("scene_ids") or [],
+            "breakReason": g.get("break_reason"),
+            "previousGridId": g.get("previous_grid_id"),
+            "nextGridId": g.get("next_grid_id"),
+            "compositeImagePath": g.get("composite_image_path"),
+            "cellImageDir": g.get("cell_image_dir"),
+            "cellMap": {str(k): v for k, v in (g.get("cell_map") or {}).items()},
+            "castPresent": g.get("cast_present") or [],
+            "propsPresent": g.get("props_present") or [],
+            "storyboardStatus": g.get("storyboard_status") or "pending",
             "shotMatchGroups": [
                 {
-                    "groupId": smg.group_id,
-                    "frameIds": smg.frame_ids,
-                    "matchBasis": smg.match_basis,
-                    "confidence": smg.confidence,
+                    "groupId": smg.get("group_id"),
+                    "frameIds": smg.get("frame_ids") or [],
+                    "matchBasis": smg.get("match_basis"),
+                    "confidence": smg.get("confidence"),
                 }
-                for smg in g.shot_match_groups
+                for smg in (g.get("shot_match_groups") or [])
+                if isinstance(smg, dict)
             ],
         }
         for g in graph.storyboard_grids.values()
+        if isinstance(g, dict)
     ]
 
     manifest["dialoguePath"] = "dialogue.json"
@@ -108738,7 +108885,7 @@ Prompt Assembler — Deterministic graph → prompt construction
 Builds image generation prompts and video motion prompts directly
 from structured graph data. No LLM involved.
 
-Final image and video prompts are assembled from a canonical ShotPacket
+Final image and video prompts are assembled from a frame prompt packet
 per frame. Storyboards remain continuity-guidance refs only and are not
 treated as final-frame outputs.
 
@@ -110519,7 +110666,7 @@ def _build_core_sections(
                          direction; no raw dialogue text, safe for image prompts)
 
     Args:
-        packet:      ShotPacket for the frame.
+        packet:      frame prompt packet for the frame.
         frame_node:  Frame dict or FrameNode object (reserved for future per-frame hints).
         graph:       NarrativeGraph (reserved for entity lookups).
         refs:        Optional dict from ReferenceImageCollector.get_frame_references(),
@@ -111205,7 +111352,7 @@ def frame_prompt_node_to_handler_prompt(
     Fresh Stage 1/Stage 2 graphs should use this path. It reads the
     FramePromptNode plus its FrameNode truth fields and resolved reference
     media, then returns the exact dict consumed by ``sw_generate_frame`` /
-    FrameHandler. Legacy ShotPacket assembly is intentionally not used here.
+    FrameHandler. Legacy frame-packet assembly is intentionally not used here.
     """
     prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
     if prompt is None:
@@ -111220,7 +111367,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
 
     Fresh graphs should call ``frame_prompt_node_to_handler_prompt`` so the
     FramePromptNode feeds the FrameHandler directly. This wrapper keeps older
-    graphs and audit tools alive by falling back to ShotPacket assembly only
+    graphs and audit tools alive by falling back to frame-packet assembly only
     when the direct prompt node is absent.
 
     Storyboards act only as continuity guidance through `ref_images`. The
@@ -112264,10 +112411,10 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
     """
     grid = graph.storyboard_grids.get(grid_id)
     if not grid:
-        raise KeyError(f"StoryboardGrid {grid_id} not found")
+        raise KeyError(f"storyboard grid {grid_id} not found")
 
     # All valid frames in the grid, in order
-    all_frame_ids = [fid for fid in grid.frame_ids if graph.frames.get(fid)]
+    all_frame_ids = [fid for fid in (grid.get("frame_ids") or []) if graph.frames.get(fid)]
 
     # Build compact guidance prompts from each frame's shot packet
     cell_prompts: list[str] = []
@@ -112275,19 +112422,21 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
         cell_prompts.append(_build_cell_prompt(graph, fid))
 
     # Grid layout string
-    grid_layout = f"{grid.cols}x{grid.rows}"
+    grid_layout = f"{grid.get('cols') or 1}x{grid.get('rows') or 1}"
 
     # Gather reference images
     # Previous grid composite → cascading continuity
     refs: list[str] = []
-    if grid.previous_grid_id:
-        prev_grid = graph.storyboard_grids.get(grid.previous_grid_id)
-        if prev_grid and prev_grid.composite_image_path:
-            refs.append(prev_grid.composite_image_path)
+    previous_grid_id = str(grid.get("previous_grid_id") or "")
+    if previous_grid_id:
+        prev_grid = graph.storyboard_grids.get(previous_grid_id)
+        prev_composite = prev_grid.get("composite_image_path") if isinstance(prev_grid, dict) else None
+        if prev_composite:
+            refs.append(prev_composite)
 
     # Cast composites
     seen_refs: set[str] = set(refs)
-    for cid in grid.cast_present:
+    for cid in grid.get("cast_present") or []:
         cast = graph.cast.get(cid)
         if cast and cast.composite_path and cast.composite_path not in seen_refs:
             seen_refs.add(cast.composite_path)
@@ -112318,7 +112467,7 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
         "refs": refs,
         "guidance_only": True,
         "output_dir": output_dir,
-        "cell_map": grid.cell_map,
+        "cell_map": grid.get("cell_map") or {},
         "frame_ids": all_frame_ids,
     }
 
@@ -112733,12 +112882,14 @@ from pathlib import Path
 from typing import Optional
 
 if __package__:
-    from .schema import NarrativeGraph, ShotPacket
+    from .schema import NarrativeGraph
     from .api import build_shot_packet
+    from .frame_prompt_packet import FramePromptPacket
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from graph.schema import NarrativeGraph, ShotPacket
+    from graph.schema import NarrativeGraph
     from graph.api import build_shot_packet
+    from graph.frame_prompt_packet import FramePromptPacket
 
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -112981,7 +113132,7 @@ def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
     return count
 
 
-def _subject_visibility_evidence(shot_packet: ShotPacket) -> str:
+def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
     """Return only current-frame text that can legitimately imply visible subjects.
 
     We intentionally exclude previous/next beat prose and generic continuity
@@ -113023,14 +113174,14 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """Run all five prompt-pair checks and return aggregated issues.
 
         Args:
             image_prompt: Dict from assemble_image_prompt for a frame.
             video_prompt: Dict from assemble_video_prompt for the same frame.
-            shot_packet:  ShotPacket for the same frame (from build_shot_packet).
+            shot_packet:  frame prompt packet for the same frame (from build_shot_packet).
 
         Returns:
             List of PromptPairIssue objects, ordered by check category.
@@ -113128,7 +113279,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """b. Key metadata fields must be identical across both prompts and shot_packet.
 
@@ -113178,7 +113329,7 @@ class PromptPairValidator:
                 ),
                 suggested_fix=(
                     "Both assemblers derive dialogue_coverage_roles from the same "
-                    "ShotPacket audio turns. Re-run both from the same shot packet."
+                    "frame prompt packet audio turns. Re-run both from the same shot packet."
                 ),
             ))
 
@@ -113250,7 +113401,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """c. Dialogue span coverage must be coherent between image and video prompts.
 
@@ -113279,7 +113430,7 @@ class PromptPairValidator:
                     f"image={img_dlg}, video={vid_dlg}"
                 ),
                 suggested_fix=(
-                    "Both assemblers read dialogue_present from the same ShotPacket. "
+                    "Both assemblers read dialogue_present from the same frame prompt packet. "
                     "Re-run both from the same shot packet."
                 ),
             ))
@@ -113300,7 +113451,7 @@ class PromptPairValidator:
                     ),
                     suggested_fix=(
                         "assemble_video_prompt must populate dialogue_line from "
-                        "ShotPacket audio turns."
+                        "frame prompt packet audio turns."
                     ),
                 ))
 
@@ -113385,7 +113536,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """d. Image ref list must be coherent with shot packet; video input must match image out.
 
@@ -113540,7 +113691,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """f. Visible-subject declarations must agree with described visible activity.
 
@@ -113601,11 +113752,11 @@ def validate_all_prompt_pairs(
     """Run PromptPairValidator across all frames that have both prompt dicts.
 
     Iterates over every frame_id present in both *image_prompts* and
-    *video_prompts* (in graph sequence order), builds the ShotPacket for each,
+    *video_prompts* (in graph sequence order), builds the frame prompt packet for each,
     and collects all issues.
 
     Frames present in only one of the two dicts are silently skipped.
-    If a ShotPacket cannot be built for a frame, a CONTINUITY_PARITY ERROR is
+    If a frame prompt packet cannot be built for a frame, a CONTINUITY_PARITY ERROR is
     emitted for that frame and iteration continues.
 
     Args:
@@ -113641,7 +113792,7 @@ def validate_all_prompt_pairs(
                 category=PromptPairCategory.CONTINUITY_PARITY,
                 frame_id=frame_id,
                 severity=IssueSeverity.ERROR,
-                description=f"Could not build ShotPacket: {exc}",
+                description=f"Could not build frame prompt packet: {exc}",
                 suggested_fix=(
                     "Ensure the graph is fully enriched and all referenced nodes exist. "
                     "Run the continuity validator first."
@@ -117492,7 +117643,10 @@ class ReferenceImageCollector:
 
         # Fallback: scan grids and try known conventions
         for grid in self.graph.storyboard_grids.values():
-            if frame_id not in grid.frame_ids:
+            if not isinstance(grid, dict):
+                continue
+            grid_id = str(grid.get("grid_id") or "")
+            if frame_id not in (grid.get("frame_ids") or []):
                 continue
 
             # Convention 1 (task spec): frames/storyboards/{grid_id}/frames/{frame_id}.png
@@ -117500,7 +117654,7 @@ class ReferenceImageCollector:
                 self.project_dir
                 / "frames"
                 / "storyboards"
-                / grid.grid_id
+                / grid_id
                 / "frames"
                 / f"{frame_id}.png"
             )
@@ -117513,7 +117667,7 @@ class ReferenceImageCollector:
                 / "frames"
                 / "storyboards"
                 / "cells"
-                / grid.grid_id
+                / grid_id
                 / f"{frame_id}_cell.png"
             )
             if p2.exists():
@@ -117522,7 +117676,7 @@ class ReferenceImageCollector:
             logger.warning(
                 "No storyboard cell found for frame '%s' (grid '%s')",
                 frame_id,
-                grid.grid_id,
+                grid_id,
             )
             return None  # Frame is in this grid but no cell found
 
@@ -118218,6 +118372,8 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         for node in registry.values():
             if hasattr(node, "provenance"):
                 yield node.provenance
+            elif isinstance(node, dict) and isinstance(node.get("provenance"), dict):
+                yield Provenance.model_validate(node["provenance"])
 
     for edge in graph.edges:
         if hasattr(edge, "provenance"):
@@ -118365,13 +118521,18 @@ def mark_storyboard_asset(
     if grid is None:
         return
     if composite_path:
-        if grid.composite_image_path and grid.composite_image_path != str(composite_path):
-            grid.storyboard_history.append(grid.composite_image_path)
-        grid.composite_image_path = str(composite_path)
+        existing_path = str(grid.get("composite_image_path") or "")
+        if existing_path and existing_path != str(composite_path):
+            history = list(grid.get("storyboard_history") or [])
+            history.append(existing_path)
+            grid["storyboard_history"] = history
+        grid["composite_image_path"] = str(composite_path)
     if cell_image_dir:
-        grid.cell_image_dir = str(cell_image_dir)
-    grid.storyboard_status = "generated"
-    touch_provenance(grid.provenance, run_id=run_id, actor=actor, phase=phase)
+        grid["cell_image_dir"] = str(cell_image_dir)
+    grid["storyboard_status"] = "generated"
+    provenance = Provenance.model_validate(grid.get("provenance") or {})
+    touch_provenance(provenance, run_id=run_id, actor=actor, phase=phase)
+    grid["provenance"] = provenance.model_dump(mode="json")
 
 
 def mark_frame_composed(
@@ -120385,62 +120546,7 @@ class FrameNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Shot Packet ────────────────────────────────────────────────────────────
-
-class ShotNeighborBeat(BaseModel):
-    """Previous/next frame snapshot used when assembling continuity-aware prompts."""
-
-    frame_id: Optional[str] = None
-    narrative_beat: str = ""
-    action_summary: str = ""
-    formula_tag: Optional[str] = None
-    scene_id: Optional[str] = None
-    is_dialogue: bool = False
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_beat_payload(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("scene_id") and "beat_id" in migrated:
-            migrated["scene_id"] = migrated.get("beat_id")
-        return migrated
-
-    @property
-    def beat_id(self) -> Optional[str]:
-        return self.scene_id
-
-    @beat_id.setter
-    def beat_id(self, value: Optional[str]) -> None:
-        self.scene_id = value or None
-
-
-class ShotAudioTurn(BaseModel):
-    """A single audible dialogue turn during the frame."""
-
-    dialogue_id: str = ""
-    cast_id: str = ""
-    speaker: str = ""
-    line: str = ""
-    performance_direction: str = ""
-    env_intensity: Optional[str] = None
-    env_distance: Optional[str] = None
-    env_medium: Optional[str] = None
-    env_atmosphere: list[str] = Field(default_factory=list)
-
-
-class ShotAudioBeat(BaseModel):
-    """Audio payload for prompt assembly.
-
-    This does not imply external TTS or lip-sync assets; it is the native-audio
-    context passed into the video prompt.
-    """
-
-    dialogue_present: bool = False
-    turns: list[ShotAudioTurn] = Field(default_factory=list)
-    ambient_layers: list[str] = Field(default_factory=list)
-    background_music: Optional[str] = None
+# ─── Shot Description Compatibility ─────────────────────────────────────────
 
 
 class ShotIntent(BaseModel):
@@ -120468,52 +120574,6 @@ class ShotIntent(BaseModel):
     movement_motivation: Optional[str] = None
     movement_path: Optional[str] = None
     reaction_target: Optional[str] = None
-
-
-class ShotPacket(BaseModel):
-    """Canonical deterministic prompt packet for a frame.
-
-    Downstream prompt assembly reads this packet instead of re-deriving intent
-    ad hoc from scattered graph fields.
-    """
-
-    frame_id: str
-    scene_id: str
-    sequence_index: int
-    location_id: Optional[str] = None
-    subject_count: int = 0
-    visible_cast_ids: list[str] = Field(default_factory=list)
-    visible_prop_ids: list[str] = Field(default_factory=list)
-    previous_beat: Optional[ShotNeighborBeat] = None
-    current_beat: str = ""
-    video_optimized_prompt_block: str = ""
-    next_beat: Optional[ShotNeighborBeat] = None
-    continuity_deltas: list[str] = Field(default_factory=list)
-    cast_invariants: list[str] = Field(default_factory=list)
-    prop_invariants: list[str] = Field(default_factory=list)
-    location_invariants: list[str] = Field(default_factory=list)
-    blocking: list[str] = Field(default_factory=list)
-    background: list[str] = Field(default_factory=list)
-    shot_intent: ShotIntent = Field(default_factory=ShotIntent)
-    audio: ShotAudioBeat = Field(default_factory=ShotAudioBeat)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_beat_payload(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("scene_id") and "beat_id" in migrated:
-            migrated["scene_id"] = migrated.get("beat_id")
-        return migrated
-
-    @property
-    def beat_id(self) -> str:
-        return self.scene_id
-
-    @beat_id.setter
-    def beat_id(self, value: str) -> None:
-        self.scene_id = value or ""
 
 
 class CastPromptNode(BaseModel):
@@ -120637,64 +120697,6 @@ class BeatPromptNode(BaseModel):
     prompt_text: str = ""
     frame_prompt_ids: list[str] = Field(default_factory=list)
     beat: Optional[BeatNode] = None
-
-
-# ─── Storyboard Grid ─────────────────────────────────────────────────────
-
-class ShotMatchGroup(BaseModel):
-    """Frames within a storyboard grid sharing the same shot setup.
-    Populated post-generation for visual consistency enforcement."""
-    group_id: str                            # "smg_grid_01_00"
-    frame_ids: list[str] = Field(default_factory=list)
-    match_basis: str = ""                    # e.g. "F01_medium_eye_level"
-    confidence: float = 0.0
-
-
-class StoryboardGrid(BaseModel):
-    """Sequential guidance batch of up to 6 frames.
-
-    Used for continuity planning only. Final frames are rendered separately.
-    """
-    grid_id: str                             # "grid_01"
-    frame_ids: list[str] = Field(default_factory=list)  # ordered, max 6
-    frame_count: int = 0
-    rows: int = 3
-    cols: int = 3
-
-    # Compatibility context: stores beat IDs until StoryboardGrid is removed.
-    scene_ids: list[str] = Field(default_factory=list)
-    break_reason: Optional[str] = None       # "full" | "scene_break" | "large_shift" | "end"
-
-    # Entity presence
-    cast_present: list[str] = Field(default_factory=list)
-    props_present: list[str] = Field(default_factory=list)
-
-    # Cascading chain
-    previous_grid_id: Optional[str] = None
-    next_grid_id: Optional[str] = None
-
-    # Storyboard generation
-    storyboard_prompt_path: Optional[str] = None
-    composite_image_path: Optional[str] = None    # full grid composite
-    cell_image_dir: Optional[str] = None          # dir with {frame_id}.png cells
-    storyboard_status: str = "pending"             # pending | generated | archived
-    storyboard_history: list[str] = Field(default_factory=list)
-
-    # Cell-to-frame mapping (cell index -> frame_id)
-    cell_map: dict[int, str] = Field(default_factory=dict)  # {0: "f_001", 1: "f_002", ...}
-
-    # Shot matching (post-generation)
-    shot_match_groups: list[ShotMatchGroup] = Field(default_factory=list)
-    shot_matching_status: str = "pending"    # pending | matched
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -121064,8 +121066,8 @@ class NarrativeGraph(BaseModel):
     frame_prompt_nodes: dict[str, FramePromptNode] = Field(default_factory=dict)
     video_prompt_nodes: dict[str, VideoPromptNode] = Field(default_factory=dict)
 
-    # Storyboard grids (guidance-only sequential batches of up to 6 frames)
-    storyboard_grids: dict[str, StoryboardGrid] = Field(default_factory=dict)
+    # Raw compatibility payloads for retired storyboard-guidance batches.
+    storyboard_grids: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     # Relationships
     edges: list[GraphEdge] = Field(default_factory=list)
@@ -150105,7 +150107,7 @@ async def _generate_single_grid_storyboard_async(prompt_data: dict) -> dict | No
 
 
 def _update_grid_graph(grid_id: str, result: dict) -> None:
-    """Update StoryboardGrid on graph with generated paths."""
+    """Update retired storyboard-grid compatibility payloads with generated paths."""
     try:
         from graph.runtime_state import mark_storyboard_asset, project_relative_path, save_graph_projection
         from graph.store import GraphStore
@@ -150955,7 +150957,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         except KeyError:
             if not legacy_image_prompt_warned:
                 log_warn(
-                    "Phase 5 is falling back to legacy ShotPacket image prompt assembly "
+                    "Phase 5 is falling back to legacy frame-packet image prompt assembly "
                     "because at least one FramePromptNode is missing. Fresh graphs should "
                     "feed FramePromptNode directly to the frame handler."
                 )
@@ -199136,9 +199138,9 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         graph = cls.store.load()
         grid = graph.storyboard_grids["grid_01"]
-        grid.composite_image_path = "frames/storyboards/grid_01/composite.png"
-        grid.cell_image_dir = "frames/storyboards/grid_01/frames"
-        grid.storyboard_status = "generated"
+        grid["composite_image_path"] = "frames/storyboards/grid_01/composite.png"
+        grid["cell_image_dir"] = "frames/storyboards/grid_01/frames"
+        grid["storyboard_status"] = "generated"
         cls.store.save(graph)
         graph = cls.store.load()
 
@@ -200205,8 +200207,6 @@ from graph.schema import (
     FrameCastVisible,
     FrameDialogueTurn,
     FrameDialogueEnvironment,
-    ShotNeighborBeat,
-    ShotPacket,
     NarrativeGraph,
     Provenance,
     FieldProvenance,
@@ -200415,18 +200415,6 @@ def test_beat_aliases_for_legacy_scene_fields():
     assert turn.speaker_tag == "Test"
     assert turn.text == "Hello"
     assert turn.tone_delivery == "quiet"
-
-    neighbor = ShotNeighborBeat(beat_id="beat_1")
-    assert neighbor.beat_id == "beat_1"
-    assert neighbor.scene_id == "beat_1"
-
-    packet = ShotPacket.model_validate({
-        "frame_id": "frame_1",
-        "beat_id": "beat_1",
-        "sequence_index": 0,
-    })
-    assert packet.beat_id == "beat_1"
-    assert packet.scene_id == "beat_1"
 
 
 def test_legacy_dialogue_registry_migrates_to_frame_dialogue():

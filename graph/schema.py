@@ -1240,62 +1240,7 @@ class FrameNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Shot Packet ────────────────────────────────────────────────────────────
-
-class ShotNeighborBeat(BaseModel):
-    """Previous/next frame snapshot used when assembling continuity-aware prompts."""
-
-    frame_id: Optional[str] = None
-    narrative_beat: str = ""
-    action_summary: str = ""
-    formula_tag: Optional[str] = None
-    scene_id: Optional[str] = None
-    is_dialogue: bool = False
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_beat_payload(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("scene_id") and "beat_id" in migrated:
-            migrated["scene_id"] = migrated.get("beat_id")
-        return migrated
-
-    @property
-    def beat_id(self) -> Optional[str]:
-        return self.scene_id
-
-    @beat_id.setter
-    def beat_id(self, value: Optional[str]) -> None:
-        self.scene_id = value or None
-
-
-class ShotAudioTurn(BaseModel):
-    """A single audible dialogue turn during the frame."""
-
-    dialogue_id: str = ""
-    cast_id: str = ""
-    speaker: str = ""
-    line: str = ""
-    performance_direction: str = ""
-    env_intensity: Optional[str] = None
-    env_distance: Optional[str] = None
-    env_medium: Optional[str] = None
-    env_atmosphere: list[str] = Field(default_factory=list)
-
-
-class ShotAudioBeat(BaseModel):
-    """Audio payload for prompt assembly.
-
-    This does not imply external TTS or lip-sync assets; it is the native-audio
-    context passed into the video prompt.
-    """
-
-    dialogue_present: bool = False
-    turns: list[ShotAudioTurn] = Field(default_factory=list)
-    ambient_layers: list[str] = Field(default_factory=list)
-    background_music: Optional[str] = None
+# ─── Shot Description Compatibility ─────────────────────────────────────────
 
 
 class ShotIntent(BaseModel):
@@ -1323,52 +1268,6 @@ class ShotIntent(BaseModel):
     movement_motivation: Optional[str] = None
     movement_path: Optional[str] = None
     reaction_target: Optional[str] = None
-
-
-class ShotPacket(BaseModel):
-    """Canonical deterministic prompt packet for a frame.
-
-    Downstream prompt assembly reads this packet instead of re-deriving intent
-    ad hoc from scattered graph fields.
-    """
-
-    frame_id: str
-    scene_id: str
-    sequence_index: int
-    location_id: Optional[str] = None
-    subject_count: int = 0
-    visible_cast_ids: list[str] = Field(default_factory=list)
-    visible_prop_ids: list[str] = Field(default_factory=list)
-    previous_beat: Optional[ShotNeighborBeat] = None
-    current_beat: str = ""
-    video_optimized_prompt_block: str = ""
-    next_beat: Optional[ShotNeighborBeat] = None
-    continuity_deltas: list[str] = Field(default_factory=list)
-    cast_invariants: list[str] = Field(default_factory=list)
-    prop_invariants: list[str] = Field(default_factory=list)
-    location_invariants: list[str] = Field(default_factory=list)
-    blocking: list[str] = Field(default_factory=list)
-    background: list[str] = Field(default_factory=list)
-    shot_intent: ShotIntent = Field(default_factory=ShotIntent)
-    audio: ShotAudioBeat = Field(default_factory=ShotAudioBeat)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_beat_payload(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("scene_id") and "beat_id" in migrated:
-            migrated["scene_id"] = migrated.get("beat_id")
-        return migrated
-
-    @property
-    def beat_id(self) -> str:
-        return self.scene_id
-
-    @beat_id.setter
-    def beat_id(self, value: str) -> None:
-        self.scene_id = value or ""
 
 
 class CastPromptNode(BaseModel):
@@ -1492,64 +1391,6 @@ class BeatPromptNode(BaseModel):
     prompt_text: str = ""
     frame_prompt_ids: list[str] = Field(default_factory=list)
     beat: Optional[BeatNode] = None
-
-
-# ─── Storyboard Grid ─────────────────────────────────────────────────────
-
-class ShotMatchGroup(BaseModel):
-    """Frames within a storyboard grid sharing the same shot setup.
-    Populated post-generation for visual consistency enforcement."""
-    group_id: str                            # "smg_grid_01_00"
-    frame_ids: list[str] = Field(default_factory=list)
-    match_basis: str = ""                    # e.g. "F01_medium_eye_level"
-    confidence: float = 0.0
-
-
-class StoryboardGrid(BaseModel):
-    """Sequential guidance batch of up to 6 frames.
-
-    Used for continuity planning only. Final frames are rendered separately.
-    """
-    grid_id: str                             # "grid_01"
-    frame_ids: list[str] = Field(default_factory=list)  # ordered, max 6
-    frame_count: int = 0
-    rows: int = 3
-    cols: int = 3
-
-    # Compatibility context: stores beat IDs until StoryboardGrid is removed.
-    scene_ids: list[str] = Field(default_factory=list)
-    break_reason: Optional[str] = None       # "full" | "scene_break" | "large_shift" | "end"
-
-    # Entity presence
-    cast_present: list[str] = Field(default_factory=list)
-    props_present: list[str] = Field(default_factory=list)
-
-    # Cascading chain
-    previous_grid_id: Optional[str] = None
-    next_grid_id: Optional[str] = None
-
-    # Storyboard generation
-    storyboard_prompt_path: Optional[str] = None
-    composite_image_path: Optional[str] = None    # full grid composite
-    cell_image_dir: Optional[str] = None          # dir with {frame_id}.png cells
-    storyboard_status: str = "pending"             # pending | generated | archived
-    storyboard_history: list[str] = Field(default_factory=list)
-
-    # Cell-to-frame mapping (cell index -> frame_id)
-    cell_map: dict[int, str] = Field(default_factory=dict)  # {0: "f_001", 1: "f_002", ...}
-
-    # Shot matching (post-generation)
-    shot_match_groups: list[ShotMatchGroup] = Field(default_factory=list)
-    shot_matching_status: str = "pending"    # pending | matched
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1919,8 +1760,8 @@ class NarrativeGraph(BaseModel):
     frame_prompt_nodes: dict[str, FramePromptNode] = Field(default_factory=dict)
     video_prompt_nodes: dict[str, VideoPromptNode] = Field(default_factory=dict)
 
-    # Storyboard grids (guidance-only sequential batches of up to 6 frames)
-    storyboard_grids: dict[str, StoryboardGrid] = Field(default_factory=dict)
+    # Raw compatibility payloads for retired storyboard-guidance batches.
+    storyboard_grids: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     # Relationships
     edges: list[GraphEdge] = Field(default_factory=list)

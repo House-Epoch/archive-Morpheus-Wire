@@ -22,6 +22,7 @@ graph TD
     graph_field_provenance["graph.field_provenance"]
     graph_frame_dialogue["graph.frame_dialogue"]
     graph_frame_position_rep["graph.frame_position_rep"]
+    graph_frame_prompt_packet["graph.frame_prompt_packet"]
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
     graph_grid_generate["graph.grid_generate"]
     graph_guiding_agents["graph.guiding_agents"]
@@ -162,6 +163,7 @@ graph TD
     graph_api --> graph_errors
     graph_api --> graph_field_provenance
     graph_api --> graph_frame_dialogue
+    graph_api --> graph_frame_prompt_packet
     graph_api --> graph_schema
     graph_api --> graph_store
     graph_api --> observability_otel_setup
@@ -188,6 +190,7 @@ graph TD
     graph_frame_dialogue --> graph_schema
     graph_frame_position_rep --> agent_prompts
     graph_frame_position_rep --> graph_field_provenance
+    graph_frame_prompt_packet --> graph_schema
     graph_frame_prompt_refiner --> llm_xai_client
     graph_grid_generate --> handlers
     graph_grid_generate --> telemetry
@@ -208,6 +211,7 @@ graph TD
     graph_prompt_assembler --> media_paths
     graph_prompt_assembler --> telemetry
     graph_prompt_pair_validator --> graph_api
+    graph_prompt_pair_validator --> graph_frame_prompt_packet
     graph_prompt_pair_validator --> graph_schema
     graph_prompt_pair_validator --> graph_store
     graph_prose_schema_counterwave --> graph_prompt_assembler

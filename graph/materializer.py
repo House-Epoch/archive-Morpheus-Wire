@@ -522,33 +522,35 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
     # Storyboard grids
     manifest["storyboardGrids"] = [
         {
-            "gridId": g.grid_id,
-            "frameIds": g.frame_ids,
-            "frameCount": g.frame_count,
-            "rows": g.rows,
-            "cols": g.cols,
-            "beatIds": g.scene_ids,
-            "sceneIds": g.scene_ids,
-            "breakReason": g.break_reason,
-            "previousGridId": g.previous_grid_id,
-            "nextGridId": g.next_grid_id,
-            "compositeImagePath": g.composite_image_path,
-            "cellImageDir": g.cell_image_dir,
-            "cellMap": {str(k): v for k, v in g.cell_map.items()},
-            "castPresent": g.cast_present,
-            "propsPresent": g.props_present,
-            "storyboardStatus": g.storyboard_status,
+            "gridId": g.get("grid_id"),
+            "frameIds": g.get("frame_ids") or [],
+            "frameCount": g.get("frame_count") or len(g.get("frame_ids") or []),
+            "rows": g.get("rows") or 1,
+            "cols": g.get("cols") or 1,
+            "beatIds": g.get("scene_ids") or [],
+            "sceneIds": g.get("scene_ids") or [],
+            "breakReason": g.get("break_reason"),
+            "previousGridId": g.get("previous_grid_id"),
+            "nextGridId": g.get("next_grid_id"),
+            "compositeImagePath": g.get("composite_image_path"),
+            "cellImageDir": g.get("cell_image_dir"),
+            "cellMap": {str(k): v for k, v in (g.get("cell_map") or {}).items()},
+            "castPresent": g.get("cast_present") or [],
+            "propsPresent": g.get("props_present") or [],
+            "storyboardStatus": g.get("storyboard_status") or "pending",
             "shotMatchGroups": [
                 {
-                    "groupId": smg.group_id,
-                    "frameIds": smg.frame_ids,
-                    "matchBasis": smg.match_basis,
-                    "confidence": smg.confidence,
+                    "groupId": smg.get("group_id"),
+                    "frameIds": smg.get("frame_ids") or [],
+                    "matchBasis": smg.get("match_basis"),
+                    "confidence": smg.get("confidence"),
                 }
-                for smg in g.shot_match_groups
+                for smg in (g.get("shot_match_groups") or [])
+                if isinstance(smg, dict)
             ],
         }
         for g in graph.storyboard_grids.values()
+        if isinstance(g, dict)
     ]
 
     manifest["dialoguePath"] = "dialogue.json"

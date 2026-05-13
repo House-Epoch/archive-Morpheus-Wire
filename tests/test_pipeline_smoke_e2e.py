@@ -561,9 +561,9 @@ class PipelineSmokeE2ETest(unittest.TestCase):
 
         graph = cls.store.load()
         grid = graph.storyboard_grids["grid_01"]
-        grid.composite_image_path = "frames/storyboards/grid_01/composite.png"
-        grid.cell_image_dir = "frames/storyboards/grid_01/frames"
-        grid.storyboard_status = "generated"
+        grid["composite_image_path"] = "frames/storyboards/grid_01/composite.png"
+        grid["cell_image_dir"] = "frames/storyboards/grid_01/frames"
+        grid["storyboard_status"] = "generated"
         cls.store.save(graph)
         graph = cls.store.load()
 

@@ -5,7 +5,7 @@ Prompt Assembler — Deterministic graph → prompt construction
 Builds image generation prompts and video motion prompts directly
 from structured graph data. No LLM involved.
 
-Final image and video prompts are assembled from a canonical ShotPacket
+Final image and video prompts are assembled from a frame prompt packet
 per frame. Storyboards remain continuity-guidance refs only and are not
 treated as final-frame outputs.
 
@@ -1786,7 +1786,7 @@ def _build_core_sections(
                          direction; no raw dialogue text, safe for image prompts)
 
     Args:
-        packet:      ShotPacket for the frame.
+        packet:      frame prompt packet for the frame.
         frame_node:  Frame dict or FrameNode object (reserved for future per-frame hints).
         graph:       NarrativeGraph (reserved for entity lookups).
         refs:        Optional dict from ReferenceImageCollector.get_frame_references(),
@@ -2472,7 +2472,7 @@ def frame_prompt_node_to_handler_prompt(
     Fresh Stage 1/Stage 2 graphs should use this path. It reads the
     FramePromptNode plus its FrameNode truth fields and resolved reference
     media, then returns the exact dict consumed by ``sw_generate_frame`` /
-    FrameHandler. Legacy ShotPacket assembly is intentionally not used here.
+    FrameHandler. Legacy frame-packet assembly is intentionally not used here.
     """
     prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
     if prompt is None:
@@ -2487,7 +2487,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
 
     Fresh graphs should call ``frame_prompt_node_to_handler_prompt`` so the
     FramePromptNode feeds the FrameHandler directly. This wrapper keeps older
-    graphs and audit tools alive by falling back to ShotPacket assembly only
+    graphs and audit tools alive by falling back to frame-packet assembly only
     when the direct prompt node is absent.
 
     Storyboards act only as continuity guidance through `ref_images`. The
@@ -3531,10 +3531,10 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
     """
     grid = graph.storyboard_grids.get(grid_id)
     if not grid:
-        raise KeyError(f"StoryboardGrid {grid_id} not found")
+        raise KeyError(f"storyboard grid {grid_id} not found")
 
     # All valid frames in the grid, in order
-    all_frame_ids = [fid for fid in grid.frame_ids if graph.frames.get(fid)]
+    all_frame_ids = [fid for fid in (grid.get("frame_ids") or []) if graph.frames.get(fid)]
 
     # Build compact guidance prompts from each frame's shot packet
     cell_prompts: list[str] = []
@@ -3542,19 +3542,21 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
         cell_prompts.append(_build_cell_prompt(graph, fid))
 
     # Grid layout string
-    grid_layout = f"{grid.cols}x{grid.rows}"
+    grid_layout = f"{grid.get('cols') or 1}x{grid.get('rows') or 1}"
 
     # Gather reference images
     # Previous grid composite → cascading continuity
     refs: list[str] = []
-    if grid.previous_grid_id:
-        prev_grid = graph.storyboard_grids.get(grid.previous_grid_id)
-        if prev_grid and prev_grid.composite_image_path:
-            refs.append(prev_grid.composite_image_path)
+    previous_grid_id = str(grid.get("previous_grid_id") or "")
+    if previous_grid_id:
+        prev_grid = graph.storyboard_grids.get(previous_grid_id)
+        prev_composite = prev_grid.get("composite_image_path") if isinstance(prev_grid, dict) else None
+        if prev_composite:
+            refs.append(prev_composite)
 
     # Cast composites
     seen_refs: set[str] = set(refs)
-    for cid in grid.cast_present:
+    for cid in grid.get("cast_present") or []:
         cast = graph.cast.get(cid)
         if cast and cast.composite_path and cast.composite_path not in seen_refs:
             seen_refs.add(cast.composite_path)
@@ -3585,7 +3587,7 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
         "refs": refs,
         "guidance_only": True,
         "output_dir": output_dir,
-        "cell_map": grid.cell_map,
+        "cell_map": grid.get("cell_map") or {},
         "frame_ids": all_frame_ids,
     }
 

@@ -11641,7 +11641,7 @@ async def _generate_single_grid_storyboard_async(prompt_data: dict) -> dict | No
 
 
 def _update_grid_graph(grid_id: str, result: dict) -> None:
-    """Update StoryboardGrid on graph with generated paths."""
+    """Update retired storyboard-grid compatibility payloads with generated paths."""
     try:
         from graph.runtime_state import mark_storyboard_asset, project_relative_path, save_graph_projection
         from graph.store import GraphStore
@@ -12491,7 +12491,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         except KeyError:
             if not legacy_image_prompt_warned:
                 log_warn(
-                    "Phase 5 is falling back to legacy ShotPacket image prompt assembly "
+                    "Phase 5 is falling back to legacy frame-packet image prompt assembly "
                     "because at least one FramePromptNode is missing. Fresh graphs should "
                     "feed FramePromptNode directly to the frame handler."
                 )

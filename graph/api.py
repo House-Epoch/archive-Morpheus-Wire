@@ -39,9 +39,14 @@ from .schema import (
     LocationNode,
     PropNode, FramePropVisible,
     BeatNode, FrameNode, FrameDialogueEnvironment, FrameDialogueTurn,
-    StoryboardGrid, ShotMatchGroup,
-    ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
+    ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
+)
+from .frame_prompt_packet import (
+    FrameAudioBeat,
+    FrameAudioTurn,
+    FrameNeighborBeat,
+    FramePromptPacket,
 )
 from .frame_dialogue import (
     dialogue_records_by_id,
@@ -823,7 +828,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     }
 
 
-def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
+def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
     """Build the canonical deterministic shot packet for a frame.
 
     The packet consolidates neighboring beats, continuity deltas, invariants,
@@ -956,7 +961,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     if authored_blocking:
         blocking = [authored_blocking, *blocking]
 
-    return ShotPacket(
+    return FramePromptPacket(
         frame_id=frame.frame_id,
         beat_id=frame.beat_id,
         sequence_index=frame.sequence_index,
@@ -979,7 +984,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     )
 
 
-def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: ShotAudioBeat) -> str:
+def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: FrameAudioBeat) -> str:
     parts = [
         frame.narrative_beat,
         frame.action_summary,
@@ -1030,8 +1035,8 @@ def _dedupe_preserve_order(values: list[str]) -> list[str]:
     return ordered
 
 
-def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
-    turns: list[ShotAudioTurn] = []
+def _build_audio_from_frame_dialogue(frame: FrameNode) -> FrameAudioBeat:
+    turns: list[FrameAudioTurn] = []
     environment = getattr(frame, "dialogue_environment", None)
     for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
         text = str(getattr(turn, "text", "") or "").strip()
@@ -1040,7 +1045,7 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
         if not text and not cast_id:
             continue
         turns.append(
-            ShotAudioTurn(
+            FrameAudioTurn(
                 dialogue_id=str(getattr(turn, "text_coordinate", "") or f"{frame.frame_id}_dialogue_{index:02d}"),
                 cast_id=cast_id,
                 speaker=speaker,
@@ -1051,7 +1056,7 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
                 env_atmosphere=list(getattr(environment, "atmosphere", []) or []) if environment is not None else [],
             )
         )
-    return ShotAudioBeat(
+    return FrameAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
     )
@@ -1178,7 +1183,7 @@ def _shot_implied_subject_count(frame: FrameNode) -> int:
 def _primary_visual_dialogue_cast_ids(
     graph: NarrativeGraph,
     frame_id: str,
-    audio: ShotAudioBeat,
+    audio: FrameAudioBeat,
 ) -> list[str]:
     cast_ids: list[str] = []
     records_by_id = dialogue_records_by_id(graph)
@@ -1228,7 +1233,7 @@ def _mentioned_cast_ids(graph: NarrativeGraph, text: str) -> list[str]:
     return _dedupe_preserve_order([cast_id for _, cast_id in mentions])
 
 
-def _looks_screen_mediated_human_beat(text: str, audio: ShotAudioBeat) -> bool:
+def _looks_screen_mediated_human_beat(text: str, audio: FrameAudioBeat) -> bool:
     has_screen_context = any(token in text for token in _SCREEN_CONTEXT_TOKENS)
     has_human_signal = audio.dialogue_present or any(token in text for token in _SCREEN_HUMAN_TOKENS)
     return has_screen_context and has_human_signal
@@ -1254,7 +1259,7 @@ def _infer_visible_cast_ids(
     prev_frame: FrameNode | None,
     next_frame: FrameNode | None,
     ctx: dict[str, Any],
-    audio: ShotAudioBeat,
+    audio: FrameAudioBeat,
     visible_cast_states: list[FrameCastVisible],
 ) -> list[str]:
     explicit_ids = [state.cast_id for state in visible_cast_states]
@@ -1326,7 +1331,7 @@ def _resolve_subject_count(
     *,
     frame: FrameNode,
     ctx: dict[str, Any],
-    audio: ShotAudioBeat,
+    audio: FrameAudioBeat,
     visible_cast_states: list[FrameCastVisible],
     inferred_visible_cast_ids: list[str],
 ) -> int:
@@ -1362,10 +1367,10 @@ def _resolve_subject_count(
     return 0
 
 
-def _neighbor_beat(frame: Optional[FrameNode]) -> Optional[ShotNeighborBeat]:
+def _neighbor_beat(frame: Optional[FrameNode]) -> Optional[FrameNeighborBeat]:
     if frame is None:
         return None
-    return ShotNeighborBeat(
+    return FrameNeighborBeat(
         frame_id=frame.frame_id,
         narrative_beat=frame.narrative_beat,
         action_summary=frame.action_summary,
@@ -1837,12 +1842,12 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     return _dedupe_preserve_order(lines)
 
 
-def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
+def _build_audio_beat(ctx: dict) -> FrameAudioBeat:
     dialogue_nodes = ctx.get("dialogue", [])
-    turns: list[ShotAudioTurn] = []
+    turns: list[FrameAudioTurn] = []
 
     for dnode in dialogue_nodes:
-        turns.append(ShotAudioTurn(
+        turns.append(FrameAudioTurn(
             dialogue_id=dnode.get("dialogue_id", ""),
             cast_id=dnode.get("cast_id", ""),
             speaker=dnode.get("speaker", ""),
@@ -1854,7 +1859,7 @@ def _build_audio_beat(ctx: dict) -> ShotAudioBeat:
             env_atmosphere=dnode.get("env_atmosphere", []) or [],
         ))
 
-    return ShotAudioBeat(
+    return FrameAudioBeat(
         dialogue_present=bool(turns),
         turns=turns,
     )
@@ -2268,6 +2273,15 @@ def upsert_node(
 
     if node_type == "dialogue":
         return _upsert_frame_dialogue_record(graph, data, prov)
+    if node_type == "storyboard_grid":
+        node_id = str(data.get("grid_id") or "").strip()
+        if not node_id:
+            raise ValueError("Missing required ID field: grid_id")
+        existing = graph.storyboard_grids.get(node_id)
+        merged = dict(existing or {})
+        merged.update(data)
+        graph.storyboard_grids[node_id] = merged
+        return merged
 
     type_to_model = {
         "cast": (CastNode, graph.cast, "cast_id"),
@@ -2276,7 +2290,6 @@ def upsert_node(
         "beat": (BeatNode, graph.beats, "beat_id"),
         "scene": (BeatNode, graph.beats, "beat_id"),
         "frame": (FrameNode, graph.frames, "frame_id"),
-        "storyboard_grid": (StoryboardGrid, graph.storyboard_grids, "grid_id"),
     }
 
     if node_type not in type_to_model:
@@ -3128,7 +3141,13 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
     ]:
         if node_id in registry:
             node = registry[node_id]
-            prov = node.provenance if hasattr(node, "provenance") else None
+            prov = node.get("provenance") if isinstance(node, dict) else (node.provenance if hasattr(node, "provenance") else None)
+            if isinstance(prov, dict):
+                return {
+                    "registry": registry_name,
+                    "node_id": node_id,
+                    "provenance": prov,
+                }
             if prov:
                 return {
                     "registry": registry_name,
@@ -3585,7 +3604,7 @@ def _should_flush_storyboard_batch(
     return len(current_batch) >= MIN_GRID_SIZE
 
 
-def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
+def build_storyboard_grids(graph: NarrativeGraph) -> list[dict[str, Any]]:
     """Partition frame_order into small sequential guidance grids.
 
     Grids are capped at 6 frames and break early when a new frame changes the
@@ -3599,7 +3618,7 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
     Returns the list of grids created.
     """
     graph.storyboard_grids.clear()
-    grids: list[StoryboardGrid] = []
+    grids: list[dict[str, Any]] = []
 
     if not graph.frame_order:
         return grids
@@ -3615,8 +3634,8 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
         grid_id = f"grid_{grid_idx + 1:02d}"
         rows, cols = _grid_layout(len(current_batch))
 
-        # Gather beat IDs, cast, props. StoryboardGrid still serializes this
-        # as scene_ids until that compatibility contract is migrated.
+        # Gather beat IDs, cast, props. Retired storyboard-guidance payloads
+        # stay as raw dicts for compatibility with old project manifests.
         scene_ids: set[str] = set()
         all_cast: set[str] = set()
         all_props: set[str] = set()
@@ -3632,18 +3651,27 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
 
         cell_map = {i: fid for i, fid in enumerate(current_batch)}
 
-        grid = StoryboardGrid(
-            grid_id=grid_id,
-            frame_ids=list(current_batch),
-            frame_count=len(current_batch),
-            rows=rows,
-            cols=cols,
-            scene_ids=sorted(scene_ids),
-            break_reason=reason,
-            cast_present=sorted(all_cast),
-            props_present=sorted(all_props),
-            cell_map=cell_map,
-            provenance=Provenance(
+        grid = {
+            "grid_id": grid_id,
+            "frame_ids": list(current_batch),
+            "frame_count": len(current_batch),
+            "rows": rows,
+            "cols": cols,
+            "scene_ids": sorted(scene_ids),
+            "break_reason": reason,
+            "cast_present": sorted(all_cast),
+            "props_present": sorted(all_props),
+            "previous_grid_id": None,
+            "next_grid_id": None,
+            "storyboard_prompt_path": None,
+            "composite_image_path": None,
+            "cell_image_dir": None,
+            "storyboard_status": "pending",
+            "storyboard_history": [],
+            "cell_map": cell_map,
+            "shot_match_groups": [],
+            "shot_matching_status": "pending",
+            "provenance": Provenance(
                 source_prose_chunk=(
                     f"Auto-built storyboard grid from sequential frames "
                     f"{current_batch[0]} through {current_batch[-1]} "
@@ -3651,8 +3679,8 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
                 ),
                 generated_by="graph_build_grids",
                 confidence=1.0,
-            ),
-        )
+            ).model_dump(mode="json"),
+        }
         graph.storyboard_grids[grid_id] = grid
         grids.append(grid)
         grid_idx += 1
@@ -3680,12 +3708,12 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
     _flush_batch("end")
 
     # Wire previous/next pointers
-    grid_ids = [g.grid_id for g in grids]
+    grid_ids = [str(g.get("grid_id") or "") for g in grids]
     for i, g in enumerate(grids):
         if i > 0:
-            g.previous_grid_id = grid_ids[i - 1]
+            g["previous_grid_id"] = grid_ids[i - 1]
         if i < len(grids) - 1:
-            g.next_grid_id = grid_ids[i + 1]
+            g["next_grid_id"] = grid_ids[i + 1]
 
     graph.seeded_domains["storyboard_grids"] = True
     return grids
@@ -3699,25 +3727,28 @@ def get_frame_cell_image(graph: NarrativeGraph, frame_id: str) -> str | None:
     then falls back to legacy indexed naming (frame_NNN.png).
     """
     for grid in graph.storyboard_grids.values():
-        if frame_id in grid.frame_ids:
-            if not grid.cell_image_dir:
+        frame_ids = list(grid.get("frame_ids") or []) if isinstance(grid, dict) else []
+        if frame_id in frame_ids:
+            cell_image_dir = str(grid.get("cell_image_dir") or "") if isinstance(grid, dict) else ""
+            if not cell_image_dir:
                 return None
             # Return frame-ID-named cell path (new naming convention)
-            return f"{grid.cell_image_dir}/{frame_id}.png"
+            return f"{cell_image_dir}/{frame_id}.png"
     return None
 
 
-def match_shots_in_grid(graph: NarrativeGraph, grid: StoryboardGrid) -> list[ShotMatchGroup]:
+def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dict[str, Any]]:
     """Group frames in a grid by shared shot setup for visual consistency.
 
     Groups by (cinematic_tag.tag, visible_cast_set, composition.shot, composition.angle).
-    Buckets with 2+ frames become ShotMatchGroups.
+    Buckets with 2+ frames become raw match-group dictionaries.
     """
     from collections import defaultdict
 
     buckets: dict[str, list[str]] = defaultdict(list)
 
-    for fid in grid.frame_ids:
+    frame_ids = list(grid.get("frame_ids") or [])
+    for fid in frame_ids:
         frame = graph.frames.get(fid)
         if not frame:
             continue
@@ -3733,19 +3764,19 @@ def match_shots_in_grid(graph: NarrativeGraph, grid: StoryboardGrid) -> list[Sho
         key = f"{ct_tag}_{shot}_{angle}_{','.join(visible_cast)}"
         buckets[key].append(fid)
 
-    groups: list[ShotMatchGroup] = []
+    groups: list[dict[str, Any]] = []
     group_idx = 0
     for basis, frame_ids in buckets.items():
         if len(frame_ids) >= 2:
-            smg = ShotMatchGroup(
-                group_id=f"smg_{grid.grid_id}_{group_idx:02d}",
-                frame_ids=frame_ids,
-                match_basis=basis,
-                confidence=1.0,
-            )
+            smg = {
+                "group_id": f"smg_{grid.get('grid_id')}_{group_idx:02d}",
+                "frame_ids": frame_ids,
+                "match_basis": basis,
+                "confidence": 1.0,
+            }
             groups.append(smg)
             group_idx += 1
 
-    grid.shot_match_groups = groups
-    grid.shot_matching_status = "matched"
+    grid["shot_match_groups"] = groups
+    grid["shot_matching_status"] = "matched"
     return groups

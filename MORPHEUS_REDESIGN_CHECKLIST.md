@@ -172,7 +172,8 @@
   - Defaults: Replicate `vaibhavs10/incredibly-fast-whisper`, OpenAI `whisper-1` fallback, 0.96 completion threshold, 7s extension segments, 3s tail seed.
 
 ### Cluster 1 — Shot/Storyboard
-- [ ] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
+- [x] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
+  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only.
 - [ ] **3.28** Delete `ShotIntent`; collapse 19 fields into `FrameNode.shot_description`
 
 ### Cluster 2 — Frame Sub-Object Wrappers

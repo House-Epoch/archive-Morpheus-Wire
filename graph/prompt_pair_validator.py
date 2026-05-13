@@ -39,12 +39,14 @@ from pathlib import Path
 from typing import Optional
 
 if __package__:
-    from .schema import NarrativeGraph, ShotPacket
+    from .schema import NarrativeGraph
     from .api import build_shot_packet
+    from .frame_prompt_packet import FramePromptPacket
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from graph.schema import NarrativeGraph, ShotPacket
+    from graph.schema import NarrativeGraph
     from graph.api import build_shot_packet
+    from graph.frame_prompt_packet import FramePromptPacket
 
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -287,7 +289,7 @@ def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
     return count
 
 
-def _subject_visibility_evidence(shot_packet: ShotPacket) -> str:
+def _subject_visibility_evidence(shot_packet: FramePromptPacket) -> str:
     """Return only current-frame text that can legitimately imply visible subjects.
 
     We intentionally exclude previous/next beat prose and generic continuity
@@ -329,14 +331,14 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """Run all five prompt-pair checks and return aggregated issues.
 
         Args:
             image_prompt: Dict from assemble_image_prompt for a frame.
             video_prompt: Dict from assemble_video_prompt for the same frame.
-            shot_packet:  ShotPacket for the same frame (from build_shot_packet).
+            shot_packet:  frame prompt packet for the same frame (from build_shot_packet).
 
         Returns:
             List of PromptPairIssue objects, ordered by check category.
@@ -434,7 +436,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """b. Key metadata fields must be identical across both prompts and shot_packet.
 
@@ -484,7 +486,7 @@ class PromptPairValidator:
                 ),
                 suggested_fix=(
                     "Both assemblers derive dialogue_coverage_roles from the same "
-                    "ShotPacket audio turns. Re-run both from the same shot packet."
+                    "frame prompt packet audio turns. Re-run both from the same shot packet."
                 ),
             ))
 
@@ -556,7 +558,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """c. Dialogue span coverage must be coherent between image and video prompts.
 
@@ -585,7 +587,7 @@ class PromptPairValidator:
                     f"image={img_dlg}, video={vid_dlg}"
                 ),
                 suggested_fix=(
-                    "Both assemblers read dialogue_present from the same ShotPacket. "
+                    "Both assemblers read dialogue_present from the same frame prompt packet. "
                     "Re-run both from the same shot packet."
                 ),
             ))
@@ -606,7 +608,7 @@ class PromptPairValidator:
                     ),
                     suggested_fix=(
                         "assemble_video_prompt must populate dialogue_line from "
-                        "ShotPacket audio turns."
+                        "frame prompt packet audio turns."
                     ),
                 ))
 
@@ -691,7 +693,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """d. Image ref list must be coherent with shot packet; video input must match image out.
 
@@ -846,7 +848,7 @@ class PromptPairValidator:
         self,
         image_prompt: dict,
         video_prompt: dict,
-        shot_packet: ShotPacket,
+        shot_packet: FramePromptPacket,
     ) -> list[PromptPairIssue]:
         """f. Visible-subject declarations must agree with described visible activity.
 
@@ -907,11 +909,11 @@ def validate_all_prompt_pairs(
     """Run PromptPairValidator across all frames that have both prompt dicts.
 
     Iterates over every frame_id present in both *image_prompts* and
-    *video_prompts* (in graph sequence order), builds the ShotPacket for each,
+    *video_prompts* (in graph sequence order), builds the frame prompt packet for each,
     and collects all issues.
 
     Frames present in only one of the two dicts are silently skipped.
-    If a ShotPacket cannot be built for a frame, a CONTINUITY_PARITY ERROR is
+    If a frame prompt packet cannot be built for a frame, a CONTINUITY_PARITY ERROR is
     emitted for that frame and iteration continues.
 
     Args:
@@ -947,7 +949,7 @@ def validate_all_prompt_pairs(
                 category=PromptPairCategory.CONTINUITY_PARITY,
                 frame_id=frame_id,
                 severity=IssueSeverity.ERROR,
-                description=f"Could not build ShotPacket: {exc}",
+                description=f"Could not build frame prompt packet: {exc}",
                 suggested_fix=(
                     "Ensure the graph is fully enriched and all referenced nodes exist. "
                     "Run the continuity validator first."

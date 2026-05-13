@@ -706,7 +706,10 @@ class ReferenceImageCollector:
 
         # Fallback: scan grids and try known conventions
         for grid in self.graph.storyboard_grids.values():
-            if frame_id not in grid.frame_ids:
+            if not isinstance(grid, dict):
+                continue
+            grid_id = str(grid.get("grid_id") or "")
+            if frame_id not in (grid.get("frame_ids") or []):
                 continue
 
             # Convention 1 (task spec): frames/storyboards/{grid_id}/frames/{frame_id}.png
@@ -714,7 +717,7 @@ class ReferenceImageCollector:
                 self.project_dir
                 / "frames"
                 / "storyboards"
-                / grid.grid_id
+                / grid_id
                 / "frames"
                 / f"{frame_id}.png"
             )
@@ -727,7 +730,7 @@ class ReferenceImageCollector:
                 / "frames"
                 / "storyboards"
                 / "cells"
-                / grid.grid_id
+                / grid_id
                 / f"{frame_id}_cell.png"
             )
             if p2.exists():
@@ -736,7 +739,7 @@ class ReferenceImageCollector:
             logger.warning(
                 "No storyboard cell found for frame '%s' (grid '%s')",
                 frame_id,
-                grid.grid_id,
+                grid_id,
             )
             return None  # Frame is in this grid but no cell found
 
