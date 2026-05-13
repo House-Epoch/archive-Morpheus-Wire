@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:10:23.122027+00:00`
+- Generated at: `2026-05-13T23:13:01.362902+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `734`
-- Text files embedded: `700`
+- Included files: `736`
+- Text files embedded: `702`
 - Binary files summarized: `34`
-- Total bytes scanned: `12793163`
+- Total bytes scanned: `12797831`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140674,6 +140674,7 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
@@ -140713,7 +140714,6 @@ from screenwire_contracts import (
     derive_output_size_from_frame_budget,
     derive_output_size_label_from_frame_budget,
     minimum_scene_count_for_frame_budget,
-    normalize_frame_budget,
 )
 from telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
 from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
@@ -143033,119 +143033,39 @@ MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails
 
 
 def _read_onboarding_config(base: Path) -> dict:
-    """Best-effort read of the Phase 0 onboarding contract."""
-    config_path = base / "source_files" / "onboarding_config.json"
-    if not config_path.exists():
-        return {}
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return _project_runtime_config.read_onboarding_config(base)
 
 
 def _compact_identifier_token(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
+    return _project_runtime_config.compact_identifier_token(value)
 
 
 def _posture_from_pose_name(pose_name: str):
-    if not pose_name:
-        return None
-    prefix = pose_name.split("_", 1)[0].lower()
-    mapping = {
-        "standing": "standing",
-        "sitting": "sitting",
-        "crouching": "crouching",
-        "kneeling": "kneeling",
-        "lying": "lying",
-        "walking": "walking",
-        "running": "running",
-        "leaning": "leaning",
-        "hunched": "hunched",
-    }
-    return mapping.get(prefix)
+    return _project_runtime_config.posture_from_pose_name(pose_name)
 
 
 def _project_output_size(base: Path, manifest: dict | None = None) -> str:
-    """Resolve the internal quality band from direct frameBudget only."""
-    config = _read_onboarding_config(base)
-    frame_budget = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or (manifest or {}).get("frameBudget")
-        or (manifest or {}).get("frame_budget")
-    )
-    if frame_budget not in (None, "", []):
-        return derive_output_size_from_frame_budget(frame_budget)
-    return "auto"
+    return _project_runtime_config.project_output_size(base, manifest)
 
 
 def _project_frame_budget(base: Path, manifest: dict | None = None) -> int | None:
-    config = _read_onboarding_config(base)
-    raw = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or (manifest or {}).get("frameBudget")
-        or (manifest or {}).get("frame_budget")
-    )
-    if raw in (None, "", []):
-        return None
-    try:
-        return normalize_frame_budget(raw)
-    except ValueError:
-        return None
+    return _project_runtime_config.project_frame_budget(base, manifest)
 
 
 def _count_protagonists(manifest: dict, base: Path) -> int:
-    """Count protagonist declarations from manifest first, then cast profiles."""
-    cast_entries = manifest.get("cast") or []
-    manifest_count = sum(
-        1
-        for entry in cast_entries
-        if isinstance(entry, dict) and str(entry.get("role", "")).strip().lower() == "protagonist"
-    )
-    if manifest_count:
-        return manifest_count
-
-    cast_dir = base / "cast"
-    protagonist_count = 0
-    for cast_file in cast_dir.glob("*.json"):
-        try:
-            cast_data = json.loads(cast_file.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if str(cast_data.get("role", "")).strip().lower() == "protagonist":
-            protagonist_count += 1
-    return protagonist_count
+    return _project_runtime_config.count_protagonists(manifest, base)
 
 
 def _resolve_regen_image_size(prompt_data: dict, *, prompt_file: Path) -> str:
-    """Resolve the authored image size, preferring the current schema key."""
-    size = str(prompt_data.get("size", "")).strip()
-    legacy_size = str(prompt_data.get("image_size", "")).strip()
-
-    if size and legacy_size and size != legacy_size:
-        raise ValueError(
-            f"{prompt_file.name} defines conflicting size keys: size={size!r}, image_size={legacy_size!r}"
-        )
-    if size:
-        return size
-    if legacy_size:
-        log_warn(f"  {prompt_file.name}: using legacy prompt key 'image_size' ({legacy_size})")
-        return legacy_size
-    raise ValueError(f"{prompt_file.name} is missing both 'size' and legacy 'image_size'")
+    return _project_runtime_config.resolve_regen_image_size(
+        prompt_data,
+        prompt_file=prompt_file,
+        warn=log_warn,
+    )
 
 
 def _refine_status_kind(refined_by: str) -> str:
-    """Normalize refiner status strings to success/skipped/failed buckets."""
-    value = (refined_by or "").strip().lower()
-    if value in {"grok-vision", "rep-video"}:
-        return "refined"
-    if value.startswith("skipped:"):
-        return "skipped"
-    if value.startswith("failed:"):
-        return "failed"
-    return "unknown"
+    return _project_runtime_config.refine_status_kind(refined_by)
 
 
 _CAST_ID_META_TOKENS = [REDACTED]
@@ -161825,6 +161745,137 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
 
 
 __all__ = ["Phase7ExportContext", "run_phase_7_export"]
+```
+
+## `pipeline/project_runtime_config.py`
+
+```python
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from screenwire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
+
+
+def read_onboarding_config(base: Path) -> dict[str, Any]:
+    config_path = base / "source_files" / "onboarding_config.json"
+    if not config_path.exists():
+        return {}
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def compact_identifier_token(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
+
+
+def posture_from_pose_name(pose_name: str) -> str | None:
+    if not pose_name:
+        return None
+    prefix = pose_name.split("_", 1)[0].lower()
+    mapping = {
+        "standing": "standing",
+        "sitting": "sitting",
+        "crouching": "crouching",
+        "kneeling": "kneeling",
+        "lying": "lying",
+        "walking": "walking",
+        "running": "running",
+        "leaning": "leaning",
+        "hunched": "hunched",
+    }
+    return mapping.get(prefix)
+
+
+def project_output_size(base: Path, manifest: dict[str, Any] | None = None) -> str:
+    config = read_onboarding_config(base)
+    frame_budget = (
+        config.get("frameBudget")
+        or config.get("frame_budget")
+        or (manifest or {}).get("frameBudget")
+        or (manifest or {}).get("frame_budget")
+    )
+    if frame_budget not in (None, "", []):
+        return derive_output_size_from_frame_budget(frame_budget)
+    return "auto"
+
+
+def project_frame_budget(base: Path, manifest: dict[str, Any] | None = None) -> int | None:
+    config = read_onboarding_config(base)
+    raw = (
+        config.get("frameBudget")
+        or config.get("frame_budget")
+        or (manifest or {}).get("frameBudget")
+        or (manifest or {}).get("frame_budget")
+    )
+    if raw in (None, "", []):
+        return None
+    try:
+        return normalize_frame_budget(raw)
+    except ValueError:
+        return None
+
+
+def count_protagonists(manifest: dict[str, Any], base: Path) -> int:
+    cast_entries = manifest.get("cast") or []
+    manifest_count = sum(
+        1
+        for entry in cast_entries
+        if isinstance(entry, dict) and str(entry.get("role", "")).strip().lower() == "protagonist"
+    )
+    if manifest_count:
+        return manifest_count
+
+    cast_dir = base / "cast"
+    protagonist_count = 0
+    for cast_file in cast_dir.glob("*.json"):
+        try:
+            cast_data = json.loads(cast_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if str(cast_data.get("role", "")).strip().lower() == "protagonist":
+            protagonist_count += 1
+    return protagonist_count
+
+
+def resolve_regen_image_size(
+    prompt_data: dict[str, Any],
+    *,
+    prompt_file: Path,
+    warn: Callable[[str], None] | None = None,
+) -> str:
+    size = str(prompt_data.get("size", "")).strip()
+    legacy_size = str(prompt_data.get("image_size", "")).strip()
+
+    if size and legacy_size and size != legacy_size:
+        raise ValueError(
+            f"{prompt_file.name} defines conflicting size keys: size={size!r}, image_size={legacy_size!r}"
+        )
+    if size:
+        return size
+    if legacy_size:
+        if warn is not None:
+            warn(f"  {prompt_file.name}: using legacy prompt key 'image_size' ({legacy_size})")
+        return legacy_size
+    raise ValueError(f"{prompt_file.name} is missing both 'size' and legacy 'image_size'")
+
+
+def refine_status_kind(refined_by: str) -> str:
+    value = (refined_by or "").strip().lower()
+    if value in {"grok-vision", "rep-video"}:
+        return "refined"
+    if value.startswith("skipped:"):
+        return "skipped"
+    if value.startswith("failed:"):
+        return "failed"
+    return "unknown"
 ```
 
 ## `pipeline/schema_rep_rounds.py`
@@ -204575,6 +204626,91 @@ def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Pat
     assert stats["frameCount"] == 2
     assert stats["imagePromptCount"] == 2
     assert stats["videoPromptCount"] == 2
+```
+
+## `tests/test_project_runtime_config.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from pipeline import legacy_runner
+from pipeline.project_runtime_config import (
+    compact_identifier_token,
+    count_protagonists,
+    posture_from_pose_name,
+    project_frame_budget,
+    project_output_size,
+    read_onboarding_config,
+    refine_status_kind,
+    resolve_regen_image_size,
+)
+
+
+def test_onboarding_config_and_budget_helpers_prefer_source_config(tmp_path: Path) -> None:
+    config_dir = tmp_path / "source_files"
+    config_dir.mkdir()
+    (config_dir / "onboarding_config.json").write_text(json.dumps({"frameBudget": 12}), encoding="utf-8")
+
+    assert read_onboarding_config(tmp_path) == {"frameBudget": 12}
+    assert project_frame_budget(tmp_path, {"frameBudget": 30}) == 12
+    assert project_output_size(tmp_path, {"frameBudget": 30}) == "short"
+
+
+def test_budget_helpers_fall_back_to_manifest_and_ignore_invalid_values(tmp_path: Path) -> None:
+    assert project_frame_budget(tmp_path, {"frame_budget": 24}) == 24
+    assert project_output_size(tmp_path, {"frame_budget": 24}) != "auto"
+    assert project_frame_budget(tmp_path, {"frame_budget": "not-a-number"}) is None
+
+
+def test_count_protagonists_prefers_manifest_then_cast_profiles(tmp_path: Path) -> None:
+    assert count_protagonists({"cast": [{"role": "protagonist"}, {"role": "supporting"}]}, tmp_path) == 1
+    cast_dir = tmp_path / "cast"
+    cast_dir.mkdir()
+    (cast_dir / "cast_a.json").write_text(json.dumps({"role": "protagonist"}), encoding="utf-8")
+    (cast_dir / "cast_b.json").write_text(json.dumps({"role": "supporting"}), encoding="utf-8")
+
+    assert count_protagonists({}, tmp_path) == 1
+
+
+def test_prompt_size_resolution_keeps_legacy_warning_behavior(tmp_path: Path) -> None:
+    warnings: list[str] = []
+    prompt_file = tmp_path / "f_001_image.json"
+
+    assert resolve_regen_image_size({"size": "landscape_16_9"}, prompt_file=prompt_file) == "landscape_16_9"
+    assert (
+        resolve_regen_image_size({"image_size": "square"}, prompt_file=prompt_file, warn=warnings.append)
+        == "square"
+    )
+    assert warnings == ["  f_001_image.json: using legacy prompt key 'image_size' (square)"]
+    with pytest.raises(ValueError, match="conflicting size keys"):
+        resolve_regen_image_size({"size": "square", "image_size": "landscape_16_9"}, prompt_file=prompt_file)
+
+
+def test_small_runtime_normalizers() -> None:
+    assert compact_identifier_token("Cast Nova!") == "castnova"
+    assert posture_from_pose_name("standing_alert") == "standing"
+    assert posture_from_pose_name("floating_pose") is None
+    assert refine_status_kind("grok-vision") == "refined"
+    assert refine_status_kind("skipped: existing prompt") == "skipped"
+    assert refine_status_kind("failed: model") == "failed"
+    assert refine_status_kind("manual") == "unknown"
+
+
+def test_legacy_runner_runtime_config_wrappers_stay_compatible(tmp_path: Path) -> None:
+    config_dir = tmp_path / "source_files"
+    config_dir.mkdir()
+    (config_dir / "onboarding_config.json").write_text(json.dumps({"frameBudget": 10}), encoding="utf-8")
+
+    assert legacy_runner._read_onboarding_config(tmp_path) == {"frameBudget": 10}
+    assert legacy_runner._project_frame_budget(tmp_path) == 10
+    assert legacy_runner._compact_identifier_token("Cast Nova!") == "castnova"
+    assert legacy_runner._posture_from_pose_name("walking_fast") == "walking"
+    assert legacy_runner._refine_status_kind("rep-video") == "refined"
 ```
 
 ## `tests/test_queue_worker_origin.py`

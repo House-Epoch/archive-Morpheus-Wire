@@ -68,6 +68,7 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
@@ -107,7 +108,6 @@ from screenwire_contracts import (
     derive_output_size_from_frame_budget,
     derive_output_size_label_from_frame_budget,
     minimum_scene_count_for_frame_budget,
-    normalize_frame_budget,
 )
 from telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
 from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
@@ -2427,119 +2427,39 @@ MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails
 
 
 def _read_onboarding_config(base: Path) -> dict:
-    """Best-effort read of the Phase 0 onboarding contract."""
-    config_path = base / "source_files" / "onboarding_config.json"
-    if not config_path.exists():
-        return {}
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return _project_runtime_config.read_onboarding_config(base)
 
 
 def _compact_identifier_token(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
+    return _project_runtime_config.compact_identifier_token(value)
 
 
 def _posture_from_pose_name(pose_name: str):
-    if not pose_name:
-        return None
-    prefix = pose_name.split("_", 1)[0].lower()
-    mapping = {
-        "standing": "standing",
-        "sitting": "sitting",
-        "crouching": "crouching",
-        "kneeling": "kneeling",
-        "lying": "lying",
-        "walking": "walking",
-        "running": "running",
-        "leaning": "leaning",
-        "hunched": "hunched",
-    }
-    return mapping.get(prefix)
+    return _project_runtime_config.posture_from_pose_name(pose_name)
 
 
 def _project_output_size(base: Path, manifest: dict | None = None) -> str:
-    """Resolve the internal quality band from direct frameBudget only."""
-    config = _read_onboarding_config(base)
-    frame_budget = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or (manifest or {}).get("frameBudget")
-        or (manifest or {}).get("frame_budget")
-    )
-    if frame_budget not in (None, "", []):
-        return derive_output_size_from_frame_budget(frame_budget)
-    return "auto"
+    return _project_runtime_config.project_output_size(base, manifest)
 
 
 def _project_frame_budget(base: Path, manifest: dict | None = None) -> int | None:
-    config = _read_onboarding_config(base)
-    raw = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or (manifest or {}).get("frameBudget")
-        or (manifest or {}).get("frame_budget")
-    )
-    if raw in (None, "", []):
-        return None
-    try:
-        return normalize_frame_budget(raw)
-    except ValueError:
-        return None
+    return _project_runtime_config.project_frame_budget(base, manifest)
 
 
 def _count_protagonists(manifest: dict, base: Path) -> int:
-    """Count protagonist declarations from manifest first, then cast profiles."""
-    cast_entries = manifest.get("cast") or []
-    manifest_count = sum(
-        1
-        for entry in cast_entries
-        if isinstance(entry, dict) and str(entry.get("role", "")).strip().lower() == "protagonist"
-    )
-    if manifest_count:
-        return manifest_count
-
-    cast_dir = base / "cast"
-    protagonist_count = 0
-    for cast_file in cast_dir.glob("*.json"):
-        try:
-            cast_data = json.loads(cast_file.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        if str(cast_data.get("role", "")).strip().lower() == "protagonist":
-            protagonist_count += 1
-    return protagonist_count
+    return _project_runtime_config.count_protagonists(manifest, base)
 
 
 def _resolve_regen_image_size(prompt_data: dict, *, prompt_file: Path) -> str:
-    """Resolve the authored image size, preferring the current schema key."""
-    size = str(prompt_data.get("size", "")).strip()
-    legacy_size = str(prompt_data.get("image_size", "")).strip()
-
-    if size and legacy_size and size != legacy_size:
-        raise ValueError(
-            f"{prompt_file.name} defines conflicting size keys: size={size!r}, image_size={legacy_size!r}"
-        )
-    if size:
-        return size
-    if legacy_size:
-        log_warn(f"  {prompt_file.name}: using legacy prompt key 'image_size' ({legacy_size})")
-        return legacy_size
-    raise ValueError(f"{prompt_file.name} is missing both 'size' and legacy 'image_size'")
+    return _project_runtime_config.resolve_regen_image_size(
+        prompt_data,
+        prompt_file=prompt_file,
+        warn=log_warn,
+    )
 
 
 def _refine_status_kind(refined_by: str) -> str:
-    """Normalize refiner status strings to success/skipped/failed buckets."""
-    value = (refined_by or "").strip().lower()
-    if value in {"grok-vision", "rep-video"}:
-        return "refined"
-    if value.startswith("skipped:"):
-        return "skipped"
-    if value.startswith("failed:"):
-        return "failed"
-    return "unknown"
+    return _project_runtime_config.refine_status_kind(refined_by)
 
 
 _CAST_ID_META_TOKENS = {"cast_id", "cast_ids", "cast_states"}
