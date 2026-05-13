@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T23:26:15.747844+00:00`
+- Generated at: `2026-05-13T23:27:54.990697+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `321`
-- Internal dependency edges: `646`
+- Python modules indexed: `323`
+- Internal dependency edges: `649`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -19,52 +19,52 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `12` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `graph.api` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `workspace_api` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `team_console_api` -> `6` internal imports
-- `tests.test_media_content_types` -> `5` internal imports
-- `graph.schema` -> `5` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `pipeline.phase2_rep_layer` -> `5` internal imports
+- `tests.test_project_cover_generation` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `graph.store` <- `22` internal dependents
 - `media_paths` <- `22` internal dependents
+- `graph.store` <- `22` internal dependents
 - `pipeline` <- `20` internal dependents
 - `graph.api` <- `19` internal dependents
+- `pipeline.llm.xai_client` <- `14` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `pipeline.llm.xai_client` <- `14` internal dependents
 - `pipeline.legacy_runner` <- `13` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
-- `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `9` internal dependents
+- `persistence.runtime` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
-- `persistence.projects` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
-- `persistence.pipeline_jobs` <- `7` internal dependents
+- `video_prompt_projection` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `262` time(s)
+- `__future__` referenced `264` time(s)
 - `pathlib` referenced `200` time(s)
 - `typing` referenced `185` time(s)
 - `json` referenced `106` time(s)
 - `dataclasses` referenced `80` time(s)
-- `os` referenced `74` time(s)
+- `os` referenced `75` time(s)
 - `logging` referenced `66` time(s)
 - `asyncio` referenced `63` time(s)
 - `datetime` referenced `62` time(s)
@@ -112,11 +112,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `dotenv` referenced `7` time(s)
 - `opentelemetry` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
+- `uvicorn` referenced `3` time(s)
 - `run_pipeline` referenced `2` time(s)
 - `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
 - `openai` referenced `2` time(s)
-- `uvicorn` referenced `2` time(s)
 - `yaml` referenced `1` time(s)
 - `playwright` referenced `1` time(s)
 - `workers` referenced `1` time(s)
@@ -304,6 +304,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_continuity_ladder` -> `tests/test_frame_continuity_ladder.py`
 - `tests.test_frame_owned_dialogue` -> `tests/test_frame_owned_dialogue.py`
 - `tests.test_frame_prompt_cast_contract` -> `tests/test_frame_prompt_cast_contract.py`
+- `tests.test_gateway_entrypoint` -> `tests/test_gateway_entrypoint.py`
 - `tests.test_gateway_proxy_split` -> `tests/test_gateway_proxy_split.py`
 - `tests.test_gateway_sidecar_launch` -> `tests/test_gateway_sidecar_launch.py`
 - `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
@@ -418,6 +419,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `usage_tracking` -> `usage_tracking.py`
 - `video_prompt_projection` -> `video_prompt_projection.py`
 - `web` -> `web/__init__.py`
+- `web.gateway` -> `web/gateway.py`
 - `web.proxy` -> `web/proxy.py`
 - `web.routes` -> `web/routes/__init__.py`
 - `web.routes.agents` -> `web/routes/agents.py`
@@ -855,6 +857,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_prompt_cast_contract` -> `graph.schema`
 - `tests.test_frame_prompt_cast_contract` -> `pipeline.graph.prompt_assembler`
 - `tests.test_frame_prompt_cast_contract` -> `tests.test_pipeline_smoke_e2e`
+- `tests.test_gateway_entrypoint` -> `web.gateway`
+- `tests.test_gateway_entrypoint` -> `web_gateway`
 - `tests.test_gateway_proxy_split` -> `web.proxy`
 - `tests.test_gateway_sidecar_launch` -> `web_gateway`
 - `tests.test_image_tagger_paths` -> `image_tagger`
@@ -1049,6 +1053,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `train_agent` -> `pipeline.llm.xai_client`
 - `usage_tracking` -> `persistence`
 - `usage_tracking` -> `persistence.usage`
+- `web.gateway` -> `web_gateway`
 - `web.routes.concept` -> `pipeline.graph.prompt_assembler`
 - `web.routes.concept` -> `screenwire_contracts`
 - `web.routes.entities` -> `image_tagger`

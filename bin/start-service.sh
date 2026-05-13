@@ -177,4 +177,4 @@ fi
 export PORT="${PORT:-8000}"
 export SW_PORT="${SW_PORT:-${PORT}}"
 
-exec python3 web_gateway.py
+exec python3 -m web.gateway

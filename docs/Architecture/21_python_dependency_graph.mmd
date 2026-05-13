@@ -177,6 +177,7 @@ graph TD
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
     tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
+    tests_test_gateway_entrypoint["tests.test_gateway_entrypoint"]
     tests_test_gateway_proxy_split["tests.test_gateway_proxy_split"]
     tests_test_gateway_sidecar_launch["tests.test_gateway_sidecar_launch"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
@@ -291,6 +292,7 @@ graph TD
     usage_tracking["usage_tracking"]
     video_prompt_projection["video_prompt_projection"]
     web["web"]
+    web_gateway["web.gateway"]
     web_proxy["web.proxy"]
     web_routes["web.routes"]
     web_routes_agents["web.routes.agents"]
@@ -725,6 +727,8 @@ graph TD
     tests_test_frame_prompt_cast_contract --> graph_schema
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
+    tests_test_gateway_entrypoint --> web_gateway
+    tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_proxy_split --> web_proxy
     tests_test_gateway_sidecar_launch --> web_gateway
     tests_test_image_tagger_paths --> image_tagger
@@ -919,6 +923,7 @@ graph TD
     train_agent --> pipeline_llm_xai_client
     usage_tracking --> persistence
     usage_tracking --> persistence_usage
+    web_gateway --> web_gateway
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_concept --> screenwire_contracts
     web_routes_entities --> image_tagger

@@ -11,7 +11,7 @@
 # Processes started (one role per terminal pane):
 #   1. server.py sidecar     (port 8000)             — internal pipeline API
 #   2. supabase_pipeline_worker.py                   — queue worker
-#   3. web_gateway.py        (port ${WEB_PORT:-3000}) — public surface
+#   3. web.gateway           (port ${WEB_PORT:-3000}) — public surface
 #                                                      (/auth, /bridge, SPA)
 #   4. apps/morpheus-studio  (port 5173, Vite HMR)   — dev-loop frontend
 #                                                      (skip with
@@ -26,14 +26,14 @@
 #   bin/local-dev.sh            # starts python stack + studio, blocks until Ctrl-C
 #   bin/local-dev.sh web        # server.py sidecar only
 #   bin/local-dev.sh worker     # worker only (requires sidecar running)
-#   bin/local-dev.sh gateway    # web_gateway.py only
+#   bin/local-dev.sh gateway    # web.gateway only
 #   bin/local-dev.sh studio     # studio Vite dev server only (HMR on :5173)
 #
 # Environment (loaded from .env, then .env.local with overrides, then shell):
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
-#   WEB_PORT   (default: 3000 — web_gateway.py)
+#   WEB_PORT   (default: 3000 — web.gateway)
 #   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
 #   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
@@ -221,8 +221,8 @@ spawn_worker() {
 }
 
 spawn_gateway() {
-  echo "[local-dev] Starting web_gateway.py on :${WEB_PORT}"
-  PORT="${WEB_PORT}" "${PY}" web_gateway.py &
+  echo "[local-dev] Starting web.gateway on :${WEB_PORT}"
+  PORT="${WEB_PORT}" "${PY}" -m web.gateway &
   GATEWAY_PID=$!
 }
 

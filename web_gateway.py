@@ -5112,7 +5112,7 @@ async def frontend(full_path: str) -> Response:
 
 if __name__ == "__main__":
     uvicorn.run(
-        "web_gateway:app",
+        "web.gateway:app",
         host="0.0.0.0",
         port=int(os.getenv("PORT", "8000")),
         proxy_headers=True,

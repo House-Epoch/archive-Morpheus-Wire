@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:26:15.709956+00:00`
+- Generated at: `2026-05-13T23:27:54.952029+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `743`
-- Text files embedded: `709`
+- Included files: `745`
+- Text files embedded: `711`
 - Binary files summarized: `34`
-- Total bytes scanned: `12810074`
+- Total bytes scanned: `12810611`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -82063,7 +82063,7 @@ export default defineConfig({
 # Processes started (one role per terminal pane):
 #   1. server.py sidecar     (port 8000)             — internal pipeline API
 #   2. supabase_pipeline_worker.py                   — queue worker
-#   3. web_gateway.py        (port ${WEB_PORT:-3000}) — public surface
+#   3. web.gateway           (port ${WEB_PORT:-3000}) — public surface
 #                                                      (/auth, /bridge, SPA)
 #   4. apps/morpheus-studio  (port 5173, Vite HMR)   — dev-loop frontend
 #                                                      (skip with
@@ -82078,14 +82078,14 @@ export default defineConfig({
 #   bin/local-dev.sh            # starts python stack + studio, blocks until Ctrl-C
 #   bin/local-dev.sh web        # server.py sidecar only
 #   bin/local-dev.sh worker     # worker only (requires sidecar running)
-#   bin/local-dev.sh gateway    # web_gateway.py only
+#   bin/local-dev.sh gateway    # web.gateway only
 #   bin/local-dev.sh studio     # studio Vite dev server only (HMR on :5173)
 #
 # Environment (loaded from .env, then .env.local with overrides, then shell):
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
 #   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — server.py sidecar)
-#   WEB_PORT   (default: 3000 — web_gateway.py)
+#   WEB_PORT   (default: 3000 — web.gateway)
 #   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
 #   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
@@ -82273,8 +82273,8 @@ spawn_worker() {
 }
 
 spawn_gateway() {
-  echo "[local-dev] Starting web_gateway.py on :${WEB_PORT}"
-  PORT="${WEB_PORT}" "${PY}" web_gateway.py &
+  echo "[local-dev] Starting web.gateway on :${WEB_PORT}"
+  PORT="${WEB_PORT}" "${PY}" -m web.gateway &
   GATEWAY_PID=$!
 }
 
@@ -82559,7 +82559,7 @@ fi
 export PORT="${PORT:-8000}"
 export SW_PORT="${SW_PORT:-${PORT}}"
 
-exec python3 web_gateway.py
+exec python3 -m web.gateway
 ```
 
 ## `body_limit.py`
@@ -193513,6 +193513,19 @@ def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -
     assert not (tmp_path / "frames" / "storyboard_prompts").exists()
 ```
 
+## `tests/test_gateway_entrypoint.py`
+
+```python
+from __future__ import annotations
+
+import web.gateway
+import web_gateway
+
+
+def test_web_gateway_entrypoint_reexports_fastapi_app() -> None:
+    assert web.gateway.app is web_gateway.app
+```
+
 ## `tests/test_gateway_proxy_split.py`
 
 ```python
@@ -213933,6 +213946,33 @@ if __name__ == "__main__":
 """Web runtime entrypoints and route modules."""
 ```
 
+## `web/gateway.py`
+
+```python
+from __future__ import annotations
+
+import os
+
+import uvicorn
+
+from web_gateway import app
+
+
+def main() -> None:
+    uvicorn.run(
+        "web.gateway:app",
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8000")),
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+        access_log=False,
+    )
+
+
+if __name__ == "__main__":
+    main()
+```
+
 ## `web/proxy.py`
 
 ```python
@@ -222479,7 +222519,7 @@ async def frontend(full_path: str) -> Response:
 
 if __name__ == "__main__":
     uvicorn.run(
-        "web_gateway:app",
+        "web.gateway:app",
         host="0.0.0.0",
         port=int(os.getenv("PORT", "8000")),
         proxy_headers=True,
