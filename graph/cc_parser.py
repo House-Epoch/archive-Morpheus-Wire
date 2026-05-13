@@ -31,8 +31,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from media_paths import frame_video_path
-from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_records
 from .frame_dialogue import dialogue_records_by_id
 try:
@@ -69,8 +67,6 @@ from .schema import (
     LightingQuality,
     EmotionalArc,
     Posture,
-    DialogueNode,
-    DialogueFrameSegment,
     GraphEdge,
     EdgeType,
     NarrativeRole,
@@ -4513,14 +4509,6 @@ _DIALOGUE_WORDS_PER_SECOND = 2.5
 # suggested_duration. Matches the pipeline's default clip length.
 _DEFAULT_FRAME_DURATION_SEC = 4.0
 
-# Legacy name — retained for callers that haven't switched to the
-# duration-based spill decision yet. Treated as an advisory target
-# upper bound (~12 words per ~4s frame = ~3 words/sec) rather than a
-# hard ceiling.
-_DIALOGUE_WORDS_PER_FRAME = 12
-_DIALOGUE_MAX_SPILL_FRAMES = 3
-_DIALOGUE_MIN_WORDS_PER_CHUNK = 3
-
 # Replicate's xai/grok-imagine-video-extension currently extends by short
 # segments. Keep planning conservative; Phase 5 may cap to provider limits.
 _DIALOGUE_EXTENSION_SEGMENT_SEC = 10
@@ -4687,163 +4675,6 @@ def _apply_dialogue_record_to_frame(frame: FrameNode, record: dict[str, Any]) ->
     frame.video_extension_prompts = list(dict.fromkeys(prompts))
 
 
-def _merge_dialogue_segments(
-    segments: list[DialogueFrameSegment],
-) -> list[DialogueFrameSegment]:
-    merged = [
-        {
-            "frame_id": segment.frame_id,
-            "text": str(segment.text or "").strip(),
-        }
-        for segment in segments
-        if str(segment.text or "").strip()
-    ]
-    if len(merged) <= 1:
-        return []
-
-    while len(merged) > _DIALOGUE_MAX_SPILL_FRAMES:
-        merge_index = max(0, len(merged) - 2)
-        merged[merge_index + 1]["text"] = (
-            f"{merged[merge_index]['text']} {merged[merge_index + 1]['text']}"
-        ).strip()
-        del merged[merge_index]
-
-    changed = True
-    while changed and len(merged) > 1:
-        changed = False
-        for index, segment in enumerate(list(merged)):
-            if len(segment["text"].split()) >= _DIALOGUE_MIN_WORDS_PER_CHUNK:
-                continue
-            if index < len(merged) - 1:
-                merged[index + 1]["text"] = (
-                    f"{segment['text']} {merged[index + 1]['text']}"
-                ).strip()
-                del merged[index]
-            else:
-                merged[index - 1]["text"] = (
-                    f"{merged[index - 1]['text']} {segment['text']}"
-                ).strip()
-                del merged[index]
-            changed = True
-            break
-
-    if len(merged) <= 1:
-        return []
-
-    return [
-        DialogueFrameSegment(frame_id=segment["frame_id"], text=segment["text"], order=index)
-        for index, segment in enumerate(merged)
-    ]
-
-
-def _split_dialogue_line_across_frames(
-    raw_line: str,
-    span_frame_ids: list[str],
-    frame_durations: list[float] | None = None,
-) -> list[DialogueFrameSegment]:
-    """Split ``raw_line`` across ``span_frame_ids`` **proportional to each
-    frame's duration**.
-
-    Mental model (from the user): a dialogue is a time-block that lays
-    across the timeline. Each frame is a time-slot with its own
-    duration; the amount of the dialogue that shows on a frame is the
-    fraction of the dialogue's time-block that overlaps that frame.
-    Equivalently: the frame with twice the duration of its neighbour
-    carries roughly twice the words of that neighbour.
-
-    Rules:
-      - Single-frame span → return ``[]``. The UI renders the full line
-        on that one primary frame. (Short phrases never get duplicated
-        on reaction frames.)
-      - Multi-frame span → each frame receives
-        ``round(total_words * frame_duration / total_span_duration)``
-        words, with a boundary-aware adjustment (±2 words) so a chunk
-        doesn't land mid-phrase. Any rounding remainder lands on the
-        final frame so no word is ever dropped.
-      - If ``frame_durations`` is missing or zero-sum, falls back to an
-        even split (same behaviour as before the time-weighted
-        redesign).
-    """
-    clean = (raw_line or "").strip()
-    if not clean or not span_frame_ids:
-        return []
-    words = clean.split()
-    n = len(words)
-    frame_count = len(span_frame_ids)
-    if frame_count <= 1 or n == 0:
-        return []  # single-frame span — UI renders whole line on primary
-
-    # Build per-frame word targets either from frame durations
-    # (preferred — matches the "block that lays across frames" mental
-    # model) or from an even split (fallback for callers that don't
-    # plumb durations through).
-    total_duration = (
-        sum(d for d in (frame_durations or []) if d and d > 0)
-        if frame_durations
-        else 0.0
-    )
-    if (
-        frame_durations
-        and len(frame_durations) == frame_count
-        and total_duration > 0
-    ):
-        word_targets: list[int] = []
-        allocated = 0
-        for i, dur in enumerate(frame_durations):
-            share = n * (dur / total_duration) if dur and dur > 0 else 0.0
-            target = max(1, round(share))
-            # Clamp so we never allocate more than remains.
-            target = min(target, n - allocated - (frame_count - i - 1))
-            target = max(target, 1) if (allocated + target) < n else target
-            word_targets.append(target)
-            allocated += target
-        # Deposit any rounding remainder on the last frame.
-        if allocated < n:
-            word_targets[-1] += n - allocated
-    else:
-        base = n // frame_count
-        extras = n - base * frame_count
-        word_targets = [base + (1 if i < extras else 0) for i in range(frame_count)]
-
-    boundary_chars = (".", "!", "?", ",")
-    segments: list[DialogueFrameSegment] = []
-    cursor = 0
-    for i, frame_id in enumerate(span_frame_ids):
-        is_last_frame = i == frame_count - 1
-        target_len = word_targets[i]
-        if is_last_frame:
-            chunk_words = words[cursor:]
-        else:
-            ideal_end = min(cursor + target_len, n)
-            # Prefer a punctuation boundary within ±2 words so we don't
-            # cut a sentence mid-phrase.
-            scan_lo = max(cursor + 1, ideal_end - 2)
-            scan_hi = min(n, ideal_end + 2)
-            chosen = ideal_end
-            for j in range(scan_hi - 1, scan_lo - 1, -1):
-                w = words[j]
-                if w and w[-1] in boundary_chars:
-                    chosen = j + 1  # include the boundary word
-                    break
-            chunk_words = words[cursor:chosen]
-            if not chunk_words:
-                # Guarantee forward progress — emit at least one word per
-                # non-final frame so the tail isn't starved.
-                chunk_words = [words[cursor]]
-                chosen = cursor + 1
-            cursor = chosen
-
-        chunk_text = " ".join(chunk_words).strip()
-        if chunk_text:
-            segments.append(
-                DialogueFrameSegment(frame_id=frame_id, text=chunk_text, order=i)
-            )
-        if is_last_frame or cursor >= n:
-            break
-
-    return _merge_dialogue_segments(segments)
-
-
 def _estimate_dialogue_duration_sec(raw_line: str) -> float:
     """Rough speaking time for ``raw_line``, in seconds.
 
@@ -4863,86 +4694,8 @@ def adjust_dialogue_segments_from_real_durations(
     project_dir: Path,
     graph: NarrativeGraph,
 ) -> int:
-    """Re-split multi-frame dialogue using actual rendered clip durations.
-
-    Runs after clip generation on the worker so caption chunks align to the
-    real exported clip lengths instead of the authored estimates.
-    """
-    from .runtime_state import save_graph_projection
-
-    updated = 0
-    project_path = Path(project_dir)
-    for dialogue_id, dialogue_node in graph.dialogue.items():
-        if not dialogue_node.frame_segments:
-            continue
-
-        segment_frame_ids = [
-            str(segment.frame_id or "").strip()
-            for segment in sorted(dialogue_node.frame_segments, key=lambda item: getattr(item, "order", 0))
-            if str(segment.frame_id or "").strip()
-        ]
-        if len(segment_frame_ids) <= 1:
-            continue
-
-        real_durations: list[float] = []
-        for frame_id in segment_frame_ids:
-            frame_node = graph.frames.get(frame_id)
-            if frame_node is None:
-                real_durations = []
-                break
-            clip_rel = str(frame_node.video_path or frame_video_path(frame_id)).strip()
-            clip_path = Path(clip_rel)
-            if not clip_path.is_absolute():
-                clip_path = project_path / clip_path
-            if not clip_path.exists():
-                real_durations = []
-                break
-            probe = run_ffprobe(
-                [
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "format=duration",
-                    "-of",
-                    "default=noprint_wrappers=1:nokey=1",
-                    str(clip_path),
-                ],
-                step_label="ffprobe duration",
-                timeout=10,
-            )
-            try:
-                real_duration = float((probe.stdout or "").strip())
-            except ValueError:
-                real_duration = 0.0
-            if real_duration <= 0:
-                real_durations = []
-                break
-            real_durations.append(real_duration)
-
-        if len(real_durations) != len(segment_frame_ids):
-            continue
-
-        new_segments = _split_dialogue_line_across_frames(
-            dialogue_node.raw_line,
-            segment_frame_ids,
-            real_durations,
-        )
-        existing_payload = [
-            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
-            for segment in dialogue_node.frame_segments
-        ]
-        new_payload = [
-            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
-            for segment in new_segments
-        ]
-        if new_payload and new_payload != existing_payload:
-            dialogue_node.frame_segments = new_segments
-            updated += 1
-            log.info("Adjusted dialogue frame segments from real clip durations for %s", dialogue_id)
-
-    if updated:
-        save_graph_projection(graph, project_path)
-    return updated
+    """Compatibility no-op for the retired multi-frame caption flow."""
+    return 0
 
 
 def extract_dialogue(
@@ -5190,7 +4943,6 @@ def extract_dialogue(
             )
             primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
             reaction_frame_ids: list[str] = []
-            frame_segments: list[DialogueFrameSegment] = []
             end_frame_id = assoc_frame_id
 
             dlg_counter += 1
@@ -5220,7 +4972,6 @@ def extract_dialogue(
                 ),
             )
             record["end_frame"] = end_frame_id
-            record["frame_segments"] = frame_segments
             dialogue_records.append(record)
 
             # Register dialogue_id on the primary frame only. Long dialogue

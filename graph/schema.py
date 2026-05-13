@@ -1240,102 +1240,6 @@ class FrameNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Dialogue ────────────────────────────────────────────────────────────────
-
-class DialogueFrameSegment(BaseModel):
-    """Legacy per-frame caption chunk for older multi-frame dialogue spans."""
-
-    frame_id: str
-    text: str
-    order: int = 0  # Position in the split (0 = first chunk of the line)
-
-
-class DialogueNode(BaseModel):
-    """A single dialogue line with full performance metadata.
-
-    TEMPORAL MODEL: A spoken turn belongs to one primary on-camera sync
-    frame. If the spoken line needs more time than the initial video clip can
-    cover, Phase 5 extends that primary clip with Grok video extension rather
-    than spreading the line across reaction/listener frames.
-
-    - start_frame/end_frame: primary frame for current dialogue ownership
-      (legacy graphs may still use wider spans)
-    - primary_visual_frame: the frame where the speaker is the camera's
-      subject (the 'sync' frame for lip movement)
-    - reaction_frame_ids/frame_segments: legacy span data retained for
-      backwards compatibility"""
-
-    dialogue_id: str
-    scene_id: str
-    order: int                              # Global sequential order
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_beat_payload(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("scene_id") and "beat_id" in migrated:
-            migrated["scene_id"] = migrated.get("beat_id")
-        return migrated
-
-    @property
-    def beat_id(self) -> str:
-        return self.scene_id
-
-    @beat_id.setter
-    def beat_id(self, value: str) -> None:
-        self.scene_id = value or ""
-
-    # Speaker
-    speaker: str                            # Character name
-    cast_id: str
-
-    # Temporal span (which visual frames this audio plays over)
-    start_frame: str                        # Frame where audio begins
-    end_frame: str                          # Frame where audio ends
-    primary_visual_frame: str               # Frame where speaker is on-camera (lip sync target)
-    reaction_frame_ids: list[str] = Field(default_factory=list)  # Frames showing listener reactions
-
-    # Content
-    line: str = ""                          # Full line WITH bracket directions
-    raw_line: str = ""                      # Clean text, no brackets
-    performance_direction: str = ""         # Extracted from brackets (before |)
-    env_tags: str = ""                      # Extracted from brackets (after ENV:)
-
-    # Legacy line-splitting. New dialogue turns stay on primary_visual_frame
-    # and use video extension metadata below when extra runtime is needed.
-    frame_segments: list["DialogueFrameSegment"] = Field(default_factory=list)
-
-    # Video-extension planning. The initial primary clip is generated from
-    # the frame image; overflow is handled by extending that clip with short
-    # continuation prompts instead of consuming additional frame budget.
-    estimated_duration_sec: Optional[float] = None
-    primary_clip_duration_sec: Optional[float] = None
-    video_extension_required: bool = False
-    video_extension_count: int = 0
-    video_extension_total_duration_sec: float = 0.0
-    video_extension_segment_duration_sec: int = 0
-    video_extension_prompt: str = ""
-    video_extension_paths: list[str] = Field(default_factory=list)
-
-    # ENV tag breakdown (parsed from env_tags for direct graph queries)
-    env_location: Optional[str] = None      # outdoor, indoor, jungle, etc.
-    env_distance: Optional[str] = None      # intimate, close, medium, far
-    env_medium: Optional[str] = None        # radio, comms, phone, muffled
-    env_intensity: Optional[str] = None     # whisper, quiet, normal, loud, shouting
-    env_atmosphere: list[str] = Field(default_factory=list)  # wind, rain, static
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
 # ─── Shot Packet ────────────────────────────────────────────────────────────
 
 class ShotNeighborBeat(BaseModel):
@@ -2001,7 +1905,11 @@ class NarrativeGraph(BaseModel):
     # Story structure
     beats: dict[str, BeatNode] = Field(default_factory=dict)
     frames: dict[str, FrameNode] = Field(default_factory=dict)
-    dialogue: dict[str, DialogueNode] = Field(default_factory=dict)
+    # Legacy saved graphs may still carry top-level dialogue payloads. New
+    # graph writes store dialogue on FrameNode.dialogue; this raw map only
+    # exists so validators/readers can migrate old JSON without a dedicated dialogue
+    # class.
+    dialogue: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     # Prompt-facing packets derived from canonical graph nodes.
     cast_prompt_nodes: dict[str, CastPromptNode] = Field(default_factory=dict)
@@ -2191,8 +2099,16 @@ class NarrativeGraph(BaseModel):
         ]
         for registry_name, registry in node_registries:
             for node_id, node in registry.items():
-                provenance = getattr(node, "provenance", None)
-                source_prose_chunk = getattr(provenance, "source_prose_chunk", "")
+                if isinstance(node, dict):
+                    provenance = node.get("provenance") or {}
+                    source_prose_chunk = (
+                        provenance.get("source_prose_chunk", "")
+                        if isinstance(provenance, dict)
+                        else getattr(provenance, "source_prose_chunk", "")
+                    )
+                else:
+                    provenance = getattr(node, "provenance", None)
+                    source_prose_chunk = getattr(provenance, "source_prose_chunk", "")
                 if not source_prose_chunk or not source_prose_chunk.strip():
                     errors.append(f"{registry_name}:{node_id} missing provenance.source_prose_chunk")
 

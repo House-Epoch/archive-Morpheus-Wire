@@ -2060,7 +2060,7 @@ def _upsert_frame_dialogue_record(
 
     This is the compatibility bridge for the old `upsert_node("dialogue")`
     surface.  New writes land on FrameNode.dialogue and linked frame
-    dialogue_ids; legacy top-level DialogueNode records are left untouched
+    dialogue_ids; legacy top-level dialogue records are left untouched
     unless older saved graphs already contain them.
     """
     dialogue_id = str(
@@ -3157,11 +3157,21 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
                 }
 
         legacy_node = graph.dialogue.get(node_id)
-        if legacy_node is not None and getattr(legacy_node, "provenance", None):
+        legacy_provenance = (
+            legacy_node.get("provenance")
+            if isinstance(legacy_node, dict)
+            else getattr(legacy_node, "provenance", None)
+        )
+        if legacy_provenance:
+            provenance_payload = (
+                dict(legacy_provenance)
+                if isinstance(legacy_provenance, dict)
+                else legacy_provenance.model_dump()
+            )
             return {
                 "registry": "dialogue",
                 "node_id": node_id,
-                "provenance": legacy_node.provenance.model_dump(),
+                "provenance": provenance_payload,
             }
 
         if frame is not None:

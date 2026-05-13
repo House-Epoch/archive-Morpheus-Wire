@@ -26,7 +26,6 @@ from graph.schema import (
     FrameCastVisible,
     FrameDialogueTurn,
     FrameDialogueEnvironment,
-    DialogueNode,
     ShotNeighborBeat,
     ShotPacket,
     NarrativeGraph,
@@ -227,18 +226,16 @@ def test_beat_aliases_for_legacy_scene_fields():
     assert frame.parent_beat_id == "beat_2"
     assert frame.scene_id == "beat_2"
 
-    dialogue = DialogueNode.model_validate({
+    turn = FrameDialogueTurn.model_validate({
         "dialogue_id": "dlg_1",
-        "beat_id": "beat_1",
-        "order": 1,
         "speaker": "Test",
-        "cast_id": "cast_test",
-        "start_frame": "frame_1",
-        "end_frame": "frame_1",
-        "primary_visual_frame": "frame_1",
+        "raw_line": "Hello",
+        "performance_direction": "quiet",
     })
-    assert dialogue.beat_id == "beat_1"
-    assert dialogue.scene_id == "beat_1"
+    assert turn.text_coordinate == "dlg_1"
+    assert turn.speaker_tag == "Test"
+    assert turn.text == "Hello"
+    assert turn.tone_delivery == "quiet"
 
     neighbor = ShotNeighborBeat(beat_id="beat_1")
     assert neighbor.beat_id == "beat_1"

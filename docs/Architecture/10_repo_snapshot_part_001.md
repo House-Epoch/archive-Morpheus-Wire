@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T05:52:00.437913+00:00`
+- Generated at: `2026-05-13T05:58:18.388990+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `576`
 - Text files embedded: `542`
 - Binary files summarized: `34`
-- Total bytes scanned: `12473319`
+- Total bytes scanned: `12460420`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -89625,7 +89625,7 @@ def _upsert_frame_dialogue_record(
 
     This is the compatibility bridge for the old `upsert_node("dialogue")`
     surface.  New writes land on FrameNode.dialogue and linked frame
-    dialogue_ids; legacy top-level DialogueNode records are left untouched
+    dialogue_ids; legacy top-level dialogue records are left untouched
     unless older saved graphs already contain them.
     """
     dialogue_id = str(
@@ -90722,11 +90722,21 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
                 }
 
         legacy_node = graph.dialogue.get(node_id)
-        if legacy_node is not None and getattr(legacy_node, "provenance", None):
+        legacy_provenance = (
+            legacy_node.get("provenance")
+            if isinstance(legacy_node, dict)
+            else getattr(legacy_node, "provenance", None)
+        )
+        if legacy_provenance:
+            provenance_payload = (
+                dict(legacy_provenance)
+                if isinstance(legacy_provenance, dict)
+                else legacy_provenance.model_dump()
+            )
             return {
                 "registry": "dialogue",
                 "node_id": node_id,
-                "provenance": legacy_node.provenance.model_dump(),
+                "provenance": provenance_payload,
             }
 
         if frame is not None:
@@ -91516,8 +91526,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from media_paths import frame_video_path
-from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_records
 from .frame_dialogue import dialogue_records_by_id
 try:
@@ -91554,8 +91562,6 @@ from .schema import (
     LightingQuality,
     EmotionalArc,
     Posture,
-    DialogueNode,
-    DialogueFrameSegment,
     GraphEdge,
     EdgeType,
     NarrativeRole,
@@ -95998,14 +96004,6 @@ _DIALOGUE_WORDS_PER_SECOND = 2.5
 # suggested_duration. Matches the pipeline's default clip length.
 _DEFAULT_FRAME_DURATION_SEC = 4.0
 
-# Legacy name — retained for callers that haven't switched to the
-# duration-based spill decision yet. Treated as an advisory target
-# upper bound (~12 words per ~4s frame = ~3 words/sec) rather than a
-# hard ceiling.
-_DIALOGUE_WORDS_PER_FRAME = 12
-_DIALOGUE_MAX_SPILL_FRAMES = 3
-_DIALOGUE_MIN_WORDS_PER_CHUNK = 3
-
 # Replicate's xai/grok-imagine-video-extension currently extends by short
 # segments. Keep planning conservative; Phase 5 may cap to provider limits.
 _DIALOGUE_EXTENSION_SEGMENT_SEC = 10
@@ -96172,163 +96170,6 @@ def _apply_dialogue_record_to_frame(frame: FrameNode, record: dict[str, Any]) ->
     frame.video_extension_prompts = list(dict.fromkeys(prompts))
 
 
-def _merge_dialogue_segments(
-    segments: list[DialogueFrameSegment],
-) -> list[DialogueFrameSegment]:
-    merged = [
-        {
-            "frame_id": segment.frame_id,
-            "text": str(segment.text or "").strip(),
-        }
-        for segment in segments
-        if str(segment.text or "").strip()
-    ]
-    if len(merged) <= 1:
-        return []
-
-    while len(merged) > _DIALOGUE_MAX_SPILL_FRAMES:
-        merge_index = max(0, len(merged) - 2)
-        merged[merge_index + 1]["text"] = (
-            f"{merged[merge_index]['text']} {merged[merge_index + 1]['text']}"
-        ).strip()
-        del merged[merge_index]
-
-    changed = True
-    while changed and len(merged) > 1:
-        changed = False
-        for index, segment in enumerate(list(merged)):
-            if len(segment["text"].split()) >= _DIALOGUE_MIN_WORDS_PER_CHUNK:
-                continue
-            if index < len(merged) - 1:
-                merged[index + 1]["text"] = (
-                    f"{segment['text']} {merged[index + 1]['text']}"
-                ).strip()
-                del merged[index]
-            else:
-                merged[index - 1]["text"] = (
-                    f"{merged[index - 1]['text']} {segment['text']}"
-                ).strip()
-                del merged[index]
-            changed = True
-            break
-
-    if len(merged) <= 1:
-        return []
-
-    return [
-        DialogueFrameSegment(frame_id=segment["frame_id"], text=segment["text"], order=index)
-        for index, segment in enumerate(merged)
-    ]
-
-
-def _split_dialogue_line_across_frames(
-    raw_line: str,
-    span_frame_ids: list[str],
-    frame_durations: list[float] | None = None,
-) -> list[DialogueFrameSegment]:
-    """Split ``raw_line`` across ``span_frame_ids`` **proportional to each
-    frame's duration**.
-
-    Mental model (from the user): a dialogue is a time-block that lays
-    across the timeline. Each frame is a time-slot with its own
-    duration; the amount of the dialogue that shows on a frame is the
-    fraction of the dialogue's time-block that overlaps that frame.
-    Equivalently: the frame with twice the duration of its neighbour
-    carries roughly twice the words of that neighbour.
-
-    Rules:
-      - Single-frame span → return ``[]``. The UI renders the full line
-        on that one primary frame. (Short phrases never get duplicated
-        on reaction frames.)
-      - Multi-frame span → each frame receives
-        ``round(total_words * frame_duration / total_span_duration)``
-        words, with a boundary-aware adjustment (±2 words) so a chunk
-        doesn't land mid-phrase. Any rounding remainder lands on the
-        final frame so no word is ever dropped.
-      - If ``frame_durations`` is missing or zero-sum, falls back to an
-        even split (same behaviour as before the time-weighted
-        redesign).
-    """
-    clean = (raw_line or "").strip()
-    if not clean or not span_frame_ids:
-        return []
-    words = clean.split()
-    n = len(words)
-    frame_count = len(span_frame_ids)
-    if frame_count <= 1 or n == 0:
-        return []  # single-frame span — UI renders whole line on primary
-
-    # Build per-frame word targets either from frame durations
-    # (preferred — matches the "block that lays across frames" mental
-    # model) or from an even split (fallback for callers that don't
-    # plumb durations through).
-    total_duration = (
-        sum(d for d in (frame_durations or []) if d and d > 0)
-        if frame_durations
-        else 0.0
-    )
-    if (
-        frame_durations
-        and len(frame_durations) == frame_count
-        and total_duration > 0
-    ):
-        word_targets: list[int] = []
-        allocated = 0
-        for i, dur in enumerate(frame_durations):
-            share = n * (dur / total_duration) if dur and dur > 0 else 0.0
-            target = max(1, round(share))
-            # Clamp so we never allocate more than remains.
-            target = min(target, n - allocated - (frame_count - i - 1))
-            target = max(target, 1) if (allocated + target) < n else target
-            word_targets.append(target)
-            allocated += target
-        # Deposit any rounding remainder on the last frame.
-        if allocated < n:
-            word_targets[-1] += n - allocated
-    else:
-        base = n // frame_count
-        extras = n - base * frame_count
-        word_targets = [base + (1 if i < extras else 0) for i in range(frame_count)]
-
-    boundary_chars = (".", "!", "?", ",")
-    segments: list[DialogueFrameSegment] = []
-    cursor = 0
-    for i, frame_id in enumerate(span_frame_ids):
-        is_last_frame = i == frame_count - 1
-        target_len = word_targets[i]
-        if is_last_frame:
-            chunk_words = words[cursor:]
-        else:
-            ideal_end = min(cursor + target_len, n)
-            # Prefer a punctuation boundary within ±2 words so we don't
-            # cut a sentence mid-phrase.
-            scan_lo = max(cursor + 1, ideal_end - 2)
-            scan_hi = min(n, ideal_end + 2)
-            chosen = ideal_end
-            for j in range(scan_hi - 1, scan_lo - 1, -1):
-                w = words[j]
-                if w and w[-1] in boundary_chars:
-                    chosen = j + 1  # include the boundary word
-                    break
-            chunk_words = words[cursor:chosen]
-            if not chunk_words:
-                # Guarantee forward progress — emit at least one word per
-                # non-final frame so the tail isn't starved.
-                chunk_words = [words[cursor]]
-                chosen = cursor + 1
-            cursor = chosen
-
-        chunk_text = " ".join(chunk_words).strip()
-        if chunk_text:
-            segments.append(
-                DialogueFrameSegment(frame_id=frame_id, text=chunk_text, order=i)
-            )
-        if is_last_frame or cursor >= n:
-            break
-
-    return _merge_dialogue_segments(segments)
-
-
 def _estimate_dialogue_duration_sec(raw_line: str) -> float:
     """Rough speaking time for ``raw_line``, in seconds.
 
@@ -96348,86 +96189,8 @@ def adjust_dialogue_segments_from_real_durations(
     project_dir: Path,
     graph: NarrativeGraph,
 ) -> int:
-    """Re-split multi-frame dialogue using actual rendered clip durations.
-
-    Runs after clip generation on the worker so caption chunks align to the
-    real exported clip lengths instead of the authored estimates.
-    """
-    from .runtime_state import save_graph_projection
-
-    updated = 0
-    project_path = Path(project_dir)
-    for dialogue_id, dialogue_node in graph.dialogue.items():
-        if not dialogue_node.frame_segments:
-            continue
-
-        segment_frame_ids = [
-            str(segment.frame_id or "").strip()
-            for segment in sorted(dialogue_node.frame_segments, key=lambda item: getattr(item, "order", 0))
-            if str(segment.frame_id or "").strip()
-        ]
-        if len(segment_frame_ids) <= 1:
-            continue
-
-        real_durations: list[float] = []
-        for frame_id in segment_frame_ids:
-            frame_node = graph.frames.get(frame_id)
-            if frame_node is None:
-                real_durations = []
-                break
-            clip_rel = str(frame_node.video_path or frame_video_path(frame_id)).strip()
-            clip_path = Path(clip_rel)
-            if not clip_path.is_absolute():
-                clip_path = project_path / clip_path
-            if not clip_path.exists():
-                real_durations = []
-                break
-            probe = run_ffprobe(
-                [
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "format=duration",
-                    "-of",
-                    "default=noprint_wrappers=1:nokey=1",
-                    str(clip_path),
-                ],
-                step_label="ffprobe duration",
-                timeout=10,
-            )
-            try:
-                real_duration = float((probe.stdout or "").strip())
-            except ValueError:
-                real_duration = 0.0
-            if real_duration <= 0:
-                real_durations = []
-                break
-            real_durations.append(real_duration)
-
-        if len(real_durations) != len(segment_frame_ids):
-            continue
-
-        new_segments = _split_dialogue_line_across_frames(
-            dialogue_node.raw_line,
-            segment_frame_ids,
-            real_durations,
-        )
-        existing_payload = [
-            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
-            for segment in dialogue_node.frame_segments
-        ]
-        new_payload = [
-            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
-            for segment in new_segments
-        ]
-        if new_payload and new_payload != existing_payload:
-            dialogue_node.frame_segments = new_segments
-            updated += 1
-            log.info("Adjusted dialogue frame segments from real clip durations for %s", dialogue_id)
-
-    if updated:
-        save_graph_projection(graph, project_path)
-    return updated
+    """Compatibility no-op for the retired multi-frame caption flow."""
+    return 0
 
 
 def extract_dialogue(
@@ -96675,7 +96438,6 @@ def extract_dialogue(
             )
             primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
             reaction_frame_ids: list[str] = []
-            frame_segments: list[DialogueFrameSegment] = []
             end_frame_id = assoc_frame_id
 
             dlg_counter += 1
@@ -96705,7 +96467,6 @@ def extract_dialogue(
                 ),
             )
             record["end_frame"] = end_frame_id
-            record["frame_segments"] = frame_segments
             dialogue_records.append(record)
 
             # Register dialogue_id on the primary frame only. Long dialogue
@@ -101117,10 +100878,24 @@ def _compact(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
+def _value(item: Any, key: str, default: Any = None) -> Any:
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
+def _record_dict(item: Any) -> dict[str, Any]:
+    if hasattr(item, "model_dump"):
+        return item.model_dump(mode="json")
+    if isinstance(item, dict):
+        return dict(item)
+    return {}
+
+
 def frame_dialogue_id(frame: FrameNode, turn: Any, index: int) -> str:
     return str(
-        getattr(turn, "text_coordinate", "")
-        or getattr(turn, "dialogue_id", "")
+        _value(turn, "text_coordinate", "")
+        or _value(turn, "dialogue_id", "")
         or f"{frame.frame_id}_dialogue_{index:02d}"
     ).strip()
 
@@ -101136,7 +100911,7 @@ def frame_dialogue_ids(frame: FrameNode) -> list[str]:
 
     generated: list[str] = []
     for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
-        if not _compact(getattr(turn, "text", "")) and not _compact(getattr(turn, "cast_id", "")):
+        if not _compact(_value(turn, "text", "")) and not _compact(_value(turn, "cast_id", "")):
             continue
         generated.append(frame_dialogue_id(frame, turn, index))
     return list(dict.fromkeys(generated))
@@ -101160,7 +100935,7 @@ def _legacy_dialogue_sequence(graph: NarrativeGraph) -> Iterable[tuple[str, Any]
         yield dialogue_id, dialogue
     for dialogue_id, dialogue in sorted(
         graph.dialogue.items(),
-        key=lambda item: (int(getattr(item[1], "order", 0) or 0), item[0]),
+        key=lambda item: (int(_value(item[1], "order", 0) or 0), item[0]),
     ):
         if dialogue_id in seen:
             continue
@@ -101175,9 +100950,9 @@ def frame_dialogue_record(
 ) -> dict[str, Any]:
     environment = getattr(frame, "dialogue_environment", None)
     dialogue_id = frame_dialogue_id(frame, turn, index)
-    text = _compact(getattr(turn, "text", "") or getattr(turn, "raw_line", "") or getattr(turn, "line", ""))
-    cast_id = _compact(getattr(turn, "cast_id", ""))
-    speaker = _compact(getattr(turn, "speaker_tag", "") or getattr(turn, "speaker", "") or cast_id)
+    text = _compact(_value(turn, "text", "") or _value(turn, "raw_line", "") or _value(turn, "line", ""))
+    cast_id = _compact(_value(turn, "cast_id", ""))
+    speaker = _compact(_value(turn, "speaker_tag", "") or _value(turn, "speaker", "") or cast_id)
     record = {
         "dialogue_id": dialogue_id,
         "beat_id": frame.beat_id,
@@ -101194,8 +100969,8 @@ def frame_dialogue_record(
         "line": text,
         "raw_line": text,
         "performance_direction": _compact(
-            getattr(turn, "tone_delivery", "")
-            or getattr(turn, "performance_direction", "")
+            _value(turn, "tone_delivery", "")
+            or _value(turn, "performance_direction", "")
         ),
         "env_tags": "",
         "env_location": None,
@@ -101215,15 +100990,15 @@ def frame_dialogue_record(
     legacy = graph.dialogue.get(dialogue_id)
     if legacy is not None:
         legacy_values = {
-            "order": getattr(legacy, "order", record["order"]),
-            "reaction_frame_ids": list(getattr(legacy, "reaction_frame_ids", []) or []),
+            "order": _value(legacy, "order", record["order"]),
+            "reaction_frame_ids": list(_value(legacy, "reaction_frame_ids", []) or []),
             "frame_segments": [
-                segment.model_dump(mode="json") if hasattr(segment, "model_dump") else dict(segment)
-                for segment in list(getattr(legacy, "frame_segments", []) or [])
+                _record_dict(segment)
+                for segment in list(_value(legacy, "frame_segments", []) or [])
             ],
-            "env_tags": getattr(legacy, "env_tags", "") or "",
-            "env_location": getattr(legacy, "env_location", None),
-            "env_distance": getattr(legacy, "env_distance", None),
+            "env_tags": _value(legacy, "env_tags", "") or "",
+            "env_location": _value(legacy, "env_location", None),
+            "env_distance": _value(legacy, "env_distance", None),
         }
         for key, value in legacy_values.items():
             if value not in (None, "", []):
@@ -101232,45 +101007,45 @@ def frame_dialogue_record(
 
 
 def legacy_dialogue_record(dialogue_id: str, dialogue: Any) -> dict[str, Any]:
-    extension_prompts = list(getattr(dialogue, "video_extension_prompts", []) or [])
-    extension_prompt = getattr(dialogue, "video_extension_prompt", "") or ""
+    extension_prompts = list(_value(dialogue, "video_extension_prompts", []) or [])
+    extension_prompt = _value(dialogue, "video_extension_prompt", "") or ""
     if extension_prompt and not extension_prompts:
         extension_prompts = [extension_prompt]
-    frame_id = getattr(dialogue, "primary_visual_frame", "") or getattr(dialogue, "start_frame", "")
+    frame_id = _value(dialogue, "primary_visual_frame", "") or _value(dialogue, "start_frame", "")
     return {
         "dialogue_id": dialogue_id,
-        "beat_id": getattr(dialogue, "beat_id", "") or getattr(dialogue, "scene_id", ""),
-        "scene_id": getattr(dialogue, "beat_id", "") or getattr(dialogue, "scene_id", ""),
-        "order": int(getattr(dialogue, "order", 0) or 0),
-        "speaker": getattr(dialogue, "speaker", "") or "",
-        "cast_id": getattr(dialogue, "cast_id", "") or "",
-        "start_frame": getattr(dialogue, "start_frame", "") or frame_id,
-        "end_frame": getattr(dialogue, "end_frame", "") or frame_id,
+        "beat_id": _value(dialogue, "beat_id", "") or _value(dialogue, "scene_id", ""),
+        "scene_id": _value(dialogue, "beat_id", "") or _value(dialogue, "scene_id", ""),
+        "order": int(_value(dialogue, "order", 0) or 0),
+        "speaker": _value(dialogue, "speaker", "") or "",
+        "cast_id": _value(dialogue, "cast_id", "") or "",
+        "start_frame": _value(dialogue, "start_frame", "") or frame_id,
+        "end_frame": _value(dialogue, "end_frame", "") or frame_id,
         "primary_visual_frame": frame_id,
-        "reaction_frame_ids": list(getattr(dialogue, "reaction_frame_ids", []) or []),
+        "reaction_frame_ids": list(_value(dialogue, "reaction_frame_ids", []) or []),
         "frame_segments": [
-            segment.model_dump(mode="json") if hasattr(segment, "model_dump") else dict(segment)
-            for segment in list(getattr(dialogue, "frame_segments", []) or [])
+            _record_dict(segment)
+            for segment in list(_value(dialogue, "frame_segments", []) or [])
         ],
         "frame_id": frame_id,
-        "line": getattr(dialogue, "line", "") or getattr(dialogue, "raw_line", "") or "",
-        "raw_line": getattr(dialogue, "raw_line", "") or getattr(dialogue, "line", "") or "",
-        "performance_direction": getattr(dialogue, "performance_direction", "") or "",
-        "env_tags": getattr(dialogue, "env_tags", "") or "",
-        "env_location": getattr(dialogue, "env_location", None),
-        "env_distance": getattr(dialogue, "env_distance", None),
-        "env_medium": getattr(dialogue, "env_medium", None),
-        "env_intensity": getattr(dialogue, "env_intensity", None),
-        "env_atmosphere": list(getattr(dialogue, "env_atmosphere", []) or []),
-        "estimated_duration_sec": getattr(dialogue, "estimated_duration_sec", None),
-        "primary_clip_duration_sec": getattr(dialogue, "primary_clip_duration_sec", None),
-        "video_extension_required": bool(getattr(dialogue, "video_extension_required", False)),
-        "video_extension_count": int(getattr(dialogue, "video_extension_count", 0) or 0),
-        "video_extension_total_duration_sec": float(getattr(dialogue, "video_extension_total_duration_sec", 0.0) or 0.0),
-        "video_extension_segment_duration_sec": int(getattr(dialogue, "video_extension_segment_duration_sec", 0) or 0),
+        "line": _value(dialogue, "line", "") or _value(dialogue, "raw_line", "") or "",
+        "raw_line": _value(dialogue, "raw_line", "") or _value(dialogue, "line", "") or "",
+        "performance_direction": _value(dialogue, "performance_direction", "") or "",
+        "env_tags": _value(dialogue, "env_tags", "") or "",
+        "env_location": _value(dialogue, "env_location", None),
+        "env_distance": _value(dialogue, "env_distance", None),
+        "env_medium": _value(dialogue, "env_medium", None),
+        "env_intensity": _value(dialogue, "env_intensity", None),
+        "env_atmosphere": list(_value(dialogue, "env_atmosphere", []) or []),
+        "estimated_duration_sec": _value(dialogue, "estimated_duration_sec", None),
+        "primary_clip_duration_sec": _value(dialogue, "primary_clip_duration_sec", None),
+        "video_extension_required": bool(_value(dialogue, "video_extension_required", False)),
+        "video_extension_count": int(_value(dialogue, "video_extension_count", 0) or 0),
+        "video_extension_total_duration_sec": float(_value(dialogue, "video_extension_total_duration_sec", 0.0) or 0.0),
+        "video_extension_segment_duration_sec": int(_value(dialogue, "video_extension_segment_duration_sec", 0) or 0),
         "video_extension_prompt": extension_prompt,
         "video_extension_prompts": extension_prompts,
-        "video_extension_paths": list(getattr(dialogue, "video_extension_paths", []) or []),
+        "video_extension_paths": list(_value(dialogue, "video_extension_paths", []) or []),
     }
 
 
@@ -101283,7 +101058,7 @@ def iter_frame_dialogue_records(
     emitted_order = 0
     for _frame_id, frame in _frame_sequence(graph):
         for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
-            if not _compact(getattr(turn, "text", "")) and not _compact(getattr(turn, "cast_id", "")):
+            if not _compact(_value(turn, "text", "")) and not _compact(_value(turn, "cast_id", "")):
                 continue
             record = frame_dialogue_record(graph, frame, turn, index)
             dialogue_id = record["dialogue_id"]
@@ -120610,102 +120385,6 @@ class FrameNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-# ─── Dialogue ────────────────────────────────────────────────────────────────
-
-class DialogueFrameSegment(BaseModel):
-    """Legacy per-frame caption chunk for older multi-frame dialogue spans."""
-
-    frame_id: str
-    text: str
-    order: int = 0  # Position in the split (0 = first chunk of the line)
-
-
-class DialogueNode(BaseModel):
-    """A single dialogue line with full performance metadata.
-
-    TEMPORAL MODEL: A spoken turn belongs to one primary on-camera sync
-    frame. If the spoken line needs more time than the initial video clip can
-    cover, Phase 5 extends that primary clip with Grok video extension rather
-    than spreading the line across reaction/listener frames.
-
-    - start_frame/end_frame: primary frame for current dialogue ownership
-      (legacy graphs may still use wider spans)
-    - primary_visual_frame: the frame where the speaker is the camera's
-      subject (the 'sync' frame for lip movement)
-    - reaction_frame_ids/frame_segments: legacy span data retained for
-      backwards compatibility"""
-
-    dialogue_id: str
-    scene_id: str
-    order: int                              # Global sequential order
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_beat_payload(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        migrated = dict(data)
-        if not migrated.get("scene_id") and "beat_id" in migrated:
-            migrated["scene_id"] = migrated.get("beat_id")
-        return migrated
-
-    @property
-    def beat_id(self) -> str:
-        return self.scene_id
-
-    @beat_id.setter
-    def beat_id(self, value: str) -> None:
-        self.scene_id = value or ""
-
-    # Speaker
-    speaker: str                            # Character name
-    cast_id: str
-
-    # Temporal span (which visual frames this audio plays over)
-    start_frame: str                        # Frame where audio begins
-    end_frame: str                          # Frame where audio ends
-    primary_visual_frame: str               # Frame where speaker is on-camera (lip sync target)
-    reaction_frame_ids: list[str] = Field(default_factory=list)  # Frames showing listener reactions
-
-    # Content
-    line: str = ""                          # Full line WITH bracket directions
-    raw_line: str = ""                      # Clean text, no brackets
-    performance_direction: str = ""         # Extracted from brackets (before |)
-    env_tags: str = ""                      # Extracted from brackets (after ENV:)
-
-    # Legacy line-splitting. New dialogue turns stay on primary_visual_frame
-    # and use video extension metadata below when extra runtime is needed.
-    frame_segments: list["DialogueFrameSegment"] = Field(default_factory=list)
-
-    # Video-extension planning. The initial primary clip is generated from
-    # the frame image; overflow is handled by extending that clip with short
-    # continuation prompts instead of consuming additional frame budget.
-    estimated_duration_sec: Optional[float] = None
-    primary_clip_duration_sec: Optional[float] = None
-    video_extension_required: bool = False
-    video_extension_count: int = 0
-    video_extension_total_duration_sec: float = 0.0
-    video_extension_segment_duration_sec: int = 0
-    video_extension_prompt: str = ""
-    video_extension_paths: list[str] = Field(default_factory=list)
-
-    # ENV tag breakdown (parsed from env_tags for direct graph queries)
-    env_location: Optional[str] = None      # outdoor, indoor, jungle, etc.
-    env_distance: Optional[str] = None      # intimate, close, medium, far
-    env_medium: Optional[str] = None        # radio, comms, phone, muffled
-    env_intensity: Optional[str] = None     # whisper, quiet, normal, loud, shouting
-    env_atmosphere: list[str] = Field(default_factory=list)  # wind, rain, static
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
 # ─── Shot Packet ────────────────────────────────────────────────────────────
 
 class ShotNeighborBeat(BaseModel):
@@ -121371,7 +121050,11 @@ class NarrativeGraph(BaseModel):
     # Story structure
     beats: dict[str, BeatNode] = Field(default_factory=dict)
     frames: dict[str, FrameNode] = Field(default_factory=dict)
-    dialogue: dict[str, DialogueNode] = Field(default_factory=dict)
+    # Legacy saved graphs may still carry top-level dialogue payloads. New
+    # graph writes store dialogue on FrameNode.dialogue; this raw map only
+    # exists so validators/readers can migrate old JSON without a dedicated dialogue
+    # class.
+    dialogue: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     # Prompt-facing packets derived from canonical graph nodes.
     cast_prompt_nodes: dict[str, CastPromptNode] = Field(default_factory=dict)
@@ -121561,8 +121244,16 @@ class NarrativeGraph(BaseModel):
         ]
         for registry_name, registry in node_registries:
             for node_id, node in registry.items():
-                provenance = getattr(node, "provenance", None)
-                source_prose_chunk = getattr(provenance, "source_prose_chunk", "")
+                if isinstance(node, dict):
+                    provenance = node.get("provenance") or {}
+                    source_prose_chunk = (
+                        provenance.get("source_prose_chunk", "")
+                        if isinstance(provenance, dict)
+                        else getattr(provenance, "source_prose_chunk", "")
+                    )
+                else:
+                    provenance = getattr(node, "provenance", None)
+                    source_prose_chunk = getattr(provenance, "source_prose_chunk", "")
                 if not source_prose_chunk or not source_prose_chunk.strip():
                     errors.append(f"{registry_name}:{node_id} missing provenance.source_prose_chunk")
 
@@ -198794,11 +198485,11 @@ from graph.schema import (
     CastIdentity,
     CastNode,
     CastVoice,
-    DialogueNode,
     FrameAtmosphere,
     FrameBackground,
     FrameComposition,
     FrameDirecting,
+    FrameDialogueTurn,
     FrameEnvironment,
     FrameLighting,
     FrameNode,
@@ -199105,22 +198796,15 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     graph.frames[frame_2.frame_id] = frame_2
     graph.frame_order.extend([frame_1.frame_id, frame_2.frame_id])
 
-    graph.dialogue["dlg_001"] = DialogueNode(
-        dialogue_id="dlg_001",
-        scene_id=beat.beat_id,
-        order=1,
-        speaker=cast.name,
+    frame_2.dialogue.append(FrameDialogueTurn(
+        speaker_tag=cast.name,
         cast_id=cast.cast_id,
-        start_frame="f_002",
-        end_frame="f_002",
-        primary_visual_frame="f_002",
-        line="[hushed] They're early.",
-        raw_line="They're early.",
-        performance_direction="hushed",
-        env_intensity="quiet",
-        env_atmosphere=["traffic wash"],
-        provenance=_prov("Nova quietly says they are early."),
-    )
+        tone_delivery="hushed",
+        text="They're early.",
+        text_coordinate="dlg_001",
+    ))
+    frame_2.dialogue_environment.intensity = "quiet"
+    frame_2.dialogue_environment.atmosphere = ["traffic wash"]
     graph.dialogue_order.append("dlg_001")
 
     frame_1.cast_visible.append(FrameCastVisible(
@@ -200402,7 +200086,6 @@ from graph.schema import (
     FrameCastVisible,
     FrameDialogueTurn,
     FrameDialogueEnvironment,
-    DialogueNode,
     ShotNeighborBeat,
     ShotPacket,
     NarrativeGraph,
@@ -200603,18 +200286,16 @@ def test_beat_aliases_for_legacy_scene_fields():
     assert frame.parent_beat_id == "beat_2"
     assert frame.scene_id == "beat_2"
 
-    dialogue = DialogueNode.model_validate({
+    turn = FrameDialogueTurn.model_validate({
         "dialogue_id": "dlg_1",
-        "beat_id": "beat_1",
-        "order": 1,
         "speaker": "Test",
-        "cast_id": "cast_test",
-        "start_frame": "frame_1",
-        "end_frame": "frame_1",
-        "primary_visual_frame": "frame_1",
+        "raw_line": "Hello",
+        "performance_direction": "quiet",
     })
-    assert dialogue.beat_id == "beat_1"
-    assert dialogue.scene_id == "beat_1"
+    assert turn.text_coordinate == "dlg_1"
+    assert turn.speaker_tag == "Test"
+    assert turn.text == "Hello"
+    assert turn.tone_delivery == "quiet"
 
     neighbor = ShotNeighborBeat(beat_id="beat_1")
     assert neighbor.beat_id == "beat_1"

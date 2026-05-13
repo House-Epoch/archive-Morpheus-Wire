@@ -29,11 +29,11 @@ from graph.schema import (
     CastIdentity,
     CastNode,
     CastVoice,
-    DialogueNode,
     FrameAtmosphere,
     FrameBackground,
     FrameComposition,
     FrameDirecting,
+    FrameDialogueTurn,
     FrameEnvironment,
     FrameLighting,
     FrameNode,
@@ -340,22 +340,15 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     graph.frames[frame_2.frame_id] = frame_2
     graph.frame_order.extend([frame_1.frame_id, frame_2.frame_id])
 
-    graph.dialogue["dlg_001"] = DialogueNode(
-        dialogue_id="dlg_001",
-        scene_id=beat.beat_id,
-        order=1,
-        speaker=cast.name,
+    frame_2.dialogue.append(FrameDialogueTurn(
+        speaker_tag=cast.name,
         cast_id=cast.cast_id,
-        start_frame="f_002",
-        end_frame="f_002",
-        primary_visual_frame="f_002",
-        line="[hushed] They're early.",
-        raw_line="They're early.",
-        performance_direction="hushed",
-        env_intensity="quiet",
-        env_atmosphere=["traffic wash"],
-        provenance=_prov("Nova quietly says they are early."),
-    )
+        tone_delivery="hushed",
+        text="They're early.",
+        text_coordinate="dlg_001",
+    ))
+    frame_2.dialogue_environment.intensity = "quiet"
+    frame_2.dialogue_environment.atmosphere = ["traffic wash"]
     graph.dialogue_order.append("dlg_001")
 
     frame_1.cast_visible.append(FrameCastVisible(
