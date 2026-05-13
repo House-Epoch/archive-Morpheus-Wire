@@ -237,7 +237,8 @@
   - Moved graph snapshot fetch/upsert, graph operation recording, snapshot table constants, and graph pre-persist compatibility helpers into `persistence.graph_snapshots.GraphSnapshots`. `SupabasePersistence` now inherits that mixin before the remaining monolith methods.
 - [x] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
   - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`. Existing `supabase_persistence` constants/helpers remain re-exported for server and worker imports.
-- [ ] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
+- [x] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
+  - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
 - [ ] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
 - [ ] **5.1g** Create `persistence/grants.py` (`Grants`)
 - [ ] **5.1h** Create `persistence/teams.py` (`Teams`)

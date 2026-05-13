@@ -34,7 +34,6 @@ from persistence.graph_snapshots import (
     _strip_null_bytes,
 )
 from persistence.pipeline_jobs import (
-    PipelineJobs,
     SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
     _UNSET,
@@ -43,6 +42,7 @@ from persistence.pipeline_jobs import (
     _pipeline_payload_revision,
     _preserve_pipeline_payload_metadata,
 )
+from persistence.pipeline_events import PipelineEvents, SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.projects import (
     SCREENWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
@@ -65,14 +65,6 @@ SYSTEM_SCOPE_PROJECT_ID = "__system__"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
-SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
-# Disabled-until timestamp: set when the table is missing (migration not yet
-# applied) so we skip writes for a short cooldown window rather than
-# spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
-# migration lands without needing a process restart.
-_PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
-_PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
-_PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
 
 # Pillar 1.2 C — asset mirror cache integrity.
 # Max retry attempts for mirror_remote_asset_to_cache when checksum
@@ -251,7 +243,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(PipelineJobs):
+class SupabasePersistence(PipelineEvents):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -1626,186 +1618,6 @@ class SupabasePersistence(PipelineJobs):
         except Exception:  # noqa: bare-except-ok
             # Reports are best-effort; never let report insertion break the pipeline.
             return None
-
-    # ------------------------------------------------------------------
-    # Structured pipeline event log. Append-only table that doubles as a
-    # queryable ops surface for "why did this project fail?" and an
-    # audit trail for per-asset work across runs.
-    #
-    # Events are buffered and flushed in batches (up to 20 rows per
-    # POST) to reduce Supabase round-trips during burst phases. The
-    # buffer auto-flushes every 2 seconds or when it reaches 20 rows,
-    # whichever comes first. Callers still fire-and-forget.
-    # ------------------------------------------------------------------
-
-    _EVENT_BUFFER: list[dict[str, Any]] = []
-    _EVENT_BUFFER_MAX = 20
-    _EVENT_FLUSH_INTERVAL = 2.0  # seconds
-    _EVENT_FLUSH_TASK: asyncio.Task[None] | None = None
-
-    async def _flush_event_buffer(self) -> None:
-        """Drain buffered pipeline events in a single batch POST."""
-        if not self._EVENT_BUFFER:
-            return
-        batch = self._EVENT_BUFFER[:self._EVENT_BUFFER_MAX]
-        self._EVENT_BUFFER = self._EVENT_BUFFER[self._EVENT_BUFFER_MAX:]
-        try:
-            await self._request(
-                "POST",
-                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
-                headers=self._headers({"Prefer": "return=minimal"}),
-                json=batch,
-            )
-        except RuntimeError as exc:
-            text = str(exc)
-            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
-                global _PIPELINE_EVENTS_DISABLED_UNTIL
-                _PIPELINE_EVENTS_DISABLED_UNTIL = time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
-                LOGGER.warning(
-                    "screenwire_pipeline_events table missing; pausing event "
-                    "log writes for %ds (self-heals after migration).",
-                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
-                )
-                self._EVENT_BUFFER.clear()
-                return
-            LOGGER.debug("flush_pipeline_events_failed: %s", text)
-        except Exception as exc:  # noqa: bare-except-ok
-            LOGGER.debug("flush_pipeline_events_exception: %s", exc)
-
-    async def _schedule_event_flush(self) -> None:
-        """Background task that flushes the buffer after the interval."""
-        await asyncio.sleep(self._EVENT_FLUSH_INTERVAL)
-        await self._flush_event_buffer()
-        self._EVENT_FLUSH_TASK = None
-
-    def _ensure_flush_scheduled(self) -> None:
-        """Ensure a flush task is pending. No-op if one is already running."""
-        if self._EVENT_FLUSH_TASK is not None and not self._EVENT_FLUSH_TASK.done():
-            return
-        try:
-            loop = asyncio.get_running_loop()
-            self._EVENT_FLUSH_TASK = loop.create_task(self._schedule_event_flush())
-        except RuntimeError:
-            pass
-
-    async def append_pipeline_event(
-        self,
-        *,
-        project_id: str,
-        event: str,
-        level: str = "info",
-        job_key: str | None = None,
-        run_id: str | None = None,
-        phase: str | None = None,
-        stage: str | None = None,
-        kind: str | None = None,
-        item_id: str | None = None,
-        message: str | None = None,
-        error_type: str | None = None,
-        details: dict[str, Any] | None = None,
-        owner_user_id: str | None = None,
-        owner_email: str | None = None,
-        repeat_count: int | None = None,
-        last_seen_at: str | None = None,
-        dedup_key: str | None = None,
-    ) -> None:
-        """Write one structured event. Fire-and-forget — callers should
-        never block on persistence. We intentionally swallow errors here
-        rather than bubbling them: a logging failure must not cause the
-        pipeline/handler/worker that emitted it to fail.
-        """
-        global _PIPELINE_EVENTS_DISABLED_UNTIL
-        now_monotonic = time.monotonic()
-        if now_monotonic < _PIPELINE_EVENTS_DISABLED_UNTIL:
-            return
-        if not project_id or not event:
-            return
-        level_norm = (level or "info").lower()
-        if level_norm not in {"debug", "info", "warning", "error", "critical"}:
-            level_norm = "info"
-        safe_details = details if isinstance(details, dict) else {}
-        # Bound details size so one runaway stack trace can't fill JSONB.
-        try:
-            serialised = json.dumps(safe_details, default=str)
-        except Exception:  # noqa: bare-except-ok
-            serialised = "{}"
-        if len(serialised) > _PIPELINE_EVENTS_MAX_DETAILS_LEN:
-            safe_details = {
-                "_truncated": True,
-                "_original_len": len(serialised),
-                "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
-            }
-        owner_user_id_clean = (owner_user_id or "").strip() or None
-        owner_email_clean = (owner_email or "").strip() or None
-        row = {
-            "project_id": project_id,
-            "job_key": job_key,
-            "run_id": run_id,
-            "phase": phase,
-            "stage": stage,
-            "event": event[:200],
-            "level": level_norm,
-            "kind": kind,
-            "item_id": item_id,
-            "message": (message or "")[:2000] or None,
-            "error_type": error_type,
-            "details": safe_details,
-            "owner_user_id": owner_user_id_clean,
-            "owner_email": owner_email_clean,
-            "repeat_count": int(repeat_count) if repeat_count is not None and int(repeat_count) > 1 else None,
-            "last_seen_at": str(last_seen_at) if last_seen_at else None,
-            "dedup_key": str(dedup_key)[:200] if dedup_key else None,
-        }
-
-        self._EVENT_BUFFER.append(row)
-        if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
-            await self._flush_event_buffer()
-        else:
-            self._ensure_flush_scheduled()
-
-    async def list_pipeline_events(
-        self,
-        project_id: str,
-        *,
-        level: str | None = None,
-        event: str | None = None,
-        since: str | None = None,
-        limit: int = 50,
-    ) -> list[dict[str, Any]]:
-        """Read recent events for a project. Backs the /api/projects/{id}/events
-        UI endpoint. Silently returns [] when the table is missing so the
-        UI degrades gracefully during rollout."""
-        if not project_id:
-            return []
-        if time.monotonic() < _PIPELINE_EVENTS_DISABLED_UNTIL:
-            return []
-        filters: dict[str, str] = {
-            "project_id": f"eq.{project_id}",
-            "order": "created_at.desc",
-            "limit": str(max(1, min(int(limit or 50), 500))),
-        }
-        if level:
-            lvl = level.lower()
-            if lvl in {"debug", "info", "warning", "error", "critical"}:
-                filters["level"] = f"eq.{lvl}"
-        if event:
-            filters["event"] = f"eq.{event}"
-        if since:
-            filters["created_at"] = f"gte.{since}"
-        try:
-            return await self.select_rows(
-                SCREENWIRE_PIPELINE_EVENTS_TABLE,
-                filters=filters,
-            )
-        except RuntimeError as exc:
-            if "relation" in str(exc) and SCREENWIRE_PIPELINE_EVENTS_TABLE in str(exc):
-                globals()["_PIPELINE_EVENTS_DISABLED_UNTIL"] = (
-                    time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
-                )
-            return []
-        except Exception:  # noqa: bare-except-ok
-            return []
-
 
 _PERSISTENCE: SupabasePersistence | None = None
 
