@@ -68,6 +68,7 @@ from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
+from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -11359,220 +11360,36 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
 
 
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 4 -- Fully programmatic reference image population."""
-    log_header("PHASE 4 -- Reference Image Populate (Programmatic)")
-    timer = Timer()
-    phase_timers["phase_4"] = timer
-
-    # Start image tagger watcher — auto-tags reference images as they're generated
-    tag_watcher = None
-    if not dry_run:
-        try:
-            from image_tagger import start_tag_watcher, stop_tag_watcher
-            tag_watcher = start_tag_watcher(PROJECT_DIR)
-        except Exception as e:
-            log_warn(f"Image tagger watcher failed to start: {e}")
-
-    # Step 4a: Programmatic generation of cast/location/prop base images
-    log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
-    emit_substage(phase=4, stage="4a", label="Generating cast, location and prop references")
-    if not dry_run:
-        gen_result = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_generate_assets"),
-             "--project-dir", str(PROJECT_DIR), "--batch-size", "10",
-             "--skip-existing", "--types", "cast,locations,props"],
-            cwd=PROJECT_DIR, label="graph_generate_assets",
-        )
-        if gen_result.returncode != 0:
-            log_warn(f"Asset generation had failures (exit {gen_result.returncode})")
-            emit_event(
-                PROJECT_DIR,
-                event="worker_phase_failed",
-                level="ERROR",
-                run_id=PIPELINE_RUN_ID,
-                phase="phase_4",
-                details={
-                    "reason": "replicate_generation_failed",
-                    "exit_code": gen_result.returncode,
-                },
-            )
-        else:
-            log_ok("All base assets generated programmatically")
-
-    # Batch-tag all reference images (catches anything the watcher missed)
-    if not dry_run:
-        try:
-            from image_tagger import tag_all_project_images
-            tag_count, tagged_paths = tag_all_project_images(PROJECT_DIR)
-            if tag_count:
-                log_ok(f"Tagged {tag_count} reference image(s)")
-        except Exception as e:
-            log_warn(f"Image tagger batch failed: {e}")
-
-    # Step 4b: Programmatic image validation (no agent)
-    log("--- Phase 4b: Programmatic image validation ---")
-    emit_substage(phase=4, stage="4b", label="Validating reference images")
-    if not dry_run:
-        base = PROJECT_DIR
-        img_issues = _programmatic_image_checks(base)
-        if img_issues:
-            log_warn(f"Image checks found {len(img_issues)} issue(s):")
-            for issue in img_issues:
-                print(f"  - {issue}", flush=True)
-        else:
-            log_ok("All generated images pass size/integrity checks")
-
-    # Step 4c: Project prompt audit logs from the canonical graph state.
-    log("--- Phase 4c: Project prompt audit logs from graph ---")
-    if not dry_run:
-        phase3c_assemble = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-             "--project-dir", str(PROJECT_DIR)],
-            cwd=PROJECT_DIR, label="graph_assemble_prompts_post_assets")
-        if phase3c_assemble.returncode == 0:
-            _run_project_report(PROJECT_DIR)
-        log_ok("Prompt audit logs refreshed from graph state")
-
-    # Step 4d: Validate assets + update manifest so graph has real paths
-    log("--- Phase 4d: Asset validation + manifest sync ---")
-    if not dry_run:
-        _programmatic_asset_validation_and_regen(PROJECT_DIR)
-
-    # Step 4e: Re-project prompt audit logs after any validation/regeneration.
-    log("--- Phase 4e: Refresh prompt audit logs after validation ---")
-    if not dry_run:
-        phase3e_assemble = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-             "--project-dir", str(PROJECT_DIR)],
-            cwd=PROJECT_DIR, label="graph_assemble_prompts")
-        if phase3e_assemble.returncode == 0:
-            _run_project_report(PROJECT_DIR)
-        log_ok("Prompt audit logs refreshed with validated asset paths")
-
-    # Step 4f: Project cover artwork poster + summary
-    log("--- Phase 4f: Project cover artwork poster ---")
-    emit_substage(phase=4, stage="4f", label="Generating project cover poster")
-    if not dry_run:
-        _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run, force_reference_refresh=True)
-        _run_project_report(PROJECT_DIR)
-
-    created_files = []
-    if not dry_run:
-        base = PROJECT_DIR
-        log("Files created by Phase 4:")
-        list_dir_files(base / "cast" / "composites")
-        list_dir_files(base / "cast" / "variants")
-        list_dir_files(base / "locations" / "primary")
-        list_dir_files(base / "props" / "generated")
-        list_dir_files(base / "reports")
-        created_files = (collect_files_in(base / "cast" / "composites") +
-                         collect_files_in(base / "cast" / "variants") +
-                         collect_files_in(base / "locations" / "primary") +
-                         collect_files_in(base / "props" / "generated") +
-                         collect_files_in(base / "reports"))
-        save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
-
-        # Quality gate (programmatic checks only)
-        if not run_quality_gate(4, base):
-            log_warn("Phase 4 quality gate FAILED — re-running asset regen (attempt 2/2)...")
-            _programmatic_asset_validation_and_regen(base)
-            if not run_quality_gate(4, base):
-                log_warn("Phase 4 quality gate still failing after retry — proceeding with warnings")
-
-    # Stop image tagger watcher
-    if tag_watcher is not None:
-        try:
-            stop_tag_watcher(tag_watcher)
-        except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Tag watcher stop failed: %s", _exc, exc_info=True)
-
-    # Reference-asset completeness gate — block phase advance if images are missing.
-    # Phase-4 partial checkpoint (2026-04-24): if references are incomplete
-    # we write `manifest.phase_4.status = "blocked"` with a structured
-    # reason + counts via block_phase() rather than raising RuntimeError.
-    # The pipeline exits with a dedicated non-zero code the worker maps
-    # into `failure_cause=phase_4_references_blocked`. Without this, the
-    # manifest stayed at `phase_4.status="ready"` on disk and every
-    # workspace GET re-queued the preproduction_build job, forming the
-    # observed loop on projects interkno / e2e_test.
-    if not dry_run:
-        try:
-            _m = json.loads(MANIFEST_PATH.read_text())
-            _cast_items = _m.get("cast") or []
-            _loc_items = _m.get("locations") or []
-            _prop_items = _m.get("props") or []
-            _cast_ready = len([x for x in _cast_items if x.get("compositePath") or x.get("compositeStatus") == "complete"])
-            _loc_ready = len([x for x in _loc_items if x.get("primaryImagePath") or x.get("imagePath") or x.get("imageStatus") == "complete"])
-            _prop_ready = len([x for x in _prop_items if x.get("imagePath") or x.get("imageStatus") == "complete"])
-            _ref_ready = _cast_ready + _loc_ready + _prop_ready
-            _ref_expected = len(_cast_items) + len(_loc_items) + len(_prop_items)
-            if _ref_expected > 0 and _ref_ready < _ref_expected:
-                blocked_details = {
-                    "reference_ready": _ref_ready,
-                    "reference_expected": _ref_expected,
-                    "cast_ready": _cast_ready,
-                    "cast_expected": len(_cast_items),
-                    "locations_ready": _loc_ready,
-                    "locations_expected": len(_loc_items),
-                    "props_ready": _prop_ready,
-                    "props_expected": len(_prop_items),
-                }
-                emit_event(
-                    PROJECT_DIR,
-                    event="worker_phase_blocked",
-                    level="ERROR",
-                    run_id=PIPELINE_RUN_ID,
-                    phase="phase_4",
-                    details={
-                        "reason": "reference_assets_incomplete",
-                        **blocked_details,
-                    },
-                )
-                block_phase(
-                    4,
-                    "reference_assets_incomplete",
-                    blocked_details,
-                    dry_run,
-                )
-                log_warn(
-                    f"Phase 4 checkpointed as blocked: "
-                    f"{_ref_ready}/{_ref_expected} references complete. "
-                    "Operator must heal references and re-run; "
-                    "pipeline will NOT auto-advance to Phase 5."
-                )
-                # Exit 42 — worker maps this into
-                # failure_cause=phase_4_references_blocked so the UI
-                # surfaces an actionable banner instead of a retry loop.
-                sys.exit(42)
-        except SystemExit:
-            raise
-        except Exception as _gate_err:
-            log_warn(f"Reference asset gate check failed unexpectedly: {_gate_err}")
-
-    # Re-materialize cast/location/prop profile JSON after Phase 4 so the
-    # newly-generated composite + state-variant image paths land in
-    # cast/{cast_id}.json. The first materialize pass ran at the tail of
-    # Phase 3 — before any reference images existed — so cast_mei.json
-    # (and friends) shipped with `compositePath: None` and every
-    # `stateVariants[*].imagePath: None`. Studio's per-state cast cards
-    # then had nothing to display even though the PNGs were sitting in
-    # storage. Run materialize again here so the JSON catches up.
-    if not dry_run:
-        try:
-            _post_phase4_materialize = _stream_subprocess(
-                [sys.executable, str(SKILLS_DIR / "graph_materialize"),
-                 "--project-dir", str(PROJECT_DIR)],
-                cwd=PROJECT_DIR, label="phase_4_post_materialize")
-            if _post_phase4_materialize.returncode != 0:
-                log_warn(
-                    "phase_4_post_materialize: graph_materialize returned non-zero; "
-                    "cast/location/prop JSON may not reflect the latest Phase 4 paths"
-                )
-        except Exception as _mat_err:
-            log_warn(f"phase_4_post_materialize raised {type(_mat_err).__name__}: {_mat_err}")
-
-    advance_phase(4, 5, dry_run)
-    log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
+    """Phase 4 -- reference image population driver."""
+    return run_phase_4_references(
+        Phase4ReferencesContext(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            skills_dir=SKILLS_DIR,
+            pipeline_run_id=PIPELINE_RUN_ID,
+            phase_timers=phase_timers,
+            pipeline_logger=_PIPELINE_LOGGER,
+            timer_factory=Timer,
+            stream_subprocess=_stream_subprocess,
+            programmatic_image_checks=_programmatic_image_checks,
+            programmatic_asset_validation_and_regen=_programmatic_asset_validation_and_regen,
+            run_project_report=_run_project_report,
+            generate_project_cover_art=_generate_project_cover_art,
+            list_dir_files=list_dir_files,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            run_quality_gate=run_quality_gate,
+            block_phase=block_phase,
+            advance_phase=advance_phase,
+            emit_event=emit_event,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def _audit_phase4_assets() -> dict:

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:56:24.683348+00:00`
+- Generated at: `2026-05-13T11:59:47.174652+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `629`
-- Text files embedded: `595`
+- Included files: `631`
+- Text files embedded: `597`
 - Binary files summarized: `34`
-- Total bytes scanned: `12452816`
+- Total bytes scanned: `12458690`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6869,7 +6869,8 @@ CMD ["/app/bin/start-service.sh"]
   - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
 - [x] **5.6e** Extract `phase_3_graph.py`
   - Added `pipeline.phases.phase_3_graph` for the Phase 3 graphing driver, dry-run flow, and cached-graph fast path; full parser/validator rebuild internals remain an explicit delegated callback during staged extraction.
-- [ ] **5.6f** Extract `phase_4_references.py`
+- [x] **5.6f** Extract `phase_4_references.py`
+  - Moved the Phase 4 reference image population driver into `pipeline.phases.phase_4_references`, with run_pipeline delegating the asset generation, validation, reporting, completeness gate, and manifest advancement flow through an explicit context.
 - [ ] **5.6g** Extract `phase_5_frames.py`
 - [ ] **5.6h** Extract `phase_6_video.py`
 - [ ] **5.6i** Extract `phase_7_export.py`
@@ -85432,9 +85433,9 @@ $APP_DIR/pipeline/orchestrator.py (package shell)
 
 `run_pipeline.py` remains the delegated legacy runner until the phase modules
 are fully extracted. Phase 0 scaffold verification, the Phase 1 creative
-outline driver, the Phase 2 writer checkpoint, and the Phase 3 graphing
-driver now live under `pipeline/phases/`, with legacy helper internals still
-delegated during the staged split.
+outline driver, the Phase 2 writer checkpoint, the Phase 3 graphing driver,
+and the Phase 4 reference driver now live under `pipeline/phases/`, with
+legacy helper internals still delegated during the staged split.
 
 ## What It Does
 
@@ -145330,6 +145331,286 @@ def run_phase_3_graph(context: Phase3GraphContext, *, dry_run: bool = False) -> 
 __all__ = ["Phase3GraphContext", "run_phase_3_graph"]
 ```
 
+## `pipeline/phases/phase_4_references.py`
+
+```python
+"""Phase 4 reference image population driver."""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Phase4ReferencesContext:
+    project_dir: Path
+    manifest_path: Path
+    skills_dir: Path
+    pipeline_run_id: str
+    phase_timers: dict[str, Any]
+    pipeline_logger: Any
+    timer_factory: Callable[[], Any]
+    stream_subprocess: Callable[..., Any]
+    programmatic_image_checks: Callable[[Path], list[str]]
+    programmatic_asset_validation_and_regen: Callable[[Path], None]
+    run_project_report: Callable[[Path], None]
+    generate_project_cover_art: Callable[..., Any]
+    list_dir_files: Callable[[Path], None]
+    collect_files_in: Callable[[Path], list[Path]]
+    save_phase_report: Callable[[int, Any, str, Any, list[Path]], None]
+    run_quality_gate: Callable[[int, Path], bool]
+    block_phase: Callable[..., Any]
+    advance_phase: Callable[[int, int, bool], Any]
+    emit_event: Callable[..., None]
+    emit_substage: Callable[..., None]
+    log: Callable[..., None]
+    log_header: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    reference_block_exit_code: int = 42
+
+
+def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[str, int]]:
+    cast_items = manifest.get("cast") or []
+    loc_items = manifest.get("locations") or []
+    prop_items = manifest.get("props") or []
+    cast_ready = len([item for item in cast_items if item.get("compositePath") or item.get("compositeStatus") == "complete"])
+    loc_ready = len(
+        [
+            item
+            for item in loc_items
+            if item.get("primaryImagePath") or item.get("imagePath") or item.get("imageStatus") == "complete"
+        ]
+    )
+    prop_ready = len([item for item in prop_items if item.get("imagePath") or item.get("imageStatus") == "complete"])
+    ready = cast_ready + loc_ready + prop_ready
+    expected = len(cast_items) + len(loc_items) + len(prop_items)
+    return ready, expected, {
+        "cast_ready": cast_ready,
+        "cast_expected": len(cast_items),
+        "locations_ready": loc_ready,
+        "locations_expected": len(loc_items),
+        "props_ready": prop_ready,
+        "props_expected": len(prop_items),
+    }
+
+
+def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = False) -> None:
+    """Run Phase 4 reference image generation, validation, reporting, and gating."""
+    context.log_header("PHASE 4 -- Reference Image Populate (Programmatic)")
+    timer = context.timer_factory()
+    context.phase_timers["phase_4"] = timer
+
+    tag_watcher = None
+    stop_tag_watcher = None
+    if not dry_run:
+        try:
+            from image_tagger import start_tag_watcher, stop_tag_watcher as _stop_tag_watcher
+
+            stop_tag_watcher = _stop_tag_watcher
+            tag_watcher = start_tag_watcher(context.project_dir)
+        except Exception as exc:
+            context.log_warn(f"Image tagger watcher failed to start: {exc}")
+
+    context.log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
+    context.emit_substage(phase=4, stage="4a", label="Generating cast, location and prop references")
+    if not dry_run:
+        gen_result = context.stream_subprocess(
+            [
+                sys.executable,
+                str(context.skills_dir / "graph_generate_assets"),
+                "--project-dir",
+                str(context.project_dir),
+                "--batch-size",
+                "10",
+                "--skip-existing",
+                "--types",
+                "cast,locations,props",
+            ],
+            cwd=context.project_dir,
+            label="graph_generate_assets",
+        )
+        if gen_result.returncode != 0:
+            context.log_warn(f"Asset generation had failures (exit {gen_result.returncode})")
+            context.emit_event(
+                context.project_dir,
+                event="worker_phase_failed",
+                level="ERROR",
+                run_id=context.pipeline_run_id,
+                phase="phase_4",
+                details={
+                    "reason": "replicate_generation_failed",
+                    "exit_code": gen_result.returncode,
+                },
+            )
+        else:
+            context.log_ok("All base assets generated programmatically")
+
+    if not dry_run:
+        try:
+            from image_tagger import tag_all_project_images
+
+            tag_count, _tagged_paths = tag_all_project_images(context.project_dir)
+            if tag_count:
+                context.log_ok(f"Tagged {tag_count} reference image(s)")
+        except Exception as exc:
+            context.log_warn(f"Image tagger batch failed: {exc}")
+
+    context.log("--- Phase 4b: Programmatic image validation ---")
+    context.emit_substage(phase=4, stage="4b", label="Validating reference images")
+    if not dry_run:
+        img_issues = context.programmatic_image_checks(context.project_dir)
+        if img_issues:
+            context.log_warn(f"Image checks found {len(img_issues)} issue(s):")
+            for issue in img_issues:
+                print(f"  - {issue}", flush=True)
+        else:
+            context.log_ok("All generated images pass size/integrity checks")
+
+    context.log("--- Phase 4c: Project prompt audit logs from graph ---")
+    if not dry_run:
+        phase4c_assemble = context.stream_subprocess(
+            [
+                sys.executable,
+                str(context.skills_dir / "graph_assemble_prompts"),
+                "--project-dir",
+                str(context.project_dir),
+            ],
+            cwd=context.project_dir,
+            label="graph_assemble_prompts_post_assets",
+        )
+        if phase4c_assemble.returncode == 0:
+            context.run_project_report(context.project_dir)
+        context.log_ok("Prompt audit logs refreshed from graph state")
+
+    context.log("--- Phase 4d: Asset validation + manifest sync ---")
+    if not dry_run:
+        context.programmatic_asset_validation_and_regen(context.project_dir)
+
+    context.log("--- Phase 4e: Refresh prompt audit logs after validation ---")
+    if not dry_run:
+        phase4e_assemble = context.stream_subprocess(
+            [
+                sys.executable,
+                str(context.skills_dir / "graph_assemble_prompts"),
+                "--project-dir",
+                str(context.project_dir),
+            ],
+            cwd=context.project_dir,
+            label="graph_assemble_prompts",
+        )
+        if phase4e_assemble.returncode == 0:
+            context.run_project_report(context.project_dir)
+        context.log_ok("Prompt audit logs refreshed with validated asset paths")
+
+    context.log("--- Phase 4f: Project cover artwork poster ---")
+    context.emit_substage(phase=4, stage="4f", label="Generating project cover poster")
+    if not dry_run:
+        context.generate_project_cover_art(
+            context.project_dir,
+            dry_run=dry_run,
+            force_reference_refresh=True,
+        )
+        context.run_project_report(context.project_dir)
+
+    if not dry_run:
+        base = context.project_dir
+        context.log("Files created by Phase 4:")
+        for directory in (
+            base / "cast" / "composites",
+            base / "cast" / "variants",
+            base / "locations" / "primary",
+            base / "props" / "generated",
+            base / "reports",
+        ):
+            context.list_dir_files(directory)
+        created_files = (
+            context.collect_files_in(base / "cast" / "composites")
+            + context.collect_files_in(base / "cast" / "variants")
+            + context.collect_files_in(base / "locations" / "primary")
+            + context.collect_files_in(base / "props" / "generated")
+            + context.collect_files_in(base / "reports")
+        )
+        context.save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
+
+        if not context.run_quality_gate(4, base):
+            context.log_warn("Phase 4 quality gate FAILED -- re-running asset regen (attempt 2/2)...")
+            context.programmatic_asset_validation_and_regen(base)
+            if not context.run_quality_gate(4, base):
+                context.log_warn("Phase 4 quality gate still failing after retry -- proceeding with warnings")
+
+    if tag_watcher is not None and stop_tag_watcher is not None:
+        try:
+            stop_tag_watcher(tag_watcher)
+        except Exception as exc:
+            context.pipeline_logger.debug("Tag watcher stop failed: %s", exc, exc_info=True)
+
+    if not dry_run:
+        try:
+            manifest = json.loads(context.manifest_path.read_text())
+            ref_ready, ref_expected, ready_details = _reference_ready_counts(manifest)
+            if ref_expected > 0 and ref_ready < ref_expected:
+                blocked_details = {
+                    "reference_ready": ref_ready,
+                    "reference_expected": ref_expected,
+                    **ready_details,
+                }
+                context.emit_event(
+                    context.project_dir,
+                    event="worker_phase_blocked",
+                    level="ERROR",
+                    run_id=context.pipeline_run_id,
+                    phase="phase_4",
+                    details={
+                        "reason": "reference_assets_incomplete",
+                        **blocked_details,
+                    },
+                )
+                context.block_phase(4, "reference_assets_incomplete", blocked_details, dry_run)
+                context.log_warn(
+                    f"Phase 4 checkpointed as blocked: "
+                    f"{ref_ready}/{ref_expected} references complete. "
+                    "Operator must heal references and re-run; "
+                    "pipeline will NOT auto-advance to Phase 5."
+                )
+                sys.exit(context.reference_block_exit_code)
+        except SystemExit:
+            raise
+        except Exception as exc:
+            context.log_warn(f"Reference asset gate check failed unexpectedly: {exc}")
+
+    if not dry_run:
+        try:
+            post_phase4_materialize = context.stream_subprocess(
+                [
+                    sys.executable,
+                    str(context.skills_dir / "graph_materialize"),
+                    "--project-dir",
+                    str(context.project_dir),
+                ],
+                cwd=context.project_dir,
+                label="phase_4_post_materialize",
+            )
+            if post_phase4_materialize.returncode != 0:
+                context.log_warn(
+                    "phase_4_post_materialize: graph_materialize returned non-zero; "
+                    "cast/location/prop JSON may not reflect the latest Phase 4 paths"
+                )
+        except Exception as exc:
+            context.log_warn(f"phase_4_post_materialize raised {type(exc).__name__}: {exc}")
+
+    context.advance_phase(4, 5, dry_run)
+    context.log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
+
+
+__all__ = ["Phase4ReferencesContext", "run_phase_4_references"]
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -146887,6 +147168,7 @@ from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
+from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -158178,220 +158460,36 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
 
 
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 4 -- Fully programmatic reference image population."""
-    log_header("PHASE 4 -- Reference Image Populate (Programmatic)")
-    timer = Timer()
-    phase_timers["phase_4"] = timer
-
-    # Start image tagger watcher — auto-tags reference images as they're generated
-    tag_watcher = None
-    if not dry_run:
-        try:
-            from image_tagger import start_tag_watcher, stop_tag_watcher
-            tag_watcher = start_tag_watcher(PROJECT_DIR)
-        except Exception as e:
-            log_warn(f"Image tagger watcher failed to start: {e}")
-
-    # Step 4a: Programmatic generation of cast/location/prop base images
-    log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
-    emit_substage(phase=4, stage="4a", label="Generating cast, location and prop references")
-    if not dry_run:
-        gen_result = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_generate_assets"),
-             "--project-dir", str(PROJECT_DIR), "--batch-size", "10",
-             "--skip-existing", "--types", "cast,locations,props"],
-            cwd=PROJECT_DIR, label="graph_generate_assets",
-        )
-        if gen_result.returncode != 0:
-            log_warn(f"Asset generation had failures (exit {gen_result.returncode})")
-            emit_event(
-                PROJECT_DIR,
-                event="worker_phase_failed",
-                level="ERROR",
-                run_id=PIPELINE_RUN_ID,
-                phase="phase_4",
-                details={
-                    "reason": "replicate_generation_failed",
-                    "exit_code": gen_result.returncode,
-                },
-            )
-        else:
-            log_ok("All base assets generated programmatically")
-
-    # Batch-tag all reference images (catches anything the watcher missed)
-    if not dry_run:
-        try:
-            from image_tagger import tag_all_project_images
-            tag_count, tagged_paths = tag_all_project_images(PROJECT_DIR)
-            if tag_count:
-                log_ok(f"Tagged {tag_count} reference image(s)")
-        except Exception as e:
-            log_warn(f"Image tagger batch failed: {e}")
-
-    # Step 4b: Programmatic image validation (no agent)
-    log("--- Phase 4b: Programmatic image validation ---")
-    emit_substage(phase=4, stage="4b", label="Validating reference images")
-    if not dry_run:
-        base = PROJECT_DIR
-        img_issues = _programmatic_image_checks(base)
-        if img_issues:
-            log_warn(f"Image checks found {len(img_issues)} issue(s):")
-            for issue in img_issues:
-                print(f"  - {issue}", flush=True)
-        else:
-            log_ok("All generated images pass size/integrity checks")
-
-    # Step 4c: Project prompt audit logs from the canonical graph state.
-    log("--- Phase 4c: Project prompt audit logs from graph ---")
-    if not dry_run:
-        phase3c_assemble = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-             "--project-dir", str(PROJECT_DIR)],
-            cwd=PROJECT_DIR, label="graph_assemble_prompts_post_assets")
-        if phase3c_assemble.returncode == 0:
-            _run_project_report(PROJECT_DIR)
-        log_ok("Prompt audit logs refreshed from graph state")
-
-    # Step 4d: Validate assets + update manifest so graph has real paths
-    log("--- Phase 4d: Asset validation + manifest sync ---")
-    if not dry_run:
-        _programmatic_asset_validation_and_regen(PROJECT_DIR)
-
-    # Step 4e: Re-project prompt audit logs after any validation/regeneration.
-    log("--- Phase 4e: Refresh prompt audit logs after validation ---")
-    if not dry_run:
-        phase3e_assemble = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-             "--project-dir", str(PROJECT_DIR)],
-            cwd=PROJECT_DIR, label="graph_assemble_prompts")
-        if phase3e_assemble.returncode == 0:
-            _run_project_report(PROJECT_DIR)
-        log_ok("Prompt audit logs refreshed with validated asset paths")
-
-    # Step 4f: Project cover artwork poster + summary
-    log("--- Phase 4f: Project cover artwork poster ---")
-    emit_substage(phase=4, stage="4f", label="Generating project cover poster")
-    if not dry_run:
-        _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run, force_reference_refresh=True)
-        _run_project_report(PROJECT_DIR)
-
-    created_files = []
-    if not dry_run:
-        base = PROJECT_DIR
-        log("Files created by Phase 4:")
-        list_dir_files(base / "cast" / "composites")
-        list_dir_files(base / "cast" / "variants")
-        list_dir_files(base / "locations" / "primary")
-        list_dir_files(base / "props" / "generated")
-        list_dir_files(base / "reports")
-        created_files = (collect_files_in(base / "cast" / "composites") +
-                         collect_files_in(base / "cast" / "variants") +
-                         collect_files_in(base / "locations" / "primary") +
-                         collect_files_in(base / "props" / "generated") +
-                         collect_files_in(base / "reports"))
-        save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
-
-        # Quality gate (programmatic checks only)
-        if not run_quality_gate(4, base):
-            log_warn("Phase 4 quality gate FAILED — re-running asset regen (attempt 2/2)...")
-            _programmatic_asset_validation_and_regen(base)
-            if not run_quality_gate(4, base):
-                log_warn("Phase 4 quality gate still failing after retry — proceeding with warnings")
-
-    # Stop image tagger watcher
-    if tag_watcher is not None:
-        try:
-            stop_tag_watcher(tag_watcher)
-        except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Tag watcher stop failed: %s", _exc, exc_info=True)
-
-    # Reference-asset completeness gate — block phase advance if images are missing.
-    # Phase-4 partial checkpoint (2026-04-24): if references are incomplete
-    # we write `manifest.phase_4.status = "blocked"` with a structured
-    # reason + counts via block_phase() rather than raising RuntimeError.
-    # The pipeline exits with a dedicated non-zero code the worker maps
-    # into `failure_cause=phase_4_references_blocked`. Without this, the
-    # manifest stayed at `phase_4.status="ready"` on disk and every
-    # workspace GET re-queued the preproduction_build job, forming the
-    # observed loop on projects interkno / e2e_test.
-    if not dry_run:
-        try:
-            _m = json.loads(MANIFEST_PATH.read_text())
-            _cast_items = _m.get("cast") or []
-            _loc_items = _m.get("locations") or []
-            _prop_items = _m.get("props") or []
-            _cast_ready = len([x for x in _cast_items if x.get("compositePath") or x.get("compositeStatus") == "complete"])
-            _loc_ready = len([x for x in _loc_items if x.get("primaryImagePath") or x.get("imagePath") or x.get("imageStatus") == "complete"])
-            _prop_ready = len([x for x in _prop_items if x.get("imagePath") or x.get("imageStatus") == "complete"])
-            _ref_ready = _cast_ready + _loc_ready + _prop_ready
-            _ref_expected = len(_cast_items) + len(_loc_items) + len(_prop_items)
-            if _ref_expected > 0 and _ref_ready < _ref_expected:
-                blocked_details = {
-                    "reference_ready": _ref_ready,
-                    "reference_expected": _ref_expected,
-                    "cast_ready": _cast_ready,
-                    "cast_expected": len(_cast_items),
-                    "locations_ready": _loc_ready,
-                    "locations_expected": len(_loc_items),
-                    "props_ready": _prop_ready,
-                    "props_expected": len(_prop_items),
-                }
-                emit_event(
-                    PROJECT_DIR,
-                    event="worker_phase_blocked",
-                    level="ERROR",
-                    run_id=PIPELINE_RUN_ID,
-                    phase="phase_4",
-                    details={
-                        "reason": "reference_assets_incomplete",
-                        **blocked_details,
-                    },
-                )
-                block_phase(
-                    4,
-                    "reference_assets_incomplete",
-                    blocked_details,
-                    dry_run,
-                )
-                log_warn(
-                    f"Phase 4 checkpointed as blocked: "
-                    f"{_ref_ready}/{_ref_expected} references complete. "
-                    "Operator must heal references and re-run; "
-                    "pipeline will NOT auto-advance to Phase 5."
-                )
-                # Exit 42 — worker maps this into
-                # failure_cause=phase_4_references_blocked so the UI
-                # surfaces an actionable banner instead of a retry loop.
-                sys.exit(42)
-        except SystemExit:
-            raise
-        except Exception as _gate_err:
-            log_warn(f"Reference asset gate check failed unexpectedly: {_gate_err}")
-
-    # Re-materialize cast/location/prop profile JSON after Phase 4 so the
-    # newly-generated composite + state-variant image paths land in
-    # cast/{cast_id}.json. The first materialize pass ran at the tail of
-    # Phase 3 — before any reference images existed — so cast_mei.json
-    # (and friends) shipped with `compositePath: None` and every
-    # `stateVariants[*].imagePath: None`. Studio's per-state cast cards
-    # then had nothing to display even though the PNGs were sitting in
-    # storage. Run materialize again here so the JSON catches up.
-    if not dry_run:
-        try:
-            _post_phase4_materialize = _stream_subprocess(
-                [sys.executable, str(SKILLS_DIR / "graph_materialize"),
-                 "--project-dir", str(PROJECT_DIR)],
-                cwd=PROJECT_DIR, label="phase_4_post_materialize")
-            if _post_phase4_materialize.returncode != 0:
-                log_warn(
-                    "phase_4_post_materialize: graph_materialize returned non-zero; "
-                    "cast/location/prop JSON may not reflect the latest Phase 4 paths"
-                )
-        except Exception as _mat_err:
-            log_warn(f"phase_4_post_materialize raised {type(_mat_err).__name__}: {_mat_err}")
-
-    advance_phase(4, 5, dry_run)
-    log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
+    """Phase 4 -- reference image population driver."""
+    return run_phase_4_references(
+        Phase4ReferencesContext(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            skills_dir=SKILLS_DIR,
+            pipeline_run_id=PIPELINE_RUN_ID,
+            phase_timers=phase_timers,
+            pipeline_logger=_PIPELINE_LOGGER,
+            timer_factory=Timer,
+            stream_subprocess=_stream_subprocess,
+            programmatic_image_checks=_programmatic_image_checks,
+            programmatic_asset_validation_and_regen=_programmatic_asset_validation_and_regen,
+            run_project_report=_run_project_report,
+            generate_project_cover_art=_generate_project_cover_art,
+            list_dir_files=list_dir_files,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            run_quality_gate=run_quality_gate,
+            block_phase=block_phase,
+            advance_phase=advance_phase,
+            emit_event=emit_event,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def _audit_phase4_assets() -> dict:
@@ -199383,6 +199481,96 @@ def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
     )
 
     assert run_pipeline._phase_3_simplified_contract_gaps(tmp_path, graph) == []
+```
+
+## `tests/test_phase_4_references.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
+
+
+class FakeResult:
+    returncode = 0
+
+
+class FakeTimer:
+    def elapsed_str(self) -> str:
+        return "0.4s"
+
+
+class FakeLogger:
+    def debug(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+
+def _context(tmp_path: Path, calls: list[Any]) -> Phase4ReferencesContext:
+    manifest_path = tmp_path / "project_manifest.json"
+    if not manifest_path.exists():
+        manifest_path.write_text(json.dumps({"cast": [], "locations": [], "props": []}), encoding="utf-8")
+
+    return Phase4ReferencesContext(
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run-test",
+        phase_timers={},
+        pipeline_logger=FakeLogger(),
+        timer_factory=FakeTimer,
+        stream_subprocess=lambda *args, **kwargs: calls.append(("stream", kwargs.get("label"))) or FakeResult(),
+        programmatic_image_checks=lambda base: calls.append(("image_checks", base)) or [],
+        programmatic_asset_validation_and_regen=lambda base: calls.append(("asset_validation", base)),
+        run_project_report=lambda base: calls.append(("project_report", base)),
+        generate_project_cover_art=lambda base, **kwargs: calls.append(("cover", base, kwargs)),
+        list_dir_files=lambda path: calls.append(("list_dir", path.name)),
+        collect_files_in=lambda path: [path / "artifact.png"],
+        save_phase_report=lambda phase, timer, agent, result, files: calls.append(
+            ("save_report", phase, agent, len(files))
+        ),
+        run_quality_gate=lambda phase, base: calls.append(("quality_gate", phase, base)) or True,
+        block_phase=lambda phase, reason, details, dry_run: calls.append(("block_phase", phase, reason, details, dry_run)),
+        advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance", completed, next_phase, dry_run)),
+        emit_event=lambda *args, **kwargs: calls.append(("event", kwargs.get("event"), kwargs.get("details"))),
+        emit_substage=lambda **kwargs: calls.append(("substage", kwargs)),
+        log=lambda *args: calls.append(("log", *args)),
+        log_header=lambda message: calls.append(("header", message)),
+        log_ok=lambda message: calls.append(("ok", message)),
+        log_warn=lambda message: calls.append(("warn", message)),
+    )
+
+
+def test_run_phase_4_references_dry_run_advances_without_subprocesses(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls)
+
+    run_phase_4_references(context, dry_run=True)
+
+    assert context.phase_timers["phase_4"].elapsed_str() == "0.4s"
+    assert ("advance", 4, 5, True) in calls
+    assert not any(call[0] == "stream" for call in calls)
+
+
+def test_run_phase_4_references_blocks_when_manifest_references_incomplete(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps({"cast": [{"castId": "cast_a"}], "locations": [], "props": []}),
+        encoding="utf-8",
+    )
+    context = _context(tmp_path, calls)
+
+    with pytest.raises(SystemExit) as exc:
+        run_phase_4_references(context, dry_run=False)
+
+    assert exc.value.code == 42
+    assert any(call[0] == "block_phase" and call[2] == "reference_assets_incomplete" for call in calls)
+    assert not any(call[0] == "advance" for call in calls)
 ```
 
 ## `tests/test_phase_resume_reuse.py`

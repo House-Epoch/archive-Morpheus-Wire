@@ -113,6 +113,7 @@ graph TD
     pipeline_phases_phase_1_outline["pipeline.phases.phase_1_outline"]
     pipeline_phases_phase_2_writer["pipeline.phases.phase_2_writer"]
     pipeline_phases_phase_3_graph["pipeline.phases.phase_3_graph"]
+    pipeline_phases_phase_4_references["pipeline.phases.phase_4_references"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
@@ -173,6 +174,7 @@ graph TD
     tests_test_phase_2_writer["tests.test_phase_2_writer"]
     tests_test_phase_3_graph["tests.test_phase_3_graph"]
     tests_test_phase_3_simplified_contract_gate["tests.test_phase_3_simplified_contract_gate"]
+    tests_test_phase_4_references["tests.test_phase_4_references"]
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
     tests_test_pipeline_orchestrator["tests.test_pipeline_orchestrator"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
@@ -430,6 +432,7 @@ graph TD
     pipeline_llm_project_tools --> workspace_api
     pipeline_llm_xai_client --> circuit_breaker
     pipeline_llm_xai_client --> usage_tracking
+    pipeline_phases_phase_4_references --> image_tagger
     project_report --> video_prompt_projection
     run_pipeline --> graph
     run_pipeline --> graph_api
@@ -450,7 +453,6 @@ graph TD
     run_pipeline --> graph_state_variant_rep
     run_pipeline --> graph_store
     run_pipeline --> graph_video_bundle_planner
-    run_pipeline --> image_tagger
     run_pipeline --> media_ffmpeg_runner
     run_pipeline --> media_paths
     run_pipeline --> persistence
@@ -468,6 +470,7 @@ graph TD
     run_pipeline --> pipeline_phases_phase_1_outline
     run_pipeline --> pipeline_phases_phase_2_writer
     run_pipeline --> pipeline_phases_phase_3_graph
+    run_pipeline --> pipeline_phases_phase_4_references
     run_pipeline --> pipeline_whisper_check
     run_pipeline --> screenwire_contracts
     run_pipeline --> telemetry
@@ -596,6 +599,7 @@ graph TD
     tests_test_phase_2_writer --> pipeline_phases_phase_2_writer
     tests_test_phase_3_graph --> pipeline_phases_phase_3_graph
     tests_test_phase_3_simplified_contract_gate --> run_pipeline
+    tests_test_phase_4_references --> pipeline_phases_phase_4_references
     tests_test_phase_resume_reuse --> run_pipeline
     tests_test_pipeline_orchestrator --> pipeline
     tests_test_pipeline_orchestrator --> pipeline_orchestrator

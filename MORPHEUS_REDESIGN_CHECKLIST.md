@@ -285,7 +285,8 @@
   - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
 - [x] **5.6e** Extract `phase_3_graph.py`
   - Added `pipeline.phases.phase_3_graph` for the Phase 3 graphing driver, dry-run flow, and cached-graph fast path; full parser/validator rebuild internals remain an explicit delegated callback during staged extraction.
-- [ ] **5.6f** Extract `phase_4_references.py`
+- [x] **5.6f** Extract `phase_4_references.py`
+  - Moved the Phase 4 reference image population driver into `pipeline.phases.phase_4_references`, with run_pipeline delegating the asset generation, validation, reporting, completeness gate, and manifest advancement flow through an explicit context.
 - [ ] **5.6g** Extract `phase_5_frames.py`
 - [ ] **5.6h** Extract `phase_6_video.py`
 - [ ] **5.6i** Extract `phase_7_export.py`
