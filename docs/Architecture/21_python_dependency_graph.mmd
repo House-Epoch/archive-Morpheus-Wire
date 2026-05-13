@@ -116,6 +116,7 @@ graph TD
     pipeline_phases_phase_4_references["pipeline.phases.phase_4_references"]
     pipeline_phases_phase_5_frames["pipeline.phases.phase_5_frames"]
     pipeline_phases_phase_6_video["pipeline.phases.phase_6_video"]
+    pipeline_phases_phase_7_export["pipeline.phases.phase_7_export"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
@@ -179,6 +180,7 @@ graph TD
     tests_test_phase_4_references["tests.test_phase_4_references"]
     tests_test_phase_5_frames["tests.test_phase_5_frames"]
     tests_test_phase_6_video["tests.test_phase_6_video"]
+    tests_test_phase_7_export["tests.test_phase_7_export"]
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
     tests_test_pipeline_orchestrator["tests.test_pipeline_orchestrator"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
@@ -477,6 +479,7 @@ graph TD
     run_pipeline --> pipeline_phases_phase_4_references
     run_pipeline --> pipeline_phases_phase_5_frames
     run_pipeline --> pipeline_phases_phase_6_video
+    run_pipeline --> pipeline_phases_phase_7_export
     run_pipeline --> pipeline_whisper_check
     run_pipeline --> screenwire_contracts
     run_pipeline --> telemetry
@@ -608,6 +611,7 @@ graph TD
     tests_test_phase_4_references --> pipeline_phases_phase_4_references
     tests_test_phase_5_frames --> pipeline_phases_phase_5_frames
     tests_test_phase_6_video --> pipeline_phases_phase_6_video
+    tests_test_phase_7_export --> pipeline_phases_phase_7_export
     tests_test_phase_resume_reuse --> run_pipeline
     tests_test_pipeline_orchestrator --> pipeline
     tests_test_pipeline_orchestrator --> pipeline_orchestrator

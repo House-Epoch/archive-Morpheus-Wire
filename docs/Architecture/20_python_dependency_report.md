@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T17:47:33.422143+00:00`
+- Generated at: `2026-05-13T17:52:05.697614+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `213`
-- Internal dependency edges: `493`
+- Python modules indexed: `215`
+- Internal dependency edges: `495`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -13,26 +13,26 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `run_pipeline` -> `45` internal imports
+- `run_pipeline` -> `46` internal imports
 - `server` -> `23` internal imports
 - `web_gateway` -> `22` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `11` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `graph.api` -> `7` internal imports
-- `tests.test_manifest_language_parser` -> `7` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `tests.test_manifest_language_parser` -> `7` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
-- `tests.test_validators_unit` -> `5` internal imports
+- `team_console_api` -> `6` internal imports
 - `graph.materializer` -> `5` internal imports
+- `tests.test_frame_owned_dialogue` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -51,29 +51,29 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `runtime_logging` <- `9` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `persistence.projects` <- `7` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
-- `persistence.assets` <- `6` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `pipeline.handlers.models` <- `7` internal dependents
+- `server` <- `6` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `161` time(s)
-- `pathlib` referenced `120` time(s)
-- `typing` referenced `112` time(s)
-- `json` referenced `76` time(s)
+- `__future__` referenced `163` time(s)
+- `pathlib` referenced `122` time(s)
+- `typing` referenced `114` time(s)
+- `json` referenced `78` time(s)
 - `os` referenced `66` time(s)
 - `asyncio` referenced `58` time(s)
 - `logging` referenced `57` time(s)
 - `re` referenced `53` time(s)
 - `datetime` referenced `53` time(s)
 - `sys` referenced `43` time(s)
+- `dataclasses` referenced `36` time(s)
 - `time` referenced `35` time(s)
-- `dataclasses` referenced `35` time(s)
 - `argparse` referenced `24` time(s)
 - `hashlib` referenced `22` time(s)
-- `collections` referenced `18` time(s)
+- `collections` referenced `19` time(s)
 - `urllib` referenced `13` time(s)
 - `math` referenced `10` time(s)
 - `subprocess` referenced `10` time(s)
@@ -104,8 +104,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `PIL` referenced `22` time(s)
 - `httpx` referenced `21` time(s)
+- `pytest` referenced `13` time(s)
 - `fastapi` referenced `12` time(s)
-- `pytest` referenced `12` time(s)
 - `pydantic` referenced `10` time(s)
 - `starlette` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
@@ -242,6 +242,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phases.phase_4_references` -> `pipeline/phases/phase_4_references.py`
 - `pipeline.phases.phase_5_frames` -> `pipeline/phases/phase_5_frames.py`
 - `pipeline.phases.phase_6_video` -> `pipeline/phases/phase_6_video.py`
+- `pipeline.phases.phase_7_export` -> `pipeline/phases/phase_7_export.py`
 - `pipeline.whisper_check` -> `pipeline/whisper_check.py`
 - `project_report` -> `project_report.py`
 - `rep_health_coordinator` -> `rep_health_coordinator.py`
@@ -305,6 +306,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase_4_references` -> `tests/test_phase_4_references.py`
 - `tests.test_phase_5_frames` -> `tests/test_phase_5_frames.py`
 - `tests.test_phase_6_video` -> `tests/test_phase_6_video.py`
+- `tests.test_phase_7_export` -> `tests/test_phase_7_export.py`
 - `tests.test_phase_resume_reuse` -> `tests/test_phase_resume_reuse.py`
 - `tests.test_pipeline_orchestrator` -> `tests/test_pipeline_orchestrator.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
@@ -606,6 +608,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `pipeline.phases.phase_4_references`
 - `run_pipeline` -> `pipeline.phases.phase_5_frames`
 - `run_pipeline` -> `pipeline.phases.phase_6_video`
+- `run_pipeline` -> `pipeline.phases.phase_7_export`
 - `run_pipeline` -> `pipeline.whisper_check`
 - `run_pipeline` -> `screenwire_contracts`
 - `run_pipeline` -> `telemetry`
@@ -737,6 +740,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase_4_references` -> `pipeline.phases.phase_4_references`
 - `tests.test_phase_5_frames` -> `pipeline.phases.phase_5_frames`
 - `tests.test_phase_6_video` -> `pipeline.phases.phase_6_video`
+- `tests.test_phase_7_export` -> `pipeline.phases.phase_7_export`
 - `tests.test_phase_resume_reuse` -> `run_pipeline`
 - `tests.test_pipeline_orchestrator` -> `pipeline`
 - `tests.test_pipeline_orchestrator` -> `pipeline.orchestrator`

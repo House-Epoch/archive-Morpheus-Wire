@@ -71,6 +71,7 @@ from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
+from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -13246,6 +13247,44 @@ def _run_cmd(cmd: list[str], step_label: str, cwd: str | Path = PROJECT_DIR,
 
 
 def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
+    def graph_store_factory(*args, **kwargs):
+        from graph.store import GraphStore
+
+        return GraphStore(*args, **kwargs)
+
+    def adjust_dialogue_segments(project_dir: Path, graph: Any) -> int:
+        from pipeline.graph.parser import adjust_dialogue_segments_from_real_durations
+
+        return adjust_dialogue_segments_from_real_durations(project_dir, graph)
+
+    return run_phase_7_export(
+        Phase7ExportContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            timer_factory=Timer,
+            read_manifest=read_manifest,
+            video_clips_dir=video_clips_dir,
+            run_ffmpeg=run_ffmpeg,
+            run_ffprobe=run_ffprobe,
+            graph_store_factory=graph_store_factory,
+            adjust_dialogue_segments_from_real_durations=adjust_dialogue_segments,
+            mark_project_complete=mark_project_complete,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            log_err=log_err,
+            yellow=YELLOW,
+            dim=DIM,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_7_video_export_legacy(dry_run: bool, phase_timers: dict) -> str:
     """
     Phase 7 -- Deterministic export via ffmpeg.
 
