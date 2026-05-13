@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T19:40:20.785134+00:00`
+- Generated at: `2026-05-13T19:42:46.581278+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `222`
 - Internal dependency edges: `513`
@@ -17,45 +17,45 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `24` internal imports
 - `web_gateway` -> `22` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
+- `persistence` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
-- `team_console_api` -> `6` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `tests.test_validators_unit` -> `5` internal imports
-- `tests.test_frame_owned_dialogue` -> `5` internal imports
+- `pipeline.graph.parser.core` -> `5` internal imports
+- `graph.reference_collector` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `28` internal dependents
 - `persistence` <- `24` internal dependents
 - `media_paths` <- `19` internal dependents
-- `graph.store` <- `18` internal dependents
 - `graph.api` <- `18` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
+- `graph.store` <- `18` internal dependents
 - `workspace_api` <- `14` internal dependents
-- `pipeline` <- `13` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `13` internal dependents
+- `pipeline` <- `13` internal dependents
+- `usage_tracking` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
-- `usage_tracking` <- `10` internal dependents
 - `pipeline.legacy_runner` <- `10` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
 - `persistence.projects` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
-- `persistence.pipeline_jobs` <- `7` internal dependents
 
 ## Standard Library Modules
 
@@ -67,7 +67,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `asyncio` referenced `58` time(s)
 - `logging` referenced `57` time(s)
 - `re` referenced `55` time(s)
-- `datetime` referenced `53` time(s)
+- `datetime` referenced `54` time(s)
 - `sys` referenced `43` time(s)
 - `dataclasses` referenced `36` time(s)
 - `time` referenced `35` time(s)

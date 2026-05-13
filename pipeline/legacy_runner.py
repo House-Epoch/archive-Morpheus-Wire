@@ -8527,79 +8527,30 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
 
 
 def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, Any]) -> None:
-    try:
-        manifest = read_manifest()
-        auto_log = manifest.setdefault("autoResolved", [])
-        auto_log.append({
-            "phase": 2,
-            "at": datetime.now(timezone.utc).isoformat(),
-            "kind": kind,
-            "issues": issues[:32],
-            "result": {
-                "patches_applied": result.get("patches_applied", 0),
-                "files_changed": result.get("files_changed", []),
-                "model": result.get("model"),
-            },
-        })
-        write_manifest(manifest)
-    except Exception:
-        pass
+    return _phase2_graph_healer.stamp_phase2_auto_resolved(
+        kind,
+        issues,
+        result,
+        read_manifest=read_manifest,
+        write_manifest=write_manifest,
+    )
 
 
 def _phase2_heal_quality_issues(base: Path, issues: list[str], label: str) -> bool:
-    issues = _dedupe_issues(issues)
-    if not issues:
-        return True
-
-    log_warn(
-        f"Phase 2 {label}: running graph healer on {PHASE_2_HEALER_MODEL} "
-        f"for {len(issues)} quality issue(s)"
+    return _phase2_graph_healer.heal_quality_issues(
+        base,
+        issues,
+        label,
+        phase_2_healer_model=PHASE_2_HEALER_MODEL,
+        dedupe_issues=_dedupe_issues,
+        log_warn=log_warn,
+        run_graph_healer=_phase2_run_graph_healer,
+        deterministic_pose_healer=_phase2_deterministic_pose_healer,
+        write_phase_checkpoint=_write_phase_checkpoint,
+        run_quality_gate=run_quality_gate,
+        quality_gate_phase_2=quality_gate_phase_2,
+        stamp_auto_resolved=_stamp_phase2_auto_resolved,
     )
-    healer_result = _phase2_run_graph_healer(base, issues)
-    if not healer_result.get("applied"):
-        log_warn(
-            "Phase 2 graph healer did not apply a model patch: "
-            f"{healer_result.get('reason', 'unknown')}; trying deterministic fallback"
-        )
-        healer_result = _phase2_deterministic_pose_healer(base, issues)
-
-    if not healer_result.get("applied"):
-        log_warn(
-            "Phase 2 graph healer did not apply a fallback patch: "
-            f"{healer_result.get('reason', 'unknown')}"
-        )
-        return False
-
-    log_warn(
-        "Applied Phase 2 graph healer patch "
-        f"({healer_result.get('patches_applied', 0)} field(s) changed)"
-    )
-    _write_phase_checkpoint(
-        2,
-        {
-            "stage": f"{label}_graph_healer",
-            "issueCount": len(issues),
-            "patchesApplied": healer_result.get("patches_applied", 0),
-            "filesChanged": healer_result.get("files_changed", []),
-            "model": healer_result.get("model", PHASE_2_HEALER_MODEL),
-        },
-    )
-    if run_quality_gate(2, base):
-        _stamp_phase2_auto_resolved("graph_healer", issues, healer_result)
-        return True
-
-    remaining = quality_gate_phase_2(base)
-    if any("high_tension_pose_repetition" in issue for issue in remaining):
-        fallback_result = _phase2_deterministic_pose_healer(base, remaining)
-        if fallback_result.get("applied"):
-            log_warn(
-                "Applied Phase 2 deterministic pose fallback "
-                f"({fallback_result.get('patches_applied', 0)} field(s) changed)"
-            )
-            if run_quality_gate(2, base):
-                _stamp_phase2_auto_resolved("graph_healer_deterministic_pose", remaining, fallback_result)
-                return True
-    return False
 
 
 def _flip_dialogue_coverage_for_frame(

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T19:40:20.749123+00:00`
+- Generated at: `2026-05-13T19:42:46.544807+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `644`
 - Text files embedded: `610`
 - Binary files summarized: `34`
-- Total bytes scanned: `12507547`
+- Total bytes scanned: `12512205`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -149008,79 +149008,30 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
 
 
 def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, Any]) -> None:
-    try:
-        manifest = read_manifest()
-        auto_log = manifest.setdefault("autoResolved", [])
-        auto_log.append({
-            "phase": 2,
-            "at": datetime.now(timezone.utc).isoformat(),
-            "kind": kind,
-            "issues": issues[:32],
-            "result": {
-                "patches_applied": result.get("patches_applied", 0),
-                "files_changed": result.get("files_changed", []),
-                "model": result.get("model"),
-            },
-        })
-        write_manifest(manifest)
-    except Exception:
-        pass
+    return _phase2_graph_healer.stamp_phase2_auto_resolved(
+        kind,
+        issues,
+        result,
+        read_manifest=read_manifest,
+        write_manifest=write_manifest,
+    )
 
 
 def _phase2_heal_quality_issues(base: Path, issues: list[str], label: str) -> bool:
-    issues = _dedupe_issues(issues)
-    if not issues:
-        return True
-
-    log_warn(
-        f"Phase 2 {label}: running graph healer on {PHASE_2_HEALER_MODEL} "
-        f"for {len(issues)} quality issue(s)"
+    return _phase2_graph_healer.heal_quality_issues(
+        base,
+        issues,
+        label,
+        phase_2_healer_model=PHASE_2_HEALER_MODEL,
+        dedupe_issues=_dedupe_issues,
+        log_warn=log_warn,
+        run_graph_healer=_phase2_run_graph_healer,
+        deterministic_pose_healer=_phase2_deterministic_pose_healer,
+        write_phase_checkpoint=_write_phase_checkpoint,
+        run_quality_gate=run_quality_gate,
+        quality_gate_phase_2=quality_gate_phase_2,
+        stamp_auto_resolved=_stamp_phase2_auto_resolved,
     )
-    healer_result = _phase2_run_graph_healer(base, issues)
-    if not healer_result.get("applied"):
-        log_warn(
-            "Phase 2 graph healer did not apply a model patch: "
-            f"{healer_result.get('reason', 'unknown')}; trying deterministic fallback"
-        )
-        healer_result = _phase2_deterministic_pose_healer(base, issues)
-
-    if not healer_result.get("applied"):
-        log_warn(
-            "Phase 2 graph healer did not apply a fallback patch: "
-            f"{healer_result.get('reason', 'unknown')}"
-        )
-        return False
-
-    log_warn(
-        "Applied Phase 2 graph healer patch "
-        f"({healer_result.get('patches_applied', 0)} field(s) changed)"
-    )
-    _write_phase_checkpoint(
-        2,
-        {
-            "stage": f"{label}_graph_healer",
-            "issueCount": len(issues),
-            "patchesApplied": healer_result.get("patches_applied", 0),
-            "filesChanged": healer_result.get("files_changed", []),
-            "model": healer_result.get("model", PHASE_2_HEALER_MODEL),
-        },
-    )
-    if run_quality_gate(2, base):
-        _stamp_phase2_auto_resolved("graph_healer", issues, healer_result)
-        return True
-
-    remaining = quality_gate_phase_2(base)
-    if any("high_tension_pose_repetition" in issue for issue in remaining):
-        fallback_result = _phase2_deterministic_pose_healer(base, remaining)
-        if fallback_result.get("applied"):
-            log_warn(
-                "Applied Phase 2 deterministic pose fallback "
-                f"({fallback_result.get('patches_applied', 0)} field(s) changed)"
-            )
-            if run_quality_gate(2, base):
-                _stamp_phase2_auto_resolved("graph_healer_deterministic_pose", remaining, fallback_result)
-                return True
-    return False
 
 
 def _flip_dialogue_coverage_for_frame(
@@ -158840,6 +158791,7 @@ def deterministic_pose_healer(
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -158851,6 +158803,17 @@ GenerateMultiAgent = Callable[..., tuple[str, Any]]
 ParseHealerJson = Callable[[str], dict[str, Any]]
 BuildPromptCacheKey = Callable[..., str]
 ApplyGraphHealerPayload = Callable[[Path, dict[str, Any], list[str]], dict[str, Any]]
+DedupeIssues = Callable[[list[str]], list[str]]
+LogWarn = Callable[[str], None]
+RunGraphHealer = Callable[[Path, list[str]], dict[str, Any]]
+DeterministicPoseHealer = Callable[[Path, list[str]], dict[str, Any]]
+WritePhaseCheckpoint = Callable[[int, dict[str, Any]], None]
+RunQualityGate = Callable[[int, Path], bool]
+QualityGatePhase2 = Callable[[Path], list[str]]
+StampAutoResolved = Callable[[str, list[str], dict[str, Any]], None]
+ReadManifest = Callable[[], dict[str, Any]]
+WriteManifest = Callable[[dict[str, Any]], None]
+NowIso = Callable[[], str]
 
 
 def healer_context(
@@ -158985,6 +158948,106 @@ def run_graph_healer(
     result = apply_graph_healer_payload(project_dir, payload, issues)
     result["model"] = phase_2_healer_model
     return result
+
+
+def stamp_phase2_auto_resolved(
+    kind: str,
+    issues: list[str],
+    result: dict[str, Any],
+    *,
+    read_manifest: ReadManifest,
+    write_manifest: WriteManifest,
+    now_iso: NowIso | None = None,
+) -> None:
+    try:
+        manifest = read_manifest()
+        auto_log = manifest.setdefault("autoResolved", [])
+        auto_log.append(
+            {
+                "phase": 2,
+                "at": now_iso() if now_iso else datetime.now(timezone.utc).isoformat(),
+                "kind": kind,
+                "issues": issues[:32],
+                "result": {
+                    "patches_applied": result.get("patches_applied", 0),
+                    "files_changed": result.get("files_changed", []),
+                    "model": result.get("model"),
+                },
+            }
+        )
+        write_manifest(manifest)
+    except Exception:
+        pass
+
+
+def heal_quality_issues(
+    base: Path,
+    issues: list[str],
+    label: str,
+    *,
+    phase_2_healer_model: str,
+    dedupe_issues: DedupeIssues,
+    log_warn: LogWarn,
+    run_graph_healer: RunGraphHealer,
+    deterministic_pose_healer: DeterministicPoseHealer,
+    write_phase_checkpoint: WritePhaseCheckpoint,
+    run_quality_gate: RunQualityGate,
+    quality_gate_phase_2: QualityGatePhase2,
+    stamp_auto_resolved: StampAutoResolved,
+) -> bool:
+    issues = dedupe_issues(issues)
+    if not issues:
+        return True
+
+    log_warn(
+        f"Phase 2 {label}: running graph healer on {phase_2_healer_model} "
+        f"for {len(issues)} quality issue(s)"
+    )
+    healer_result = run_graph_healer(base, issues)
+    if not healer_result.get("applied"):
+        log_warn(
+            "Phase 2 graph healer did not apply a model patch: "
+            f"{healer_result.get('reason', 'unknown')}; trying deterministic fallback"
+        )
+        healer_result = deterministic_pose_healer(base, issues)
+
+    if not healer_result.get("applied"):
+        log_warn(
+            "Phase 2 graph healer did not apply a fallback patch: "
+            f"{healer_result.get('reason', 'unknown')}"
+        )
+        return False
+
+    log_warn(
+        "Applied Phase 2 graph healer patch "
+        f"({healer_result.get('patches_applied', 0)} field(s) changed)"
+    )
+    write_phase_checkpoint(
+        2,
+        {
+            "stage": f"{label}_graph_healer",
+            "issueCount": len(issues),
+            "patchesApplied": healer_result.get("patches_applied", 0),
+            "filesChanged": healer_result.get("files_changed", []),
+            "model": healer_result.get("model", phase_2_healer_model),
+        },
+    )
+    if run_quality_gate(2, base):
+        stamp_auto_resolved("graph_healer", issues, healer_result)
+        return True
+
+    remaining = quality_gate_phase_2(base)
+    if any("high_tension_pose_repetition" in issue for issue in remaining):
+        fallback_result = deterministic_pose_healer(base, remaining)
+        if fallback_result.get("applied"):
+            log_warn(
+                "Applied Phase 2 deterministic pose fallback "
+                f"({fallback_result.get('patches_applied', 0)} field(s) changed)"
+            )
+            if run_quality_gate(2, base):
+                stamp_auto_resolved("graph_healer_deterministic_pose", remaining, fallback_result)
+                return True
+    return False
 ```
 
 ## `pipeline/phase2_schema_auto_coerce.py`
@@ -198958,7 +199021,12 @@ def test_phase2_graph_healer_payload_uses_reassemble_callbacks(tmp_path):
 import json
 from pathlib import Path
 
-from pipeline.phase2_graph_healer import healer_context, run_graph_healer
+from pipeline.phase2_graph_healer import (
+    heal_quality_issues,
+    healer_context,
+    run_graph_healer,
+    stamp_phase2_auto_resolved,
+)
 
 
 def _parse_pipe_tag_fields(body: str) -> dict[str, str]:
@@ -199070,6 +199138,80 @@ def test_run_graph_healer_calls_model_and_applies_payload(tmp_path):
     assert calls["model_kwargs"]["model"] == "model-a"
     assert "Failure report:" in calls["model_kwargs"]["prompt"]
     assert calls["applied"][0] == tmp_path
+
+
+def test_stamp_phase2_auto_resolved_updates_manifest():
+    manifest: dict = {}
+    written: list[dict] = []
+
+    stamp_phase2_auto_resolved(
+        "graph_healer",
+        ["issue"] * 40,
+        {"patches_applied": 2, "files_changed": ["creative_output.md"], "model": "model-a"},
+        read_manifest=lambda: manifest,
+        write_manifest=written.append,
+        now_iso=lambda: "2026-05-13T00:00:00+00:00",
+    )
+
+    assert written == [manifest]
+    entry = manifest["autoResolved"][0]
+    assert entry["phase"] == 2
+    assert entry["at"] == "2026-05-13T00:00:00+00:00"
+    assert entry["kind"] == "graph_healer"
+    assert len(entry["issues"]) == 32
+    assert entry["result"] == {
+        "patches_applied": 2,
+        "files_changed": ["creative_output.md"],
+        "model": "model-a",
+    }
+
+
+def test_heal_quality_issues_falls_back_and_stamps_success(tmp_path):
+    logs: list[str] = []
+    checkpoints: list[tuple[int, dict]] = []
+    stamps: list[tuple[str, list[str], dict]] = []
+
+    def run_graph_healer(_base: Path, _issues: list[str]) -> dict:
+        return {"applied": False, "reason": "model_empty"}
+
+    def deterministic_pose_healer(_base: Path, _issues: list[str]) -> dict:
+        return {
+            "applied": True,
+            "patches_applied": 1,
+            "files_changed": ["creative_output/scenes/scene_01_draft.md"],
+        }
+
+    healed = heal_quality_issues(
+        tmp_path,
+        ["issue", "issue"],
+        "node_rep",
+        phase_2_healer_model="model-a",
+        dedupe_issues=lambda issues: list(dict.fromkeys(issues)),
+        log_warn=logs.append,
+        run_graph_healer=run_graph_healer,
+        deterministic_pose_healer=deterministic_pose_healer,
+        write_phase_checkpoint=lambda phase, payload: checkpoints.append((phase, payload)),
+        run_quality_gate=lambda phase, base: phase == 2 and base == tmp_path,
+        quality_gate_phase_2=lambda _base: [],
+        stamp_auto_resolved=lambda kind, issues, result: stamps.append((kind, issues, result)),
+    )
+
+    assert healed is True
+    assert checkpoints == [
+        (
+            2,
+            {
+                "stage": "node_rep_graph_healer",
+                "issueCount": 1,
+                "patchesApplied": 1,
+                "filesChanged": ["creative_output/scenes/scene_01_draft.md"],
+                "model": "model-a",
+            },
+        )
+    ]
+    assert stamps[0][0] == "graph_healer"
+    assert stamps[0][1] == ["issue"]
+    assert any("deterministic fallback" in line for line in logs)
 ```
 
 ## `tests/test_phase2_node_rep.py`
