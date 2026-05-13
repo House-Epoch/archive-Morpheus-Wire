@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import logging
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.gateway_health import GatewayHealthDependencies, register_gateway_health_routes
+
+
+def _client_for(deps: GatewayHealthDependencies) -> TestClient:
+    app = FastAPI()
+    register_gateway_health_routes(app, lambda: deps)
+    return TestClient(app)
+
+
+def test_gateway_health_and_version_routes() -> None:
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="",
+        supabase_service_role_key="",
+        get_http_client=lambda: None,  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 2,
+        runtime_current_project_id=lambda: "project-a",
+        logger=logging.getLogger("test"),
+    )
+    client = _client_for(deps)
+
+    version = client.get("/version").json()
+    health = client.get("/health").json()
+    ready = client.get("/ready")
+
+    assert version == {
+        "commit": "abc123",
+        "builtAt": "deploy-1",
+        "service": "screenwire-gateway",
+        "apiVersion": "1",
+    }
+    assert health["ok"] is True
+    assert health["mode"] == "screenwire-web-gateway"
+    assert health["running"] is True
+    assert health["runningProjectCount"] == 2
+    assert health["activeProjectId"] == "project-a"
+    assert ready.status_code == 503
+    assert ready.json()["supabaseStatus"] == "initializing"

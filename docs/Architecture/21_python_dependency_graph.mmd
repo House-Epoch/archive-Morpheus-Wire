@@ -178,6 +178,7 @@ graph TD
     tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
     tests_test_gateway_entrypoint["tests.test_gateway_entrypoint"]
+    tests_test_gateway_health_routes["tests.test_gateway_health_routes"]
     tests_test_gateway_proxy_split["tests.test_gateway_proxy_split"]
     tests_test_gateway_sidecar_launch["tests.test_gateway_sidecar_launch"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
@@ -303,6 +304,7 @@ graph TD
     web_routes_current_project["web.routes.current_project"]
     web_routes_entities["web.routes.entities"]
     web_routes_frame_review["web.routes.frame_review"]
+    web_routes_gateway_health["web.routes.gateway_health"]
     web_routes_graph["web.routes.graph"]
     web_routes_health["web.routes.health"]
     web_routes_images["web.routes.images"]
@@ -729,6 +731,7 @@ graph TD
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
     tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_entrypoint --> web_gateway
+    tests_test_gateway_health_routes --> web_routes_gateway_health
     tests_test_gateway_proxy_split --> web_proxy
     tests_test_gateway_sidecar_launch --> web_gateway
     tests_test_image_tagger_paths --> image_tagger
@@ -927,6 +930,9 @@ graph TD
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_concept --> screenwire_contracts
     web_routes_entities --> image_tagger
+    web_routes_gateway_health --> gateway_metrics
+    web_routes_gateway_health --> observability_pii_redactor
+    web_routes_gateway_health --> team_console_api
     web_sidecar --> server
     web_gateway --> alerts
     web_gateway --> body_limit
@@ -939,7 +945,6 @@ graph TD
     web_gateway --> media_mirror
     web_gateway --> media_paths
     web_gateway --> observability_otel_setup
-    web_gateway --> observability_pii_redactor
     web_gateway --> persistence
     web_gateway --> persistence_pipeline_events
     web_gateway --> persistence_pipeline_jobs
@@ -951,6 +956,8 @@ graph TD
     web_gateway --> usage_tracking
     web_gateway --> web
     web_gateway --> web_proxy
+    web_gateway --> web_routes
+    web_gateway --> web_routes_gateway_health
     web_gateway --> web_ws
     web_gateway --> workspace_api
     workers_supabase_pipeline_worker --> circuit_breaker

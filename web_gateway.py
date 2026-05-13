@@ -70,6 +70,7 @@ from workspace_api import (
 )
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
+from web.routes import gateway_health as _gateway_health
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -3042,14 +3043,23 @@ _VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timesta
 API_VERSION = "1"
 
 
-@app.get("/version")
+def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
+    return _gateway_health.GatewayHealthDependencies(
+        version_commit=_VERSION_COMMIT,
+        version_built_at=_VERSION_BUILT_AT,
+        api_version=API_VERSION,
+        supabase_url=SUPABASE_URL,
+        supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,
+        get_http_client=get_http_client,
+        gateway_log=gateway_log,
+        runtime_running_count=runtime_manager.running_count,
+        runtime_current_project_id=runtime_manager.current_project_id,
+        logger=LOGGER,
+    )
+
+
 async def app_version() -> dict[str, str]:
-    return {
-        "commit": _VERSION_COMMIT,
-        "builtAt": _VERSION_BUILT_AT,
-        "service": "screenwire-gateway",
-        "apiVersion": API_VERSION,
-    }
+    return _gateway_health.version_payload(_gateway_health_dependencies())
 
 
 @app.post("/auth/trial-invite/redeem")
@@ -3210,125 +3220,14 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
 
 
 def _health_base_payload() -> dict[str, Any]:
-    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
-    inline_worker_enabled = False
-    running_project_count = runtime_manager.running_count()
-    return {
-        "mode": "screenwire-web-gateway",
-        "serviceRole": service_role,
-        "executionMode": "queue",
-        "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
-        "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
-        "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
-        "inlineWorkerEnabled": inline_worker_enabled,
-        "activeProjectId": runtime_manager.current_project_id(),
-        "running": running_project_count > 0,
-        "runningProjectCount": running_project_count,
-    }
+    return _gateway_health.health_base_payload(_gateway_health_dependencies())
 
 
 async def _probe_supabase_readiness() -> str:
-    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
-        return "initializing"
-    try:
-        probe_url = f"{SUPABASE_URL}/rest/v1/user_projects"
-        probe_headers = {
-            "apikey": SUPABASE_SERVICE_ROLE_KEY,
-            "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-        }
-        client = get_http_client()
-        probe = await client.get(
-            probe_url,
-            headers=probe_headers,
-            params={"select": "id", "limit": "1"},
-            timeout=4.0,
-        )
-        if probe.status_code >= 500:
-            return f"error:{probe.status_code}"
-        return "ok"
-    except Exception as exc:
-        gateway_log(
-            logging.DEBUG,
-            "supabase_readiness_probe_unreachable",
-            error_type=type(exc).__name__,
-            error=str(exc)[:300],
-        )
-        return f"unreachable:{type(exc).__name__}"
+    return await _gateway_health.probe_supabase_readiness(_gateway_health_dependencies())
 
 
-@app.get("/health")
-@app.get("/api/health")
-@app.get("/healthz")
-async def health() -> JSONResponse:
-    # Railway liveness endpoint: never blocks on upstream dependencies.
-    return JSONResponse(content={"ok": True, **_health_base_payload()})
-
-
-@app.get("/ready")
-@app.get("/readyz")
-async def ready() -> JSONResponse:
-    base = _health_base_payload()
-    supabase_status = await _probe_supabase_readiness()
-    base["supabaseStatus"] = supabase_status
-    if supabase_status != "ok":
-        return JSONResponse(
-            status_code=503,
-            content={"ok": False, "degraded": ["supabase"], **base},
-        )
-    return JSONResponse(content={"ok": True, **base})
-
-
-@app.post("/api/client-errors")
-async def ingest_client_error(request: Request) -> JSONResponse:
-    """Capture frontend errors reported by the studio ErrorBoundary.
-
-    Public endpoint — no auth required since errors can fire before the
-    session is fully bootstrapped. PII is redacted server-side before
-    insert. Rate-limited to prevent abuse.
-    """
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid_json")
-
-    error_message = str(body.get("error_message") or "")[:2000]
-    if not error_message:
-        raise HTTPException(status_code=422, detail="error_message_required")
-
-    from observability.pii_redactor import redact_payload
-
-    entry = redact_payload({
-        "error_message": error_message,
-        "error_stack": str(body.get("error_stack") or "")[:10000],
-        "component_stack": str(body.get("component_stack") or "")[:5000],
-        "url": str(body.get("url") or "")[:2000],
-        "user_agent": str(request.headers.get("user-agent") or "")[:500],
-        "user_id": str(body.get("user_id") or "")[:100] or None,
-        "session_id": str(body.get("session_id") or "")[:100] or None,
-        "metadata": body.get("metadata") if isinstance(body.get("metadata"), dict) else None,
-    })
-
-    try:
-        from team_console_api import _pgrest_write
-        await _pgrest_write("POST", "screenwire_client_errors", body=entry)
-    except Exception as exc:
-        LOGGER.debug("client_error_ingest_failed: %s", exc)
-
-    return JSONResponse({"ok": True}, status_code=201)
-
-
-@app.get("/ops/metrics")
-async def ops_metrics() -> Response:
-    """Prometheus-compatible metrics endpoint for external scraping."""
-    try:
-        from gateway_metrics import get_metrics_collector
-        collector = get_metrics_collector()
-        return Response(
-            content=collector.prometheus_text(),
-            media_type="text/plain; version=0.0.4; charset=utf-8",
-        )
-    except Exception:  # noqa: bare-except-ok
-        return Response(content="# metrics unavailable\n", media_type="text/plain")
+_gateway_health.register_gateway_health_routes(app, _gateway_health_dependencies)
 
 
 @app.get("/bridge/projects")

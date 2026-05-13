@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+
+
+@dataclass(frozen=True)
+class GatewayHealthDependencies:
+    version_commit: str
+    version_built_at: str
+    api_version: str
+    supabase_url: str
+    supabase_service_role_key: str
+    get_http_client: Callable[[], httpx.AsyncClient]
+    gateway_log: Callable[..., None]
+    runtime_running_count: Callable[[], int]
+    runtime_current_project_id: Callable[[], str | None]
+    logger: logging.Logger
+
+
+def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
+    return {
+        "commit": deps.version_commit,
+        "builtAt": deps.version_built_at,
+        "service": "screenwire-gateway",
+        "apiVersion": deps.api_version,
+    }
+
+
+def health_base_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
+    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
+    inline_worker_enabled = False
+    running_project_count = deps.runtime_running_count()
+    return {
+        "mode": "screenwire-web-gateway",
+        "serviceRole": service_role,
+        "executionMode": "queue",
+        "supabaseConfigured": bool(deps.supabase_url and deps.supabase_service_role_key),
+        "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        "inlineWorkerEnabled": inline_worker_enabled,
+        "activeProjectId": deps.runtime_current_project_id(),
+        "running": running_project_count > 0,
+        "runningProjectCount": running_project_count,
+    }
+
+
+async def probe_supabase_readiness(deps: GatewayHealthDependencies) -> str:
+    if not (deps.supabase_url and deps.supabase_service_role_key):
+        return "initializing"
+    try:
+        probe_url = f"{deps.supabase_url}/rest/v1/user_projects"
+        probe_headers = {
+            "apikey": deps.supabase_service_role_key,
+            "Authorization": f"Bearer {deps.supabase_service_role_key}",
+        }
+        client = deps.get_http_client()
+        probe = await client.get(
+            probe_url,
+            headers=probe_headers,
+            params={"select": "id", "limit": "1"},
+            timeout=4.0,
+        )
+        if probe.status_code >= 500:
+            return f"error:{probe.status_code}"
+        return "ok"
+    except Exception as exc:
+        deps.gateway_log(
+            logging.DEBUG,
+            "supabase_readiness_probe_unreachable",
+            error_type=type(exc).__name__,
+            error=str(exc)[:300],
+        )
+        return f"unreachable:{type(exc).__name__}"
+
+
+async def ingest_client_error(request: Request, *, deps: GatewayHealthDependencies) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid_json")
+
+    error_message = str(body.get("error_message") or "")[:2000]
+    if not error_message:
+        raise HTTPException(status_code=422, detail="error_message_required")
+
+    from observability.pii_redactor import redact_payload
+
+    entry = redact_payload(
+        {
+            "error_message": error_message,
+            "error_stack": str(body.get("error_stack") or "")[:10000],
+            "component_stack": str(body.get("component_stack") or "")[:5000],
+            "url": str(body.get("url") or "")[:2000],
+            "user_agent": str(request.headers.get("user-agent") or "")[:500],
+            "user_id": str(body.get("user_id") or "")[:100] or None,
+            "session_id": str(body.get("session_id") or "")[:100] or None,
+            "metadata": body.get("metadata") if isinstance(body.get("metadata"), dict) else None,
+        }
+    )
+
+    try:
+        from team_console_api import _pgrest_write
+
+        await _pgrest_write("POST", "screenwire_client_errors", body=entry)
+    except Exception as exc:
+        deps.logger.debug("client_error_ingest_failed: %s", exc)
+
+    return JSONResponse({"ok": True}, status_code=201)
+
+
+def ops_metrics_response() -> Response:
+    try:
+        from gateway_metrics import get_metrics_collector
+
+        collector = get_metrics_collector()
+        return Response(
+            content=collector.prometheus_text(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+    except Exception:  # noqa: bare-except-ok
+        return Response(content="# metrics unavailable\n", media_type="text/plain")
+
+
+def register_gateway_health_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayHealthDependencies],
+) -> None:
+    @app.get("/version")
+    async def app_version_route() -> dict[str, str]:
+        return version_payload(deps_factory())
+
+    @app.get("/health")
+    @app.get("/api/health")
+    @app.get("/healthz")
+    async def health_route() -> JSONResponse:
+        return JSONResponse(content={"ok": True, **health_base_payload(deps_factory())})
+
+    @app.get("/ready")
+    @app.get("/readyz")
+    async def ready_route() -> JSONResponse:
+        deps = deps_factory()
+        base = health_base_payload(deps)
+        supabase_status = await probe_supabase_readiness(deps)
+        base["supabaseStatus"] = supabase_status
+        if supabase_status != "ok":
+            return JSONResponse(
+                status_code=503,
+                content={"ok": False, "degraded": ["supabase"], **base},
+            )
+        return JSONResponse(content={"ok": True, **base})
+
+    @app.post("/api/client-errors")
+    async def ingest_client_error_route(request: Request) -> JSONResponse:
+        return await ingest_client_error(request, deps=deps_factory())
+
+    @app.get("/ops/metrics")
+    async def ops_metrics_route() -> Response:
+        return ops_metrics_response()
