@@ -1,20 +1,20 @@
 # Architecture Summary
 
-- Generated at: `2026-05-13T20:34:55.702307+00:00`
+- Generated at: `2026-05-13T20:39:51.615067+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `665`
-- Python modules indexed: `243`
-- Internal dependency edges: `543`
+- Files scanned: `667`
+- Python modules indexed: `245`
+- Internal dependency edges: `547`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
 - `apps`: `216` files, `5848568` bytes
-- `pipeline`: `88` files, `1766626` bytes
-- `tests`: `77` files, `487315` bytes
+- `pipeline`: `89` files, `1771349` bytes
+- `tests`: `78` files, `496513` bytes
 - `supabase`: `69` files, `253957` bytes
 - `.`: `45` files, `1443125` bytes
 - `graph`: `38` files, `855137` bytes
@@ -41,7 +41,7 @@
 ## Largest Files
 
 - `apps/morpheus-studio/playwright-report/index.html`: `529636` bytes
-- `pipeline/legacy_runner.py`: `509020` bytes
+- `pipeline/legacy_runner.py`: `504088` bytes
 - `server.py`: `412744` bytes
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
@@ -63,11 +63,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260513T203454Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260513T203454Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260513T203454Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260513T203454Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260513T203454Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260513T203950Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260513T203950Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260513T203950Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260513T203950Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260513T203950Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

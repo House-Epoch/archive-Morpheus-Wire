@@ -1,0 +1,259 @@
+"""Phase 6 video dialogue transcription helpers."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from pipeline import whisper_check
+
+
+@dataclass(frozen=True)
+class VideoTranscriptionContext:
+    log_warn: Callable[[str], None]
+    extract_video_audio: Callable[..., subprocess.CompletedProcess]
+    file_to_data_uri: Callable[[Path], str]
+    env_get: Callable[[str], str | None] = os.getenv
+    sleep: Callable[[float], None] = time.sleep
+    http_client_factory: Callable[..., Any] | None = None
+    openai_client_factory: Callable[..., Any] | None = None
+    replicate_transcriber: Callable[..., str] | None = None
+    openai_transcriber: Callable[..., str] | None = None
+
+
+def _env(context: VideoTranscriptionContext, name: str, default: str = "") -> str:
+    value = context.env_get(name)
+    if value is None:
+        return default
+    return str(value)
+
+
+def _http_client(context: VideoTranscriptionContext, *, timeout: int) -> Any:
+    if context.http_client_factory is not None:
+        return context.http_client_factory(timeout=timeout)
+    import httpx
+
+    return httpx.Client(timeout=timeout)
+
+
+def _openai_client(context: VideoTranscriptionContext, *, api_key: str) -> Any:
+    if context.openai_client_factory is not None:
+        return context.openai_client_factory(api_key=api_key)
+    from openai import OpenAI
+
+    return OpenAI(api_key=api_key)
+
+
+def poll_replicate_prediction_sync(
+    prediction_id: str,
+    headers: dict[str, str],
+    *,
+    context: VideoTranscriptionContext,
+    max_attempts: int = 120,
+) -> dict[str, Any]:
+    url = f"https://api.replicate.com/v1/predictions/{prediction_id}"
+    with _http_client(context, timeout=60) as client:
+        for _attempt in range(1, max_attempts + 1):
+            context.sleep(2)
+            response = client.get(url, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("status") in {"succeeded", "failed", "canceled"}:
+                return payload
+    raise TimeoutError(f"Replicate transcription prediction timed out: {prediction_id}")
+
+
+def replicate_model_reference_parts(model: str) -> tuple[str, str]:
+    return whisper_check.replicate_model_reference_parts(model)
+
+
+def replicate_latest_model_version(client: Any, model: str, headers: dict[str, str]) -> str:
+    owner_name, explicit_version = replicate_model_reference_parts(model)
+    if explicit_version:
+        return explicit_version
+    if "/" not in owner_name:
+        return ""
+    owner, name = owner_name.split("/", 1)
+    response = client.get(f"https://api.replicate.com/v1/models/{owner}/{name}", headers=headers)
+    response.raise_for_status()
+    payload = response.json()
+    latest = payload.get("latest_version") if isinstance(payload, dict) else None
+    if isinstance(latest, dict):
+        return str(latest.get("id") or "").strip()
+    return ""
+
+
+def transcribe_audio_with_replicate(
+    frame_id: str,
+    audio_path: Path,
+    *,
+    context: VideoTranscriptionContext,
+    model: str,
+) -> str:
+    token = _env(context, "REPLICATE_API_TOKEN").strip()
+    if not token:
+        context.log_warn(
+            f"  {frame_id}: REPLICATE_API_TOKEN not set \u2014 "
+            "dialogue extension will use authored text without transcript subtraction"
+        )
+        return ""
+    if not audio_path.exists():
+        return ""
+
+    resolved_model = model or "vaibhavs10/incredibly-fast-whisper"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+    pred_input: dict[str, Any] = {
+        "audio": context.file_to_data_uri(audio_path),
+        "task": "transcribe",
+    }
+    try:
+        pred_input["batch_size"] = max(
+            1,
+            int(_env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE", "24") or "24"),
+        )
+    except (TypeError, ValueError):
+        pred_input["batch_size"] = 24
+    language = _env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE").strip()
+    if language:
+        pred_input["language"] = language
+    timestamp = _env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP", "chunk").strip()
+    if timestamp:
+        pred_input["timestamp"] = timestamp
+
+    try:
+        with _http_client(context, timeout=120) as client:
+            owner_name, explicit_version = replicate_model_reference_parts(resolved_model)
+            if explicit_version:
+                response = client.post(
+                    "https://api.replicate.com/v1/predictions",
+                    json={"version": explicit_version, "input": pred_input},
+                    headers=headers,
+                )
+            else:
+                response = client.post(
+                    f"https://api.replicate.com/v1/models/{owner_name}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                if response.status_code == 404:
+                    version = replicate_latest_model_version(client, owner_name, headers)
+                    if version:
+                        response = client.post(
+                            "https://api.replicate.com/v1/predictions",
+                            json={"version": version, "input": pred_input},
+                            headers=headers,
+                        )
+            response.raise_for_status()
+            prediction = response.json()
+        if prediction.get("status") not in {"succeeded", "failed", "canceled"}:
+            prediction_id = str(prediction.get("id") or "").strip()
+            if not prediction_id:
+                context.log_warn(f"  {frame_id}: Replicate transcription returned no prediction id")
+                return ""
+            prediction = poll_replicate_prediction_sync(prediction_id, headers, context=context)
+        if prediction.get("status") != "succeeded":
+            context.log_warn(
+                f"  {frame_id}: Replicate transcription failed "
+                f"({prediction.get('error') or prediction.get('status')})"
+            )
+            return ""
+        return whisper_check.transcript_text_from_model_output(prediction.get("output"))
+    except Exception as exc:
+        context.log_warn(f"  {frame_id}: Replicate transcription failed ({type(exc).__name__})")
+        return ""
+
+
+def transcribe_audio_with_openai(
+    frame_id: str,
+    audio_path: Path,
+    *,
+    context: VideoTranscriptionContext,
+    model: str,
+) -> str:
+    api_key = _env(context, "OPENAI_API_KEY") or _env(context, "WHISPER_API_KEY")
+    if not api_key:
+        context.log_warn(
+            f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set \u2014 "
+            "dialogue extension will use authored text without transcript subtraction"
+        )
+        return ""
+    try:
+        client = _openai_client(context, api_key=api_key)
+        with audio_path.open("rb") as handle:
+            response = client.audio.transcriptions.create(
+                model=model or "whisper-1",
+                file=handle,
+                response_format="text",
+            )
+        return str(response or "").strip()
+    except Exception as exc:
+        context.log_warn(f"  {frame_id}: OpenAI dialogue transcription failed ({type(exc).__name__})")
+        return ""
+
+
+def _replicate_transcript(
+    frame_id: str,
+    audio_path: Path,
+    *,
+    context: VideoTranscriptionContext,
+    model: str,
+) -> str:
+    if context.replicate_transcriber is not None:
+        return context.replicate_transcriber(frame_id, audio_path, model=model)
+    return transcribe_audio_with_replicate(frame_id, audio_path, context=context, model=model)
+
+
+def _openai_transcript(
+    frame_id: str,
+    audio_path: Path,
+    *,
+    context: VideoTranscriptionContext,
+    model: str,
+) -> str:
+    if context.openai_transcriber is not None:
+        return context.openai_transcriber(frame_id, audio_path, model=model)
+    return transcribe_audio_with_openai(frame_id, audio_path, context=context, model=model)
+
+
+def transcribe_video_audio(
+    frame_id: str,
+    source_video_path: Path,
+    *,
+    context: VideoTranscriptionContext,
+    enabled: bool,
+    provider: str,
+    model: str,
+    dry_run: bool = False,
+) -> str:
+    if dry_run or not enabled:
+        return ""
+    if not source_video_path.exists():
+        return ""
+
+    transcript_dir = source_video_path.parent / "transcripts"
+    audio_path = transcript_dir / f"{source_video_path.stem}_audio.wav"
+    audio_result = context.extract_video_audio(source_video_path, audio_path, dry_run=dry_run)
+    if audio_result.returncode != 0 or not audio_path.exists():
+        context.log_warn(f"  {frame_id}: audio extraction failed \u2014 using full remaining dialogue")
+        return ""
+
+    resolved_provider = (provider or "").strip().lower()
+    has_openai_key = bool(_env(context, "OPENAI_API_KEY") or _env(context, "WHISPER_API_KEY"))
+    if resolved_provider == "replicate":
+        transcript = _replicate_transcript(frame_id, audio_path, context=context, model=model)
+        if transcript or not has_openai_key:
+            return transcript
+        return _openai_transcript(frame_id, audio_path, context=context, model=model)
+    if resolved_provider == "openai":
+        return _openai_transcript(frame_id, audio_path, context=context, model=model)
+
+    transcript = _replicate_transcript(frame_id, audio_path, context=context, model=model)
+    return transcript or _openai_transcript(frame_id, audio_path, context=context, model=model)

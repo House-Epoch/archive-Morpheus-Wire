@@ -124,6 +124,7 @@ graph TD
     pipeline_phase6_video_clips["pipeline.phase6_video_clips"]
     pipeline_phase6_video_media["pipeline.phase6_video_media"]
     pipeline_phase6_video_stitching["pipeline.phase6_video_stitching"]
+    pipeline_phase6_video_transcription["pipeline.phase6_video_transcription"]
     pipeline_phases["pipeline.phases"]
     pipeline_phases_phase_0_onboard["pipeline.phases.phase_0_onboard"]
     pipeline_phases_phase_1_outline["pipeline.phases.phase_1_outline"]
@@ -200,6 +201,7 @@ graph TD
     tests_test_phase6_video_clips["tests.test_phase6_video_clips"]
     tests_test_phase6_video_media["tests.test_phase6_video_media"]
     tests_test_phase6_video_stitching["tests.test_phase6_video_stitching"]
+    tests_test_phase6_video_transcription["tests.test_phase6_video_transcription"]
     tests_test_phase_0_onboard["tests.test_phase_0_onboard"]
     tests_test_phase_1_outline["tests.test_phase_1_outline"]
     tests_test_phase_2_writer["tests.test_phase_2_writer"]
@@ -492,6 +494,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase6_video_clips
     pipeline_legacy_runner --> pipeline_phase6_video_media
     pipeline_legacy_runner --> pipeline_phase6_video_stitching
+    pipeline_legacy_runner --> pipeline_phase6_video_transcription
     pipeline_legacy_runner --> pipeline_phases_phase_0_onboard
     pipeline_legacy_runner --> pipeline_phases_phase_1_outline
     pipeline_legacy_runner --> pipeline_phases_phase_2_writer
@@ -536,6 +539,8 @@ graph TD
     pipeline_phase3_simplified_contract --> graph_schema
     pipeline_phase3_simplified_contract --> graph_store
     pipeline_phase4_asset_validation --> media_paths
+    pipeline_phase6_video_transcription --> pipeline
+    pipeline_phase6_video_transcription --> pipeline_whisper_check
     pipeline_phases_phase_4_references --> image_tagger
     project_report --> video_prompt_projection
     runtime_logging --> observability
@@ -674,6 +679,7 @@ graph TD
     tests_test_phase6_video_clips --> pipeline_phase6_video_clips
     tests_test_phase6_video_media --> pipeline_phase6_video_media
     tests_test_phase6_video_stitching --> pipeline_phase6_video_stitching
+    tests_test_phase6_video_transcription --> pipeline_phase6_video_transcription
     tests_test_phase_0_onboard --> pipeline_phases_phase_0_onboard
     tests_test_phase_1_outline --> pipeline_phases_phase_1_outline
     tests_test_phase_2_writer --> pipeline_phases_phase_2_writer
