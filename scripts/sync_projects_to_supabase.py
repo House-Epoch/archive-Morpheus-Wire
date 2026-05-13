@@ -12,7 +12,7 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from supabase_persistence import get_supabase_persistence
+from persistence import get_assets_persistence
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 
@@ -21,7 +21,7 @@ async def main() -> None:
     if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
         load_dotenv(APP_DIR / ".env")
         os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
-    persistence = get_supabase_persistence()
+    persistence = get_assets_persistence()
     if persistence is None:
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for backfill.")
 

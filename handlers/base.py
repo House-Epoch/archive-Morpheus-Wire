@@ -56,8 +56,8 @@ try:
         CircuitBreakerOpenError,
         get_breaker,
     )
+    from persistence import get_persistence_client
     from rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
-    from supabase_persistence import get_supabase_persistence
     _REPLICATE_BREAKER = get_breaker(
         "replicate.predictions",
         failure_threshold=10,
@@ -69,7 +69,7 @@ except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in cas
     CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
     aggregate_health_signals = None  # type: ignore[assignment]
     modulate_local_breaker = None  # type: ignore[assignment]
-    get_supabase_persistence = None  # type: ignore[assignment]
+    get_persistence_client = None  # type: ignore[assignment]
 
 # Team Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
@@ -174,7 +174,7 @@ async def _maybe_modulate_replicate_breaker() -> None:
         _REPLICATE_BREAKER is None
         or aggregate_health_signals is None
         or modulate_local_breaker is None
-        or get_supabase_persistence is None
+        or get_persistence_client is None
         or os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower()
         in {"0", "false", "no", "off"}
     ):
@@ -184,7 +184,7 @@ async def _maybe_modulate_replicate_breaker() -> None:
     if now - _LAST_REP_HEALTH_MODULATION_TS < interval:
         return
     _LAST_REP_HEALTH_MODULATION_TS = now
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
     try:

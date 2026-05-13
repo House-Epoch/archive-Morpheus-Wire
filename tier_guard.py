@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase_persistence import get_supabase_persistence
+from persistence import get_teams_persistence, get_usage_persistence
 from usage_tracking import get_usage_tracker
 
 # Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
@@ -89,21 +89,13 @@ class QuotaDecision:
 async def resolve_team_id_for_project(project_id: str) -> str | None:
     """Best-effort: look up the team owner of a project. None means the
     project is un-teamed (treat as free-tier for quota purposes)."""
-    persistence = get_supabase_persistence()
+    persistence = get_teams_persistence()
     if persistence is None or not project_id:
         return None
     try:
-        rows = await persistence.select_rows(
-            PROJECTS_TABLE,
-            filters={"id": f"eq.{project_id}"},
-            columns="team_id",
-        )
+        return await persistence.team_id_for_project(project_id)
     except Exception:
         return None
-    if not rows:
-        return None
-    value = rows[0].get("team_id")
-    return str(value) if value else None
 
 
 def _pct(used: float | int | None, limit: float | int | None) -> float | None:
@@ -128,7 +120,7 @@ async def check_team_quota(
     ~$0.40". The guard evaluates (used + expected) against the limit so
     the decision is correct even before the child rows land.
     """
-    persistence = get_supabase_persistence()
+    persistence = get_usage_persistence()
     if persistence is None:
         # No backing persistence: assume unlimited in local dev.
         return QuotaDecision(
@@ -175,20 +167,14 @@ async def check_team_quota(
         )
 
     try:
-        quota_rows = await persistence.rpc(
-            "resolve_screenwire_team_quota",
-            payload={"target_team_id": team_id},
-        )
+        quota_rows = await persistence.rpc("resolve_screenwire_team_quota", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_quota_failed team=%s err=%s", team_id, exc)
         quota_rows = []
     quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
 
     try:
-        usage_rows = await persistence.rpc(
-            "screenwire_team_usage_mtd",
-            payload={"target_team_id": team_id},
-        )
+        usage_rows = await persistence.rpc("screenwire_team_usage_mtd", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_usage_mtd_failed team=%s err=%s", team_id, exc)
         usage_rows = []

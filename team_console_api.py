@@ -562,44 +562,22 @@ async def create_team(request: Request) -> JSONResponse:
         tier = "free"
     billing_email = str((body or {}).get("billing_email") or "").strip() or None
 
-    from supabase_persistence import get_supabase_persistence
-    persistence = get_supabase_persistence()
+    from persistence import get_teams_persistence
+    persistence = get_teams_persistence()
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_unavailable")
-
-    team_payload = {
-        "slug": slug,
-        "name": name,
-        "tier": tier,
-        "owner_user_id": viewer["user_id"] or None,
-        "billing_email": billing_email,
-    }
     try:
-        rows = await persistence.upsert_rows(
-            "screenwire_teams",
-            team_payload,
-            on_conflict="slug",
+        team = await persistence.create_team(
+            owner_user_id=viewer["user_id"],
+            name=name,
+            slug=slug,
+            tier=tier,
+            billing_email=billing_email,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=f"team_create_failed: {exc}")
-    if not rows:
+    if not team or not team.get("id"):
         raise HTTPException(status_code=500, detail="team_create_returned_no_rows")
-    team = rows[0]
-    team_id = team.get("id")
-
-    membership_payload = {
-        "team_id": team_id,
-        "user_id": viewer["user_id"],
-        "role": "owner",
-    }
-    try:
-        await persistence.upsert_rows(
-            "screenwire_team_members",
-            membership_payload,
-            on_conflict="team_id,user_id",
-        )
-    except RuntimeError as exc:
-        logger.warning("team_ownership_insert_failed team=%s err=%s", team_id, exc)
 
     return JSONResponse({"team": team}, status_code=201)
 
@@ -610,22 +588,18 @@ async def attach_project_to_team(team_id: str, project_id: str, request: Request
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
-    from supabase_persistence import get_supabase_persistence
-    persistence = get_supabase_persistence()
+    from persistence import get_teams_persistence
+    persistence = get_teams_persistence()
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_unavailable")
 
     try:
-        rows = await persistence.upsert_rows(
-            "screenwire_projects",
-            {"id": project_id, "team_id": team_id},
-            on_conflict="id",
-        )
+        project = await persistence.attach_project_to_team(team_id=team_id, project_id=project_id)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=f"attach_failed: {exc}")
-    if not rows:
+    if not project:
         raise HTTPException(status_code=404, detail="project_not_found")
-    return JSONResponse({"project": rows[0]})
+    return JSONResponse({"project": project})
 
 
 @router.get("/{team_id}/overview")

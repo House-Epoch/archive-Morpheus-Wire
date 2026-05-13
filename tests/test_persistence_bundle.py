@@ -1,4 +1,10 @@
-from persistence import PersistenceBundle, bundle_from_client
+from persistence import (
+    PersistenceBundle,
+    bundle_from_client,
+    get_assets_persistence,
+    get_persistence_bundle,
+    get_usage_persistence,
+)
 from persistence.alpha import Alpha
 from persistence.assets import Assets
 from persistence.usage import Usage
@@ -43,3 +49,17 @@ def test_persistence_bundle_rejects_incomplete_client():
         assert "projects domain" in str(exc)
     else:
         raise AssertionError("expected TypeError for incomplete persistence client")
+
+
+def test_runtime_domain_accessors_return_bundle_domains(monkeypatch):
+    import supabase_persistence
+
+    client = _client()
+    monkeypatch.setattr(supabase_persistence, "get_supabase_persistence", lambda http_client=None: client)
+
+    bundle = get_persistence_bundle()
+
+    assert bundle is not None
+    assert bundle.client is client
+    assert get_usage_persistence() is client
+    assert get_assets_persistence() is client

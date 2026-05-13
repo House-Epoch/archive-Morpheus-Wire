@@ -35,10 +35,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase_persistence import (
-    SupabasePersistence,
-    get_supabase_persistence,
-)
+from persistence import get_usage_persistence
+from persistence.usage import Usage
 
 logger = logging.getLogger("team_console.usage")
 
@@ -182,7 +180,7 @@ class UsageTracker:
     instantiating directly, so every module shares the same queue.
     """
 
-    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 1024):
+    def __init__(self, persistence: Usage, *, max_queued: int = 1024):
         self._persistence = persistence
         self._queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=max_queued)
         self._task: asyncio.Task[None] | None = None
@@ -512,7 +510,7 @@ def get_usage_tracker() -> UsageTracker | None:
     global _TRACKER
     if _TRACKER is not None:
         return _TRACKER
-    persistence = get_supabase_persistence()
+    persistence = get_usage_persistence()
     if persistence is None:
         return None
     _TRACKER = UsageTracker(persistence)

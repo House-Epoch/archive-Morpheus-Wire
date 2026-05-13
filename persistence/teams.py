@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -12,6 +13,7 @@ SCREENWIRE_TEAM_MEMBERS_TABLE = "screenwire_team_members"
 TEAM_COLUMNS = "id,slug,name,tier,owner_user_id,billing_email,metadata,created_at,updated_at"
 TEAM_MEMBER_COLUMNS = "team_id,user_id,role,created_at,updated_at"
 TEAM_ROLES = frozenset({"owner", "admin", "member", "viewer"})
+LOGGER = logging.getLogger(__name__)
 
 
 def stable_team_slug(value: str, *, fallback: str = "team") -> str:
@@ -81,11 +83,14 @@ class Teams(Grants):
         team = rows[0] if rows else team_payload
         team_id = str(team.get("id") or "").strip()
         if team_id:
-            await self.upsert_team_member(
-                team_id=team_id,
-                user_id=owner_clean,
-                role="owner",
-            )
+            try:
+                await self.upsert_team_member(
+                    team_id=team_id,
+                    user_id=owner_clean,
+                    role="owner",
+                )
+            except RuntimeError as exc:
+                LOGGER.warning("team_ownership_insert_failed team=%s err=%s", team_id, exc)
         return team
 
     async def update_team(self, team_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
@@ -209,7 +214,7 @@ class Teams(Grants):
             {"id": project_id_clean, "team_id": team_id_clean},
             on_conflict="id",
         )
-        return rows[0] if rows else {"id": project_id_clean, "team_id": team_id_clean}
+        return rows[0] if rows else None
 
 
 __all__ = [

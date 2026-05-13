@@ -184,9 +184,9 @@ def create_project(
     print(f"  2. Run: python3 run_pipeline.py --project {project_id}")
 
     try:
-        from supabase_persistence import get_supabase_persistence
+        from persistence import get_assets_persistence
 
-        persistence = get_supabase_persistence()
+        persistence = get_assets_persistence()
         if persistence is not None:
             asyncio.run(persistence.sync_project_tree(project_dir))
     except Exception as exc:

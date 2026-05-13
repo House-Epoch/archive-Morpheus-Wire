@@ -29,10 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase_persistence import (
-    SupabasePersistence,
-    get_supabase_persistence,
-)
+from persistence import SupabaseClient, get_persistence_client
 
 logger = logging.getLogger("infra_cost_tracker")
 
@@ -115,7 +112,7 @@ class InfraCostTracker:
     singleton-per-process via ``get_infra_tracker()``.
     """
 
-    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 512):
+    def __init__(self, persistence: SupabaseClient, *, max_queued: int = 512):
         self._persistence = persistence
         self._queue: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(
             maxsize=max_queued
@@ -307,7 +304,7 @@ def get_infra_tracker() -> InfraCostTracker | None:
     global _TRACKER
     if _TRACKER is not None:
         return _TRACKER
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return None
     _TRACKER = InfraCostTracker(persistence)

@@ -224,9 +224,9 @@ LOGGER = configure_logging("screenwire-worker")
 # ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
+from persistence import get_persistence_client
 from supabase_persistence import (
     SCREENWIRE_PIPELINE_JOBS_TABLE,
-    get_supabase_persistence,
     install_pipeline_event_sink,
 )
 
@@ -694,7 +694,7 @@ def _worker_health_payload() -> dict[str, Any]:
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
         "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
-        "supabaseConfigured": get_supabase_persistence() is not None,
+        "supabaseConfigured": get_persistence_client() is not None,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
     }
@@ -2377,7 +2377,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
 
 
 async def run_claimed_job(job: dict) -> None:
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         raise RuntimeError("Supabase persistence is required for the queue worker.")
 
@@ -2715,7 +2715,7 @@ async def _run_claimed_job_body(
             job_key=job_key,
             sidecar_url=sidecar_url,
         )
-        persistence_client = get_supabase_persistence()
+        persistence_client = get_persistence_client()
         if persistence_client is not None:
             interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
@@ -3665,7 +3665,7 @@ async def main() -> None:
         os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
     _require_env("SUPABASE_URL")
     _require_env("SUPABASE_SERVICE_ROLE_KEY")
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         log_event(
             LOGGER,

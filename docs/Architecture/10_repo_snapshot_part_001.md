@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:52:40.415736+00:00`
+- Generated at: `2026-05-13T11:00:49.785049+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `604`
 - Text files embedded: `570`
 - Binary files summarized: `34`
-- Total bytes scanned: `12411596`
+- Total bytes scanned: `12414453`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6838,6 +6838,7 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
   - Added `PersistenceBundle` / `bundle_from_client()` as a typed domain view over one configured Supabase persistence client, exposing projects, graph snapshots, pipeline jobs/events/reports, grants, teams, usage, assets, and alpha-access domains for the 5.1m caller migration.
 - [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
+  - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
 - [ ] **5.1n** Delete `supabase_persistence.py`
 
 ### Directory Moves & Restructuring
@@ -87242,9 +87243,9 @@ def create_project(
     print(f"  2. Run: python3 run_pipeline.py --project {project_id}")
 
     try:
-        from supabase_persistence import get_supabase_persistence
+        from persistence import get_assets_persistence
 
-        persistence = get_supabase_persistence()
+        persistence = get_assets_persistence()
         if persistence is not None:
             asyncio.run(persistence.sync_project_tree(project_dir))
     except Exception as exc:
@@ -122490,8 +122491,8 @@ try:
         CircuitBreakerOpenError,
         get_breaker,
     )
+    from persistence import get_persistence_client
     from rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
-    from supabase_persistence import get_supabase_persistence
     _REPLICATE_BREAKER = get_breaker(
         "replicate.predictions",
         failure_threshold=10,
@@ -122503,7 +122504,7 @@ except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in cas
     CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
     aggregate_health_signals = None  # type: ignore[assignment]
     modulate_local_breaker = None  # type: ignore[assignment]
-    get_supabase_persistence = None  # type: ignore[assignment]
+    get_persistence_client = None  # type: ignore[assignment]
 
 # Team Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
@@ -122608,7 +122609,7 @@ async def _maybe_modulate_replicate_breaker() -> None:
         _REPLICATE_BREAKER is None
         or aggregate_health_signals is None
         or modulate_local_breaker is None
-        or get_supabase_persistence is None
+        or get_persistence_client is None
         or os.getenv("MORPHEUSWIRE_REP_HEALTH_ENABLE", "1").strip().lower()
         in {"0", "false", "no", "off"}
     ):
@@ -122618,7 +122619,7 @@ async def _maybe_modulate_replicate_breaker() -> None:
     if now - _LAST_REP_HEALTH_MODULATION_TS < interval:
         return
     _LAST_REP_HEALTH_MODULATION_TS = now
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
     try:
@@ -126890,10 +126891,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase_persistence import (
-    SupabasePersistence,
-    get_supabase_persistence,
-)
+from persistence import SupabaseClient, get_persistence_client
 
 logger = logging.getLogger("infra_cost_tracker")
 
@@ -126976,7 +126974,7 @@ class InfraCostTracker:
     singleton-per-process via ``get_infra_tracker()``.
     """
 
-    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 512):
+    def __init__(self, persistence: SupabaseClient, *, max_queued: int = 512):
         self._persistence = persistence
         self._queue: asyncio.Queue[tuple[str, str, dict[str, Any]]] = asyncio.Queue(
             maxsize=max_queued
@@ -127168,7 +127166,7 @@ def get_infra_tracker() -> InfraCostTracker | None:
     global _TRACKER
     if _TRACKER is not None:
         return _TRACKER
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return None
     _TRACKER = InfraCostTracker(persistence)
@@ -134825,6 +134823,7 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from persistence.alpha import Alpha, BetaSignups, ContactRequests, Whitelist
 from persistence.assets import Assets
@@ -134888,6 +134887,78 @@ def bundle_from_client(client: SupabaseClient) -> PersistenceBundle:
     return PersistenceBundle.from_client(client)
 
 
+def get_persistence_client(http_client: Any | None = None) -> Alpha | None:
+    from supabase_persistence import get_supabase_persistence
+
+    return get_supabase_persistence(http_client)
+
+
+def get_persistence_bundle(http_client: Any | None = None) -> PersistenceBundle | None:
+    client = get_persistence_client(http_client)
+    if client is None:
+        return None
+    return PersistenceBundle.from_client(client)
+
+
+def _get_domain(attr: str, http_client: Any | None = None):
+    bundle = get_persistence_bundle(http_client)
+    if bundle is None:
+        return None
+    return getattr(bundle, attr)
+
+
+def get_projects_persistence(http_client: Any | None = None) -> Projects | None:
+    return _get_domain("projects", http_client)
+
+
+def get_graph_snapshots_persistence(http_client: Any | None = None) -> GraphSnapshots | None:
+    return _get_domain("graph_snapshots", http_client)
+
+
+def get_pipeline_jobs_persistence(http_client: Any | None = None) -> PipelineJobs | None:
+    return _get_domain("pipeline_jobs", http_client)
+
+
+def get_pipeline_events_persistence(http_client: Any | None = None) -> PipelineEvents | None:
+    return _get_domain("pipeline_events", http_client)
+
+
+def get_pipeline_reports_persistence(http_client: Any | None = None) -> PipelineReports | None:
+    return _get_domain("pipeline_reports", http_client)
+
+
+def get_grants_persistence(http_client: Any | None = None) -> Grants | None:
+    return _get_domain("grants", http_client)
+
+
+def get_teams_persistence(http_client: Any | None = None) -> Teams | None:
+    return _get_domain("teams", http_client)
+
+
+def get_usage_persistence(http_client: Any | None = None) -> Usage | None:
+    return _get_domain("usage", http_client)
+
+
+def get_assets_persistence(http_client: Any | None = None) -> Assets | None:
+    return _get_domain("assets", http_client)
+
+
+def get_whitelist_persistence(http_client: Any | None = None) -> Whitelist | None:
+    return _get_domain("whitelist", http_client)
+
+
+def get_contact_requests_persistence(http_client: Any | None = None) -> ContactRequests | None:
+    return _get_domain("contact_requests", http_client)
+
+
+def get_beta_signups_persistence(http_client: Any | None = None) -> BetaSignups | None:
+    return _get_domain("beta_signups", http_client)
+
+
+def get_alpha_persistence(http_client: Any | None = None) -> Alpha | None:
+    return _get_domain("alpha", http_client)
+
+
 __all__ = [
     "Alpha",
     "Assets",
@@ -134906,6 +134977,21 @@ __all__ = [
     "Usage",
     "Whitelist",
     "bundle_from_client",
+    "get_alpha_persistence",
+    "get_assets_persistence",
+    "get_beta_signups_persistence",
+    "get_contact_requests_persistence",
+    "get_graph_snapshots_persistence",
+    "get_grants_persistence",
+    "get_persistence_bundle",
+    "get_persistence_client",
+    "get_pipeline_events_persistence",
+    "get_pipeline_jobs_persistence",
+    "get_pipeline_reports_persistence",
+    "get_projects_persistence",
+    "get_teams_persistence",
+    "get_usage_persistence",
+    "get_whitelist_persistence",
 ]
 ```
 
@@ -138141,6 +138227,7 @@ __all__ = [
 ```python
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -138153,6 +138240,7 @@ SCREENWIRE_TEAM_MEMBERS_TABLE = "screenwire_team_members"
 TEAM_COLUMNS = "id,slug,name,tier,owner_user_id,billing_email,metadata,created_at,updated_at"
 TEAM_MEMBER_COLUMNS = "team_id,user_id,role,created_at,updated_at"
 TEAM_ROLES = frozenset({"owner", "admin", "member", "viewer"})
+LOGGER = logging.getLogger(__name__)
 
 
 def stable_team_slug(value: str, *, fallback: str = "team") -> str:
@@ -138222,11 +138310,14 @@ class Teams(Grants):
         team = rows[0] if rows else team_payload
         team_id = str(team.get("id") or "").strip()
         if team_id:
-            await self.upsert_team_member(
-                team_id=team_id,
-                user_id=owner_clean,
-                role="owner",
-            )
+            try:
+                await self.upsert_team_member(
+                    team_id=team_id,
+                    user_id=owner_clean,
+                    role="owner",
+                )
+            except RuntimeError as exc:
+                LOGGER.warning("team_ownership_insert_failed team=%s err=%s", team_id, exc)
         return team
 
     async def update_team(self, team_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
@@ -138350,7 +138441,7 @@ class Teams(Grants):
             {"id": project_id_clean, "team_id": team_id_clean},
             on_conflict="id",
         )
-        return rows[0] if rows else {"id": project_id_clean, "team_id": team_id_clean}
+        return rows[0] if rows else None
 
 
 __all__ = [
@@ -141245,9 +141336,9 @@ def mark_project_complete(export_path: str,
         _PIPELINE_LOGGER.debug("Manifest sync on project complete failed: %s", _exc, exc_info=True)
 
     try:
-        from supabase_persistence import get_supabase_persistence
+        from persistence import get_assets_persistence
 
-        persistence = get_supabase_persistence()
+        persistence = get_assets_persistence()
         if persistence is not None:
             export_target = PROJECT_DIR / export_path
             if export_target.exists():
@@ -141970,9 +142061,9 @@ def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]
 
 def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
     try:
-        from supabase_persistence import get_supabase_persistence
+        from persistence import get_assets_persistence
 
-        persistence = get_supabase_persistence()
+        persistence = get_assets_persistence()
         if persistence is None:
             return
         async def _sync_all() -> None:
@@ -158758,7 +158849,7 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from supabase_persistence import get_supabase_persistence
+from persistence import get_assets_persistence
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 
@@ -158767,7 +158858,7 @@ async def main() -> None:
     if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
         load_dotenv(APP_DIR / ".env")
         os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
-    persistence = get_supabase_persistence()
+    persistence = get_assets_persistence()
     if persistence is None:
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for backfill.")
 
@@ -186671,44 +186762,22 @@ async def create_team(request: Request) -> JSONResponse:
         tier = "free"
     billing_email = str((body or {}).get("billing_email") or "").strip() or None
 
-    from supabase_persistence import get_supabase_persistence
-    persistence = get_supabase_persistence()
+    from persistence import get_teams_persistence
+    persistence = get_teams_persistence()
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_unavailable")
-
-    team_payload = {
-        "slug": slug,
-        "name": name,
-        "tier": tier,
-        "owner_user_id": viewer["user_id"] or None,
-        "billing_email": billing_email,
-    }
     try:
-        rows = await persistence.upsert_rows(
-            "screenwire_teams",
-            team_payload,
-            on_conflict="slug",
+        team = await persistence.create_team(
+            owner_user_id=viewer["user_id"],
+            name=name,
+            slug=slug,
+            tier=tier,
+            billing_email=billing_email,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=f"team_create_failed: {exc}")
-    if not rows:
+    if not team or not team.get("id"):
         raise HTTPException(status_code=500, detail="team_create_returned_no_rows")
-    team = rows[0]
-    team_id = team.get("id")
-
-    membership_payload = {
-        "team_id": team_id,
-        "user_id": viewer["user_id"],
-        "role": "owner",
-    }
-    try:
-        await persistence.upsert_rows(
-            "screenwire_team_members",
-            membership_payload,
-            on_conflict="team_id,user_id",
-        )
-    except RuntimeError as exc:
-        logger.warning("team_ownership_insert_failed team=%s err=%s", team_id, exc)
 
     return JSONResponse({"team": team}, status_code=201)
 
@@ -186719,22 +186788,18 @@ async def attach_project_to_team(team_id: str, project_id: str, request: Request
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
-    from supabase_persistence import get_supabase_persistence
-    persistence = get_supabase_persistence()
+    from persistence import get_teams_persistence
+    persistence = get_teams_persistence()
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_unavailable")
 
     try:
-        rows = await persistence.upsert_rows(
-            "screenwire_projects",
-            {"id": project_id, "team_id": team_id},
-            on_conflict="id",
-        )
+        project = await persistence.attach_project_to_team(team_id=team_id, project_id=project_id)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=f"attach_failed: {exc}")
-    if not rows:
+    if not project:
         raise HTTPException(status_code=404, detail="project_not_found")
-    return JSONResponse({"project": rows[0]})
+    return JSONResponse({"project": project})
 
 
 @router.get("/{team_id}/overview")
@@ -195709,7 +195774,13 @@ def test_supabase_persistence_inherits_assets_domain():
 ## `tests/test_persistence_bundle.py`
 
 ```python
-from persistence import PersistenceBundle, bundle_from_client
+from persistence import (
+    PersistenceBundle,
+    bundle_from_client,
+    get_assets_persistence,
+    get_persistence_bundle,
+    get_usage_persistence,
+)
 from persistence.alpha import Alpha
 from persistence.assets import Assets
 from persistence.usage import Usage
@@ -195754,6 +195825,20 @@ def test_persistence_bundle_rejects_incomplete_client():
         assert "projects domain" in str(exc)
     else:
         raise AssertionError("expected TypeError for incomplete persistence client")
+
+
+def test_runtime_domain_accessors_return_bundle_domains(monkeypatch):
+    import supabase_persistence
+
+    client = _client()
+    monkeypatch.setattr(supabase_persistence, "get_supabase_persistence", lambda http_client=None: client)
+
+    bundle = get_persistence_bundle()
+
+    assert bundle is not None
+    assert bundle.client is client
+    assert get_usage_persistence() is client
+    assert get_assets_persistence() is client
 ```
 
 ## `tests/test_persistence_grants.py`
@@ -202040,7 +202125,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase_persistence import get_supabase_persistence
+from persistence import get_teams_persistence, get_usage_persistence
 from usage_tracking import get_usage_tracker
 
 # Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
@@ -202100,21 +202185,13 @@ class QuotaDecision:
 async def resolve_team_id_for_project(project_id: str) -> str | None:
     """Best-effort: look up the team owner of a project. None means the
     project is un-teamed (treat as free-tier for quota purposes)."""
-    persistence = get_supabase_persistence()
+    persistence = get_teams_persistence()
     if persistence is None or not project_id:
         return None
     try:
-        rows = await persistence.select_rows(
-            PROJECTS_TABLE,
-            filters={"id": f"eq.{project_id}"},
-            columns="team_id",
-        )
+        return await persistence.team_id_for_project(project_id)
     except Exception:
         return None
-    if not rows:
-        return None
-    value = rows[0].get("team_id")
-    return str(value) if value else None
 
 
 def _pct(used: float | int | None, limit: float | int | None) -> float | None:
@@ -202139,7 +202216,7 @@ async def check_team_quota(
     ~$0.40". The guard evaluates (used + expected) against the limit so
     the decision is correct even before the child rows land.
     """
-    persistence = get_supabase_persistence()
+    persistence = get_usage_persistence()
     if persistence is None:
         # No backing persistence: assume unlimited in local dev.
         return QuotaDecision(
@@ -202186,20 +202263,14 @@ async def check_team_quota(
         )
 
     try:
-        quota_rows = await persistence.rpc(
-            "resolve_screenwire_team_quota",
-            payload={"target_team_id": team_id},
-        )
+        quota_rows = await persistence.rpc("resolve_screenwire_team_quota", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_quota_failed team=%s err=%s", team_id, exc)
         quota_rows = []
     quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
 
     try:
-        usage_rows = await persistence.rpc(
-            "screenwire_team_usage_mtd",
-            payload={"target_team_id": team_id},
-        )
+        usage_rows = await persistence.rpc("screenwire_team_usage_mtd", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_usage_mtd_failed team=%s err=%s", team_id, exc)
         usage_rows = []
@@ -204036,10 +204107,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase_persistence import (
-    SupabasePersistence,
-    get_supabase_persistence,
-)
+from persistence import get_usage_persistence
+from persistence.usage import Usage
 
 logger = logging.getLogger("team_console.usage")
 
@@ -204183,7 +204252,7 @@ class UsageTracker:
     instantiating directly, so every module shares the same queue.
     """
 
-    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 1024):
+    def __init__(self, persistence: Usage, *, max_queued: int = 1024):
         self._persistence = persistence
         self._queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=max_queued)
         self._task: asyncio.Task[None] | None = None
@@ -204513,7 +204582,7 @@ def get_usage_tracker() -> UsageTracker | None:
     global _TRACKER
     if _TRACKER is not None:
         return _TRACKER
-    persistence = get_supabase_persistence()
+    persistence = get_usage_persistence()
     if persistence is None:
         return None
     _TRACKER = UsageTracker(persistence)
@@ -210656,9 +210725,9 @@ LOGGER = configure_logging("screenwire-worker")
 # ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
+from persistence import get_persistence_client
 from supabase_persistence import (
     SCREENWIRE_PIPELINE_JOBS_TABLE,
-    get_supabase_persistence,
     install_pipeline_event_sink,
 )
 
@@ -211126,7 +211195,7 @@ def _worker_health_payload() -> dict[str, Any]:
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
         "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
-        "supabaseConfigured": get_supabase_persistence() is not None,
+        "supabaseConfigured": get_persistence_client() is not None,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
     }
@@ -212809,7 +212878,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
 
 
 async def run_claimed_job(job: dict) -> None:
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         raise RuntimeError("Supabase persistence is required for the queue worker.")
 
@@ -213147,7 +213216,7 @@ async def _run_claimed_job_body(
             job_key=job_key,
             sidecar_url=sidecar_url,
         )
-        persistence_client = get_supabase_persistence()
+        persistence_client = get_persistence_client()
         if persistence_client is not None:
             interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
@@ -214097,7 +214166,7 @@ async def main() -> None:
         os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
     _require_env("SUPABASE_URL")
     _require_env("SUPABASE_SERVICE_ROLE_KEY")
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         log_event(
             LOGGER,

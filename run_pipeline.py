@@ -945,9 +945,9 @@ def mark_project_complete(export_path: str,
         _PIPELINE_LOGGER.debug("Manifest sync on project complete failed: %s", _exc, exc_info=True)
 
     try:
-        from supabase_persistence import get_supabase_persistence
+        from persistence import get_assets_persistence
 
-        persistence = get_supabase_persistence()
+        persistence = get_assets_persistence()
         if persistence is not None:
             export_target = PROJECT_DIR / export_path
             if export_target.exists():
@@ -1670,9 +1670,9 @@ def _record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any]
 
 def _sync_project_cover_outputs(project_dir: Path, *, status: str) -> None:
     try:
-        from supabase_persistence import get_supabase_persistence
+        from persistence import get_assets_persistence
 
-        persistence = get_supabase_persistence()
+        persistence = get_assets_persistence()
         if persistence is None:
             return
         async def _sync_all() -> None:
