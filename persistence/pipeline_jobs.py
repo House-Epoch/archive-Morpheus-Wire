@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+import os
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+from persistence.graph_snapshots import GraphSnapshots
+from persistence.projects import USER_PROJECTS_TABLE
+
+SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
+SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+
+
+def _current_service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
+    return str(payload.get("dispatch_revision") or payload.get("dispatchRevision") or "").strip()[:12]
+
+
+_PIPELINE_PAYLOAD_PRESERVED_KEYS = (
+    "correlation_id",
+    "correlationId",
+    "dispatch_revision",
+    "dispatchRevision",
+    "required_worker_revision",
+    "requiredWorkerRevision",
+    "worker_origin",
+    "workerOrigin",
+    "target_frames",
+    "targetFrames",
+    "operator_patch",
+    "operatorPatch",
+    "rebuild_source",
+    "rebuildSource",
+)
+
+
+def _preserve_pipeline_payload_metadata(existing: Any, payload_out: dict[str, Any]) -> None:
+    if not isinstance(existing, dict):
+        return
+    for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
+        if key in payload_out:
+            continue
+        value = existing.get(key)
+        if value is None or value == "":
+            continue
+        payload_out[key] = value
+
+
+class _Unset:
+    """Sentinel distinguishing omitted kwargs from explicit None."""
+
+    __slots__ = ()
+
+
+_UNSET = _Unset()
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class PipelineJobs(GraphSnapshots):
+    async def claim_pipeline_job(
+        self,
+        worker_name: str,
+        *,
+        worker_origin: str | None = None,
+        worker_revision: str | None = None,
+    ) -> dict[str, Any] | None:
+        args: dict[str, Any] = {"target_worker": worker_name}
+        if worker_origin is not None:
+            args["p_worker_origin"] = worker_origin
+        if worker_revision is not None:
+            args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
+        data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, args)
+        if isinstance(data, list):
+            return data[0] if data else None
+        return data or None
+
+    async def list_pipeline_jobs(
+        self,
+        project_id: str,
+        *,
+        include_terminal: bool = True,
+    ) -> list[dict[str, Any]]:
+        if include_terminal:
+            status_filter = "in.(queued,running,complete,error,cancel_requested)"
+        else:
+            status_filter = "in.(queued,running)"
+        return await self.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "status": status_filter,
+                "order": "created_at.desc",
+            },
+        )
+
+    async def get_pipeline_job(self, project_id: str, job_key: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "job_key": f"eq.{job_key}",
+                "limit": "1",
+            },
+        )
+        return rows[0] if rows else None
+
+    async def find_pipeline_job_by_key(self, job_key: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "job_key": f"eq.{job_key}",
+                "limit": "1",
+            },
+        )
+        return rows[0] if rows else None
+
+    async def update_pipeline_job(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        status: str,
+        progress: int,
+        message: str,
+        active_phase: int | None = None,
+        target_phase: int | None = None,
+        cancel_requested: bool | None = None,
+        payload: dict[str, Any] | None = None,
+        result: dict[str, Any] | None = None,
+        worker_name: str | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
+        attempt_count: int | None = None,
+        next_eligible_at: str | None | _Unset = _UNSET,
+    ) -> dict[str, Any]:
+        payload_out: dict[str, Any] = dict(payload or {})
+        write_payload = payload is not None or status == "queued"
+        if status == "queued":
+            for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
+                payload_out.pop(key, None)
+            dispatch_revision = _pipeline_payload_revision(payload_out)
+            if dispatch_revision:
+                payload_out.setdefault("dispatch_revision", dispatch_revision)
+            else:
+                payload_out["dispatch_revision"] = _current_service_build_revision()
+        elif payload is not None:
+            try:
+                existing_rows = await self.select_rows(
+                    SCREENWIRE_PIPELINE_JOBS_TABLE,
+                    columns="payload",
+                    filters={
+                        "project_id": f"eq.{project_id}",
+                        "job_key": f"eq.{job_key}",
+                        "limit": "1",
+                    },
+                )
+            except Exception:  # noqa: bare-except-ok
+                existing_rows = []
+            if existing_rows:
+                _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
+
+        row = {
+            "project_id": project_id,
+            "job_key": job_key,
+            "status": status,
+            "progress": progress,
+            "message": message,
+            "active_phase": active_phase,
+            "target_phase": target_phase,
+            "result": result or {},
+            "worker_name": worker_name,
+            "claimed_by": worker_name,
+            "completed_at": _utc_now() if status in {"complete", "error"} else None,
+            "updated_at": _utc_now(),
+        }
+        if write_payload:
+            row["payload"] = payload_out
+        if cancel_requested is not None or status in {"queued", "complete", "error"}:
+            row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
+        if status == "queued":
+            row["attempt_count"] = 0
+            row["next_eligible_at"] = None
+            row["started_at"] = None
+            row["completed_at"] = None
+        if attempt_count is not None:
+            row["attempt_count"] = int(attempt_count)
+        if not isinstance(next_eligible_at, _Unset):
+            row["next_eligible_at"] = next_eligible_at
+
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
+        if owner_user_id_clean is None or owner_email_clean is None:
+            fallback = await self._project_owner_fallback(project_id)
+            if fallback:
+                owner_user_id_clean = owner_user_id_clean or fallback.get("owner_user_id")
+                owner_email_clean = owner_email_clean or fallback.get("owner_email")
+        if owner_user_id_clean:
+            row["owner_user_id"] = owner_user_id_clean
+        if owner_email_clean:
+            row["owner_email"] = owner_email_clean
+        rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
+        return rows[0] if rows else row
+
+    _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
+
+    async def _project_owner_fallback(self, project_id: str) -> dict[str, str] | None:
+        if not project_id:
+            return None
+        cache = getattr(self, "_project_owner_cache", None)
+        if cache is None:
+            cache = {}
+            self._project_owner_cache = cache
+        now = time.monotonic()
+        cached = cache.get(project_id)
+        if cached and (now - cached[0]) < self._PROJECT_OWNER_CACHE_TTL_SECONDS:
+            return cached[1]
+        try:
+            rows = await self.select_rows(
+                USER_PROJECTS_TABLE,
+                columns="owner_user_id,owner_email",
+                filters={"id": f"eq.{project_id}", "limit": "1"},
+            )
+        except Exception:  # noqa: bare-except-ok
+            cache[project_id] = (now, None)
+            return None
+        if not rows:
+            cache[project_id] = (now, None)
+            return None
+        row = rows[0]
+        owner_uid = (row.get("owner_user_id") or "").strip() or None
+        owner_email = (row.get("owner_email") or "").strip() or None
+        if owner_uid is None and owner_email is None:
+            cache[project_id] = (now, None)
+            return None
+        result = {"owner_user_id": owner_uid, "owner_email": owner_email}
+        cache[project_id] = (now, result)
+        return result
+
+
+__all__ = [
+    "PipelineJobs",
+    "SCREENWIRE_PIPELINE_JOBS_TABLE",
+    "SCREENWIRE_CLAIM_PIPELINE_JOB_RPC",
+    "_UNSET",
+    "_Unset",
+    "_current_service_build_revision",
+    "_pipeline_payload_revision",
+    "_preserve_pipeline_payload_metadata",
+]

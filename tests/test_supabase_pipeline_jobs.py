@@ -1,5 +1,6 @@
 import asyncio
 
+from persistence.pipeline_jobs import PipelineJobs
 from supabase_persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -33,6 +34,7 @@ def _client_with_captured_upserts():
 
 def test_running_job_update_does_not_clear_existing_cancel_request():
     client, captured = _client_with_captured_upserts()
+    assert isinstance(client, PipelineJobs)
 
     asyncio.run(
         client.update_pipeline_job(

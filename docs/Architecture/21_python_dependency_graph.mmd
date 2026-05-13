@@ -79,6 +79,7 @@ graph TD
     persistence["persistence"]
     persistence_client["persistence.client"]
     persistence_graph_snapshots["persistence.graph_snapshots"]
+    persistence_pipeline_jobs["persistence.pipeline_jobs"]
     persistence_projects["persistence.projects"]
     pipeline["pipeline"]
     pipeline_whisper_check["pipeline.whisper_check"]
@@ -321,9 +322,12 @@ graph TD
     observability_audit_log --> team_console_api
     persistence --> persistence_client
     persistence --> persistence_graph_snapshots
+    persistence --> persistence_pipeline_jobs
     persistence --> persistence_projects
     persistence_client --> runtime_logging
     persistence_graph_snapshots --> persistence_projects
+    persistence_pipeline_jobs --> persistence_graph_snapshots
+    persistence_pipeline_jobs --> persistence_projects
     persistence_projects --> persistence_client
     persistence_projects --> runtime_logging
     project_report --> video_prompt_projection
@@ -396,6 +400,7 @@ graph TD
     supabase_persistence --> media_paths
     supabase_persistence --> persistence_client
     supabase_persistence --> persistence_graph_snapshots
+    supabase_persistence --> persistence_pipeline_jobs
     supabase_persistence --> persistence_projects
     supabase_persistence --> runtime_logging
     team_console_api --> gateway_metrics
@@ -493,6 +498,7 @@ graph TD
     tests_test_slash_outline_parser --> graph_schema
     tests_test_stale_running_repair --> workers_supabase_pipeline_worker
     tests_test_storyboard_export --> server
+    tests_test_supabase_pipeline_jobs --> persistence_pipeline_jobs
     tests_test_supabase_pipeline_jobs --> supabase_persistence
     tests_test_validators_unit --> graph_continuity_validator
     tests_test_validators_unit --> graph_dialogue_validator

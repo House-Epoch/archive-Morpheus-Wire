@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T10:17:58.825134+00:00`
+- Generated at: `2026-05-13T10:21:48.563229+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `164`
-- Internal dependency edges: `391`
+- Python modules indexed: `165`
+- Internal dependency edges: `396`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -14,25 +14,25 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `run_pipeline` -> `39` internal imports
-- `server` -> `19` internal imports
 - `web_gateway` -> `19` internal imports
-- `llm.project_tools` -> `9` internal imports
+- `server` -> `19` internal imports
 - `workers.supabase_pipeline_worker` -> `9` internal imports
+- `llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `handlers.base` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
-- `handlers` -> `7` internal imports
-- `graph.api` -> `7` internal imports
+- `handlers.base` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
+- `graph.api` -> `7` internal imports
+- `handlers` -> `7` internal imports
 - `graph.continuity_validator` -> `7` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `supabase_persistence` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
+- `tests.test_frame_owned_dialogue` -> `5` internal imports
+- `handlers.xai_image` -> `5` internal imports
 - `handlers.frame` -> `5` internal imports
-- `graph.materializer` -> `5` internal imports
-- `supabase_persistence` -> `5` internal imports
-- `tests.test_media_content_types` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -49,26 +49,26 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `usage_tracking` <- `10` internal dependents
 - `graph.cc_parser` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `runtime_logging` <- `7` internal dependents
 - `handlers.models` <- `7` internal dependents
+- `runtime_logging` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
-- `handlers.base` <- `6` internal dependents
+- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
 - `graph.reference_collector` <- `6` internal dependents
 - `server` <- `6` internal dependents
-- `telemetry` <- `6` internal dependents
+- `graph.materializer` <- `6` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `136` time(s)
+- `__future__` referenced `137` time(s)
 - `pathlib` referenced `96` time(s)
-- `typing` referenced `89` time(s)
+- `typing` referenced `90` time(s)
 - `json` referenced `70` time(s)
-- `os` referenced `63` time(s)
+- `os` referenced `64` time(s)
 - `logging` referenced `54` time(s)
 - `re` referenced `52` time(s)
 - `asyncio` referenced `49` time(s)
-- `datetime` referenced `45` time(s)
-- `time` referenced `32` time(s)
+- `datetime` referenced `46` time(s)
+- `time` referenced `33` time(s)
 - `sys` referenced `31` time(s)
 - `dataclasses` referenced `27` time(s)
 - `argparse` referenced `24` time(s)
@@ -205,6 +205,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence` -> `persistence/__init__.py`
 - `persistence.client` -> `persistence/client.py`
 - `persistence.graph_snapshots` -> `persistence/graph_snapshots.py`
+- `persistence.pipeline_jobs` -> `persistence/pipeline_jobs.py`
 - `persistence.projects` -> `persistence/projects.py`
 - `pipeline` -> `pipeline/__init__.py`
 - `pipeline.whisper_check` -> `pipeline/whisper_check.py`
@@ -450,9 +451,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `observability.audit_log` -> `team_console_api`
 - `persistence` -> `persistence.client`
 - `persistence` -> `persistence.graph_snapshots`
+- `persistence` -> `persistence.pipeline_jobs`
 - `persistence` -> `persistence.projects`
 - `persistence.client` -> `runtime_logging`
 - `persistence.graph_snapshots` -> `persistence.projects`
+- `persistence.pipeline_jobs` -> `persistence.graph_snapshots`
+- `persistence.pipeline_jobs` -> `persistence.projects`
 - `persistence.projects` -> `persistence.client`
 - `persistence.projects` -> `runtime_logging`
 - `project_report` -> `video_prompt_projection`
@@ -525,6 +529,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `supabase_persistence` -> `media_paths`
 - `supabase_persistence` -> `persistence.client`
 - `supabase_persistence` -> `persistence.graph_snapshots`
+- `supabase_persistence` -> `persistence.pipeline_jobs`
 - `supabase_persistence` -> `persistence.projects`
 - `supabase_persistence` -> `runtime_logging`
 - `team_console_api` -> `gateway_metrics`
@@ -622,6 +627,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_slash_outline_parser` -> `graph.schema`
 - `tests.test_stale_running_repair` -> `workers.supabase_pipeline_worker`
 - `tests.test_storyboard_export` -> `server`
+- `tests.test_supabase_pipeline_jobs` -> `persistence.pipeline_jobs`
 - `tests.test_supabase_pipeline_jobs` -> `supabase_persistence`
 - `tests.test_validators_unit` -> `graph.continuity_validator`
 - `tests.test_validators_unit` -> `graph.dialogue_validator`

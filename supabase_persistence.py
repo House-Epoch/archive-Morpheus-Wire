@@ -28,11 +28,20 @@ from media_paths import (
 )
 from persistence.client import SupabaseSettings
 from persistence.graph_snapshots import (
-    GraphSnapshots,
     SCREENWIRE_GRAPH_OPS_TABLE,
     SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
     _lift_world_lock_pre_persist,
     _strip_null_bytes,
+)
+from persistence.pipeline_jobs import (
+    PipelineJobs,
+    SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
+    _UNSET,
+    _Unset,
+    _current_service_build_revision,
+    _pipeline_payload_revision,
+    _preserve_pipeline_payload_metadata,
 )
 from persistence.projects import (
     SCREENWIRE_PROJECTS_TABLE,
@@ -56,9 +65,7 @@ SYSTEM_SCOPE_PROJECT_ID = "__system__"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
-SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
 SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
-SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 # Disabled-until timestamp: set when the table is missing (migration not yet
 # applied) so we skip writes for a short cooldown window rather than
 # spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
@@ -81,65 +88,6 @@ _ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
 
 def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _current_service_build_revision() -> str:
-    return (
-        str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
-
-
-def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
-    return str(payload.get("dispatch_revision") or payload.get("dispatchRevision") or "").strip()[:12]
-
-
-_PIPELINE_PAYLOAD_PRESERVED_KEYS = (
-    "correlation_id",
-    "correlationId",
-    "dispatch_revision",
-    "dispatchRevision",
-    "required_worker_revision",
-    "requiredWorkerRevision",
-    "worker_origin",
-    "workerOrigin",
-    "target_frames",
-    "targetFrames",
-    "operator_patch",
-    "operatorPatch",
-    "rebuild_source",
-    "rebuildSource",
-)
-
-
-def _preserve_pipeline_payload_metadata(existing: Any, payload_out: dict[str, Any]) -> None:
-    if not isinstance(existing, dict):
-        return
-    for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
-        if key in payload_out:
-            continue
-        value = existing.get(key)
-        if value is None or value == "":
-            continue
-        payload_out[key] = value
-
-
-class _Unset:
-    """Sentinel class distinguishing "caller did not pass this kwarg" from
-    "caller explicitly passed None". Used by update_pipeline_job to support
-    nullable columns like next_eligible_at where None is a valid value we
-    want to write, separate from "don't touch this column"."""
-
-    __slots__ = ()
-
-
-_UNSET = _Unset()
 
 
 class AssetCacheCorruption(Exception):
@@ -303,7 +251,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(GraphSnapshots):
+class SupabasePersistence(PipelineJobs):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -1647,238 +1595,6 @@ class SupabasePersistence(GraphSnapshots):
                 error=str(exc)[:200],
             )
             return False
-
-    async def claim_pipeline_job(
-        self,
-        worker_name: str,
-        *,
-        worker_origin: str | None = None,
-        worker_revision: str | None = None,
-    ) -> dict[str, Any] | None:
-        # `worker_origin` maps to the `p_worker_origin` arg added in
-        # migration 20260429030000_claim_rpc_worker_origin_filter.sql and
-        # refined by 20260506235500_claim_rpc_deploy_origin_alias.sql. When
-        # non-null, the RPC only returns same-lane rows; deploy aliases
-        # (`deploy`, `deploy-hermetic-v2`, or historical untagged rows) stay
-        # together while local-dev remains isolated.
-        # Passing null (the default) preserves the pre-filter behaviour for
-        # older callers and test fixtures that don't care about origin
-        # routing.
-        args: dict[str, Any] = {"target_worker": worker_name}
-        if worker_origin is not None:
-            args["p_worker_origin"] = worker_origin
-        if worker_revision is not None:
-            args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
-        data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, args)
-        if isinstance(data, list):
-            return data[0] if data else None
-        return data or None
-
-    async def list_pipeline_jobs(self, project_id: str, *, include_terminal: bool = True) -> list[dict[str, Any]]:
-        if include_terminal:
-            status_filter = "in.(queued,running,complete,error,cancel_requested)"
-        else:
-            status_filter = "in.(queued,running)"
-        return await self.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
-            filters={
-                "project_id": f"eq.{project_id}",
-                "status": status_filter,
-                "order": "created_at.desc",
-            },
-        )
-
-    async def get_pipeline_job(self, project_id: str, job_key: str) -> dict[str, Any] | None:
-        rows = await self.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
-            filters={
-                "project_id": f"eq.{project_id}",
-                "job_key": f"eq.{job_key}",
-                "limit": "1",
-            },
-        )
-        return rows[0] if rows else None
-
-    async def find_pipeline_job_by_key(self, job_key: str) -> dict[str, Any] | None:
-        rows = await self.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
-            filters={
-                "job_key": f"eq.{job_key}",
-                "limit": "1",
-            },
-        )
-        return rows[0] if rows else None
-
-    async def update_pipeline_job(
-        self,
-        *,
-        project_id: str,
-        job_key: str,
-        status: str,
-        progress: int,
-        message: str,
-        active_phase: int | None = None,
-        target_phase: int | None = None,
-        cancel_requested: bool | None = None,
-        payload: dict[str, Any] | None = None,
-        result: dict[str, Any] | None = None,
-        worker_name: str | None = None,
-        owner_user_id: str | None = None,
-        owner_email: str | None = None,
-        attempt_count: int | None = None,
-        next_eligible_at: str | None | _Unset = _UNSET,
-    ) -> dict[str, Any]:
-        # Fresh requeue: transitioning to status='queued' is *always* a new
-        # attempt, regardless of whether the prior run errored or completed.
-        # The claim RPC unconditionally increments attempt_count on every
-        # queued→running transition (see migration
-        # 20260424014518_pipeline_job_reclaim_hardening.sql), so without
-        # this reset a requeued row inherits the prior run's count and
-        # dead-letters at cap 5 on first claim — exactly the symptom seen
-        # on interknotted_1777018469798 (reclaimed 6 times over 7 h, each
-        # fresh run from a UI re-open tipped the counter past the cap
-        # *before* the pipeline subprocess ever started).
-        #
-        # If the caller passed `payload` explicitly we still honour it for
-        # every field they set, but strip the `dead_lettered`/
-        # `dead_lettered_at`/`dead_lettered_by` sentinels so the UI
-        # doesn't render a cleared row as still-failed.
-        payload_out: dict[str, Any] = dict(payload or {})
-        write_payload = payload is not None or status == "queued"
-        if status == "queued":
-            for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
-                payload_out.pop(key, None)
-            dispatch_revision = _pipeline_payload_revision(payload_out)
-            if dispatch_revision:
-                payload_out.setdefault("dispatch_revision", dispatch_revision)
-            else:
-                payload_out["dispatch_revision"] = _current_service_build_revision()
-        elif payload is not None:
-            try:
-                existing_rows = await self.select_rows(
-                    SCREENWIRE_PIPELINE_JOBS_TABLE,
-                    columns="payload",
-                    filters={
-                        "project_id": f"eq.{project_id}",
-                        "job_key": f"eq.{job_key}",
-                        "limit": "1",
-                    },
-                )
-            except Exception:  # noqa: bare-except-ok
-                existing_rows = []
-            if existing_rows:
-                _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
-
-        row = {
-            "project_id": project_id,
-            "job_key": job_key,
-            "status": status,
-            "progress": progress,
-            "message": message,
-            "active_phase": active_phase,
-            "target_phase": target_phase,
-            "result": result or {},
-            "worker_name": worker_name,
-            "claimed_by": worker_name,
-            "completed_at": _utc_now() if status in {"complete", "error"} else None,
-            "updated_at": _utc_now(),
-        }
-        if write_payload:
-            row["payload"] = payload_out
-        if cancel_requested is not None or status in {"queued", "complete", "error"}:
-            row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
-        if status == "queued":
-            # Unbounded-climb fix (origin/main 6079e4e): zero the attempt
-            # counter on every queued transition so a fresh user-driven
-            # requeue (or PipelineCatchup enqueue) gets the full retry
-            # budget again. The claim RPC post-increments this to 1 on
-            # the first claim. Also clear backoff/started/completed
-            # timestamps so the worker can pick the row up immediately.
-            row["attempt_count"] = 0
-            row["next_eligible_at"] = None
-            row["started_at"] = None
-            row["completed_at"] = None
-        # Phase-3 loop fix (2026-04-24): allow the web runtime to explicitly
-        # override attempt_count / next_eligible_at regardless of status.
-        # `clear_worker_failure` calls this with status='error' + attempt_count=0
-        # to reset the counter without flipping the row to queued (the operator
-        # must still POST /retry explicitly). The explicit override wins over
-        # the queued-transition auto-reset above.
-        if attempt_count is not None:
-            row["attempt_count"] = int(attempt_count)
-        if not isinstance(next_eligible_at, _Unset):
-            row["next_eligible_at"] = next_eligible_at
-        # Owner attribution (CONCURRENCY_ROADMAP A3 / migration
-        # 20260422040000_pipeline_owner_attribution.sql). Only stamp
-        # non-empty values so a worker-initiated update doesn't blow
-        # away owner context that the sidecar previously wrote.
-        owner_user_id_clean = (owner_user_id or "").strip() or None
-        owner_email_clean = (owner_email or "").strip() or None
-        # Fallback: derive owner from the durable user_projects row when
-        # the caller didn't pass one. The sidecar's request-bound
-        # contextvar resolves correctly for user-clicked actions, but
-        # background paths (PipelineCatchup auto-spawn before headers
-        # are forwarded, worker-side requeues, asyncio tasks that
-        # outlive the request) end up with empty context and used to
-        # stamp NULL. NULL owner_user_id breaks RLS, multi-tenant
-        # isolation, and per-user worker routing — every write to a
-        # pipeline_jobs row should carry the project's owner. Cache
-        # the lookup per (process, project) for 5 minutes to avoid
-        # one extra Supabase round-trip on every update_pipeline_job
-        # call during a hot REP loop.
-        if owner_user_id_clean is None or owner_email_clean is None:
-            fallback = await self._project_owner_fallback(project_id)
-            if fallback:
-                owner_user_id_clean = owner_user_id_clean or fallback.get("owner_user_id")
-                owner_email_clean = owner_email_clean or fallback.get("owner_email")
-        if owner_user_id_clean:
-            row["owner_user_id"] = owner_user_id_clean
-        if owner_email_clean:
-            row["owner_email"] = owner_email_clean
-        rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
-        return rows[0] if rows else row
-
-    _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
-
-    async def _project_owner_fallback(self, project_id: str) -> dict[str, str] | None:
-        """Look up owner_user_id/owner_email from user_projects with a
-        small in-process TTL cache. Returns None if Supabase isn't
-        configured, the project row is missing, or the row's owner_*
-        fields are empty. Used to backfill pipeline_jobs.owner_*
-        whenever the caller path can't supply them through the
-        request contextvar.
-        """
-        if not project_id:
-            return None
-        cache = getattr(self, "_project_owner_cache", None)
-        if cache is None:
-            cache = {}
-            self._project_owner_cache = cache
-        now = time.monotonic()
-        cached = cache.get(project_id)
-        if cached and (now - cached[0]) < self._PROJECT_OWNER_CACHE_TTL_SECONDS:
-            return cached[1]
-        try:
-            rows = await self.select_rows(
-                USER_PROJECTS_TABLE,
-                columns="owner_user_id,owner_email",
-                filters={"id": f"eq.{project_id}", "limit": "1"},
-            )
-        except Exception:  # noqa: bare-except-ok
-            cache[project_id] = (now, None)
-            return None
-        if not rows:
-            cache[project_id] = (now, None)
-            return None
-        row = rows[0]
-        owner_uid = (row.get("owner_user_id") or "").strip() or None
-        owner_email = (row.get("owner_email") or "").strip() or None
-        if owner_uid is None and owner_email is None:
-            cache[project_id] = (now, None)
-            return None
-        result = {"owner_user_id": owner_uid, "owner_email": owner_email}
-        cache[project_id] = (now, result)
-        return result
 
     async def insert_pipeline_report(
         self,
