@@ -151,9 +151,9 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 # Team Console usage tracking — imported lazily inside the tracking helper
 # to avoid any circular import risk during bootstrap and to make the
 # dependency optional for local dev environments that don't have Supabase
-# creds (usage_tracking.get_usage_tracker() returns None in that case).
+# creds (core.usage_tracking.get_usage_tracker() returns None in that case).
 try:  # pragma: no cover - exercised via integration
-    from usage_tracking import (
+    from core.usage_tracking import (
         extract_usage_from_response,
         get_current_context,
         get_usage_tracker,
@@ -232,7 +232,7 @@ def _track_xai_usage(
             loop.create_task(coro)
         except RuntimeError:
             # Sync call site — push onto the tracker's loop if available.
-            from usage_tracking import _submit_coroutine  # noqa: WPS433
+            from core.usage_tracking import _submit_coroutine  # noqa: WPS433
             _submit_coroutine(coro)
     except Exception as exc:
         # Observability path — never let tracking break a generation.

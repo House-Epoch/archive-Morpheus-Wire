@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from usage_tracking import activate_usage_context
+from core.usage_tracking import activate_usage_context
 
 from .project_tools import build_project_tools, make_project_tool_executor
 from .xai_client import SyncXAIClient

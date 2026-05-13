@@ -346,7 +346,7 @@ def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
     # per-user in the Railway architecture, so this is accurate for
     # the overwhelming majority of calls.
     try:
-        from usage_tracking import set_current_context
+        from core.usage_tracking import set_current_context
         set_current_context(
             project_id=resolved.name,
             user_id=_SPAWN_OWNER_USER_ID or None,
@@ -1196,7 +1196,7 @@ async def lifespan(app: FastAPI):
     # on this event loop so /internal/generate-* endpoints and downstream
     # xAI / Replicate calls can fire cost rows without blocking.
     try:
-        from usage_tracking import install_usage_tracker
+        from core.usage_tracking import install_usage_tracker
 
         install_usage_tracker()
     except Exception:  # pragma: no cover - tracking is advisory

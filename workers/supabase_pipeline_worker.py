@@ -558,7 +558,7 @@ async def repair_stale_running_jobs(persistence) -> int:
     return repaired
 
 
-from usage_tracking import (
+from core.usage_tracking import (
     activate_usage_context,
     get_usage_tracker,
     install_usage_tracker,

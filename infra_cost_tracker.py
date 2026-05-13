@@ -1,6 +1,6 @@
 """Railway infrastructure cost tracking — compute, network, and storage.
 
-Mirrors the architecture of ``usage_tracking.py``: bounded asyncio.Queue,
+Mirrors the architecture of ``core/usage_tracking.py``: bounded asyncio.Queue,
 background drain task, self-healing on missing tables, fire-and-forget sync
 adapters.
 

@@ -246,7 +246,7 @@
 - [x] **5.1h** Create `persistence/teams.py` (`Teams`)
   - Added `persistence.teams.Teams` for team row lookup/list/create/update, membership upsert/list/fetch, owner/project team resolution, project attach helpers, team table constants, role normalization, and stable team slugging. Caller migration remains deferred to 5.1m.
 - [x] **5.1i** Create `persistence/usage.py` (`Usage`)
-  - Added `persistence.usage.Usage` for usage jobs, token usage, usage alerts, quota overrides, quota/MTD RPC wrappers, pricing reads, usage table constants, and status/kind/severity normalization. The background `usage_tracking.py` queue remains in place until the 5.1m caller migration.
+  - Added `persistence.usage.Usage` for usage jobs, token usage, usage alerts, quota overrides, quota/MTD RPC wrappers, pricing reads, usage table constants, and status/kind/severity normalization. The background `core/usage_tracking.py` queue remains in place until the 5.1m caller migration.
 - [x] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
   - Extracted asset table constants, asset-kind/path helpers, signed URL/storage upload/download helpers, asset sync, mirror cache, project tree sync/hydrate, and rehydrate retry behavior into `persistence.assets.Assets`. `SupabasePersistence` now inherits the assets mixin and re-exports the legacy helper names.
 - [x] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
@@ -307,7 +307,7 @@
   - [x] `core/idempotency.py`
   - [x] `core/circuit_breaker.py`
   - [x] `core/quotas.py`
-  - [ ] `usage_tracking.py`
+  - [x] `core/usage_tracking.py`
   - [ ] `gateway_metrics.py`
   - [ ] `telemetry.py`
   - [ ] `runtime_logging.py` → `core/logging.py`

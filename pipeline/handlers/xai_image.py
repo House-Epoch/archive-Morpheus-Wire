@@ -29,7 +29,7 @@ logger = logging.getLogger("pipeline.handlers.xai_image")
 DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-pro"
 
 try:  # pragma: no cover - optional in local dev
-    from usage_tracking import get_current_context, get_usage_tracker
+    from core.usage_tracking import get_current_context, get_usage_tracker
 except Exception:  # noqa: BLE001
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
@@ -302,7 +302,7 @@ class XAIImageHandler(BaseHandler):
                 loop = asyncio.get_running_loop()
                 loop.create_task(coro)
             except RuntimeError:
-                from usage_tracking import _submit_coroutine  # noqa: WPS433
+                from core.usage_tracking import _submit_coroutine  # noqa: WPS433
 
                 _submit_coroutine(coro)
         except Exception:

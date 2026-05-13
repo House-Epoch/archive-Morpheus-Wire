@@ -38,7 +38,7 @@ from typing import Any
 from persistence import get_usage_persistence
 from persistence.usage import Usage
 
-logger = logging.getLogger("team_console.usage")
+logger = logging.getLogger("core.usage_tracking")
 
 USAGE_JOBS_TABLE = "screenwire_usage_jobs"
 TOKEN_USAGE_TABLE = "screenwire_token_usage"

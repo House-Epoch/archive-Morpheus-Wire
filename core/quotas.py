@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from persistence import get_teams_persistence, get_usage_persistence
-from usage_tracking import get_usage_tracker
+from core.usage_tracking import get_usage_tracker
 
 # Pillar 2.2B — webhook alert dispatcher. Fail-open: if the webhook URL
 # is unset or the HTTP call fails, dispatch_alert silently returns and

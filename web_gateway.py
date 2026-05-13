@@ -2442,7 +2442,7 @@ async def startup_event() -> None:
     # console dashboards and also fires alert writes, so the drain task
     # must be live here too. No-op when Supabase env vars are absent.
     try:
-        from usage_tracking import install_usage_tracker
+        from core.usage_tracking import install_usage_tracker
         install_usage_tracker()
     except Exception as exc:
         gateway_log(

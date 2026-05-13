@@ -10299,7 +10299,7 @@ def main() -> None:
     # ContextVar and instead rely on the same env vars via the fallback
     # in pipeline.llm.xai_client._track_xai_usage.
     try:
-        from usage_tracking import set_current_context
+        from core.usage_tracking import set_current_context
         set_current_context(
             project_id=(os.environ.get("SCREENWIRE_CURRENT_PROJECT_ID") or args.project) or None,
             user_id=(os.environ.get("SCREENWIRE_CURRENT_USER_ID") or os.environ.get("SCREENWIRE_OWNER_USER_ID")) or None,

@@ -73,7 +73,7 @@ except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in cas
 
 # Team Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
-    from usage_tracking import (
+    from core.usage_tracking import (
         estimate_per_call_cost,
         get_current_context,
         get_usage_tracker,
@@ -538,7 +538,7 @@ class BaseHandler(ABC):
                 loop = asyncio.get_running_loop()
                 loop.create_task(coro)
             except RuntimeError:
-                from usage_tracking import _submit_coroutine  # noqa: WPS433
+                from core.usage_tracking import _submit_coroutine  # noqa: WPS433
                 _submit_coroutine(coro)
         except Exception:  # noqa: bare-except-ok
             # Cost tracking is advisory; never let it break a generation.
