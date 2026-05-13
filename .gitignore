@@ -57,3 +57,7 @@ tests/projects/
 .test_artifacts/
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+# Windows shell-expansion accident
+%SystemDrive%/
+# Media cache
+media/__pycache__/
