@@ -34,7 +34,6 @@ from .api import (
     get_frame_cell_image,
     get_frame_prop_state_models,
 )
-from .feature_flags import ENABLE_STORYBOARD_GUIDANCE
 from .schema import CastBible, CastFrameRole, CastFrameState, CharacterSheet, NarrativeGraph, PoseState, Provenance
 from .store import GraphStore
 from telemetry import current_run_id
@@ -321,10 +320,7 @@ class ReferenceImageCollector:
             return FrameReferences()
 
         return FrameReferences(
-            storyboard_cell=(
-                self._resolve_storyboard_cell(frame_id)
-                if ENABLE_STORYBOARD_GUIDANCE else None
-            ),
+            storyboard_cell=None,
             previous_frame=self._resolve_previous_frame(frame_id),
             cast_composites=self._resolve_cast_composites(frame_id),
             location_primary=self._resolve_location(frame_id),

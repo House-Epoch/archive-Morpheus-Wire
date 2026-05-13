@@ -5691,37 +5691,6 @@ def parse_cc_output(
         'location_frame_states': bool(location_states),
     })
 
-    # Position block tokens are deterministic projections of writer-authored
-    # frame contracts. Generate them during parse so prompt assembly can consume
-    # them without an LLM frame-enrichment pass.
-    try:
-        from .position_blocks import CastPositionBlock, LocationPositionBlock, PropPositionBlock
-
-        for state in graph.cast_frame_states.values():
-            cast_node = graph.cast.get(state.cast_id)
-            if cast_node is not None:
-                state.position_block_token = CastPositionBlock.build_token(cast_node, state)
-        for state in graph.prop_frame_states.values():
-            prop_node = graph.props.get(state.prop_id)
-            if prop_node is not None:
-                state.position_block_token = PropPositionBlock.build_token(prop_node, state)
-        for frame in graph.frames.values():
-            if not frame.location_id or frame.location_id not in graph.locations:
-                continue
-            key = f"{frame.location_id}@{frame.frame_id}"
-            location_state = graph.location_frame_states.get(key)
-            if location_state is None:
-                location_state = LocationFrameState(location_id=frame.location_id, frame_id=frame.frame_id)
-                graph.location_frame_states[key] = location_state
-            location_state.position_block_token = LocationPositionBlock.build_token(
-                graph.locations[frame.location_id],
-                location_state,
-                frame.background.camera_facing,
-            )
-        graph.seeded_domains["location_frame_states"] = bool(graph.location_frame_states)
-        graph.seeded_domains["prop_frame_states"] = bool(graph.prop_frame_states)
-    except Exception as exc:
-        warnings.append(f"WARN: position block generation skipped during parse: {type(exc).__name__}: {exc}")
 
     # ── F1+F2+F5 Derivation Pass — close the schema-population gaps that
     # were measured 100% null in the audit but are deterministic projections

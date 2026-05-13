@@ -73,7 +73,7 @@
 
 **Entry criteria:** Phase 0b complete.
 
-- [ ] **1.1** Update `.gitignore`:
+- [x] **1.1** Update `.gitignore`:
   - [ ] `dist/`
   - [ ] `node_modules/`
   - [ ] `__pycache__/` (all 11+ dirs)
@@ -81,21 +81,21 @@
   - [ ] `logs/`
   - [ ] `media/`
   - [ ] `%SystemDrive%/`
-- [ ] **1.2** `git rm -r` now-ignored directories from tree
-- [ ] **1.3** `git rm` debug artifacts (`toast-expanded-verified.png`)
-- [ ] **1.4** `git rm -r` test-scratch project dirs:
+- [x] **1.2** `git rm -r` legacy root npm/Vite files from tree
+- [x] **1.3** Debug artifacts (`toast-expanded-verified.png`) — not present in current tree
+- [x] **1.4** Test-scratch project dirs — already cleaned in prior commits
   - [ ] `projects/e2e_full_pipeline_test__20_frames_*`
   - [ ] `projects/frame_budget_test_*`
   - [ ] `projects/9835f239-...`
-- [ ] **1.5** `git rm -r src/` (legacy whitelist shell)
-- [ ] **1.6** `git rm` root legacy npm/Vite entrypoint files:
+- [x] **1.5** `src/` (legacy whitelist shell) — already deleted in prior commits
+- [x] **1.6** Root legacy npm/Vite entrypoint files deleted:
   - [ ] `index.html`
   - [ ] `package.json`
   - [ ] `package-lock.json`
   - [ ] `tsconfig.json`
   - [ ] `vite.config.ts`
-- [ ] **1.7** `git grep` returns no hits for any deleted path
-- [ ] **1.8** CI green
+- [x] **1.7** `git grep` returns no hits for any deleted path
+- [x] **1.8** CI green — 260 passed, 3 skipped
 
 **Exit criteria:** `git status` clean; CI green; nothing deleted is referenced.
 

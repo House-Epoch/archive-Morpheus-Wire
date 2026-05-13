@@ -4320,26 +4320,6 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
             f"Repairing video direction on {len(missing_direction) or len(frame_ids)} frame(s)..."
         )
 
-    if missing_direction:
-        await _run_project_script(
-            "-m",
-            "graph.frame_enricher",
-            "--project-dir",
-            str(PROJECT_DIR),
-            label="video_preflight_frame_enricher",
-            job=job,
-        )
-
-    if job is not None:
-        job["progress"] = max(int(job.get("progress") or 0), 42)
-        job["message"] = "Refreshing cinematic tags and motion guidance..."
-
-    graph = store.load()
-    from graph.frame_enricher import assign_deterministic_cinematic_tags
-
-    assigned_tags = assign_deterministic_cinematic_tags(graph)
-    if assigned_tags:
-        store.save(graph)
 
     await _run_project_script(
         str(APP_DIR / "skills" / "graph_validate_video_direction"),
@@ -5356,7 +5336,6 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
     if not changes and not needs_prompt_refresh:
         return
 
-    from graph.frame_enricher import apply_frame_enrichment, re_enrich_frames
     from graph.reference_collector import ReferenceImageCollector
     from graph.runtime_state import save_graph_projection
     from graph.store import GraphStore
@@ -5405,28 +5384,6 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         sequence_id=getattr(graph.project, "project_id", "") or PROJECT_DIR.name,
     )
 
-    impacted_frames = _review_change_impacted_frames(graph, changes)
-    if impacted_frames and xai_key:
-        if job is not None:
-            job["progress"] = max(int(job.get("progress") or 0), 28)
-            job["message"] = "Re-enriching affected timeline nodes..."
-        correction_issues = [
-            {
-                "frame_id": frame_id,
-                "what": (
-                    "User review updated entity details or uploaded new reference images. "
-                    "Refresh this frame so blocking, appearance, props, and environment match "
-                    "the latest approved graph state."
-                ),
-            }
-            for frame_id in impacted_frames
-        ]
-        for result in await re_enrich_frames(graph, correction_issues, api_key=xai_key, max_concurrent=10):
-            if "error" in result:
-                log("ReviewFinalize", f"Re-enrichment warning for {result.get('frame_id')}: {result['error']}")
-                continue
-            apply_frame_enrichment(graph, result)
-
     save_graph_projection(graph, PROJECT_DIR, store=store)
 
     if job is not None:
@@ -5447,7 +5404,6 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
     if not changes:
         return
 
-    from graph.frame_enricher import apply_frame_enrichment, re_enrich_frames
     from graph.runtime_state import save_graph_projection
     from graph.store import GraphStore
 
@@ -5462,22 +5418,6 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
         if job is not None:
             job["progress"] = max(int(job.get("progress") or 0), 12)
             job["message"] = "Refreshing video direction for reviewed entities..."
-        correction_issues = [
-            {
-                "frame_id": frame_id,
-                "what": (
-                    "Entity review changes landed after frame composition. "
-                    "Refresh video-facing shot, motion, and blocking guidance so clips match "
-                    "the latest approved entity state."
-                ),
-            }
-            for frame_id in impacted_frames
-        ]
-        for result in await re_enrich_frames(graph, correction_issues, api_key=xai_key, max_concurrent=8):
-            if "error" in result:
-                log("ReviewFinalize", f"Phase-5 re-enrichment warning for {result.get('frame_id')}: {result['error']}")
-                continue
-            apply_frame_enrichment(graph, result)
         save_graph_projection(graph, PROJECT_DIR, store=store)
 
     if job is not None:

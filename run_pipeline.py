@@ -42,7 +42,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-from graph.feature_flags import ENABLE_STORYBOARD_GUIDANCE
+
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from media_paths import (
     cast_composite_path,
@@ -2405,8 +2405,6 @@ def _agent_cache_family(agent_id: str) -> str:
         return "phase2-prose"
     if lowered in {"creative_coordinator", "director"}:
         return "phase1-outline"
-    if lowered.startswith("frame_enricher_worker_"):
-        return "phase3-frame-enricher"
     return lowered or "agent"
 
 
@@ -2567,54 +2565,6 @@ def _read_onboarding_config(base: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _frame_needs_frame_enrichment(frame) -> bool:
-    """Return True when a frame is missing core frame-enricher-authored fields."""
-    if not getattr(frame, "action_summary", ""):
-        return True
-    if not getattr(frame, "video_optimized_prompt_block", ""):
-        return True
-    if not getattr(frame, "visual_flow_element", None):
-        return True
-
-    composition = getattr(frame, "composition", None)
-    if composition is None or not composition.shot or not composition.angle or not composition.movement:
-        return True
-
-    directing = getattr(frame, "directing", None)
-    if directing is None or not directing.dramatic_purpose or not directing.beat_turn or not directing.pov_owner:
-        return True
-
-    environment = getattr(frame, "environment", None)
-    lighting = getattr(environment, "lighting", None) if environment else None
-    if lighting is None or lighting.direction is None or lighting.quality is None:
-        return True
-
-    return False
-
-
-def _llm_frame_enrichment_enabled() -> bool:
-    """Normal path keeps all LLM interpretation before graph construction."""
-    return os.getenv("MORPHEUSWIRE_FRAME_ENRICHER_ENABLE", "0").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-
-
-def _pending_frame_enricher_inputs(graph, inputs: list[dict]) -> list[dict]:
-    """Filter frame-enricher inputs down to frames that still need enrichment."""
-    pending: list[dict] = []
-    for input_dict in inputs:
-        frame_id = str(input_dict.get("frame_id", "")).strip()
-        frame = graph.frames.get(frame_id)
-        if frame is None:
-            continue
-        if _frame_needs_frame_enrichment(frame):
-            pending.append(input_dict)
-    return pending
-
-
 def _compact_identifier_token(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
 
@@ -2636,443 +2586,6 @@ def _posture_from_pose_name(pose_name: str):
     }
     return mapping.get(prefix)
 
-
-def _rehydrate_phase_3_from_manifest(project_dir: Path, graph) -> int:
-    """Backfill parser-only graphs from the last successful manifest/materialization pass."""
-    manifest_path = project_dir / "project_manifest.json"
-    if not manifest_path.exists():
-        return 0
-
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
-        return 0
-
-    manifest_frames = {
-        str(frame.get("frameId", "")).strip(): frame
-        for frame in manifest.get("frames", [])
-        if str(frame.get("frameId", "")).strip()
-    }
-    if not manifest_frames:
-        return 0
-
-    from graph.api import get_frame_cast_state_models
-    from graph.schema import (
-        CastFrameRole,
-        CastFrameState,
-        CinematicTag,
-        EmotionalArc,
-        LightingDirection,
-        LightingQuality,
-        Posture,
-        Provenance,
-    )
-
-    restored = 0
-
-    for frame_id, frame in graph.frames.items():
-        manifest_frame = manifest_frames.get(frame_id)
-        if not manifest_frame:
-            continue
-
-        restored_frame = False
-
-        action_summary = manifest_frame.get("actionSummary")
-        if action_summary:
-            frame.action_summary = action_summary
-            restored_frame = True
-
-        prompt_block = manifest_frame.get("videoOptimizedPromptBlock")
-        if prompt_block:
-            frame.video_optimized_prompt_block = prompt_block
-            restored_frame = True
-
-        emotional_arc = manifest_frame.get("emotionalArc")
-        if emotional_arc:
-            try:
-                frame.emotional_arc = EmotionalArc(emotional_arc)
-            except ValueError:
-                frame.emotional_arc = emotional_arc
-            restored_frame = True
-
-        visual_flow_element = manifest_frame.get("visualFlowElement")
-        if visual_flow_element:
-            frame.visual_flow_element = visual_flow_element
-            restored_frame = True
-
-        cinematic_tag = manifest_frame.get("cinematicTag")
-        if cinematic_tag:
-            if isinstance(cinematic_tag, dict):
-                tag = str(cinematic_tag.get("tag") or "").strip()
-                modifier = str(cinematic_tag.get("modifier") or "").strip()
-                full_tag = str(cinematic_tag.get("full_tag") or cinematic_tag.get("fullTag") or "").strip()
-                if not full_tag:
-                    full_tag = " ".join(part for part in (tag, modifier) if part).strip()
-                family = str(cinematic_tag.get("family") or "").strip()
-                if not family and tag:
-                    family = tag.split(".", 1)[0][:1]
-                frame.cinematic_tag = CinematicTag(
-                    tag=tag,
-                    modifier=modifier,
-                    full_tag=full_tag or tag,
-                    definition=str(cinematic_tag.get("definition") or "").strip(),
-                    family=family,
-                    editorial_function=str(cinematic_tag.get("editorial_function") or cinematic_tag.get("editorialFunction") or "").strip(),
-                    ai_prompt_language=str(cinematic_tag.get("ai_prompt_language") or cinematic_tag.get("aiPromptLanguage") or "").strip(),
-                    lens_guidance=str(cinematic_tag.get("lens_guidance") or cinematic_tag.get("lensGuidance") or "").strip(),
-                    dof_guidance=str(cinematic_tag.get("dof_guidance") or cinematic_tag.get("dofGuidance") or "").strip(),
-                )
-            else:
-                tag = str(cinematic_tag).strip()
-                frame.cinematic_tag = CinematicTag(
-                    tag=tag,
-                    full_tag=tag,
-                    family=tag.split(".", 1)[0][:1],
-                )
-            restored_frame = True
-
-        composition = manifest_frame.get("composition") or {}
-        for field in ("shot", "angle", "placement", "grouping", "blocking", "movement", "focus", "transition", "rule"):
-            value = composition.get(field)
-            if value:
-                setattr(frame.composition, field, value)
-                restored_frame = True
-
-        background = manifest_frame.get("background") or {}
-        for field in ("visible_description", "camera_facing", "background_action", "background_sound", "background_music"):
-            value = background.get(field)
-            if value:
-                setattr(frame.background, field, value)
-                restored_frame = True
-        depth_layers = background.get("depth_layers")
-        if isinstance(depth_layers, list) and depth_layers:
-            frame.background.depth_layers = depth_layers
-            restored_frame = True
-
-        directing = manifest_frame.get("directing") or {}
-        for field in (
-            "dramatic_purpose", "beat_turn", "pov_owner", "viewer_knowledge_delta",
-            "power_dynamic", "tension_source", "camera_motivation",
-            "movement_motivation", "movement_path", "reaction_target", "background_life",
-        ):
-            value = directing.get(field)
-            if value:
-                setattr(frame.directing, field, value)
-                restored_frame = True
-
-        # Manifest does not currently persist environment. Restore minimal lighting so
-        # parser-only reruns can safely skip fresh frame-enricher calls when prompt artifacts exist.
-        if restored_frame:
-            if frame.environment.lighting.direction is None:
-                frame.environment.lighting.direction = LightingDirection.AMBIENT
-            if frame.environment.lighting.quality is None:
-                frame.environment.lighting.quality = LightingQuality.SOFT
-
-        visible_cast_ids = list(manifest_frame.get("castIds") or [])
-        frame_states = {
-            state.cast_id: state
-            for state in get_frame_cast_state_models(graph, frame_id)
-        }
-        visible_state_ids = [
-            state.cast_id
-            for state in frame_states.values()
-            if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
-        ]
-
-        snapshot = manifest_frame.get("castBibleSnapshot") or {}
-        for character in snapshot.get("characters") or []:
-            raw_cast_id = str(character.get("character_id", "")).strip()
-            if not raw_cast_id:
-                continue
-
-            provenance_source = next(
-                (
-                    str(candidate).strip()
-                    for candidate in (
-                        getattr(frame, "source_text", ""),
-                        manifest_frame.get("actionSummary"),
-                        manifest_frame.get("videoOptimizedPromptBlock"),
-                        manifest_frame.get("visualFlowElement"),
-                    )
-                    if str(candidate or "").strip()
-                ),
-                f"(rehydrated manifest cast state for {raw_cast_id} in {frame_id})",
-            )
-
-            resolved_cast_id = raw_cast_id
-            if resolved_cast_id not in frame_states:
-                target_token = _compact_identifier_token(resolved_cast_id.removeprefix("cast_"))
-                for candidate in frame_states:
-                    if _compact_identifier_token(candidate.removeprefix("cast_")) == target_token:
-                        resolved_cast_id = candidate
-                        break
-                else:
-                    if len(visible_state_ids) == 1:
-                        resolved_cast_id = visible_state_ids[0]
-
-            state = frame_states.get(resolved_cast_id)
-            if state is None:
-                default_role = CastFrameRole.SUBJECT if len(visible_cast_ids) <= 1 else CastFrameRole.BACKGROUND
-                if resolved_cast_id not in graph.cast:
-                    continue
-                state = CastFrameState(
-                    cast_id=resolved_cast_id,
-                    frame_id=frame_id,
-                    frame_role=default_role,
-                    provenance=Provenance(
-                        source_prose_chunk=provenance_source,
-                        generated_by="phase_3_manifest_rehydrate",
-                    ),
-                )
-                graph.cast_frame_states[f"{resolved_cast_id}@{frame_id}"] = state
-                frame_states[resolved_cast_id] = state
-            else:
-                if not getattr(state, "provenance", None):
-                    state.provenance = Provenance(
-                        source_prose_chunk=provenance_source,
-                        generated_by="phase_3_manifest_rehydrate",
-                    )
-                elif not state.provenance.source_prose_chunk.strip():
-                    state.provenance.source_prose_chunk = provenance_source
-                    if not state.provenance.generated_by:
-                        state.provenance.generated_by = "phase_3_manifest_rehydrate"
-
-            if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) == "referenced":
-                continue
-
-            if visible_cast_ids:
-                state.frame_role = (
-                    CastFrameRole.SUBJECT
-                    if len(visible_cast_ids) == 1 and resolved_cast_id in visible_cast_ids
-                    else CastFrameRole.BACKGROUND
-                )
-
-            pose = (character.get("pose") or {})
-            pose_name = str(pose.get("pose", "")).strip()
-            posture_name = _posture_from_pose_name(pose_name)
-            if posture_name:
-                try:
-                    state.posture = Posture(posture_name)
-                except ValueError:
-                    pass
-
-            modifiers = pose.get("modifiers") or []
-            for modifier in modifiers:
-                if ":" not in modifier:
-                    continue
-                key, value = modifier.split(":", 1)
-                key = key.strip()
-                value = value.strip()
-                if not value:
-                    continue
-                if key == "action":
-                    state.action = value
-                elif key == "movement":
-                    state.movement = value
-                elif key == "acting_cue":
-                    state.acting_cue = value
-                elif key == "voice_quality":
-                    state.voice_quality = value
-                elif key == "screen_position":
-                    state.screen_position = value
-                elif key == "facing_direction":
-                    state.facing_direction = value
-                elif key == "looking_at":
-                    state.looking_at = value
-                elif key == "emotion":
-                    state.emotion = value
-                elif key == "state_tag":
-                    state.active_state_tag = value
-                elif key == "clothing_state":
-                    state.clothing_state = value
-                elif key == "eye_direction":
-                    state.eye_direction = value
-
-            restored_frame = True
-
-        if restored_frame:
-            restored += 1
-
-    return restored
-
-
-def _parse_frame_enricher_worker_output(raw_text: str, frame_id: str) -> dict:
-    """Parse a CLI frame-enricher worker response into the enrichment contract.
-
-    Runs through llm.xai_client._parse_json_response so the CLI worker path
-    benefits from the same fence/preamble/trailing-text tolerance as the
-    async HTTP path in graph/frame_enricher. Before this shared helper, the
-    CLI worker blew up every frame with "Extra data: line 2 column 1
-    (char 202)" whenever Grok prefixed its JSON with a reasoning preamble.
-
-    After parsing, we also check that the response actually contains the
-    fields required by downstream Phase 3 validators. If the agent exits 0
-    but returns e.g. {"frame_id": "f_001"} with empty composition/directing
-    (seen in production when the CLI path missed the strict json_schema
-    decoder), we flip the result into an explicit error so the Phase 3
-    retry loop picks it up instead of silently skipping the frame.
-    """
-    from llm.xai_client import _parse_json_response
-
-    text = (raw_text or "").strip()
-    if not text:
-        return {"frame_id": frame_id, "error": "empty_output"}
-
-    try:
-        result = _parse_json_response(text, context=f"frame_enricher_cli:{frame_id}")
-    except json.JSONDecodeError as exc:
-        return {"frame_id": frame_id, "error": f"json_parse_error: {exc}"}
-
-    if not isinstance(result, dict):
-        return {"frame_id": frame_id, "error": "non_object_json"}
-    result["frame_id"] = frame_id
-
-    missing: list[str] = []
-
-    def _nonblank(value: object) -> bool:
-        if isinstance(value, str):
-            return bool(value.strip())
-        return value not in (None, "", [], {})
-
-    for top_field in (
-        "action_summary",
-        "video_optimized_prompt_block",
-        "emotional_arc",
-        "visual_flow_element",
-    ):
-        if not _nonblank(result.get(top_field)):
-            missing.append(top_field)
-
-    composition = result.get("composition") or {}
-    if not isinstance(composition, dict):
-        missing.append("composition")
-    else:
-        for sub in ("shot", "angle", "movement"):
-            if not _nonblank(composition.get(sub)):
-                missing.append(f"composition.{sub}")
-
-    directing = result.get("directing") or {}
-    if not isinstance(directing, dict):
-        missing.append("directing")
-    else:
-        for sub in ("dramatic_purpose", "beat_turn", "pov_owner", "camera_motivation"):
-            if not _nonblank(directing.get(sub)):
-                missing.append(f"directing.{sub}")
-
-    background = result.get("background") or {}
-    if not isinstance(background, dict):
-        missing.append("background")
-    elif not _nonblank(background.get("camera_facing")):
-        missing.append("background.camera_facing")
-
-    if missing:
-        return {
-            "frame_id": frame_id,
-            "error": "incomplete_enrichment: " + ", ".join(missing),
-            "partial": result,
-        }
-
-    return result
-
-
-def _run_frame_enricher_cli_worker(input_dict: dict, *, dry_run: bool = False) -> dict:
-    """Run one frame enrichment worker through the shared local agent runner."""
-    from graph.frame_enricher import FRAME_ENRICHER_MODEL, FRAME_ENRICHER_SYSTEM_PROMPT
-
-    frame_id = str(input_dict.get("frame_id", "unknown"))
-    worker_id = f"frame_enricher_worker_{frame_id}"
-    worker_timer = Timer()
-    live_log(f"  [FrameEnricher] starting {frame_id}")
-
-    # Park in `.cache/agent_prompts/` so the worker mid-phase sync can't race
-    # against the temp file lifecycle (see corresponding comment in run_agent).
-    _enricher_prompt_cache = PROJECT_DIR / ".cache" / "agent_prompts"
-    _enricher_prompt_cache.mkdir(parents=True, exist_ok=True)
-    prompt_file = tempfile.NamedTemporaryFile(
-        mode="w",
-        suffix=".md",
-        prefix=f"{worker_id}_",
-        dir=str(_enricher_prompt_cache),
-        delete=False,
-        encoding="utf-8",
-    )
-    try:
-        prompt_file.write(FRAME_ENRICHER_SYSTEM_PROMPT)
-        prompt_file.close()
-
-        prompt_prefix = (
-            "Process ONLY the frame payload below. Return ONLY valid JSON matching "
-            "the required enrichment schema. No markdown, no explanation.\n\n"
-            "FRAME INPUT:\n```json\n"
-            + json.dumps(input_dict, indent=2, ensure_ascii=False)
-            + "\n```"
-        )
-        result = run_agent(
-            worker_id,
-            prompt_file.name,
-            project_dir=PROJECT_DIR,
-            model=FRAME_ENRICHER_MODEL,
-            dry_run=dry_run,
-            prompt_prefix=prompt_prefix,
-            timeout=None,
-            stream_output=False,
-        )
-        check_agent_result(worker_id, result, worker_timer)
-        if result.returncode != 0:
-            return {"frame_id": frame_id, "error": f"agent_exit_{result.returncode}"}
-        return _parse_frame_enricher_worker_output(result.stdout or "", frame_id)
-    finally:
-        try:
-            os.unlink(prompt_file.name)
-        except OSError:
-            pass
-
-
-def _run_frame_enricher_cli_batch(inputs: list[dict], *, dry_run: bool = False, max_concurrent: int = 40) -> list[dict]:
-    """Run frame-enricher workers through the local agent runner, preserving input order."""
-    if not inputs:
-        return []
-
-    results: list[dict | None] = [None] * len(inputs)
-    started_at = time.time()
-    success_count = 0
-    failure_count = 0
-    total = len(inputs)
-    with ThreadPoolExecutor(max_workers=min(max_concurrent, len(inputs))) as executor:
-        futures = {
-            executor.submit(_run_frame_enricher_cli_worker, input_dict, dry_run=dry_run): idx
-            for idx, input_dict in enumerate(inputs)
-        }
-        for future in as_completed(futures):
-            idx = futures[future]
-            try:
-                results[idx] = future.result()
-            except Exception as exc:
-                frame_id = str(inputs[idx].get("frame_id", "unknown"))
-                results[idx] = {"frame_id": frame_id, "error": f"worker_exception: {exc}"}
-            result = results[idx] or {}
-            frame_id = str(result.get("frame_id", inputs[idx].get("frame_id", "unknown")))
-            if "error" in result:
-                failure_count += 1
-                status = f"failed ({result['error']})"
-                color = YELLOW
-            else:
-                success_count += 1
-                status = "complete"
-                color = CYAN
-            completed = success_count + failure_count
-            eta_suffix = _progress_eta_suffix(
-                started_at=started_at,
-                completed=completed,
-                total=total,
-            )
-            live_log(
-                f"  [FrameEnricher {completed}/{total}] {frame_id} {status} "
-                f"({success_count} ok, {failure_count} failed{eta_suffix})",
-                color=color,
-            )
-
-    return [result if result is not None else {"frame_id": str(inputs[idx].get("frame_id", "unknown")), "error": "missing_result"} for idx, result in enumerate(results)]
 
 def _project_output_size(base: Path, manifest: dict | None = None) -> str:
     """Resolve the internal quality band from direct frameBudget only."""
@@ -11292,22 +10805,18 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     timer = Timer()
     phase_timers["phase_3"] = timer
 
-    # ── Fast-path: Phase 3 already landed on disk (graph is fully
-    # enriched + tagged, no frame needs re-enrichment). Every re-open of
+    # ── Fast-path: Phase 3 already landed on disk. Every re-open of
     # a project triggers the worker's PipelineCatchup to enqueue
     # preproduction_build targeted at the next incomplete phase, even
     # when Phase 3's artifacts are already durably on Supabase. Without
-    # this short-circuit the worker walks through Phase 3a resume + 3b
-    # pending-filter + 3b.5 tag-skip + 3c validator + 3d postprocess
-    # on every claim — each step is individually idempotent, but the
-    # orchestration still spends minutes re-parsing prompts, re-running
-    # the validator, and re-syncing the graph snapshot. Users see
-    # "Building the narrative graph" on every project open.
+    # this short-circuit the worker walks through Phase 3a resume +
+    # 3c validator + 3d postprocess on every claim — each step is
+    # individually idempotent, but the orchestration still spends minutes
+    # re-parsing prompts, re-running the validator, and re-syncing the
+    # graph snapshot. Users see "Building the narrative graph" on every
+    # project open.
     #
-    # The check mirrors workspace_api.phase2_enriched_via_graph exactly
-    # (every frame carries a non-empty cinematic_tag.tag) plus the
-    # existing _frame_needs_frame_enrichment gate that Phase 3b uses
-    # to skip already-enriched frames. If both hold, stamp the
+    # If the cached graph passes the simplified contract check, stamp the
     # manifest + advance and return. The validator + QA tidier don't
     # re-run on the fast path — their outputs are already persisted
     # from the last successful Phase 3 run.
@@ -11329,13 +10838,6 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
                     _fp_graph = _fp_store.load()
                     frames = list(_fp_graph.frames.values())
                     if frames:
-                        all_tagged = all(
-                            bool(getattr(f.cinematic_tag, "tag", "") or "")
-                            for f in frames
-                        )
-                        none_pending = all(
-                            not _frame_needs_frame_enrichment(f) for f in frames
-                        )
                         simplified_gaps = _phase_3_simplified_contract_gaps(
                             PROJECT_DIR,
                             _fp_graph,
@@ -11345,17 +10847,17 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
                                 "Phase 3 fast-path bypassed: cached graph fails simplified "
                                 "beat/frame contract — " + " | ".join(simplified_gaps[:8])
                             )
-                        elif all_tagged and none_pending:
+                        else:
                             emit_substage(
                                 phase=3,
                                 stage="3_cached",
-                                label=f"Phase 3 cached — {len(frames)} frame(s) already enriched",
+                                label=f"Phase 3 cached — {len(frames)} frame(s)",
                             )
                             log_ok(
-                                f"Phase 3 fast-path: graph already fully enriched + tagged "
+                                f"Phase 3 fast-path: graph already validated "
                                 f"({len(frames)} frames, {len(_fp_graph.cast)} cast, "
                                 f"{len(_fp_graph.locations)} locations). Skipping parse / "
-                                "contract / token / validate."
+                                "contract / validate."
                             )
                             _ensure_project_cover_art(
                                 PROJECT_DIR,
@@ -11436,140 +10938,13 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)
         _phase2_watchdog = None
 
-    # ── Step 3b: Writer contract hydration / optional legacy enrichment ───
+    # ── Step 3b: Writer contract hydration ────────────────────────────────
     log_header("  STEP 3b — Writer Frame Contracts")
     t2b = Timer()
-    if not dry_run and not _llm_frame_enrichment_enabled():
-        from graph.frame_enricher import apply_position_block_tokens
-
-        for frame_id in graph.frame_order:
-            apply_position_block_tokens(graph, frame_id)
-        store.save(graph)
+    if not dry_run:
         log_ok(
-            f"LLM frame enrichment disabled; using Phase 2 writer-authored frame contracts "
-            f"for {len(graph.frames)} frame(s) in {t2b.elapsed_str()}"
-        )
-    elif not dry_run:
-        import asyncio as _asyncio_phase2b
-        from graph.frame_enricher import (
-            apply_frame_enrichment,
-            build_frame_enricher_inputs,
-            frame_enricher_batch_enrich,
-        )
-        from graph.rep_coordinator import rep_enrichment_loop
-
-        restored_from_manifest = _rehydrate_phase_3_from_manifest(PROJECT_DIR, graph)
-        if restored_from_manifest:
-            log_ok(
-                "Rehydrated existing Phase 3 enrichment from project_manifest.json for "
-                f"{restored_from_manifest} frame(s)"
-            )
-
-        inputs = build_frame_enricher_inputs(graph)
-        pending_inputs = _pending_frame_enricher_inputs(graph, inputs)
-        if not pending_inputs:
-            log_ok("All frames already contain core frame enrichment — skipping Step 3b")
-            results = []
-        else:
-            # HTTP path (frame_enricher_batch_enrich) uses Grok's strict json_schema
-            # decoder, which honors the non-nullable required fields we encode in
-            # FRAME_ENRICHER_RESPONSE_SCHEMA. Earlier production runs used the CLI
-            # agent runner instead — but that path bypasses strict json_schema, so
-            # Grok routinely returned {"frame_id": "..."} with every composition/
-            # directing field missing, Phase 3c caught 242 INCOMPLETE_FRAME_DATA
-            # errors, and the run died at _run_phase_3_postprocessing.
-            xai_key_phase2b = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-            if not xai_key_phase2b:
-                log_warn(
-                    "XAI_API_KEY not set — falling back to the CLI frame enricher runner. "
-                    "Grok's strict json_schema will not be enforced, so frames may come "
-                    "back with empty composition/directing fields."
-                )
-                results = _run_frame_enricher_cli_batch(
-                    pending_inputs,
-                    dry_run=dry_run,
-                    max_concurrent=GROK_BUILD_CONCURRENCY,
-                )
-            else:
-                rep_enabled = os.getenv("MORPHEUSWIRE_REP_ENABLE", "1").strip().lower() not in {"0", "false", "no", "off"}
-                log(
-                    f"Dispatching {len(pending_inputs)} frame enricher workers via xAI HTTP "
-                    f"(strict json_schema, max_concurrent={GROK_BUILD_CONCURRENCY}, "
-                    f"skipped={len(inputs) - len(pending_inputs)} already enriched, "
-                    f"rep={'on' if rep_enabled else 'off'})..."
-                )
-                if rep_enabled:
-                    results = _asyncio_phase2b.run(
-                        rep_enrichment_loop(
-                            pending_inputs,
-                            api_key=xai_key_phase2b,
-                            graph=graph,
-                            store=store,
-                            max_rounds=int(os.getenv("MORPHEUSWIRE_REP_MAX_ROUNDS", "3")),
-                            max_concurrent=GROK_BUILD_CONCURRENCY,
-                            convergence_threshold=int(os.getenv("MORPHEUSWIRE_REP_CONVERGENCE_THRESHOLD", "0")),
-                        )
-                    )
-                else:
-                    # Pass graph + store so the enricher flushes to disk every N
-                    # frames (MORPHEUSWIRE_GRAPH_SAVE_EVERY_N, default 10) instead
-                    # of only at end-of-batch. Mid-batch crashes keep the work
-                    # done so far instead of re-billing the whole fan-out.
-                    results = _asyncio_phase2b.run(
-                        frame_enricher_batch_enrich(
-                            pending_inputs,
-                            api_key=xai_key_phase2b,
-                            max_concurrent=GROK_BUILD_CONCURRENCY,
-                            graph=graph,
-                            store=store,
-                        )
-                    )
-
-        h_successes = 0
-        h_failures = 0
-        for result in results:
-            if "error" in result:
-                h_failures += 1
-                log_warn(f"Frame {result.get('frame_id')} enrichment failed: {result['error']}")
-            else:
-                apply_frame_enrichment(graph, result)
-                h_successes += 1
-
-        # ── Step 3b (post): Deterministic staging smoothing pass ──────────
-        # Parallel enricher workers can produce inter-frame drift (f_002
-        # says kid=frame_left, f_003 independently says kid=frame_center
-        # without a motivated move). smooth_scene_staging walks every
-        # scene in frame order and snaps any position that jumps more than
-        # one ladder step between consecutive frames BACK toward the
-        # previous frame — preserving the LLM's motion intent but bounding
-        # its magnitude. Motivated moves (action contains "crosses",
-        # posture=walking, delta_fields carries screen_position, etc.) are
-        # exempt so authored motion survives.
-        from graph.frame_enricher import smooth_scene_staging
-
-        smoothing_stats = smooth_scene_staging(graph)
-        if (
-            smoothing_stats["positions_corrected"]
-            or smoothing_stats.get("facings_corrected")
-            or smoothing_stats.get("lighting_corrected")
-        ):
-            log(
-                f"Staging smoother corrected {smoothing_stats['positions_corrected']} "
-                f"screen_position(s) and {smoothing_stats.get('facings_corrected', 0)} "
-                f"facing_direction(s), plus {smoothing_stats.get('lighting_corrected', 0)} "
-                f"lighting continuity issue(s), across {smoothing_stats['frames_inspected']} frame(s) "
-                f"(inter-worker drift)"
-            )
-        else:
-            log_ok(
-                f"Staging smoother inspected {smoothing_stats['frames_inspected']} "
-                f"frame(s); no drift corrections needed"
-            )
-
-        store.save(graph)
-        log_ok(
-            f"Frame enrichment complete in {t2b.elapsed_str()}: "
-            f"{h_successes} succeeded, {h_failures} failed"
+            f"Frame contracts authored by Phase 1/2 multi-agent pipeline — "
+            f"frame enricher removed in Phase 2 redesign ({len(graph.frames)} frame(s))"
         )
     else:
         log("[DRY-RUN] Would hydrate graph from Phase 2 writer frame contracts", YELLOW)
@@ -11578,14 +10953,8 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 3b.5 — Deterministic Cinematic Tags")
     t2b5 = Timer()
     if not dry_run:
-        from graph.frame_enricher import assign_deterministic_cinematic_tags
-
-        assigned = assign_deterministic_cinematic_tags(graph)
-        if assigned:
-            store.save(graph)
         log_ok(
-            f"Deterministic cinematic tags ready in {t2b5.elapsed_str()}: "
-            f"{assigned} assigned, {max(len(graph.frames) - assigned, 0)} already tagged"
+            "Cinematic tags removed in Phase 2 redesign — not used downstream"
         )
     else:
         log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", YELLOW)
@@ -11593,158 +10962,30 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     # ── Step 3c: Mechanical continuity validation ─────────────────────────
     log_header("  STEP 3c — Mechanical Continuity Validation")
     t2c = Timer()
-    # Re-enrichment dispatches when `pass_num < MAX_FIX_PASSES`, so a value
-    # of 1 silently disables it: the loop runs once, finds errors, exits
-    # without ever calling the LLM to fix them, and the project hard-fails
-    # with a "Ask Morpheus to fill in missing camera direction" message
-    # the beta user has no way to act on. Bumping to 3 lets the system
-    # auto-recover in line with the "auto fix and align what it needs to
-    # fulfill the job 100%" directive — the stalled-set check inside the
-    # loop still breaks early if no progress is being made, so this won't
-    # spin on a stuck LLM. Override with MORPHEUSWIRE_PHASE3C_MAX_FIX_PASSES.
-    MAX_FIX_PASSES = max(
-        1, int(os.getenv("MORPHEUSWIRE_PHASE3C_MAX_FIX_PASSES", "3") or "3")
-    )
     if not dry_run:
-        import asyncio as _asyncio_phase2c
         from graph.continuity_validator import validate_continuity
-        from graph.frame_enricher import (
-            apply_frame_enrichment,
-            build_frame_enricher_inputs,
-            re_enrich_frames,
+
+        issues = validate_continuity(graph, fix=False, project_dir=PROJECT_DIR)
+        cv_errors = [i for i in issues if i["severity"] == "ERROR"]
+        cv_warns = [i for i in issues if i["severity"] == "WARN"]
+        auto_fixed = [i for i in issues if i.get("auto_fixed")]
+
+        log(
+            f"  {len(cv_errors)} error(s), {len(cv_warns)} warn(s) — "
+            f"{len(auto_fixed)} auto-fixed",
+            YELLOW if cv_errors else RESET,
         )
-        from graph.rep_coordinator import compute_drift
-        from graph.store import GraphStore as _GraphStore
+        for i in auto_fixed[:5]:
+            log(f"    [FIXED] {i['check_name']}: {i['message']}")
 
-        _store_cv = _GraphStore(PROJECT_DIR)
-        graph_cv = _store_cv.load()
-
-        unresolved_issues: list[dict] = []
-        xai_key_phase2c = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
-        # Invariant: each pass MUST shrink the (frame_id, check) set; if it
-        # doesn't, the LLM is stuck and retrying just burns tokens.
-        prev_stuck_set: set[tuple[str, str]] | None = None
-        prev_re_enrich_results: dict[str, dict] = {}
-        last_re_enrichment_drift: int | None = None
-
-        for pass_num in range(1, MAX_FIX_PASSES + 1):
-            log(f"  [Pass {pass_num}/{MAX_FIX_PASSES}] Running validate_continuity(fix=False)...")
-            issues = validate_continuity(graph_cv, fix=False, project_dir=PROJECT_DIR)
-
-            cv_errors = [i for i in issues if i["severity"] == "ERROR"]
-            cv_warns  = [i for i in issues if i["severity"] == "WARN"]
-            auto_fixed = [i for i in issues if i.get("auto_fixed")]
-            needs_re_enrich = [i for i in issues if i.get("needs_re_enrichment") and not i.get("auto_fixed")]
-
-            log(
-                f"  Pass {pass_num}: {len(cv_errors)} error(s), {len(cv_warns)} warn(s) — "
-                f"{len(auto_fixed)} auto-fixed, {len(needs_re_enrich)} need re-enrichment",
-                YELLOW if (cv_errors or needs_re_enrich) else RESET,
-            )
-            for i in auto_fixed[:5]:
-                log(f"    [FIXED] {i['check_name']}: {i['message']}")
-
-            current_stuck_set = {
-                (str(i.get("frame_id", "")).strip(), str(i.get("check_name", "")).strip())
-                for i in needs_re_enrich
-                if i.get("frame_id")
-            }
-            if (
-                needs_re_enrich
-                and prev_stuck_set is not None
-                and current_stuck_set
-                and current_stuck_set >= prev_stuck_set
-                and (last_re_enrichment_drift is None or last_re_enrichment_drift <= 0)
-            ):
-                log_warn(
-                    f"  Re-enrichment not converging — same {len(current_stuck_set)} "
-                    f"(frame, check) pair(s) flagged across passes with no REP drift; breaking early"
-                )
-                for fid, chk in list(current_stuck_set)[:5]:
-                    log_warn(f"    [STUCK] {chk} on {fid}")
-                break
-
-            if needs_re_enrich and pass_num < MAX_FIX_PASSES and _llm_frame_enrichment_enabled():
-                log(f"  Dispatching frame re-enrichment for {len(needs_re_enrich)} frame issue(s)...")
-                # Use the HTTP path (same as Phase 3b above) so re-enrichment
-                # goes through Grok's strict json_schema. The CLI path returns
-                # {"frame_id": "..."} on the re-enrichment retry too, which
-                # means we burn both MAX_FIX_PASSES without fixing anything.
-                if xai_key_phase2c:
-                    re_results = _asyncio_phase2c.run(
-                        re_enrich_frames(
-                            graph_cv,
-                            needs_re_enrich,
-                            api_key=xai_key_phase2c,
-                            max_concurrent=GROK_BUILD_CONCURRENCY,
-                            store=_store_cv,
-                        )
-                    )
-                else:
-                    issue_frame_ids = {
-                        str(issue.get("frame_id", "")).strip()
-                        for issue in needs_re_enrich
-                        if issue.get("frame_id")
-                    }
-                    re_inputs = [
-                        input_dict
-                        for input_dict in build_frame_enricher_inputs(graph_cv)
-                        if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
-                    ]
-                    re_results = _run_frame_enricher_cli_batch(
-                        re_inputs,
-                        dry_run=dry_run,
-                        max_concurrent=GROK_BUILD_CONCURRENCY,
-                    )
-                re_ok = 0
-                current_re_enrich_results = {
-                    str(r.get("frame_id") or "").strip(): r
-                    for r in re_results
-                    if isinstance(r, dict) and str(r.get("frame_id") or "").strip()
-                }
-                last_re_enrichment_drift = compute_drift(
-                    prev_re_enrich_results,
-                    current_re_enrich_results,
-                )
-                prev_re_enrich_results = current_re_enrich_results
-                for r in re_results:
-                    if "error" not in r:
-                        apply_frame_enrichment(graph_cv, r)
-                        re_ok += 1
-                # Re-run the staging smoother on the corrected graph too —
-                # if the re-enrichment touched any frame, its neighbours may
-                # now be off by more than one ladder step and need nudging.
-                from graph.frame_enricher import smooth_scene_staging as _smooth_cv
-                cv_stats = _smooth_cv(graph_cv)
-                log(
-                    f"  Re-enrichment complete: {re_ok}/{len(re_results)} succeeded "
-                    f"(REP drift={last_re_enrichment_drift}, "
-                    f"smoother corrected {cv_stats['positions_corrected']})"
-                )
-                _store_cv.save(graph_cv)
-                prev_stuck_set = current_stuck_set
-                continue  # re-validate on next pass
-            if needs_re_enrich and pass_num < MAX_FIX_PASSES and not _llm_frame_enrichment_enabled():
-                log_warn(
-                    f"  {len(needs_re_enrich)} issue(s) requested frame re-enrichment, "
-                    "but MORPHEUSWIRE_FRAME_ENRICHER_ENABLE is off; Phase 3 will not call an LLM"
-                )
-
-            # Final pass or nothing left to fix
-            unresolved_issues = [
-                i for i in issues if not i.get("auto_fixed") and i.get("severity") == "ERROR"
-            ]
-            break
-
+        unresolved_issues = [
+            i for i in issues if not i.get("auto_fixed") and i.get("severity") == "ERROR"
+        ]
         if unresolved_issues:
             # ── Phase 3C circuit breaker ──────────────────────────────────
-            # Check the halt mode.  MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR:
-            #   'soft' → backwards-compat log_warn and continue (legacy path)
-            #   anything else (default) → 'hard' halt: quarantine + sys.exit(87)
             _halt_mode = os.getenv("MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR", "hard").strip().lower()
             log_warn(
-                f"Continuity validation: {len(unresolved_issues)} unresolved ERROR(s) after "
-                f"{MAX_FIX_PASSES} pass(es)"
+                f"Continuity validation: {len(unresolved_issues)} unresolved ERROR(s)"
             )
             for e in unresolved_issues[:10]:
                 log_warn(f"  [UNRESOLVED] {e.get('check_name', '?')}: {e.get('message', '?')}")
@@ -12631,10 +11872,7 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     # Step 4f: Storyboard generation (optional guidance layer)
     log("--- Phase 4f: Storyboard grid generation ---")
     emit_substage(phase=4, stage="4f", label="Generating storyboard grids")
-    if ENABLE_STORYBOARD_GUIDANCE:
-        _generate_storyboard_grids_phase3(dry_run)
-    else:
-        log("Storyboard guidance disabled — bypassing storyboard prompt/composite generation")
+    log("Storyboard guidance disabled — bypassing storyboard prompt/composite generation")
 
     # Step 4g: Project cover artwork poster + summary
     log("--- Phase 4g: Project cover artwork poster ---")
@@ -12819,17 +12057,6 @@ def _audit_phase4_assets() -> dict:
             expected = base / prop_image_path(prop_id)
             if not expected.exists() or expected.stat().st_size < MIN_VALID_SIZE:
                 missing_props.append(prop_id)
-
-    if ENABLE_STORYBOARD_GUIDANCE:
-        for grid_id, grid in graph.storyboard_grids.items():
-            if grid.composite_image_path:
-                p = Path(grid.composite_image_path) if Path(grid.composite_image_path).is_absolute() else base / grid.composite_image_path
-                if not p.exists() or p.stat().st_size < 1000:
-                    missing_storyboards.append(grid_id)
-            else:
-                expected = base / "frames" / "storyboards" / grid_id / "composite.png"
-                if not expected.exists() or expected.stat().st_size < 1000:
-                    missing_storyboards.append(grid_id)
 
     total = len(missing_cast) + len(missing_locations) + len(missing_props)
 
@@ -13393,14 +12620,6 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
         from graph.store import GraphStore
         _store = GraphStore(str(PROJECT_DIR))
         _graph = _store.load()
-
-        if ENABLE_STORYBOARD_GUIDANCE:
-            # Storyboard guidance is helpful but not required for final frame generation.
-            # Build it when absent so later prompts can use it, but keep Phase 4 runnable
-            # even when storyboard generation is unavailable or partially missing.
-            if not _graph.storyboard_grids or not _graph.seeded_domains.get("storyboard_grids"):
-                log_warn(f"Phase 5: no storyboard grids in graph — rebuilding")
-                _generate_storyboard_grids_phase3(dry_run=False)
 
         audit = _audit_phase4_assets()
 

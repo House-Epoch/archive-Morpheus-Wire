@@ -49,8 +49,6 @@ def _read_system_prompt(args: argparse.Namespace) -> str:
 
 def _should_enable_project_tools(task_hint: str, system_prompt: str) -> bool:
     lowered_hint = (task_hint or "").lower()
-    if lowered_hint.startswith("frame_enricher_worker_"):
-        return False
     if any(token in lowered_hint for token in ("manifest_agent", "creative_coordinator", "prose_worker", "director")):
         return True
     lowered_prompt = system_prompt.lower()

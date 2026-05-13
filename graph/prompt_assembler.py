@@ -37,7 +37,7 @@ from .reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
 )
-from .feature_flags import ENABLE_STORYBOARD_GUIDANCE
+
 from .store import GraphStore
 from .api import (
     get_frame_context,
@@ -2202,31 +2202,7 @@ def _direct_prompt_storyboard_cell(
     frame_id: str,
     project_dir: str | Path | None,
 ) -> str | None:
-    if not project_dir or not ENABLE_STORYBOARD_GUIDANCE:
-        return None
-    project_path = Path(project_dir)
-    cell_rel = get_frame_cell_image(graph, frame_id)
-    if cell_rel:
-        path = Path(cell_rel)
-        if not path.is_absolute():
-            path = project_path / path
-        if path.exists():
-            return path.relative_to(project_path).as_posix()
-        legacy_name = path.with_name(f"{frame_id}_cell.png")
-        if legacy_name.exists():
-            return legacy_name.relative_to(project_path).as_posix()
-
-    for grid in getattr(graph, "storyboard_grids", {}).values():
-        if frame_id not in getattr(grid, "frame_ids", []):
-            continue
-        candidates = [
-            project_path / "frames" / "storyboards" / grid.grid_id / "frames" / f"{frame_id}.png",
-            project_path / "frames" / "storyboards" / "cells" / grid.grid_id / f"{frame_id}_cell.png",
-        ]
-        for path in candidates:
-            if path.exists():
-                return path.relative_to(project_path).as_posix()
-        return None
+    # Storyboard guidance was removed in Phase 2 cleanup.
     return None
 
 
@@ -3422,8 +3398,6 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str,
     collector = ReferenceImageCollector(graph, base)
     frame_refs = collector.get_frame_references(frame_id)
     refs: list[str] = []
-    if ENABLE_STORYBOARD_GUIDANCE and frame_refs.storyboard_cell and frame_refs.storyboard_cell.exists():
-        refs.append(frame_refs.storyboard_cell.relative_to(base).as_posix())
     refs.extend(
         path.relative_to(base).as_posix()
         for path in collector.get_flat_reference_list(frame_id)
@@ -3719,20 +3693,6 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             counts["prop_prompts"] += 1
         except Exception as e:
             print(f"WARNING: Failed to assemble prop for {prop_id}: {e}")
-
-    # Grid storyboard prompts — optional guidance layer
-    if ENABLE_STORYBOARD_GUIDANCE:
-        for grid_id, grid in graph.storyboard_grids.items():
-            try:
-                sb = assemble_grid_storyboard_prompt(graph, grid_id, project_dir=project_dir)
-                (storyboard_prompt_dir / f"{grid_id}_grid.json").write_text(
-                    json.dumps(sb, indent=2, ensure_ascii=False), encoding="utf-8"
-                )
-                # Update the grid's prompt path on the graph
-                grid.storyboard_prompt_path = f"frames/storyboard_prompts/{grid_id}_grid.json"
-                counts["storyboard_prompts"] += 1
-            except Exception as e:
-                print(f"WARNING: Failed to assemble storyboard for {grid_id}: {e}")
 
     return counts
 
