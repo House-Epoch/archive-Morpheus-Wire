@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+
+class UIApprovalRequest(BaseModel):
+    gate: str
+
+
+class UIChangeRequest(BaseModel):
+    gate: str
+    feedback: str
+
+
+@dataclass(frozen=True)
+class SkeletonRouteDependencies:
+    assert_project: Callable[[str], Path]
+    load_json: Callable[[Path, Any], Any]
+    workspace_snapshot: Callable[[str], dict[str, Any]]
+    workspace_snapshot_async: Callable[[str], Awaitable[dict[str, Any]]]
+    spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
+    continue_workflow_gate: Callable[[str, str], Awaitable[dict[str, Any]]]
+    workspace_state: Callable[[], dict[str, Any]]
+    save_workspace_state_file: Callable[[dict[str, Any]], None]
+    sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]]
+    approval_key: Callable[[str], str]
+    current_gate_for_approval_gate: Callable[[str], str | None]
+    target_phase_threshold_for_gate_revoke: Callable[[str], int | None]
+    active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
+    cancel_queue_job: Callable[..., Awaitable[None]]
+    log_exception: Callable[..., None]
+    log_event: Callable[..., None]
+
+
+def _assert_skeleton_ready(project_dir: Path, load_json: Callable[[Path, Any], Any]) -> None:
+    """Reject skeleton runs when no source script can be resolved."""
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    declared = onboarding.get("sourceFiles") or []
+    for rel_path in declared:
+        if not isinstance(rel_path, str) or not rel_path:
+            continue
+        if (project_dir / rel_path).exists():
+            return
+    for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
+        legacy_path = project_dir / legacy
+        if legacy_path.exists() and legacy_path.stat().st_size > 0:
+            return
+    source_dir = project_dir / "source_files"
+    if source_dir.is_dir():
+        for entry in source_dir.iterdir():
+            if not entry.is_file():
+                continue
+            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
+                continue
+            if entry.stat().st_size == 0:
+                continue
+            return
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            "No story source found. Upload a script, treatment, or seed "
+            "file (or set onboarding_config.json:sourceFiles) before "
+            "starting the creative outline."
+        ),
+    )
+
+
+def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/skeleton")
+    async def get_project_skeleton(project_id: str) -> Any:
+        return deps.workspace_snapshot(project_id)["skeletonPlan"]
+
+    @router.post("/api/projects/{project_id}/skeleton/generate")
+    async def generate_project_skeleton(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        _assert_skeleton_ready(project_dir, deps.load_json)
+        job = await deps.spawn_pipeline_phase_job(
+            "skeleton_generation",
+            1,
+            display_name="Creative Outline",
+            skeleton_only=True,
+        )
+        return {
+            "jobId": job["id"],
+            "status": job["status"],
+            "message": job["message"],
+        }
+
+    @router.post("/api/projects/{project_id}/skeleton/approve")
+    async def approve_project_skeleton(project_id: str) -> dict[str, Any]:
+        return await deps.continue_workflow_gate(project_id, "skeleton")
+
+    @router.post("/api/projects/{project_id}/approve")
+    async def approve_project_gate(project_id: str, req: UIApprovalRequest) -> dict[str, Any]:
+        gate = str(req.gate or "").strip().lower()
+        return await deps.continue_workflow_gate(project_id, gate)
+
+    @router.post("/api/projects/{project_id}/request-changes")
+    async def request_project_changes(
+        project_id: str,
+        req: UIChangeRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        deps.assert_project(project_id)
+        state = deps.workspace_state()
+        requests = list(state.get("changeRequests") or [])
+        requests.append(
+            {
+                "gate": str(req.gate).strip().lower(),
+                "feedback": str(req.feedback).strip(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        state["changeRequests"] = requests
+        approvals = dict(state.get("approvals") or {})
+        approvals.pop(deps.approval_key(req.gate), None)
+        state["approvals"] = approvals
+        deps.save_workspace_state_file(state)
+        await deps.sync_checkpoint_state_to_supabase(
+            project_id,
+            approvals,
+            current_gate=deps.current_gate_for_approval_gate(req.gate),
+        )
+
+        threshold = deps.target_phase_threshold_for_gate_revoke(req.gate)
+        if threshold is not None:
+            try:
+                active_jobs = await deps.active_queue_jobs(project_id) or []
+            except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
+                deps.log_exception(
+                    "Queue",
+                    "request_changes_active_jobs_lookup_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    gate=str(req.gate),
+                )
+                active_jobs = []
+            cancelled_keys: list[str] = []
+            for job in active_jobs:
+                target_phase = int(job.get("target_phase") or 0)
+                if target_phase < threshold:
+                    continue
+                try:
+                    await deps.cancel_queue_job(
+                        job,
+                        reason=f"Approval revoked: {str(req.gate).strip().lower()}",
+                        request=request,
+                    )
+                    cancelled_keys.append(str(job.get("job_key") or ""))
+                except Exception as exc:  # noqa: BLE001 - queue cleanup is advisory
+                    deps.log_exception(
+                        "Queue",
+                        "request_changes_cancel_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        gate=str(req.gate),
+                        job_key=str(job.get("job_key") or ""),
+                        target_phase=target_phase,
+                    )
+            if cancelled_keys:
+                deps.log_event(
+                    logging.getLogger("Queue"),
+                    logging.WARNING,
+                    "request_changes_jobs_cancelled",
+                    project_id=project_id,
+                    gate=str(req.gate).strip().lower(),
+                    threshold_target_phase=threshold,
+                    cancelled_job_keys=cancelled_keys,
+                )
+        return await deps.workspace_snapshot_async(project_id)
+
+    @router.post("/api/projects/{project_id}/skeleton/edit-request")
+    async def request_project_skeleton_edit(project_id: str, payload: dict[str, Any]) -> Any:
+        project_dir = deps.assert_project(project_id)
+        feedback = str(payload.get("feedback") or "").strip()
+        requests_path = project_dir / "logs" / "ui_skeleton_feedback.json"
+        existing = deps.load_json(requests_path, [])
+        if not isinstance(existing, list):
+            existing = []
+        existing.append(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "feedback": feedback,
+            }
+        )
+        requests_path.parent.mkdir(parents=True, exist_ok=True)
+        requests_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+        return deps.workspace_snapshot(project_id)["skeletonPlan"]
+
+    return router

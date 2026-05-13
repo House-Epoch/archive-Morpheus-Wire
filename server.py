@@ -145,6 +145,7 @@ from web.routes.project_files import (
 from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
+from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
 from pipeline.handlers import (
@@ -1280,15 +1281,6 @@ class UIConversationCreateRequest(BaseModel):
 
 class UIConversationRenameRequest(BaseModel):
     title: str
-
-
-class UIApprovalRequest(BaseModel):
-    gate: str
-
-
-class UIChangeRequest(BaseModel):
-    gate: str
-    feedback: str
 
 
 class UIGraphNodePatchRequest(BaseModel):
@@ -6537,208 +6529,28 @@ app.include_router(
 # Public API Routes
 # ---------------------------------------------------------------------------
 
-@app.get("/api/projects/{project_id}/skeleton")
-async def get_project_skeleton(project_id: str):
-    return _workspace_snapshot(project_id)["skeletonPlan"]
-
-
-def _assert_skeleton_ready(project_dir: Path) -> None:
-    """Reject skeleton runs when no source script can be resolved.
-
-    Phase 0 (run_pipeline.py:3859) already does this check, but
-    skeleton-only invocations skip Phase 0 entirely — so a project shell
-    with no uploaded source burns ~2 min of agent runtime before the
-    Phase 1 validator catches the missing outline. Surface the failure
-    here so the UI gets an actionable 400 instead of a 2-min cloud
-    spin and an opaque pipeline_fail.
-
-    Resolution priority:
-      1. onboarding_config.json:sourceFiles (explicit declaration)
-      2. legacy story_seed.txt / pitch.md fallbacks
-      3. ANY file in source_files/ other than onboarding_config.json
-
-    The third path matters because the onboarding wizard's
-    /api/projects/.../concept/upload writes whatever the user dropped
-    into source_files/<filename>, but /api/projects/.../concept does
-    NOT update onboarding_config.json:sourceFiles to include it. Without
-    this fallback, a perfectly normal wizard run would 400 here even
-    though the user uploaded a real script.
-    """
-    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    declared = onboarding.get("sourceFiles") or []
-    for rel in declared:
-        if not isinstance(rel, str) or not rel:
-            continue
-        if (project_dir / rel).exists():
-            return
-    for legacy in ("source_files/story_seed.txt", "source_files/pitch.md"):
-        legacy_path = project_dir / legacy
-        if legacy_path.exists() and legacy_path.stat().st_size > 0:
-            return
-    source_dir = project_dir / "source_files"
-    if source_dir.is_dir():
-        for entry in source_dir.iterdir():
-            if not entry.is_file():
-                continue
-            if entry.name in {"onboarding_config.json", "scene_map.json", "context_review.md"}:
-                continue
-            if entry.stat().st_size == 0:
-                continue
-            return  # any non-empty user upload satisfies the gate
-    raise HTTPException(
-        status_code=400,
-        detail=(
-            "No story source found. Upload a script, treatment, or seed "
-            "file (or set onboarding_config.json:sourceFiles) before "
-            "starting the creative outline."
-        ),
+app.include_router(
+    create_skeleton_router(
+        SkeletonRouteDependencies(
+            assert_project=_assert_project,
+            load_json=load_json,
+            workspace_snapshot=_workspace_snapshot,
+            workspace_snapshot_async=_workspace_snapshot_async,
+            spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+            continue_workflow_gate=_continue_workflow_gate,
+            workspace_state=_workspace_state,
+            save_workspace_state_file=_save_workspace_state_file,
+            sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
+            approval_key=_approval_key,
+            current_gate_for_approval_gate=_current_gate_for_approval_gate,
+            target_phase_threshold_for_gate_revoke=_target_phase_threshold_for_gate_revoke,
+            active_queue_jobs=_active_queue_jobs,
+            cancel_queue_job=_cancel_queue_job,
+            log_exception=log_exception_with_context,
+            log_event=log_event,
+        )
     )
-
-
-@app.post("/api/projects/{project_id}/skeleton/generate")
-async def generate_project_skeleton(project_id: str):
-    project_dir = _assert_project(project_id)
-    _assert_skeleton_ready(project_dir)
-    job = await _spawn_pipeline_phase_job(
-        "skeleton_generation",
-        1,
-        display_name="Creative Outline",
-        skeleton_only=True,
-    )
-    return {
-        "jobId": job["id"],
-        "status": job["status"],
-        "message": job["message"],
-    }
-
-
-@app.post("/api/projects/{project_id}/skeleton/approve")
-async def approve_project_skeleton(project_id: str):
-    return await _continue_workflow_gate(project_id, "skeleton")
-
-
-@app.post("/api/projects/{project_id}/approve")
-async def approve_project_gate(project_id: str, req: UIApprovalRequest):
-    gate = str(req.gate or "").strip().lower()
-    return await _continue_workflow_gate(project_id, gate)
-
-
-@app.post("/api/projects/{project_id}/request-changes")
-async def request_project_changes(project_id: str, req: UIChangeRequest, request: Request):
-    _assert_project(project_id)
-    state = _workspace_state()
-    requests = list(state.get("changeRequests") or [])
-    requests.append(
-        {
-            "gate": str(req.gate).strip().lower(),
-            "feedback": str(req.feedback).strip(),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-    )
-    state["changeRequests"] = requests
-    approvals = dict(state.get("approvals") or {})
-    approvals.pop(_approval_key(req.gate), None)
-    state["approvals"] = approvals
-    _save_workspace_state_file(state)
-    await _sync_checkpoint_state_to_supabase(
-        project_id,
-        approvals,
-        current_gate=_current_gate_for_approval_gate(req.gate),
-    )
-    # Cancel in-flight queue jobs whose target_phase is at or above the
-    # one authorised by the now-revoked approval. Without this, a worker
-    # that already claimed (or was about to claim) the job continues
-    # composing frames / generating clips against a gate the user has
-    # explicitly retracted — burning Replicate spend and writing to a
-    # graph state that will be invalidated the moment the run finishes.
-    # The worker honours `cancel_requested` mid-execution
-    # (`workers/supabase_pipeline_worker.py::run_claimed_job`) and runs
-    # a partial sync so anything finished before the cancel is preserved
-    # in the dirty-state surfaced by `_status_from_phase_files` and the
-    # subsequent re-approval flow. Best-effort: cancel failures degrade
-    # to "approval revoked but work continues" rather than 5xx-ing the
-    # whole request-changes flow.
-    # The queue-enabled check is intentionally NOT consulted here. The queue
-    # table is still populated by the worker (or by tests against the live
-    # Supabase), and a queue job we just orphaned by revoking its authorising
-    # approval needs to die. `_active_queue_jobs` returns `None` (treated as
-    # `[]` here) when persistence is unavailable, so the lookup is a cheap
-    # no-op when there is genuinely nothing in the queue.
-    threshold = _target_phase_threshold_for_gate_revoke(req.gate)
-    if threshold is not None:
-        try:
-            active_jobs = await _active_queue_jobs(project_id) or []
-        except Exception as exc:
-            log_exception_with_context(
-                "Queue",
-                "request_changes_active_jobs_lookup_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-                gate=str(req.gate),
-            )
-            active_jobs = []
-        cancelled_keys: list[str] = []
-        for job in active_jobs:
-            target_phase = int(job.get("target_phase") or 0)
-            if target_phase < threshold:
-                continue
-            try:
-                await _cancel_queue_job(
-                    job,
-                    reason=f"Approval revoked: {str(req.gate).strip().lower()}",
-                    request=request,
-                )
-                cancelled_keys.append(str(job.get("job_key") or ""))
-            except Exception as exc:
-                log_exception_with_context(
-                    "Queue",
-                    "request_changes_cancel_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_id,
-                    gate=str(req.gate),
-                    job_key=str(job.get("job_key") or ""),
-                    target_phase=target_phase,
-                )
-        if cancelled_keys:
-            log_event(
-                logging.getLogger("Queue"),
-                logging.WARNING,
-                "request_changes_jobs_cancelled",
-                project_id=project_id,
-                gate=str(req.gate).strip().lower(),
-                threshold_target_phase=threshold,
-                cancelled_job_keys=cancelled_keys,
-            )
-    # I2 fix: return the full workspace snapshot here (parity with
-    # /approve). The previous `{ok, changeRequests}` payload forced the
-    # frontend to make a follow-up GET /workspace to refresh approvals,
-    # gate state, and any side effects of the just-cleared approval —
-    # opening a brief window where the UI showed stale state and double-
-    # billed the user for the round-trip. The snapshot already exposes
-    # `workflow.changeRequests`, so call sites can read the same list
-    # they used to read off the legacy shape, just one level deeper.
-    return await _workspace_snapshot_async(project_id)
-
-
-@app.post("/api/projects/{project_id}/skeleton/edit-request")
-async def request_project_skeleton_edit(project_id: str, payload: dict[str, Any]):
-    _assert_project(project_id)
-    feedback = str(payload.get("feedback") or "").strip()
-    requests_path = PROJECT_DIR / "logs" / "ui_skeleton_feedback.json"
-    existing = load_json(requests_path, [])
-    if not isinstance(existing, list):
-        existing = []
-    existing.append(
-        {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "feedback": feedback,
-        }
-    )
-    requests_path.parent.mkdir(parents=True, exist_ok=True)
-    requests_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-    return _workspace_snapshot(project_id)["skeletonPlan"]
+)
 
 
 @app.get("/api/projects/{project_id}/entities")

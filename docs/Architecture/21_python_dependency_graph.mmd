@@ -249,6 +249,7 @@ graph TD
     tests_test_sidecar_r2v_route["tests.test_sidecar_r2v_route"]
     tests_test_sidecar_report_routes["tests.test_sidecar_report_routes"]
     tests_test_sidecar_schema_routes["tests.test_sidecar_schema_routes"]
+    tests_test_sidecar_skeleton_route["tests.test_sidecar_skeleton_route"]
     tests_test_sidecar_workspace_route["tests.test_sidecar_workspace_route"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
     tests_test_stale_running_repair["tests.test_stale_running_repair"]
@@ -280,6 +281,7 @@ graph TD
     web_routes_r2v["web.routes.r2v"]
     web_routes_reports["web.routes.reports"]
     web_routes_schema["web.routes.schema"]
+    web_routes_skeleton["web.routes.skeleton"]
     web_routes_workspace["web.routes.workspace"]
     web_sidecar["web.sidecar"]
     web_gateway["web_gateway"]
@@ -636,6 +638,7 @@ graph TD
     server --> web_routes_r2v
     server --> web_routes_reports
     server --> web_routes_schema
+    server --> web_routes_skeleton
     server --> web_routes_workspace
     server --> workspace_api
     team_console_api --> gateway_metrics
@@ -808,6 +811,7 @@ graph TD
     tests_test_sidecar_r2v_route --> web_routes_r2v
     tests_test_sidecar_report_routes --> web_routes_reports
     tests_test_sidecar_schema_routes --> web_routes_schema
+    tests_test_sidecar_skeleton_route --> web_routes_skeleton
     tests_test_sidecar_workspace_route --> web_routes_workspace
     tests_test_slash_outline_parser --> graph_schema
     tests_test_slash_outline_parser --> pipeline_graph_parser
