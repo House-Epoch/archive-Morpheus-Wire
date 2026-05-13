@@ -79,10 +79,9 @@ from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_frame_worklist as _phase6_frame_worklist
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_finalize as _phase6_video_finalize
+from pipeline import phase6_video_queue as _phase6_video_queue
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_planning as _phase6_video_planning
-from pipeline import phase6_video_generation_worker as _phase6_video_generation_worker
-from pipeline import phase6_video_refine as _phase6_video_refine
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
 from pipeline import phase2_contract_healer as _phase2_contract_healer
@@ -10572,154 +10571,46 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     image_paths_by_fid = worklist_result.image_paths_by_fid
     existing_clip_skips = worklist_result.existing_clip_skips
     video_updates: dict[str, str] = dict(worklist_result.video_updates)
-    rep_prompt_updates: dict[str, str] = {}
     video_prompt_nodes_updated = worklist_result.video_prompt_nodes_updated
 
-    # ── Pipelined refine → generate
-    import threading
-    from queue import Queue
-
-    gen_queue: Queue = Queue()
-    stats = {"refined": 0, "refine_skipped": 0, "refine_failed": 0,
-             "generated": 0, "gen_skipped": 0, "gen_failed": 0,
-             "extended": 0, "extension_failed": 0}
-    stats_lock = threading.Lock()
-    refine_started_at = time.time()
-    gen_started_at = time.time()
-
-    def _refine_and_enqueue(item):
-        """Refine one frame's video prompt, then put it on the gen queue."""
-        result = _phase6_video_refine.refine_phase6_video_item(
-            item,
-            context=_phase6_video_refine.VideoRefineContext(
-                project_dir=base,
-                frame_ids=frame_ids,
-                image_paths_by_fid=image_paths_by_fid,
-                manifest_context=rep_manifest_context,
-                refine_enabled=refine_enabled,
-                dry_run=dry_run,
-                run_async=_aio.run,
-                refine_rep_video_prompt=refine_rep_video_prompt,
-                build_video_request_projection=build_video_request_projection,
-                refine_status_kind=_refine_status_kind,
-                first_dialogue_extension_plan=_first_dialogue_extension_plan,
-                log=log,
-                log_warn=log_warn,
-            ),
-            total=total,
-        )
-        with stats_lock:
-            stats[result.stats_key] += 1
-        fid = result.generation_item[1]
-        if result.rep_prompt_text:
-            with stats_lock:
-                rep_prompt_updates[fid] = result.rep_prompt_text
-        gen_queue.put(result.generation_item)
-
-    def _gen_from_queue():
-        """Pull refined frames from queue and generate clips."""
-        total_generation_items = existing_clip_skips + len(frame_items)
-        while True:
-            item = gen_queue.get()
-            if item is None:  # poison pill
-                gen_queue.task_done()
-                break
-            try:
-                generation_result = _phase6_video_generation_worker.process_generation_item(
-                    item,
-                    context=_phase6_video_generation_worker.VideoGenerationWorkerContext(
-                        project_dir=base,
-                        dry_run=dry_run,
-                        max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-                        extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
-                        cyan=CYAN,
-                        yellow=YELLOW,
-                        red=RED,
-                        generate_video_clip=_generate_video_clip,
-                        dialogue_transcription_can_track=_dialogue_transcription_can_track,
-                        build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
-                        extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
-                        project_relative_path=project_relative_path,
-                        log=log,
-                        log_warn=log_warn,
-                        log_err=log_err,
-                    ),
-                    total=total,
-                )
-                with stats_lock:
-                    for stat_key, increment in generation_result.stats_delta.items():
-                        stats[stat_key] += increment
-                    video_updates.update(generation_result.video_updates)
-                    done = stats["generated"] + stats["gen_skipped"] + stats["gen_failed"]
-                    generated_ok = stats["generated"]
-                    generated_skipped = stats["gen_skipped"]
-                    generated_failed = stats["gen_failed"]
-                eta_suffix = _progress_eta_suffix(
-                    started_at=gen_started_at,
-                    completed=done,
-                    total=max(total_generation_items, 1),
-                )
-                live_log(
-                    f"  [Video {done}/{max(total_generation_items, 1)}] {generation_result.fid} {generation_result.status} "
-                    f"({generated_ok} generated, {generated_skipped} skipped, "
-                    f"{generated_failed} failed{eta_suffix})",
-                    color=generation_result.color,
-                )
-            finally:
-                gen_queue.task_done()
-
-    # Start generator workers — they consume from queue as items arrive
-    gen_workers = []
-    for _ in range(VIDEO_GEN_CONCURRENCY):
-        t = threading.Thread(target=_gen_from_queue, daemon=True)
-        t.start()
-        gen_workers.append(t)
-
-    # Refine frames with concurrency — each pushes to gen_queue when done
-    with ThreadPoolExecutor(max_workers=VIDEO_REFINE_CONCURRENCY) as refine_pool:
-        refine_futures = [refine_pool.submit(_refine_and_enqueue, item)
-                          for item in frame_items]
-        for future in as_completed(refine_futures):
-            try:
-                future.result()
-            except Exception as e:
-                log_err(f"  Refine worker error: {e}")
-            done = 0
-            refined_ok = 0
-            refined_skipped = 0
-            refined_failed = 0
-            with stats_lock:
-                done = stats["refined"] + stats["refine_skipped"] + stats["refine_failed"]
-                refined_ok = stats["refined"]
-                refined_skipped = stats["refine_skipped"]
-                refined_failed = stats["refine_failed"]
-            eta_suffix = _progress_eta_suffix(
-                started_at=refine_started_at,
-                completed=done,
-                total=len(frame_items),
-            )
-            live_log(
-                f"  [REP Prompt {done}/{len(frame_items)}] "
-                f"({refined_ok} refined, {refined_skipped} skipped, "
-                f"{refined_failed} failed{eta_suffix})"
-            )
-
-    # Wait for all generation to finish
-    gen_queue.join()
-
-    # Send poison pills to stop gen workers
-    for _ in gen_workers:
-        gen_queue.put(None)
-    for t in gen_workers:
-        t.join()
-
-    log_ok(f"REP video prompt: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
-           f"{stats['refine_failed']} failed")
-    total_gen_skipped = existing_clip_skips + stats["gen_skipped"]
-    log_ok(f"Generate: {stats['generated']} generated, {total_gen_skipped} skipped, "
-           f"{stats['gen_failed']} failed")
-    if stats["extended"] or stats["extension_failed"]:
-        log_ok(f"Extend: {stats['extended']} extended, {stats['extension_failed']} failed")
+    queue_result = _phase6_video_queue.run_phase6_refine_generate_queue(
+        frame_items,
+        existing_clip_skips=existing_clip_skips,
+        context=_phase6_video_queue.Phase6VideoQueueContext(
+            project_dir=base,
+            frame_ids=frame_ids,
+            image_paths_by_fid=image_paths_by_fid,
+            manifest_context=rep_manifest_context,
+            refine_enabled=refine_enabled,
+            dry_run=dry_run,
+            video_gen_concurrency=VIDEO_GEN_CONCURRENCY,
+            video_refine_concurrency=VIDEO_REFINE_CONCURRENCY,
+            max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+            extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+            cyan=CYAN,
+            yellow=YELLOW,
+            red=RED,
+            run_async=_aio.run,
+            refine_rep_video_prompt=refine_rep_video_prompt,
+            build_video_request_projection=build_video_request_projection,
+            refine_status_kind=_refine_status_kind,
+            first_dialogue_extension_plan=_first_dialogue_extension_plan,
+            generate_video_clip=_generate_video_clip,
+            dialogue_transcription_can_track=_dialogue_transcription_can_track,
+            build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
+            extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
+            project_relative_path=project_relative_path,
+            progress_eta_suffix=_progress_eta_suffix,
+            log=log,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            log_err=log_err,
+            live_log=live_log,
+        ),
+    )
+    stats = queue_result.stats
+    rep_prompt_updates = queue_result.rep_prompt_updates
+    video_updates.update(queue_result.video_updates)
 
     _phase6_video_finalize.finalize_phase6_video_generation(
         project_dir=base,
