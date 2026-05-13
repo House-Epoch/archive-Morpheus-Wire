@@ -84,6 +84,7 @@ graph TD
     persistence_pipeline_jobs["persistence.pipeline_jobs"]
     persistence_pipeline_reports["persistence.pipeline_reports"]
     persistence_projects["persistence.projects"]
+    persistence_teams["persistence.teams"]
     pipeline["pipeline"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
@@ -132,6 +133,7 @@ graph TD
     tests_test_persistence_pipeline_events["tests.test_persistence_pipeline_events"]
     tests_test_persistence_pipeline_reports["tests.test_persistence_pipeline_reports"]
     tests_test_persistence_projects["tests.test_persistence_projects"]
+    tests_test_persistence_teams["tests.test_persistence_teams"]
     tests_test_phase1_frame_blueprint_normalization["tests.test_phase1_frame_blueprint_normalization"]
     tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
@@ -333,6 +335,7 @@ graph TD
     persistence --> persistence_pipeline_jobs
     persistence --> persistence_pipeline_reports
     persistence --> persistence_projects
+    persistence --> persistence_teams
     persistence_client --> runtime_logging
     persistence_grants --> persistence_pipeline_reports
     persistence_graph_snapshots --> persistence_projects
@@ -343,6 +346,8 @@ graph TD
     persistence_pipeline_reports --> persistence_pipeline_events
     persistence_projects --> persistence_client
     persistence_projects --> runtime_logging
+    persistence_teams --> persistence_grants
+    persistence_teams --> persistence_projects
     project_report --> video_prompt_projection
     run_pipeline --> graph
     run_pipeline --> graph_api
@@ -418,6 +423,7 @@ graph TD
     supabase_persistence --> persistence_pipeline_jobs
     supabase_persistence --> persistence_pipeline_reports
     supabase_persistence --> persistence_projects
+    supabase_persistence --> persistence_teams
     supabase_persistence --> runtime_logging
     team_console_api --> gateway_metrics
     team_console_api --> observability_anomaly_detector
@@ -483,6 +489,9 @@ graph TD
     tests_test_persistence_pipeline_reports --> supabase_persistence
     tests_test_persistence_projects --> persistence_projects
     tests_test_persistence_projects --> supabase_persistence
+    tests_test_persistence_teams --> persistence_projects
+    tests_test_persistence_teams --> persistence_teams
+    tests_test_persistence_teams --> supabase_persistence
     tests_test_phase1_frame_blueprint_normalization --> run_pipeline
     tests_test_phase2_graph_healer --> graph_prose_schema_counterwave
     tests_test_phase2_graph_healer --> run_pipeline

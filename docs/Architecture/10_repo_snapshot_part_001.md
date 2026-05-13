@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:32:27.184098+00:00`
+- Generated at: `2026-05-13T10:38:17.177828+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `593`
-- Text files embedded: `559`
+- Included files: `595`
+- Text files embedded: `561`
 - Binary files summarized: `34`
-- Total bytes scanned: `12349336`
+- Total bytes scanned: `12362833`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6827,7 +6827,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
 - [x] **5.1g** Create `persistence/grants.py` (`Grants`)
   - Added `persistence.grants.Grants` for access-grant lookup, expired trial lookup, grant list/upsert/update/revoke helpers, active-grant filtering, and grant table constants. Caller migration remains deferred to 5.1m.
-- [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
+- [x] **5.1h** Create `persistence/teams.py` (`Teams`)
+  - Added `persistence.teams.Teams` for team row lookup/list/create/update, membership upsert/list/fetch, owner/project team resolution, project attach helpers, team table constants, role normalization, and stable team slugging. Caller migration remains deferred to 5.1m.
 - [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
 - [ ] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
 - [ ] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
@@ -134824,6 +134825,7 @@ from persistence.pipeline_events import PipelineEvents
 from persistence.pipeline_jobs import PipelineJobs
 from persistence.pipeline_reports import PipelineReports
 from persistence.projects import Projects
+from persistence.teams import Teams
 
 __all__ = [
     "GraphSnapshots",
@@ -134834,6 +134836,7 @@ __all__ = [
     "Projects",
     "SupabaseClient",
     "SupabaseSettings",
+    "Teams",
 ]
 ```
 
@@ -136168,6 +136171,235 @@ __all__ = [
     "project_metadata_from_dir",
     "stable_project_slug",
     "is_screenwire_project_slug_conflict",
+]
+```
+
+## `persistence/teams.py`
+
+```python
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from persistence.grants import Grants
+from persistence.projects import SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
+
+SCREENWIRE_TEAMS_TABLE = "screenwire_teams"
+SCREENWIRE_TEAM_MEMBERS_TABLE = "screenwire_team_members"
+
+TEAM_COLUMNS = "id,slug,name,tier,owner_user_id,billing_email,metadata,created_at,updated_at"
+TEAM_MEMBER_COLUMNS = "team_id,user_id,role,created_at,updated_at"
+TEAM_ROLES = frozenset({"owner", "admin", "member", "viewer"})
+
+
+def stable_team_slug(value: str, *, fallback: str = "team") -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower())
+    normalized = re.sub(r"-+", "-", normalized).strip("-")
+    return normalized or fallback
+
+
+def normalize_team_role(value: str | None) -> str:
+    role = str(value or "member").strip().lower()
+    return role if role in TEAM_ROLES else "member"
+
+
+class Teams(Grants):
+    async def fetch_team(self, team_id: str) -> dict[str, Any] | None:
+        team_id_clean = str(team_id or "").strip()
+        if not team_id_clean:
+            return None
+        rows = await self.select_rows(
+            SCREENWIRE_TEAMS_TABLE,
+            filters={"id": f"eq.{team_id_clean}", "limit": "1"},
+            columns=TEAM_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def list_teams(self, *, owner_user_id: str | None = None) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {"order": "created_at.asc"}
+        owner_clean = str(owner_user_id or "").strip()
+        if owner_clean:
+            filters["owner_user_id"] = f"eq.{owner_clean}"
+        return await self.select_rows(
+            SCREENWIRE_TEAMS_TABLE,
+            filters=filters,
+            columns=TEAM_COLUMNS,
+        )
+
+    async def create_team(
+        self,
+        *,
+        owner_user_id: str,
+        name: str,
+        slug: str | None = None,
+        tier: str = "free",
+        billing_email: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        owner_clean = str(owner_user_id or "").strip()
+        name_clean = str(name or "").strip()
+        if not owner_clean or not name_clean:
+            return None
+        tier_clean = str(tier or "free").strip().lower()
+        if tier_clean not in {"free", "pro", "team", "enterprise"}:
+            tier_clean = "free"
+        team_payload = {
+            "slug": stable_team_slug(slug or name_clean, fallback=f"team-{owner_clean[:8]}"),
+            "name": name_clean,
+            "tier": tier_clean,
+            "owner_user_id": owner_clean,
+            "billing_email": str(billing_email or "").strip() or None,
+            "metadata": metadata or {},
+        }
+        rows = await self.upsert_rows(
+            SCREENWIRE_TEAMS_TABLE,
+            team_payload,
+            on_conflict="slug",
+        )
+        team = rows[0] if rows else team_payload
+        team_id = str(team.get("id") or "").strip()
+        if team_id:
+            await self.upsert_team_member(
+                team_id=team_id,
+                user_id=owner_clean,
+                role="owner",
+            )
+        return team
+
+    async def update_team(self, team_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        team_id_clean = str(team_id or "").strip()
+        if not team_id_clean or not patch:
+            return None
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{SCREENWIRE_TEAMS_TABLE}",
+            params={"id": f"eq.{team_id_clean}"},
+            headers=self._headers({"Prefer": "return=representation"}),
+            json=patch,
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else None
+
+    async def upsert_team_member(
+        self,
+        *,
+        team_id: str,
+        user_id: str,
+        role: str = "member",
+    ) -> dict[str, Any] | None:
+        team_id_clean = str(team_id or "").strip()
+        user_id_clean = str(user_id or "").strip()
+        if not team_id_clean or not user_id_clean:
+            return None
+        payload = {
+            "team_id": team_id_clean,
+            "user_id": user_id_clean,
+            "role": normalize_team_role(role),
+        }
+        rows = await self.upsert_rows(
+            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            payload,
+            on_conflict="team_id,user_id",
+        )
+        return rows[0] if rows else payload
+
+    async def fetch_team_member(self, *, team_id: str, user_id: str) -> dict[str, Any] | None:
+        team_id_clean = str(team_id or "").strip()
+        user_id_clean = str(user_id or "").strip()
+        if not team_id_clean or not user_id_clean:
+            return None
+        rows = await self.select_rows(
+            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            filters={
+                "team_id": f"eq.{team_id_clean}",
+                "user_id": f"eq.{user_id_clean}",
+                "limit": "1",
+            },
+            columns=TEAM_MEMBER_COLUMNS,
+        )
+        return rows[0] if rows else None
+
+    async def list_team_members(self, team_id: str) -> list[dict[str, Any]]:
+        team_id_clean = str(team_id or "").strip()
+        if not team_id_clean:
+            return []
+        return await self.select_rows(
+            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            filters={"team_id": f"eq.{team_id_clean}", "order": "created_at.asc"},
+            columns=TEAM_MEMBER_COLUMNS,
+        )
+
+    async def owner_team_id_for_user(self, user_id: str) -> str | None:
+        user_id_clean = str(user_id or "").strip()
+        if not user_id_clean:
+            return None
+        rows = await self.select_rows(
+            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            filters={
+                "user_id": f"eq.{user_id_clean}",
+                "limit": "1",
+            },
+            columns="team_id",
+        )
+        if not rows:
+            return None
+        return str(rows[0].get("team_id") or "").strip() or None
+
+    async def team_id_for_project(self, project_id: str) -> str | None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return None
+
+        for table in (SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE):
+            try:
+                rows = await self.select_rows(
+                    table,
+                    filters={"id": f"eq.{project_id_clean}", "limit": "1"},
+                    columns="team_id",
+                )
+            except Exception:
+                rows = []
+            if rows:
+                team_id = str(rows[0].get("team_id") or "").strip()
+                if team_id:
+                    return team_id
+
+        try:
+            owner_rows = await self.select_rows(
+                USER_PROJECTS_TABLE,
+                filters={"id": f"eq.{project_id_clean}", "limit": "1"},
+                columns="owner_user_id",
+            )
+        except Exception:
+            owner_rows = []
+        owner_user_id = str((owner_rows[0] if owner_rows else {}).get("owner_user_id") or "").strip()
+        if not owner_user_id:
+            return None
+        return await self.owner_team_id_for_user(owner_user_id)
+
+    async def attach_project_to_team(self, *, team_id: str, project_id: str) -> dict[str, Any] | None:
+        team_id_clean = str(team_id or "").strip()
+        project_id_clean = str(project_id or "").strip()
+        if not team_id_clean or not project_id_clean:
+            return None
+        rows = await self.upsert_rows(
+            SCREENWIRE_PROJECTS_TABLE,
+            {"id": project_id_clean, "team_id": team_id_clean},
+            on_conflict="id",
+        )
+        return rows[0] if rows else {"id": project_id_clean, "team_id": team_id_clean}
+
+
+__all__ = [
+    "SCREENWIRE_TEAMS_TABLE",
+    "SCREENWIRE_TEAM_MEMBERS_TABLE",
+    "TEAM_COLUMNS",
+    "TEAM_MEMBER_COLUMNS",
+    "TEAM_ROLES",
+    "Teams",
+    "normalize_team_role",
+    "stable_team_slug",
 ]
 ```
 
@@ -182821,6 +183053,16 @@ from persistence.projects import (
     project_metadata_from_dir,
     stable_project_slug,
 )
+from persistence.teams import (
+    SCREENWIRE_TEAM_MEMBERS_TABLE,
+    SCREENWIRE_TEAMS_TABLE,
+    TEAM_COLUMNS,
+    TEAM_MEMBER_COLUMNS,
+    TEAM_ROLES,
+    Teams,
+    normalize_team_role,
+    stable_team_slug,
+)
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -183013,7 +183255,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(Grants):
+class SupabasePersistence(Teams):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -194704,6 +194946,162 @@ def test_update_user_project_checkpoint_state_patches_user_project_row():
     assert kwargs["params"] == {"id": "eq.project_123"}
     assert kwargs["json"]["skeleton_approved_at"] == "2026-01-02T03:04:05Z"
     assert kwargs["json"]["current_gate"] == "references"
+```
+
+## `tests/test_persistence_teams.py`
+
+```python
+import asyncio
+
+from persistence.projects import SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
+from persistence.teams import (
+    SCREENWIRE_TEAM_MEMBERS_TABLE,
+    SCREENWIRE_TEAMS_TABLE,
+    TEAM_MEMBER_COLUMNS,
+    Teams,
+    normalize_team_role,
+    stable_team_slug,
+)
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_stable_team_slug_normalizes_human_names():
+    assert stable_team_slug("  The Studio Team!! ") == "the-studio-team"
+    assert stable_team_slug("!!!", fallback="team-user123") == "team-user123"
+    assert normalize_team_role("Owner") == "owner"
+    assert normalize_team_role("operator") == "member"
+
+
+def test_create_team_upserts_team_and_owner_membership():
+    client = _client()
+    calls = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        calls.append((table, payload, on_conflict))
+        if table == SCREENWIRE_TEAMS_TABLE:
+            return [{**payload, "id": "team_1"}]
+        return [payload]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(
+        client.create_team(
+            owner_user_id="user_123456789",
+            name="The Studio Team",
+            tier="Operator",
+            billing_email=" billing@example.com ",
+        )
+    )
+
+    assert isinstance(client, Teams)
+    assert result["id"] == "team_1"
+    team_table, team_payload, team_conflict = calls[0]
+    member_table, member_payload, member_conflict = calls[1]
+    assert team_table == SCREENWIRE_TEAMS_TABLE
+    assert team_conflict == "slug"
+    assert team_payload["slug"] == "the-studio-team"
+    assert team_payload["tier"] == "free"
+    assert team_payload["billing_email"] == "billing@example.com"
+    assert member_table == SCREENWIRE_TEAM_MEMBERS_TABLE
+    assert member_conflict == "team_id,user_id"
+    assert member_payload == {"team_id": "team_1", "user_id": "user_123456789", "role": "owner"}
+
+
+def test_fetch_team_member_builds_membership_filters():
+    client = _client()
+    captured = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        captured.append((table, filters, columns))
+        return [{"team_id": "team_1", "user_id": "user_1", "role": "admin"}]
+
+    client.select_rows = fake_select
+
+    result = asyncio.run(client.fetch_team_member(team_id="team_1", user_id="user_1"))
+
+    table, filters, columns = captured[0]
+    assert result["role"] == "admin"
+    assert table == SCREENWIRE_TEAM_MEMBERS_TABLE
+    assert filters == {"team_id": "eq.team_1", "user_id": "eq.user_1", "limit": "1"}
+    assert columns == TEAM_MEMBER_COLUMNS
+
+
+def test_owner_team_id_for_user_reads_membership_team_id():
+    client = _client()
+    captured = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        captured.append((table, filters, columns))
+        return [{"team_id": "team_1"}]
+
+    client.select_rows = fake_select
+
+    result = asyncio.run(client.owner_team_id_for_user("user_1"))
+
+    table, filters, columns = captured[0]
+    assert result == "team_1"
+    assert table == SCREENWIRE_TEAM_MEMBERS_TABLE
+    assert filters == {"user_id": "eq.user_1", "limit": "1"}
+    assert columns == "team_id"
+
+
+def test_team_id_for_project_falls_back_to_owner_membership():
+    client = _client()
+    calls = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        calls.append((table, filters, columns))
+        if table == SCREENWIRE_PROJECTS_TABLE and columns == "team_id":
+            return []
+        if table == USER_PROJECTS_TABLE and columns == "team_id":
+            return [{"team_id": None}]
+        if table == USER_PROJECTS_TABLE and columns == "owner_user_id":
+            return [{"owner_user_id": "user_1"}]
+        if table == SCREENWIRE_TEAM_MEMBERS_TABLE:
+            return [{"team_id": "team_1"}]
+        return []
+
+    client.select_rows = fake_select
+
+    result = asyncio.run(client.team_id_for_project("project_1"))
+
+    assert result == "team_1"
+    assert calls[-1] == (
+        SCREENWIRE_TEAM_MEMBERS_TABLE,
+        {"user_id": "eq.user_1", "limit": "1"},
+        "team_id",
+    )
+
+
+def test_attach_project_to_team_upserts_screenwire_project_team_id():
+    client = _client()
+    captured = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        captured.append((table, payload, on_conflict))
+        return [payload]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(client.attach_project_to_team(team_id="team_1", project_id="project_1"))
+
+    table, payload, on_conflict = captured[0]
+    assert result == {"id": "project_1", "team_id": "team_1"}
+    assert table == SCREENWIRE_PROJECTS_TABLE
+    assert payload == {"id": "project_1", "team_id": "team_1"}
+    assert on_conflict == "id"
 ```
 
 ## `tests/test_phase1_frame_blueprint_normalization.py`

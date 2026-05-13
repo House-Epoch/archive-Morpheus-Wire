@@ -243,7 +243,8 @@
   - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
 - [x] **5.1g** Create `persistence/grants.py` (`Grants`)
   - Added `persistence.grants.Grants` for access-grant lookup, expired trial lookup, grant list/upsert/update/revoke helpers, active-grant filtering, and grant table constants. Caller migration remains deferred to 5.1m.
-- [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
+- [x] **5.1h** Create `persistence/teams.py` (`Teams`)
+  - Added `persistence.teams.Teams` for team row lookup/list/create/update, membership upsert/list/fetch, owner/project team resolution, project attach helpers, team table constants, role normalization, and stable team slugging. Caller migration remains deferred to 5.1m.
 - [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
 - [ ] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
 - [ ] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
