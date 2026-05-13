@@ -253,8 +253,8 @@ def test_translate_beats_produces_frame_contracts(canonical_doc, canonical_maps)
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
     assert any("///FRAME_CONTRACT:" in line for line in creative)
     assert any("beat_id=scene_01" in line for line in creative)
-    assert any("composition.angle" in line for line in creative)
-    assert any("environment.lighting.direction" in line for line in creative)
+    assert any("shot_description" in line for line in creative)
+    assert any("lighting" in line for line in creative)
 
 
 def test_translate_beats_resolves_cast_state_tags(canonical_doc, canonical_maps):

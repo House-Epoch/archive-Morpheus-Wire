@@ -21,8 +21,8 @@ Phase B (deferred):
   - Multi-round REP with cross-frame neighbor injection (previous +
     next frame), eye-line / match-cut / parallel-action sensitivities.
   - `position_continuity_score` per adjacent-frame pair as the drift
-    signal; converge when scores at threshold or intentional break is
-    flagged via `composition.intentional_break_reason`.
+    signal; converge when scores are at threshold or an intentional
+    break is described in `shot_description`.
   - Position writer runs BEFORE the prose REP, prose then describes a
     frame whose blocking is already a hard contract.
 

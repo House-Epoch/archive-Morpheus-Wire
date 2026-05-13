@@ -10,7 +10,7 @@ visible in the frame.
 The deterministic prompt carries narrative intent (dialogue, blocking,
 emotional beats). The vision pass grounds that intent in the real pixel
 content — fixing hallucinated positions, correcting character counts,
-and tightening camera/motion cues to match the actual composition.
+and tightening camera/motion cues to match the actual frame image.
 
 Flow:
   1. assemble_video_prompt() builds the graph-derived prompt (unchanged)

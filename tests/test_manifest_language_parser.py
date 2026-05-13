@@ -155,21 +155,14 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.prop_visible[0].prop_id == "prop_sarah_phone"
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
-    assert frame.background_visual_description.startswith("A busy mall")
+    assert "A busy mall" in frame.background_visual_description
     assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
     assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
     assert "iridescent window light" in frame.lighting
-    assert frame.background.background_sound == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
-    assert frame.environment.atmosphere.ambient_motion == "warm public mall ambience with shoppers passing close to the fountain court"
-    assert frame.environment.lighting.direction == "side_raking"
-    assert frame.environment.lighting.quality == "diffused"
-    assert frame.environment.lighting.motivated_source == "iridescent window light"
-    assert frame.composition.shot.startswith("distant wide angle")
-    assert frame.composition.movement == "tracking"
     assert frame.emotion == "hurried recognition"
-    assert frame.directing.pov_owner == "cast_sarah"
-    assert "dry cleaning" in frame.directing.viewer_knowledge_delta
+    assert "cast_sarah" in frame.shot_description
+    assert "dry cleaning" in frame.shot_description
     assert frame.dialogue_ids
 
     sarah_state = next(item for item in frame.cast_visible if item.cast_id == "cast_sarah")
@@ -797,9 +790,9 @@ def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
     assert state.action == "standing over fallen marvin"
     assert "=" not in state.action
     assert state.emotion == "grief"
-    assert frame.composition.angle == "low"
-    assert frame.composition.movement == "slow_push"
-    assert frame.environment.lighting.quality == "flickering"
+    assert "low" in frame.shot_description
+    assert "slow_push" in frame.shot_description
+    assert "flickering" in frame.lighting
 
 
 def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):

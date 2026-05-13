@@ -828,34 +828,8 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 
 
 def _frame_shot_description_text(frame: FrameNode) -> str:
-    """Return the canonical shot prose, with legacy fields as load fallback."""
-    primary = str(getattr(frame, "shot_description", "") or "").strip()
-    if primary:
-        return primary
-
-    composition = getattr(frame, "composition", None)
-    directing = getattr(frame, "directing", None)
-    parts = [
-        getattr(composition, "shot", "") if composition is not None else "",
-        f"{getattr(composition, 'angle', '')} angle" if composition is not None and getattr(composition, "angle", "") else "",
-        getattr(composition, "movement", "") if composition is not None else "",
-        f"focus on {getattr(composition, 'focus', '')}" if composition is not None and getattr(composition, "focus", "") else "",
-        f"placement {getattr(composition, 'placement', '')}" if composition is not None and getattr(composition, "placement", "") else "",
-        f"grouping {getattr(composition, 'grouping', '')}" if composition is not None and getattr(composition, "grouping", "") else "",
-        f"rule {getattr(composition, 'rule', '')}" if composition is not None and getattr(composition, "rule", "") else "",
-        getattr(directing, "dramatic_purpose", "") if directing is not None else "",
-        getattr(directing, "beat_turn", "") if directing is not None else "",
-        f"POV owner: {getattr(directing, 'pov_owner', '')}" if directing is not None and getattr(directing, "pov_owner", "") else "",
-        f"Viewer learns: {getattr(directing, 'viewer_knowledge_delta', '')}" if directing is not None and getattr(directing, "viewer_knowledge_delta", "") else "",
-        f"Power dynamic: {getattr(directing, 'power_dynamic', '')}" if directing is not None and getattr(directing, "power_dynamic", "") else "",
-        f"Tension source: {getattr(directing, 'tension_source', '')}" if directing is not None and getattr(directing, "tension_source", "") else "",
-        f"Camera motivation: {getattr(directing, 'camera_motivation', '')}" if directing is not None and getattr(directing, "camera_motivation", "") else "",
-        f"Movement motivation: {getattr(directing, 'movement_motivation', '')}" if directing is not None and getattr(directing, "movement_motivation", "") else "",
-        f"Movement path: {getattr(directing, 'movement_path', '')}" if directing is not None and getattr(directing, "movement_path", "") else "",
-        f"Reaction target: {getattr(directing, 'reaction_target', '')}" if directing is not None and getattr(directing, "reaction_target", "") else "",
-        f"Transition in: {getattr(composition, 'transition', '')}" if composition is not None and getattr(composition, "transition", "") else "",
-    ]
-    return " | ".join(_dedupe_preserve_order([str(part).strip() for part in parts if str(part).strip()]))
+    """Return the canonical flat shot prose."""
+    return str(getattr(frame, "shot_description", "") or "").strip()
 
 
 def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
@@ -959,16 +933,6 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket
         + _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
     )
     background = _build_background_lines(frame, ctx)
-
-    # Prepend any user/LLM-authored composition.blocking text as the first
-    # BLOCKING line. This was previously written to the graph and round-
-    # tripped through the manifest but silently dropped at prompt assembly,
-    # so operator edits in the "Blocking" textarea never reached the image
-    # or video generator. Tagging it as "Authored stage direction" makes
-    # the provenance explicit in the prompt.
-    authored_blocking = _compose_authored_blocking_line(frame.composition)
-    if authored_blocking:
-        blocking = [authored_blocking, *blocking]
 
     return FramePromptPacket(
         frame_id=frame.frame_id,
@@ -1249,15 +1213,7 @@ def _looks_screen_mediated_human_beat(text: str, audio: FrameAudioBeat) -> bool:
 
 
 def _looks_single_subject_visible_beat(frame: FrameNode, text: str) -> bool:
-    cinematic = " ".join(
-        part.strip().lower()
-        for part in (
-            getattr(getattr(frame, "cinematic_tag", None), "ai_prompt_language", ""),
-            getattr(getattr(frame, "cinematic_tag", None), "definition", ""),
-        )
-        if isinstance(part, str) and part.strip()
-    )
-    combined = f"{text}\n{cinematic}".lower()
+    combined = f"{text}\n{getattr(frame, 'shot_description', '')}".lower()
     return any(token in combined for token in _SINGLE_SUBJECT_VISIBLE_TOKENS)
 
 
@@ -1553,42 +1509,12 @@ def _build_location_invariants(
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         invariants.append(f"time_of_day {time_of_day}")
 
-    bg = frame.background
-    if bg.camera_facing:
-        invariants.append(f"camera_facing {bg.camera_facing}")
-    visible_description = bg.visible_description
-    if not visible_description and bg.camera_facing and ctx.get("location"):
-        direction_attr = {
-            "north": "northfacing",
-            "south": "southfacing",
-            "east": "eastfacing",
-            "west": "westfacing",
-            "exterior": "exterior_view",
-        }.get(str(bg.camera_facing))
-        if direction_attr:
-            visible_description = str(ctx["location"].get(direction_attr, "") or "")
-    if visible_description:
-        invariants.append(visible_description)
-
-    lighting = frame.environment.lighting
-    if lighting.direction or lighting.quality or lighting.color_temp:
-        lighting_bits = [
-            getattr(lighting.direction, "value", lighting.direction) or "",
-            getattr(lighting.quality, "value", lighting.quality) or "",
-            lighting.color_temp or "",
-            lighting.motivated_source or "",
-        ]
-        invariants.append("lighting " + ", ".join(bit for bit in lighting_bits if bit))
-
-    atmosphere = frame.environment.atmosphere
-    atmosphere_bits = [
-        atmosphere.weather or "",
-        atmosphere.particles or "",
-        atmosphere.ambient_motion or "",
-        atmosphere.temperature_feel or "",
-    ]
-    if any(atmosphere_bits):
-        invariants.append("atmosphere " + ", ".join(bit for bit in atmosphere_bits if bit))
+    if frame.background_visual_description:
+        invariants.append(frame.background_visual_description)
+    if frame.lighting:
+        invariants.append("lighting " + frame.lighting)
+    if frame.atmospheric_sound_description:
+        invariants.append("atmosphere " + frame.atmospheric_sound_description)
 
     if location_state:
         if location_state.condition_modifiers:
@@ -1599,21 +1525,6 @@ def _build_location_invariants(
             invariants.append("location lighting " + location_state.lighting_override)
 
     return invariants
-
-
-def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
-    """Return a single-line BLOCKING entry for any author-supplied stage
-    direction captured on FrameComposition.
-
-    Only the free-text `blocking` field is surfaced here because it has
-    no other path into the prompt. The structured composition fields are
-    already folded into the frame shot description, so emitting them here
-    too would double-count them in the final prompt.
-    """
-    blocking = (getattr(composition, "blocking", None) or "").strip()
-    if not blocking:
-        return ""
-    return f"Authored stage direction: {blocking}"
 
 
 def _build_blocking_lines(
@@ -1828,25 +1739,6 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
         lines.append(f"atmosphere {frame.atmospheric_sound_description}")
     if getattr(frame, "lighting", ""):
         lines.append(f"lighting {frame.lighting}")
-    bg = frame.background
-    if bg.visible_description:
-        lines.append(bg.visible_description)
-    if bg.background_action:
-        lines.append(bg.background_action)
-    if bg.background_sound:
-        lines.append(f"sound cue {bg.background_sound}")
-    if bg.background_music:
-        lines.append(f"music cue {bg.background_music}")
-    for layer in bg.depth_layers[:3]:
-        lines.append(layer)
-
-    env = frame.environment
-    if env.foreground_objects:
-        lines.append("foreground " + ", ".join(env.foreground_objects[:3]))
-    if env.midground_detail:
-        lines.append("midground " + env.midground_detail)
-    if env.background_depth:
-        lines.append("background depth " + env.background_depth)
     return _dedupe_preserve_order(lines)
 
 
@@ -3542,31 +3434,18 @@ def _dialogue_signature(frame: FrameNode) -> tuple[str, ...]:
 
 
 def _camera_signature(frame: FrameNode) -> tuple[str, ...]:
-    comp = frame.composition
-    bg = frame.background
     return (
-        frame.cinematic_tag.tag or "",
-        comp.shot or "",
-        comp.angle or "",
-        comp.movement or "",
-        comp.focus or "",
-        bg.camera_facing or "",
+        frame.shot_description or "",
+        frame.lighting or "",
     )
 
 
 def _background_signature(frame: FrameNode) -> tuple[str, ...]:
-    bg = frame.background
-    env = frame.environment
-    atmo = env.atmosphere
     return (
-        bg.visible_description or "",
-        bg.background_action or "",
-        bg.background_sound or "",
-        bg.background_music or "",
-        env.background_depth or "",
-        atmo.weather or "",
-        atmo.ambient_motion or "",
-        atmo.particles or "",
+        frame.background_visual_description or "",
+        frame.sfx_description or "",
+        frame.atmospheric_sound_description or "",
+        frame.lighting or "",
     )
 
 
@@ -3748,7 +3627,7 @@ def get_frame_cell_image(graph: NarrativeGraph, frame_id: str) -> str | None:
 def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dict[str, Any]]:
     """Group frames in a grid by shared shot setup for visual consistency.
 
-    Groups by (cinematic_tag.tag, visible_cast_set, composition.shot, composition.angle).
+    Groups by (shot_description, visible_cast_set).
     Buckets with 2+ frames become raw match-group dictionaries.
     """
     from collections import defaultdict
@@ -3761,15 +3640,13 @@ def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dic
         if not frame:
             continue
 
-        ct_tag = frame.cinematic_tag.tag or ""
         cast_states = get_frame_cast_records(graph, fid)
         visible_cast = tuple(sorted(
             cs.cast_id for cs in cast_states if cs.frame_role != "referenced"
         ))
-        shot = frame.composition.shot if frame.composition else ""
-        angle = frame.composition.angle if frame.composition else ""
+        shot = frame.shot_description or ""
 
-        key = f"{ct_tag}_{shot}_{angle}_{','.join(visible_cast)}"
+        key = f"{shot}_{','.join(visible_cast)}"
         buckets[key].append(fid)
 
     groups: list[dict[str, Any]] = []

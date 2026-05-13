@@ -2897,24 +2897,11 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 "suggested_duration",
                 "visual_flow_element",
                 "emotional_arc",
-                "composition.shot",
-                "composition.angle",
-                "composition.movement",
-                "composition.focus",
-                "environment.lighting.direction",
-                "environment.lighting.quality",
-                "environment.atmosphere.ambient_motion",
-                "background.visible_description",
-                "background.background_action",
-                "background.background_sound",
-                "background.depth_layers",
-                "directing.dramatic_purpose",
-                "directing.beat_turn",
-                "directing.pov_owner",
-                "directing.viewer_knowledge_delta",
-                "directing.tension_source",
-                "directing.camera_motivation",
-                "directing.movement_motivation",
+                "shot_description",
+                "lighting",
+                "background_visual_description",
+                "sfx_description",
+                "atmospheric_sound_description",
                 "dialogue.coverage",
             }
             blocks = re.split(r"^///FRAME_CONTRACT:\s*.*$", creative_text, flags=re.MULTILINE)[1:]
@@ -2933,25 +2920,6 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                     break
                 controlled_values = {
                     "emotional_arc": {"rising", "falling", "static", "peak", "release"},
-                    "environment.lighting.direction": {
-                        "top",
-                        "side_left",
-                        "side_right",
-                        "side_raking",
-                        "back",
-                        "rim",
-                        "under",
-                        "ambient",
-                        "split",
-                    },
-                    "environment.lighting.quality": {
-                        "harsh",
-                        "soft",
-                        "diffused",
-                        "dappled",
-                        "volumetric",
-                        "flickering",
-                    },
                 }
                 for key_match in re.finditer(r"^\|\s*([^:]+):\s*(.+?)\s*$", block, flags=re.MULTILINE):
                     key = key_match.group(1).strip()
@@ -5646,40 +5614,15 @@ def _stub_frame_contract_for_legacy(
         "| suggested_duration: 4",
         f"| visual_flow_element: {visual_flow}",
         "| emotional_arc: static",
-        f"| composition.shot: {shot}",
-        "| composition.angle: eye_level",
-        f"| composition.movement: {movement}",
-        f"| composition.focus: {focus}",
-        "| composition.placement: centered",
-        f"| composition.grouping: {'ensemble' if n_cast > 1 else 'solo'}",
-        "| composition.blocking: natural staging",
-        "| composition.depth_of_field: medium",
-        "| environment.lighting.direction: ambient",
-        "| environment.lighting.quality: soft",
-        "| environment.lighting.color_temp: neutral",
-        "| environment.lighting.motivated_source: ambient",
-        f"| environment.atmosphere.weather: {scene_fields.get('time_of_day') or 'indoor'}",
-        "| environment.atmosphere.ambient_motion: still",
-        "| environment.materials_present: scene environment",
-        "| environment.foreground_objects: subject in foreground",
-        f"| environment.midground_detail: {location} midground",
-        "| environment.background_depth: scene background",
-        f"| background.visible_description: {location}",
-        "| background.background_action: ambient",
-        "| background.background_sound: ambient",
-        "| background.background_music: diegetic",
-        "| background.depth_layers: near, mid, far",
-        "| directing.dramatic_purpose: beat continuation",
-        f"| directing.beat_turn: frame {local_frame} beat",
-        f"| directing.pov_owner: {pov_owner}",
-        "| directing.viewer_knowledge_delta: none",
-        "| directing.power_dynamic: neutral",
-        f"| directing.tension_source: {mood_csv}",
-        "| directing.background_life: ambient",
-        "| directing.movement_path: static",
-        f"| directing.reaction_target: {pov_owner}",
-        "| directing.camera_motivation: scene continuity",
-        "| directing.movement_motivation: scene continuity",
+        (
+            f"| shot_description: {shot}; eye-level {movement}; {focus} focus; "
+            f"{'ensemble' if n_cast > 1 else 'solo'} grouping; centered natural staging; "
+            f"beat turn frame {local_frame}; mood {mood_csv}"
+        ),
+        "| lighting: ambient soft neutral light from the scene environment",
+        f"| background_visual_description: {location}; still atmosphere; near, mid, far depth",
+        "| sfx_description: ambient steady location room tone",
+        "| atmospheric_sound_description: diegetic ambience",
         f"| dialogue.coverage: {coverage}",
         f"| dialogue.coverage_anchor: {coverage_anchor}",
         "| _stub: true",
@@ -5802,9 +5745,8 @@ def _repair_creative_output_parity(text: str) -> str:
             pass
 
     # Pass 2: backfill missing required keys in any FRAME_CONTRACT block
-    # the LLM emitted. The legacy prompt drops a key occasionally
-    # (`directing.movement_motivation` is the most common). The quality
-    # gate then rejects the whole project. Mirroring option-1's
+    # the LLM emitted. The prompt can still drop a flat key occasionally;
+    # the quality gate then rejects the whole project. Mirroring option-1's
     # mechanical-parity philosophy: don't ask the LLM to emit each key
     # without fail — derive missing ones from defaults so structural
     # validity is guaranteed.
@@ -5831,24 +5773,11 @@ _REQUIRED_CONTRACT_KEYS: tuple[str, ...] = (
     "suggested_duration",
     "visual_flow_element",
     "emotional_arc",
-    "composition.shot",
-    "composition.angle",
-    "composition.movement",
-    "composition.focus",
-    "environment.lighting.direction",
-    "environment.lighting.quality",
-    "environment.atmosphere.ambient_motion",
-    "background.visible_description",
-    "background.background_action",
-    "background.background_sound",
-    "background.depth_layers",
-    "directing.dramatic_purpose",
-    "directing.beat_turn",
-    "directing.pov_owner",
-    "directing.viewer_knowledge_delta",
-    "directing.tension_source",
-    "directing.camera_motivation",
-    "directing.movement_motivation",
+    "shot_description",
+    "lighting",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
     "dialogue.coverage",
 )
 
@@ -5861,24 +5790,11 @@ _CONTRACT_KEY_DEFAULTS: dict[str, str] = {
     "suggested_duration": "4",
     "visual_flow_element": "motion",
     "emotional_arc": "static",
-    "composition.shot": "medium",
-    "composition.angle": "eye_level",
-    "composition.movement": "static",
-    "composition.focus": "character",
-    "environment.lighting.direction": "ambient",
-    "environment.lighting.quality": "soft",
-    "environment.atmosphere.ambient_motion": "still",
-    "background.visible_description": "scene location",
-    "background.background_action": "ambient",
-    "background.background_sound": "steady location room tone",
-    "background.depth_layers": "near, mid, far",
-    "directing.dramatic_purpose": "beat continuation",
-    "directing.beat_turn": "frame beat",
-    "directing.pov_owner": "observer",
-    "directing.viewer_knowledge_delta": "none",
-    "directing.tension_source": "scene tension",
-    "directing.camera_motivation": "scene continuity",
-    "directing.movement_motivation": "scene continuity",
+    "shot_description": "medium static frame; beat continuation",
+    "lighting": "ambient soft neutral light",
+    "background_visual_description": "scene location; near, mid, far depth",
+    "sfx_description": "steady location room tone",
+    "atmospheric_sound_description": "quiet diegetic ambience",
     "dialogue.coverage": "none",
 }
 
@@ -8510,15 +8426,12 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "Every ///FRAME_CONTRACT payload field MUST be one physical line shaped exactly as '| key: value'. "
         "Never put two contract keys on the same line, even if they are both cast fields. "
         "Each ///FRAME_CONTRACT must include action_summary, video_optimized_prompt_block, visual_flow_element, "
-        "emotional_arc, composition.shot/angle/movement/focus, environment.lighting.direction/quality, "
-        "environment.atmosphere.ambient_motion, background.visible_description/background_action/background_sound/depth_layers, "
-        "suggested_duration, directing.dramatic_purpose/beat_turn/pov_owner/viewer_knowledge_delta/"
-        "tension_source/camera_motivation/movement_motivation, dialogue.coverage, and cast.cast_id "
+        "emotional_arc, shot_description, lighting, background_visual_description, sfx_description, "
+        "atmospheric_sound_description, suggested_duration, dialogue.coverage, and cast.cast_id "
         "screen_position/looking_at/facing_direction/eye_direction/frame_role/emotion/emotion_intensity/"
         "posture/action/movement/acting_cue/voice_quality for every visible cast member. "
-        "Multi-character frames must include directing.power_dynamic. Non-static movement must include "
-        "directing.movement_path. Reaction frames must include directing.reaction_target. "
-        "Every frame must define background action/background life and background.background_sound; Phase 3 will not infer it.\n"
+        "Multi-character, motion, reaction, and camera-motivation details belong in shot_description prose. "
+        "Every frame must define background activity and room tone through background_visual_description and sfx_description; Phase 3 will not infer it.\n"
         "Controlled vocabulary fields must use exactly one parser token. For posture, only use: "
         "standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched, "
         "falling, striking, lunging. "
@@ -8695,10 +8608,6 @@ def _auto_coerce_phase_2_schema_misses(
 _PHASE2_CONTRACT_CONTROLLED_VALUES = {
     "emotional_arc": {"rising", "falling", "static", "peak", "release"},
     "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
-    "composition.shot": {"wide", "medium", "medium_two_shot", "close_up"},
-    "composition.angle": {"eye_level", "high", "low", "dutch"},
-    "composition.movement": {"static", "slow_push", "tracking", "pan"},
-    "composition.focus": {"character", "environment", "prop", "relationship"},
     "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
 }
 _PHASE2_SCREEN_POSITION_VALUES = {
@@ -8765,21 +8674,11 @@ _PHASE2_FRAME_FREEFORM_FIELDS = {
     "action_summary",
     "video_optimized_prompt_block",
     "suggested_duration",
-    "environment.atmosphere.ambient_motion",
-    "background.visible_description",
-    "background.background_action",
-    "background.background_sound",
-    "background.depth_layers",
-    "directing.dramatic_purpose",
-    "directing.beat_turn",
-    "directing.pov_owner",
-    "directing.viewer_knowledge_delta",
-    "directing.tension_source",
-    "directing.camera_motivation",
-    "directing.movement_motivation",
-    "directing.movement_path",
-    "directing.background_life",
-    "directing.power_dynamic",
+    "shot_description",
+    "lighting",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
 }
 _PHASE2_HEALER_BLOCKED_FIELDS = {
     "description",
@@ -9116,14 +9015,6 @@ def _phase2_next_facing(value: str, seed: int = 0) -> str:
     return ladder[(ladder.index(normalized) + 1 + seed) % len(ladder)]
 
 
-def _phase2_next_angle(value: str, seed: int = 0) -> str:
-    ladder = ["eye_level", "low", "high", "dutch"]
-    raw = str(value or "").strip()
-    if raw not in ladder:
-        return ladder[seed % len(ladder)]
-    return ladder[(ladder.index(raw) + 1 + seed) % len(ladder)]
-
-
 def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
     target_scenes = _phase2_high_tension_issue_scene_ids(issues)
     if not target_scenes:
@@ -9163,10 +9054,8 @@ def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> d
         primary = target["primary_cast_id"]
         values = target["values"]
         old_facing = values.get(f"cast.{primary}.facing_direction") or ""
-        old_angle = values.get("composition.angle") or ""
         fields = {
             f"cast.{primary}.facing_direction": _phase2_next_facing(old_facing, seed=target["local_frame"]),
-            "composition.angle": _phase2_next_angle(old_angle, seed=target["local_frame"]),
         }
         patch_payload["patches"].append(
             {
@@ -9241,7 +9130,7 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
         "Allowed output schema:\n"
         "{ \"patches\": [ { \"scene\": \"scene_02\", \"local_frame\": 3, "
         "\"fields\": { \"cast.cast_mei.facing_direction\": \"profile_left\", "
-        "\"composition.angle\": \"low\" } } ], \"notes\": [\"short optional note\"] }\n\n"
+        "\"shot_description\": \"low-angle reaction frame on Mei\" } } ], \"notes\": [\"short optional note\"] }\n\n"
         "General graph-healing method:\n"
         "- Treat the skeleton tags and neighboring FRAME_CONTRACT blocks as the canonical graph shape.\n"
         "- For missing/null/malformed fields, infer the smallest valid value from sibling fields on the same node, "
@@ -9263,8 +9152,6 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
         f"- cast.*.eye_direction: {', '.join(sorted(_PHASE2_EYE_DIRECTION_VALUES))}\n"
         f"- cast.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n"
         f"- cast.*.frame_role: {', '.join(sorted(_PHASE2_CAST_FRAME_ROLE_VALUES))}\n"
-        f"- composition.angle: {', '.join(sorted(_PHASE2_CONTRACT_CONTROLLED_VALUES['composition.angle']))}\n"
-        f"- composition.movement: {', '.join(sorted(_PHASE2_CONTRACT_CONTROLLED_VALUES['composition.movement']))}\n"
         f"- prop.*.frame_role: {', '.join(sorted(_PHASE2_PROP_FRAME_ROLE_VALUES))}\n"
         f"- prop.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n\n"
         "Failure report:\n"

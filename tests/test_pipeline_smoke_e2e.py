@@ -29,16 +29,8 @@ from graph.schema import (
     CastIdentity,
     CastNode,
     CastVoice,
-    FrameAtmosphere,
-    FrameBackground,
-    FrameComposition,
-    FrameDirecting,
     FrameDialogueTurn,
-    FrameEnvironment,
-    FrameLighting,
     FrameNode,
-    LightingDirection,
-    LightingQuality,
     LocationNode,
     NarrativeGraph,
     NarrativeRole,
@@ -241,40 +233,26 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         source_text="Nova holds the roofline and watches the district for movement.",
         location_id=location.location_id,
         time_of_day=TimeOfDay.NIGHT,
-        environment=FrameEnvironment(
-            lighting=FrameLighting(
-                direction=LightingDirection.SIDE_RIGHT,
-                quality=LightingQuality.HARSH,
-                color_temp="cool_blue",
-                motivated_source="district signage reflecting off steel housings",
-                shadow_behavior="hard vent shadows cutting across the roof surface",
-            ),
-            atmosphere=FrameAtmosphere(
-                ambient_motion="distant tower beacons pulsing through haze",
-            ),
-            foreground_objects=["vent housing", "low concrete ledge"],
-            midground_detail="Nova posted near the ledge with the city behind her",
-            background_depth="the district skyline dropping away into surveillance towers",
+        background_visual_description=(
+            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
+            "distant tower beacons pulsing through haze | vent housing, low concrete ledge | "
+            "Nova posted near the ledge with the city behind her | "
+            "the district skyline dropping away into surveillance towers | "
+            "tower beacons pulse across the skyline"
         ),
-        composition=FrameComposition(
-            shot="wide establishing shot",
-            angle="eye_level",
-            movement="static",
-            focus="character",
+        sfx_description="distant traffic wash",
+        atmospheric_sound_description="distant tower beacons pulsing through haze",
+        shot_description=(
+            "wide establishing shot | eye_level | static | character focus | "
+            "establish the watch position before the warning lands | "
+            "The silence is about to break | POV owner: cast_nova | "
+            "Nova is exposed on the roof with no cover | "
+            "She is waiting for a signal that does not come fast enough | "
+            "Hold the whole roof to expose how alone she is"
         ),
-        background=FrameBackground(
-            camera_facing="east",
-            visible_description="the surveillance district skyline blinking beyond the ledge",
-            background_sound="distant traffic wash",
-        ),
-        directing=FrameDirecting(
-            dramatic_purpose="establish the watch position before the warning lands",
-            beat_turn="The silence is about to break",
-            pov_owner=cast.cast_id,
-            viewer_knowledge_delta="Nova is exposed on the roof with no cover",
-            tension_source="She is waiting for a signal that does not come fast enough",
-            camera_motivation="Hold the whole roof to expose how alone she is",
-            background_life="tower beacons pulse across the skyline",
+        lighting=(
+            "side_right harsh cool_blue light motivated by district signage reflecting off steel housings; "
+            "hard vent shadows cutting across the roof surface"
         ),
         action_summary="Nova scans the district from the rooftop ledge.",
         suggested_duration=5,
@@ -291,44 +269,25 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         time_of_day=TimeOfDay.NIGHT,
         is_dialogue=True,
         dialogue_ids=["dlg_001"],
-        environment=FrameEnvironment(
-            lighting=FrameLighting(
-                direction=LightingDirection.SIDE_RIGHT,
-                quality=LightingQuality.SOFT,
-                color_temp="cool_green",
-                motivated_source="pager screen spill against Nova's hands",
-                shadow_behavior="soft ledge shadows around her coat sleeves",
-            ),
-            atmosphere=FrameAtmosphere(
-                ambient_motion="the pager's alert light strobing against damp concrete",
-            ),
-            foreground_objects=["signal pager"],
-            midground_detail="Nova under the parapet lip with the pager close to camera",
-            background_depth="the skyline blown into muted bokeh",
+        background_visual_description=(
+            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
+            "the pager's alert light strobing against damp concrete | signal pager | "
+            "Nova under the parapet lip with the pager close to camera | the skyline blown into muted bokeh | "
+            "the skyline keeps flashing behind the message"
         ),
-        composition=FrameComposition(
-            shot="medium close-up",
-            angle="eye_level",
-            movement="slow_push",
-            focus="prop",
+        sfx_description="distant traffic wash",
+        atmospheric_sound_description="the pager's alert light strobing against damp concrete",
+        shot_description=(
+            "medium close-up | eye_level | slow_push | prop focus | "
+            "pivot from surveillance into immediate threat | Nova understands the watchers are moving early | "
+            "POV owner: cast_nova | The warning has arrived too late to feel safe | "
+            "The unseen watchers hold the tempo | The pager compresses the time Nova has left | "
+            "Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | "
+            "coat pocket to eye line | reaction target: prop_signal_pager"
         ),
-        background=FrameBackground(
-            camera_facing="east",
-            visible_description="the surveillance district skyline blinking beyond the ledge",
-            background_sound="distant traffic wash",
-        ),
-        directing=FrameDirecting(
-            dramatic_purpose="pivot from surveillance into immediate threat",
-            beat_turn="Nova understands the watchers are moving early",
-            pov_owner=cast.cast_id,
-            viewer_knowledge_delta="The warning has arrived too late to feel safe",
-            power_dynamic="The unseen watchers hold the tempo",
-            tension_source="The pager compresses the time Nova has left",
-            camera_motivation="Push toward the pager as the warning lands",
-            movement_motivation="Let Nova's hands absorb the shock of the alert",
-            movement_path="coat pocket to eye line",
-            reaction_target=prop.prop_id,
-            background_life="the skyline keeps flashing behind the message",
+        lighting=(
+            "side_right soft cool_green light motivated by pager screen spill against Nova's hands; "
+            "soft ledge shadows around her coat sleeves"
         ),
         action_summary="Nova pulls the pager from her coat and reads the alert.",
         suggested_duration=5,

@@ -14,8 +14,8 @@ node, each with exactly ONE narrow job:
 
   TIER 2  (parallel, per-frame)  ← spawned from SceneStager outputs
     FrameContractWriter × N_frames  — one FRAME_CONTRACT shell per frame
-                                       (composition, environment, directing,
-                                        background, dialogue.coverage)
+                                       (flat shot/background/audio/lighting
+                                        fields, dialogue.coverage)
 
   TIER 3  (parallel, per-(node,frame))  ← spawned from frame contracts
     PerCastBundleWriter × N_cast_in_frame_pairs (~50 × 4 ≈ 200)
@@ -394,6 +394,16 @@ def _stub_frame_contract(
         "suggested_duration": suggested_duration,
         "visual_flow_element": visual_flow,
         "emotional_arc": "static",
+        "shot_description": (
+            f"{shot} {angle} {movement} shot frames {', '.join(cast_in_frame) or 'the scene'}; "
+            f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
+        ),
+        "lighting": "ambient soft neutral light motivated by the scene environment",
+        "background_visual_description": (
+            f"{scene.get('location') or 'scene location'}; {background_action}; {ambient_motion}"
+        ),
+        "sfx_description": background_sound,
+        "atmospheric_sound_description": ambient_motion,
         "composition": {
             "shot": shot,
             "angle": angle,
@@ -2067,6 +2077,78 @@ async def _run_frame_contract_writer(
 # ─── Tier 3: Per-Cast / Per-Prop bundle writers ────────────────────────────
 
 
+def _join_contract_parts(*parts: Any) -> str:
+    values: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        if isinstance(part, (list, tuple, set)):
+            text = ", ".join(str(item).strip() for item in part if str(item or "").strip())
+        else:
+            text = str(part or "").strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        values.append(text)
+    return "; ".join(values)
+
+
+def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
+    direct = str(contract.get(field_name) or "").strip()
+    if direct:
+        return direct
+
+    comp = contract.get("composition") if isinstance(contract.get("composition"), dict) else {}
+    env = contract.get("environment") if isinstance(contract.get("environment"), dict) else {}
+    light = env.get("lighting") if isinstance(env.get("lighting"), dict) else {}
+    atmo = env.get("atmosphere") if isinstance(env.get("atmosphere"), dict) else {}
+    bg = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+    direct_block = contract.get("directing") if isinstance(contract.get("directing"), dict) else {}
+
+    if field_name == "shot_description":
+        return _join_contract_parts(
+            _join_contract_parts(comp.get("shot"), comp.get("angle"), comp.get("movement"), comp.get("focus")),
+            comp.get("placement"),
+            comp.get("grouping"),
+            comp.get("blocking"),
+            comp.get("depth_of_field"),
+            direct_block.get("dramatic_purpose"),
+            direct_block.get("beat_turn"),
+            direct_block.get("pov_owner"),
+            direct_block.get("power_dynamic"),
+            direct_block.get("camera_motivation"),
+            direct_block.get("movement_motivation"),
+            direct_block.get("movement_path"),
+            direct_block.get("reaction_target"),
+        )
+    if field_name == "lighting":
+        return _join_contract_parts(
+            light.get("direction"),
+            light.get("quality"),
+            light.get("color_temp"),
+            light.get("motivated_source"),
+        )
+    if field_name == "background_visual_description":
+        return _join_contract_parts(
+            bg.get("visible_description"),
+            bg.get("background_action"),
+            bg.get("depth_layers"),
+            env.get("foreground_objects"),
+            env.get("midground_detail"),
+            env.get("background_depth"),
+            atmo.get("weather"),
+            atmo.get("ambient_motion"),
+            direct_block.get("background_life"),
+        )
+    if field_name == "sfx_description":
+        return str(bg.get("background_sound") or "").strip()
+    if field_name == "atmospheric_sound_description":
+        return _join_contract_parts(bg.get("background_music"), atmo.get("ambient_motion"))
+    return ""
+
+
 def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
     return {
         "type": "object",
@@ -2143,10 +2225,9 @@ async def _run_per_cast_bundle(
         f"stage1_frame_description: {marker.get('description','')}\n"
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
-        f"composition.shot: {(contract_shell.get('composition') or {}).get('shot','')}\n"
-        f"composition.angle: {(contract_shell.get('composition') or {}).get('angle','')}\n"
-        f"directing.dramatic_purpose: {(contract_shell.get('directing') or {}).get('dramatic_purpose','')}\n"
-        f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
+        f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
+        f"background_visual_description: {_contract_flat_field(contract_shell, 'background_visual_description')}\n"
+        f"lighting: {_contract_flat_field(contract_shell, 'lighting')}\n"
         f"\n## Stager hints\n"
         f"screen_position: {screen_position_hint}\n"
         f"looking_at: {looking_at_hint}\n"
@@ -2224,7 +2305,7 @@ async def _run_per_prop_bundle(
         f"stage1_frame_description: {marker.get('description','')}\n"
         f"prop_frame_state_hints: {json.dumps(stage1_prop_state_hints, ensure_ascii=False)}\n"
         f"Use Stage 1 prop_frame_state_hints as locked baseline values. Copy every non-empty hint into the matching field exactly; only synthesize blank or generic fields.\n"
-        f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
+        f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
         + prev_block
     )
     async with sem:
@@ -3611,38 +3692,16 @@ def _render_frame_contract(
     lines.append(f"| suggested_duration: {contract.get('suggested_duration','')}")
     lines.append(f"| visual_flow_element: {contract.get('visual_flow_element','')}")
     lines.append(f"| emotional_arc: {contract.get('emotional_arc','')}")
-
-    comp = contract.get("composition") or {}
-    for k in ("shot", "angle", "movement", "focus", "placement", "grouping", "blocking", "depth_of_field"):
-        if k in comp:
-            lines.append(f"| composition.{k}: {comp[k]}")
-
-    env = contract.get("environment") or {}
-    light = env.get("lighting") or {}
-    for k in ("direction", "quality", "color_temp", "motivated_source"):
-        if k in light:
-            lines.append(f"| environment.lighting.{k}: {light[k]}")
-    atmo = env.get("atmosphere") or {}
-    for k in ("weather", "ambient_motion"):
-        if k in atmo:
-            lines.append(f"| environment.atmosphere.{k}: {atmo[k]}")
-    if env.get("materials_present"):
-        lines.append(f"| environment.materials_present: {','.join(env['materials_present'])}")
-    for k in ("foreground_objects", "midground_detail", "background_depth"):
-        if k in env:
-            lines.append(f"| environment.{k}: {env[k]}")
-
-    bg = contract.get("background") or {}
-    for k in ("visible_description", "background_action", "background_sound", "background_music", "depth_layers"):
-        if k in bg:
-            lines.append(f"| background.{k}: {bg[k]}")
-
-    direct = contract.get("directing") or {}
-    for k in ("dramatic_purpose", "beat_turn", "pov_owner", "viewer_knowledge_delta",
-              "power_dynamic", "tension_source", "camera_motivation", "movement_motivation", "background_life",
-              "movement_path", "reaction_target"):
-        if k in direct:
-            lines.append(f"| directing.{k}: {direct[k]}")
+    for field_name in (
+        "shot_description",
+        "lighting",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+    ):
+        value = _contract_flat_field(contract, field_name)
+        if value:
+            lines.append(f"| {field_name}: {value}")
 
     dlg = dict(contract.get("dialogue") or {})
     if has_primary_dialogue:

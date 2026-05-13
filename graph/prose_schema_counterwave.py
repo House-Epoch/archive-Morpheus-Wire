@@ -20,24 +20,11 @@ REQUIRED_FRAME_CONTRACT_KEYS = {
     "suggested_duration",
     "visual_flow_element",
     "emotional_arc",
-    "composition.shot",
-    "composition.angle",
-    "composition.movement",
-    "composition.focus",
-    "environment.lighting.direction",
-    "environment.lighting.quality",
-    "environment.atmosphere.ambient_motion",
-    "background.visible_description",
-    "background.background_action",
-    "background.background_sound",
-    "background.depth_layers",
-    "directing.dramatic_purpose",
-    "directing.beat_turn",
-    "directing.pov_owner",
-    "directing.viewer_knowledge_delta",
-    "directing.tension_source",
-    "directing.camera_motivation",
-    "directing.movement_motivation",
+    "shot_description",
+    "lighting",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
     "dialogue.coverage",
 }
 
@@ -61,29 +48,6 @@ REQUIRED_PROP_CONTRACT_KEYS = {"condition", "screen_position", "frame_role"}
 CONTROLLED_VALUES: dict[str, set[str]] = {
     "emotional_arc": {"rising", "falling", "static", "peak", "release"},
     "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
-    "composition.shot": {"wide", "medium", "medium_two_shot", "close_up"},
-    "composition.angle": {"eye_level", "high", "low", "dutch"},
-    "composition.movement": {"static", "slow_push", "tracking", "pan"},
-    "composition.focus": {"character", "environment", "prop", "relationship"},
-    "environment.lighting.direction": {
-        "top",
-        "side_left",
-        "side_right",
-        "side_raking",
-        "back",
-        "rim",
-        "under",
-        "ambient",
-        "split",
-    },
-    "environment.lighting.quality": {
-        "harsh",
-        "soft",
-        "diffused",
-        "dappled",
-        "volumetric",
-        "flickering",
-    },
     "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
 }
 
@@ -928,52 +892,6 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
             _coerce_bare_keys(location_fields, set(location_ids), "loc_")
 
         visible_cast_ids, unknown_marker_cast = _visible_cast_ids_from_marker(block.frame_marker, cast_aliases)
-        if len(visible_cast_ids) >= 2 and not block.key_values.get("directing.power_dynamic", "").strip():
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_multi_cast_power_dynamic",
-                    schema_path="directing.power_dynamic",
-                    current_value="missing",
-                    required_value_hint="who holds advantage and how attention shifts among visible cast",
-                    repair_instruction=(
-                        "Add directing.power_dynamic for this multi-character frame so Phase 3 does not infer it."
-                    ),
-                )
-            )
-        if (
-            (block.key_values.get("composition.movement") or "").strip().lower()
-            not in {"", "static"}
-            and not block.key_values.get("directing.movement_path", "").strip()
-        ):
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_movement_path",
-                    schema_path="directing.movement_path",
-                    current_value="missing",
-                    required_value_hint="start-to-end camera or subject movement path",
-                    repair_instruction=(
-                        "Add directing.movement_path explaining the authored movement so Phase 3 does not infer it."
-                    ),
-                )
-            )
-        if (
-            (block.key_values.get("visual_flow_element") or "").strip().lower() == "reaction"
-            and not block.key_values.get("directing.reaction_target", "").strip()
-        ):
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_reaction_target",
-                    schema_path="directing.reaction_target",
-                    current_value="missing",
-                    required_value_hint="the line or action this reaction frame answers",
-                    repair_instruction=(
-                        "Add directing.reaction_target naming the line/action this reaction answers."
-                    ),
-                )
-            )
         if _has_dialogue_marker(block.frame_marker) and coverage not in {"primary", "under_dialogue"}:
             signals.append(
                 _signal(
@@ -1001,18 +919,14 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                     ),
                 )
             )
-        if not (
-            block.key_values.get("directing.background_life", "").strip()
-            or block.key_values.get("background.background_action", "").strip()
-            or block.key_values.get("environment.atmosphere.ambient_motion", "").strip()
-        ):
+        if not block.key_values.get("background_visual_description", "").strip():
             signals.append(
                 _signal(
                     block,
                     issue_type="missing_background_action",
-                    schema_path="background/directing/environment",
+                    schema_path="background_visual_description",
                     current_value="missing",
-                    required_value_hint="background.background_action, directing.background_life, or environment.atmosphere.ambient_motion",
+                    required_value_hint="background_visual_description",
                     repair_instruction=(
                         "Add background action/life or ambient motion so Phase 3 does not invent background motion."
                     ),
@@ -1153,7 +1067,7 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                             "For this high-tension scene, vary the primary visible cast posture/facing signature "
                             "across at least one repeated frame before Phase 3. Change the authored frame marker "
                             "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
-                            "must stay physically similar, vary composition.angle or composition.movement too."
+                            "must stay physically similar, vary the shot_description prose too."
                         ),
                     )
                 )
@@ -1498,10 +1412,8 @@ def build_schema_template_context_by_scene(
             *[f"- {item}" for item in controlled],
             "",
             "Conditional graph rules to satisfy before Phase 3:",
-            "- Multi-character frames require directing.power_dynamic.",
-            "- Non-static composition.movement requires directing.movement_path.",
-            "- visual_flow_element=reaction requires directing.reaction_target.",
-            "- Every frame needs authored background action/life through background.background_action, directing.background_life, or environment.atmosphere.ambient_motion, plus a concrete background.background_sound bed.",
+            "- Multi-character, motion, reaction, POV, and camera-motivation details belong in shot_description prose.",
+            "- Every frame needs authored background action/life through background_visual_description, plus a concrete sfx_description bed.",
             "- | dlg frames require dialogue.coverage=primary or under_dialogue and suggested_duration long enough for spoken text, capped at 10s.",
             "- Each | dlg parser frame may contain only one primary screenplay speaker turn. If two speakers talk, split them into adjacent | dlg frames, one ///FRAME_CONTRACT per turn.",
             "- reaction/listener/under_dialogue coverage inherits the anchored dialogue node; either set suggested_duration long enough for that dialogue or set coverage=none.",
@@ -1629,33 +1541,6 @@ def _canonical_token_for(schema_path: str, current_value: str | None) -> str | N
             "weighty": "weight",
             "emphasis": "weight",
         },
-        "composition.movement": {
-            "still": "static",
-            "fixed": "static",
-            "push": "slow_push",
-            "dolly": "slow_push",
-            "track": "tracking",
-            "follow": "tracking",
-        },
-        "composition.angle": {
-            "level": "eye_level",
-            "high_angle": "high",
-            "low_angle": "low",
-            "tilted": "dutch",
-        },
-        "composition.shot": {
-            "long": "wide",
-            "two_shot": "medium_two_shot",
-            "twoshot": "medium_two_shot",
-            "closeup": "close_up",
-            "cu": "close_up",
-        },
-        "composition.focus": {
-            "action": "character",
-            "character_action": "character",
-            "scene": "environment",
-            "object": "prop",
-        },
         "emotional_arc": {
             "rise": "rising",
             "fall": "falling",
@@ -1678,10 +1563,6 @@ def _canonical_token_for(schema_path: str, current_value: str | None) -> str | N
     # Otherwise pick the path's neutral default.
     neutral_defaults: dict[str, str] = {
         "visual_flow_element": "motion",
-        "composition.shot": "medium",
-        "composition.angle": "eye_level",
-        "composition.movement": "static",
-        "composition.focus": "character",
         "emotional_arc": "static",
         "dialogue.coverage": "none",
     }
@@ -1732,16 +1613,8 @@ def apply_phase2_schema_counter_repairs(
                         str(duration),
                     )
             elif signal.issue_type == "invalid_controlled_value" and signal.schema_path in CONTROLLED_VALUES:
-                # Generalized canonical-token snap-back. Previously only
-                # `composition.focus` was repaired here, which left every
-                # other controlled-vocabulary path (visual_flow_element,
-                # composition.movement, composition.angle, composition.shot,
-                # emotional_arc, dialogue.coverage) to depend on the LLM
-                # converging in the REP loop. The Interknotted run failed
-                # because the LLM kept emitting `visual_flow_element=transition`
-                # — a token outside the canonical set — and there was no
-                # rule-layer fallback to snap it to a valid token, so 7/7
-                # REP rounds drifted on the same hard issue.
+                # Generalized canonical-token snap-back for the remaining
+                # controlled frame fields.
                 replacement = _canonical_token_for(
                     signal.schema_path, signal.current_value
                 )
@@ -1752,26 +1625,6 @@ def apply_phase2_schema_counter_repairs(
                         signal.schema_path,
                         replacement,
                     )
-            elif (
-                signal.issue_type == "missing_movement_path"
-                and signal.schema_path == "directing.movement_path"
-            ):
-                # Inject a deterministic placeholder when the LLM omits
-                # the movement_path narration on a non-static frame. The
-                # validator only cares that the field is present; Phase
-                # 3 reads it as authored intent for camera/subject motion.
-                # A neutral default ("authored motion as composed") still
-                # satisfies the schema and lets Phase 3 infer specifics
-                # from the surrounding composition fields. The LLM can
-                # still overwrite this on the next REP round if it has
-                # a richer narration to offer — _replace_frame_contract_value
-                # treats a present line as the fast-path replacement target.
-                updated, did_change = _replace_frame_contract_value(
-                    text,
-                    signal,
-                    signal.schema_path,
-                    "authored motion as composed (rule-layer default)",
-                )
             elif (
                 signal.issue_type == "dialogue_coverage_anchor_missing"
                 and signal.schema_path == "dialogue.coverage_anchor"
@@ -1878,27 +1731,10 @@ def apply_phase2_schema_counter_repairs(
                 if cumulative_change:
                     updated, did_change = cumulative_text, True
             elif (
-                signal.issue_type == "missing_multi_cast_power_dynamic"
-                and signal.schema_path == "directing.power_dynamic"
-            ):
-                # Multi-character frames need an explicit power-dynamic
-                # description so Phase 3 doesn't have to infer attention
-                # weighting between visible cast. A neutral default
-                # ("shared focus, balanced screen weight") satisfies the
-                # schema gate and is overridable next round when the LLM
-                # has a richer read on the beat.
-                updated, did_change = _replace_frame_contract_value(
-                    text,
-                    signal,
-                    signal.schema_path,
-                    "shared focus, balanced screen weight (rule-layer default)",
-                )
-            elif (
                 signal.issue_type == "missing_background_action"
                 and signal.schema_path
                 in {
-                    "background/directing/environment",
-                    "directing.background_life",
+                    "background_visual_description",
                 }
             ):
                 # Missing background motion narration. Inject a generic
@@ -1909,7 +1745,7 @@ def apply_phase2_schema_counter_repairs(
                 updated, did_change = _replace_frame_contract_value(
                     text,
                     signal,
-                    "directing.background_life",
+                    "background_visual_description",
                     "ambient environmental motion (rule-layer default)",
                 )
             elif signal.issue_type == "unknown_prop_id" and signal.current_value:

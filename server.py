@@ -4301,12 +4301,7 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
         for frame_id in frame_ids
         if (
             (frame := graph.frames.get(frame_id)) is not None
-            and (
-                getattr(frame, "composition", None) is None
-                or not str(getattr(frame.composition, "shot", "") or "").strip()
-                or not str(getattr(frame.composition, "angle", "") or "").strip()
-                or not str(getattr(frame.composition, "movement", "") or "").strip()
-            )
+            and not str(getattr(frame, "shot_description", "") or "").strip()
         )
     ]
     if job is not None:

@@ -16,12 +16,11 @@ description, and optional suggested_fix. Run after prompt assembly
 and before asset generation.
 
 Checks:
-    a. CINEMATIC_TAG_MATCH     — same cinematic tag and family in both prompts
-    b. CONTINUITY_PARITY       — cast, prop, location metadata in sync
-    c. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
-    d. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
-    e. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
-    f. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
+    a. CONTINUITY_PARITY       — cast, prop, location metadata in sync
+    b. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
+    c. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
+    d. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
+    e. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
 
 CLI:
     python3 graph/prompt_pair_validator.py --project-dir ./projects/test [--json] [--strict]
@@ -134,7 +133,6 @@ _EMPTY_TRANSITION_TOKENS: tuple[str, ...] = (
 
 class PromptPairCategory(str, Enum):
     """Categories of prompt pair validation checks (one per spec requirement)."""
-    CINEMATIC_TAG_MATCH = "CINEMATIC_TAG_MATCH"
     CONTINUITY_PARITY = "CONTINUITY_PARITY"
     DIALOGUE_FIT_CONSISTENCY = "DIALOGUE_FIT_CONSISTENCY"
     REFERENCE_LIST_PARITY = "REFERENCE_LIST_PARITY"
@@ -191,20 +189,7 @@ class PromptPairIssue:
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
-_TAG_FAMILY_RE = re.compile(r"^([A-Za-z]+)", re.ASCII)
 _INVARIANT_LABEL_RE = re.compile(r"^([A-Z][A-Z0-9_ ]{0,29}):")
-
-
-def _extract_tag_family(cinematic_tag: str) -> str:
-    """Return the family letter(s) from a cinematic tag string.
-
-    Examples:
-        "D01.a +push"  → "D"
-        "E02.b"        → "E"
-        "A01.a -pan"   → "A"
-    """
-    m = _TAG_FAMILY_RE.match(cinematic_tag.strip())
-    return m.group(1).upper() if m else ""
 
 
 def _has_restaging_guard(video_prompt_text: str) -> bool:
@@ -344,90 +329,11 @@ class PromptPairValidator:
             List of PromptPairIssue objects, ordered by check category.
         """
         issues: list[PromptPairIssue] = []
-        issues.extend(self._check_cinematic_tag_match(image_prompt, video_prompt))
         issues.extend(self._check_continuity_parity(image_prompt, video_prompt, shot_packet))
         issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, shot_packet))
         issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, shot_packet))
         issues.extend(self._check_restaging_guard(image_prompt, video_prompt))
         issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, shot_packet))
-        return issues
-
-    # ── a. CINEMATIC_TAG_MATCH ─────────────────────────────────────────────
-
-    def _check_cinematic_tag_match(
-        self, image_prompt: dict, video_prompt: dict
-    ) -> list[PromptPairIssue]:
-        """a. Both prompts must carry the same cinematic tag from the same family.
-
-        Severity matrix:
-          - Missing tag in either prompt               → ERROR
-          - Tags differ AND families differ            → ERROR
-          - Tags differ but families match (modifier)  → WARNING
-        """
-        issues: list[PromptPairIssue] = []
-        frame_id = _frame_id_from_prompts(image_prompt, video_prompt)
-
-        img_tag = (image_prompt.get("cinematic_tag") or "").strip()
-        vid_tag = (video_prompt.get("cinematic_tag") or "").strip()
-
-        if not img_tag:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                frame_id=frame_id,
-                severity=IssueSeverity.ERROR,
-                description="Image prompt is missing cinematic_tag",
-                suggested_fix=(
-                    "Re-run assemble_image_prompt. cinematic_tag must be set from "
-                    "frame.cinematic_tag.full_tag."
-                ),
-            ))
-
-        if not vid_tag:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                frame_id=frame_id,
-                severity=IssueSeverity.ERROR,
-                description="Video prompt is missing cinematic_tag",
-                suggested_fix=(
-                    "Re-run assemble_video_prompt. cinematic_tag must be set from "
-                    "frame.cinematic_tag.full_tag."
-                ),
-            ))
-
-        if img_tag and vid_tag and img_tag != vid_tag:
-            img_family = _extract_tag_family(img_tag)
-            vid_family = _extract_tag_family(vid_tag)
-
-            if img_family != vid_family:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.ERROR,
-                    description=(
-                        f"Cinematic tag family mismatch: "
-                        f"image={img_tag!r} (family={img_family}) "
-                        f"vs video={vid_tag!r} (family={vid_family})"
-                    ),
-                    suggested_fix=(
-                        "Both prompts must be assembled from the same FrameNode. "
-                        "Verify the same frame_id was passed to both assemblers."
-                    ),
-                ))
-            else:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"Cinematic tag mismatch within family '{img_family}': "
-                        f"image={img_tag!r} vs video={vid_tag!r}"
-                    ),
-                    suggested_fix=(
-                        "A modifier override may have been applied to one assembler path "
-                        "but not the other. Both should read frame.cinematic_tag.full_tag."
-                    ),
-                ))
-
         return issues
 
     # ── b. CONTINUITY_PARITY ───────────────────────────────────────────────
@@ -504,7 +410,7 @@ class PromptPairValidator:
                 ),
                 suggested_fix=(
                     "Both assemblers must populate directing from the same "
-                    "FrameNode.directing model."
+                    "FrameNode shot_description prose."
                 ),
             ))
 

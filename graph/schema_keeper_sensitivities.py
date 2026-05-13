@@ -46,8 +46,8 @@ class SchemaKeeperSensitivity:
     - ``agent_id`` — stable identity (``schema_keeper.<topic>``). Used
       in the rendered block header so the LLM can see the same agent's
       ripple across rounds.
-    - ``schema_path`` — the dotted path the rule constrains
-      (``directing.movement_path``, ``dialogue.coverage_anchor``, …).
+    - ``schema_path`` — the field path the rule constrains
+      (``shot_description``, ``dialogue.coverage_anchor``, …).
     - ``rule`` — natural-language directive describing the invariant
       and what to do when it would be violated. Phrased as a
       sensitivity ("if X, then Y") so it composes with the existing
@@ -104,9 +104,9 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         rule=(
             "Every `///FRAME_CONTRACT:` block MUST emit these required "
             "lines (one per line, in any order, exact key spelling): "
-            "composition.shot, composition.angle, composition.movement, "
-            "composition.focus, emotional_arc, visual_flow_element, "
-            "directing.movement_path, dialogue.coverage, suggested_duration. "
+            "shot_description, lighting, background_visual_description, "
+            "sfx_description, atmospheric_sound_description, emotional_arc, "
+            "visual_flow_element, dialogue.coverage, suggested_duration. "
             "Missing any of these is a hard fail. The schema is "
             "load-bearing for Phase 3 (graph composition reads each "
             "key directly); incomplete frames cannot be inferred."
@@ -124,9 +124,7 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
             "vocabularies are exactly:\n"
             f"{_all_controlled_vocabularies_block()}\n"
             "Common LLM near-misses to avoid: `transition` is NOT a "
-            "valid `visual_flow_element` — use `motion`. `still` is NOT "
-            "a valid `composition.movement` — use `static`. `closeup` is "
-            "NOT a valid `composition.shot` — use `close_up`. The "
+            "valid `visual_flow_element` — use `motion`. The "
             "rule-layer auto-snaps the closest synonym, but every "
             "snap counts against the round budget; emit canonical "
             "tokens directly."
@@ -134,23 +132,6 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         invariant_kind="closed_set",
         on_violation=(
             "prose_schema_counterwave: invalid_controlled_value hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.movement_path",
-        schema_path="directing.movement_path",
-        rule=(
-            "Always emit `directing.movement_path` on every frame. For "
-            "frames where camera and subject are held, write "
-            "`static — subject and camera held`. For non-static frames, "
-            "narrate the actual start-to-end blocking path the camera/"
-            "subject traces. Omitting the line is a hard fail; Phase 3 "
-            "uses this narration as the authored intent and refuses to "
-            "infer it from composition.movement alone."
-        ),
-        invariant_kind="required",
-        on_violation=(
-            "prose_schema_counterwave: missing_movement_path hard signal"
         ),
     ),
     SchemaKeeperSensitivity(
@@ -214,25 +195,6 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         invariant_kind="required",
         on_violation=(
             "prose_schema_counterwave: missing_prop_contract_keys hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.multi_cast_power_dynamic",
-        schema_path="directing.power_dynamic",
-        rule=(
-            "When the frame has TWO OR MORE visible cast members in its "
-            "`cast.*` groups, you MUST include `directing.power_dynamic` "
-            "describing who holds attention and how it shifts in this "
-            "frame. Phase 3 uses this to weight cast attention; without "
-            "it the schema gate hard-fails. For solo-cast frames the "
-            "field is optional and may be omitted. Examples: "
-            "`directing.power_dynamic: Petey leads with measuring authority; "
-            "Lyra observes still and curious`, "
-            "`directing.power_dynamic: shared focus, balanced screen weight`."
-        ),
-        invariant_kind="conditional",
-        on_violation=(
-            "prose_schema_counterwave: missing_multi_cast_power_dynamic hard signal"
         ),
     ),
     SchemaKeeperSensitivity(
@@ -303,12 +265,12 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
     ),
     SchemaKeeperSensitivity(
         agent_id="schema_keeper.background_action",
-        schema_path="directing.background_life",
+        schema_path="background_visual_description",
         rule=(
             "Every frame must include some narration of background "
             "motion or environmental life so Phase 3 doesn't invent it. "
             "For an essentially static frame, write something like "
-            "`directing.background_life: still environment, faint "
+            "`background_visual_description: still environment, faint "
             "ambient drift only`. For a frame with active background, "
             "narrate what the camera sees moving behind the subject."
         ),

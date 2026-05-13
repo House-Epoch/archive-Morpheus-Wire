@@ -1786,20 +1786,19 @@ def _compute_active_phase_detail(
             # used to share one "Finalizing..." label and go silent for
             # 35-80s; fan them out from filesystem + graph signals so the
             # UI can narrate which sub-step is running.
-            tagged_count = sum(
+            direction_count = sum(
                 1
                 for frame in frames.values()
                 if isinstance(frame, dict)
-                and isinstance(frame.get("cinematic_tag"), dict)
-                and str(frame["cinematic_tag"].get("tag") or "").strip()
+                and str(frame.get("shot_description") or "").strip()
             )
             dialogue_ready = (project_dir / "dialogue.json").exists()
             prompts_dir = project_dir / "frames" / "prompts"
             prompts_ready = prompts_dir.is_dir() and any(prompts_dir.glob("*_image.json"))
-            if tagged_count < frame_count:
+            if direction_count < frame_count:
                 return (
                     _phase_progress_value(3, 0.86),
-                    f"Tagging cinematic frames ({tagged_count}/{frame_count})...",
+                    f"Resolving frame shot descriptions ({direction_count}/{frame_count})...",
                     sub,
                 )
             if not dialogue_ready:
@@ -2013,17 +2012,9 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
         and creative_output_path.stat().st_size > 1000
     )
 
-    # Phase-3 completion tightening (2026-04-24): "graph has frames"
-    # alone is too loose — the Phase-2 parser writes frames into the
-    # graph BEFORE the cinematic-tag enrichment pass (Phase 3d) fills
-    # in `cinematic_tag.tag`. The old heuristic flipped phase_2 to
-    # complete as soon as Phase 3a landed, so UI/worker leapt to
-    # Phase 4 against unenriched frames and compounded the reference
-    # loop. True Phase-3 completion requires every frame to carry a
-    # non-empty `cinematic_tag.tag` — the same gate Phase 3d writes
-    # before advance_phase(3, 4). Matches existing tests in
-    # tests/test_workspace_api.py (graph_state_persistence 2026-04-23
-    # Fix 1 fixture now expects activePhase=3 when frames are unenriched).
+    # Phase-3 completion requires every frame to carry direct shot prose.
+    # The cinematic tag wrapper was legacy; the canonical enrichment signal is
+    # now FrameNode.shot_description.
     phase3_enriched_via_graph = False
     if isinstance(graph, dict):
         frames_dict = graph.get("frames")
@@ -2031,8 +2022,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
             phase3_enriched_via_graph = all(
                 bool(
                     isinstance(frame, dict)
-                    and isinstance(frame.get("cinematic_tag"), dict)
-                    and str(frame["cinematic_tag"].get("tag") or "").strip()
+                    and str(frame.get("shot_description") or "").strip()
                 )
                 for frame in frames_dict.values()
             )

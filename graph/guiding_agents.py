@@ -177,11 +177,10 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
 def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None:
     """Flag adjacent-frame continuity breaks for the cast in this scene.
     A frame whose cast `screen_position` or `facing_direction` differs
-    from the immediately-prior frame in the SAME scene should also have
-    a `directing.movement_path` narration explaining the move; otherwise
-    the visual will jump-cut. The schema-keeper agent enforces
-    movement_path presence; this agent enforces semantic coherence with
-    the actual cast deltas.
+    from the immediately-prior frame in the SAME scene should also carry
+    a movement-path cue in `shot_description`; otherwise the visual will
+    jump-cut. The schema-keeper agent enforces prompt presence; this agent
+    enforces semantic coherence with the actual cast deltas.
     """
     frames = graph.get("frames") or {}
     scene_frame_ids = [

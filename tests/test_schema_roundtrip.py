@@ -216,6 +216,40 @@ def test_frame_node_roundtrip():
     )
 
 
+def test_legacy_frame_wrappers_migrate_to_flat_frame_fields():
+    frame = FrameNode.model_validate({
+        "frame_id": "frame_1",
+        "scene_id": "beat_1",
+        "sequence_index": 0,
+        "cinematic_tag": {"ai_prompt_language": "close pressure frame"},
+        "composition": {"shot": "close_up", "angle": "low", "movement": "slow_push"},
+        "directing": {"beat_turn": "Nova realizes the trap", "background_life": "alarms pulse"},
+        "environment": {
+            "lighting": {"direction": "side_right", "quality": "harsh"},
+            "atmosphere": {"ambient_motion": "warning lights sweep"},
+            "background_depth": "corridor falls away",
+        },
+        "background": {
+            "visible_description": "metal corridor",
+            "background_sound": "alarm tone",
+            "background_music": "low pulse",
+        },
+    })
+
+    dumped = frame.model_dump()
+    assert "composition" not in dumped
+    assert "directing" not in dumped
+    assert "environment" not in dumped
+    assert "background" not in dumped
+    assert "cinematic_tag" not in dumped
+    assert "close pressure frame" in frame.shot_description
+    assert "Nova realizes the trap" in frame.shot_description
+    assert "warning lights sweep" in frame.background_visual_description
+    assert "side_right" in frame.lighting
+    assert frame.sfx_description == "alarm tone"
+    assert "low pulse" in frame.atmospheric_sound_description
+
+
 def test_legacy_shot_intent_packet_migrates_to_shot_description():
     packet = FramePromptPacket.model_validate({
         "frame_id": "frame_1",

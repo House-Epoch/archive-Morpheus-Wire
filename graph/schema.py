@@ -843,84 +843,113 @@ class BeatNode(BaseModel):
 
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
 
-class FrameLighting(BaseModel):
-    """Lighting state for a specific frame."""
-
-    direction: Optional[LightingDirection] = None
-    quality: Optional[LightingQuality] = None
-    color_temp: Optional[str] = None        # "warm_golden", "cool_blue", "neutral"
-    motivated_source: Optional[str] = None  # "window_lattice", "candle", "overhead_fluorescent"
-    shadow_behavior: Optional[str] = None   # "striped_parallel", "deep_pools", "soft_diffused"
+def _legacy_frame_value(container: Any, key: str) -> Any:
+    if not container:
+        return ""
+    if isinstance(container, dict):
+        return container.get(key, "")
+    return getattr(container, key, "")
 
 
-class FrameAtmosphere(BaseModel):
-    """Atmospheric state for a specific frame."""
-
-    particles: Optional[str] = None         # "dust_motes", "pollen", "smoke", "rain"
-    weather: Optional[str] = None           # "rain", "snow", "fog", "clear"
-    ambient_motion: Optional[str] = None    # "curtain_sway", "candle_flicker", "leaves_rustling"
-    temperature_feel: Optional[str] = None  # "humid", "cold", "stifling"
-
-    @field_validator("particles", "weather", "ambient_motion", "temperature_feel", mode="before")
-    @classmethod
-    def _normalize_text_fields(cls, value: Any) -> Any:
-        return _coerce_optional_text(value)
+def _legacy_frame_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, Enum):
+        return str(value.value)
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(part for part in (_legacy_frame_text(item) for item in value) if part)
+    return str(value).strip()
 
 
-class FrameEnvironment(BaseModel):
-    """Complete environmental state for a frame."""
-
-    lighting: FrameLighting = Field(default_factory=FrameLighting)
-    atmosphere: FrameAtmosphere = Field(default_factory=FrameAtmosphere)
-    materials_present: list[str] = Field(default_factory=list)  # Texture detail source
-    foreground_objects: list[str] = Field(default_factory=list)
-    midground_detail: Optional[str] = None
-    background_depth: Optional[str] = None  # "courtyard_through_window", "jungle_canopy"
-
-
-class FrameBackground(BaseModel):
-    """Structured background information for a frame."""
-    visible_description: str = ""
-    camera_facing: Optional[str] = None         # "north", "south", "east", "west"
-    background_action: Optional[str] = None     # "Servants clearing dishes in the distance"
-    background_sound: Optional[str] = None      # "Distant market chatter"
-    background_music: Optional[str] = None      # "Faint erhu melody" (diegetic only)
-    depth_layers: list[str] = Field(default_factory=list)
+def _legacy_frame_join(parts: list[Any]) -> str:
+    seen: set[str] = set()
+    result: list[str] = []
+    for part in parts:
+        text = _legacy_frame_text(part)
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+    return " | ".join(result)
 
 
-class FrameDirecting(BaseModel):
-    """Narrative and directorial intent for a frame.
-
-    These fields explain why the shot exists, whose experience it aligns
-    with, and how camera language should support the beat.
-    """
-
-    dramatic_purpose: Optional[str] = None      # reveal, reaction, intimidation, intimacy, concealment
-    beat_turn: Optional[str] = None             # What changes by the end of the frame
-    pov_owner: Optional[str] = None             # cast_id, prop_id, location feature, or "audience"
-    viewer_knowledge_delta: Optional[str] = None  # New information the viewer learns here
-    power_dynamic: Optional[str] = None         # Who holds advantage and how
-    tension_source: Optional[str] = None        # What is creating pressure in the moment
-    camera_motivation: Optional[str] = None     # Why this framing or movement is being used
-    movement_motivation: Optional[str] = None   # Why the subject/background/camera should feel active
-    movement_path: Optional[str] = None         # Start-to-end movement or blocking path
-    reaction_target: Optional[str] = None       # The line/action this frame answers
-    background_life: Optional[str] = None       # Supporting environmental life behind the subject
+def _legacy_frame_labeled(container: Any, label: str, key: str) -> str:
+    text = _legacy_frame_text(_legacy_frame_value(container, key))
+    return f"{label}: {text}" if text else ""
 
 
-class FrameComposition(BaseModel):
-    """Camera and composition data for a frame.
-    Sourced from Lucid Lines CompositionEngine + ScreenWire formula-to-lens mapping."""
+def _set_legacy_flat_text(data: dict[str, Any], key: str, parts: list[Any]) -> None:
+    if _legacy_frame_text(data.get(key)):
+        return
+    text = _legacy_frame_join(parts)
+    if text:
+        data[key] = text
 
-    shot: Optional[str] = None              # "medium_shot", "close_up", "wide"
-    angle: Optional[str] = None             # "eye_level", "high", "low", "dutch"
-    placement: Optional[str] = None         # Rule of thirds position
-    grouping: Optional[str] = None          # How multiple characters are arranged
-    blocking: Optional[str] = None          # Stage direction
-    movement: Optional[str] = None          # "static", "slow_push", "tracking"
-    focus: Optional[str] = None             # "character", "environment", "prop"
-    transition: Optional[str] = None        # Transition from previous frame
-    rule: Optional[str] = None              # Composition rule applied
+
+def _migrate_legacy_frame_wrappers(data: dict[str, Any]) -> None:
+    composition = data.pop("composition", None) or {}
+    directing = data.pop("directing", None) or {}
+    background = data.pop("background", None) or {}
+    environment = data.pop("environment", None) or {}
+    cinematic_tag = data.pop("cinematic_tag", None) or {}
+
+    lighting = _legacy_frame_value(environment, "lighting")
+    atmosphere = _legacy_frame_value(environment, "atmosphere")
+
+    _set_legacy_flat_text(data, "lighting", [
+        _legacy_frame_labeled(lighting, "direction", "direction"),
+        _legacy_frame_labeled(lighting, "quality", "quality"),
+        _legacy_frame_labeled(lighting, "color temp", "color_temp"),
+        _legacy_frame_labeled(lighting, "motivated source", "motivated_source"),
+        _legacy_frame_labeled(lighting, "shadow behavior", "shadow_behavior"),
+    ])
+    _set_legacy_flat_text(data, "shot_description", [
+        _legacy_frame_value(cinematic_tag, "ai_prompt_language"),
+        _legacy_frame_value(cinematic_tag, "definition"),
+        _legacy_frame_value(cinematic_tag, "lens_guidance"),
+        _legacy_frame_value(cinematic_tag, "dof_guidance"),
+        _legacy_frame_labeled(composition, "shot", "shot"),
+        _legacy_frame_labeled(composition, "angle", "angle"),
+        _legacy_frame_labeled(composition, "movement", "movement"),
+        _legacy_frame_labeled(composition, "focus", "focus"),
+        _legacy_frame_labeled(composition, "placement", "placement"),
+        _legacy_frame_labeled(composition, "grouping", "grouping"),
+        _legacy_frame_labeled(composition, "blocking", "blocking"),
+        _legacy_frame_labeled(composition, "rule", "rule"),
+        _legacy_frame_labeled(composition, "transition", "transition"),
+        _legacy_frame_labeled(directing, "dramatic purpose", "dramatic_purpose"),
+        _legacy_frame_labeled(directing, "beat turn", "beat_turn"),
+        _legacy_frame_labeled(directing, "POV owner", "pov_owner"),
+        _legacy_frame_labeled(directing, "viewer learns", "viewer_knowledge_delta"),
+        _legacy_frame_labeled(directing, "power dynamic", "power_dynamic"),
+        _legacy_frame_labeled(directing, "tension source", "tension_source"),
+        _legacy_frame_labeled(directing, "camera motivation", "camera_motivation"),
+        _legacy_frame_labeled(directing, "movement motivation", "movement_motivation"),
+        _legacy_frame_labeled(directing, "movement path", "movement_path"),
+        _legacy_frame_labeled(directing, "reaction target", "reaction_target"),
+    ])
+    _set_legacy_flat_text(data, "background_visual_description", [
+        _legacy_frame_value(background, "visible_description"),
+        _legacy_frame_labeled(background, "camera facing", "camera_facing"),
+        _legacy_frame_labeled(background, "background action", "background_action"),
+        _legacy_frame_labeled(background, "depth layers", "depth_layers"),
+        _legacy_frame_labeled(environment, "materials", "materials_present"),
+        _legacy_frame_labeled(environment, "foreground objects", "foreground_objects"),
+        _legacy_frame_labeled(environment, "midground", "midground_detail"),
+        _legacy_frame_labeled(environment, "background depth", "background_depth"),
+        _legacy_frame_labeled(atmosphere, "weather", "weather"),
+        _legacy_frame_labeled(atmosphere, "particles", "particles"),
+        _legacy_frame_labeled(atmosphere, "ambient motion", "ambient_motion"),
+        _legacy_frame_labeled(atmosphere, "temperature", "temperature_feel"),
+        _legacy_frame_labeled(directing, "background life", "background_life"),
+    ])
+    _set_legacy_flat_text(data, "sfx_description", [
+        _legacy_frame_value(background, "background_sound"),
+    ])
+    _set_legacy_flat_text(data, "atmospheric_sound_description", [
+        _legacy_frame_value(background, "background_music"),
+        _legacy_frame_labeled(atmosphere, "ambient motion", "ambient_motion"),
+    ])
 
 
 class FrameCastVisible(BaseModel):
@@ -1084,21 +1113,6 @@ class FrameDialogueEnvironment(BaseModel):
         return migrated
 
 
-class CinematicTag(BaseModel):
-    """Cinematic frame tag from the Grok tagging pass.
-    Assigned post-graph from the Cinematic Frame Tag Taxonomy (D/E/R/A/C/T/S/M families)."""
-
-    tag: str = ''                   # e.g. 'D01.a'
-    modifier: str = ''              # e.g. '+push'
-    full_tag: str = ''              # e.g. 'D01.a +push'
-    definition: str = ''            # Textual composition definition from taxonomy
-    family: str = ''                # D, E, R, A, C, T, S, M
-    editorial_function: str = ''
-    ai_prompt_language: str = ''
-    lens_guidance: str = ''
-    dof_guidance: str = ''
-
-
 class FrameNode(BaseModel):
     """A single visual beat — one shot, one composition, one image.
     The atomic unit of the visual pipeline."""
@@ -1108,7 +1122,6 @@ class FrameNode(BaseModel):
     sequence_index: int                     # Global ordering across all scenes
     parent_beat_id: str = ""
     remake: bool = False
-    cinematic_tag: CinematicTag = Field(default_factory=CinematicTag)
 
     @model_validator(mode="before")
     @classmethod
@@ -1122,6 +1135,7 @@ class FrameNode(BaseModel):
             migrated["parent_beat_id"] = beat_id
         if not scene_id and ("beat_id" in migrated or migrated.get("parent_beat_id")):
             migrated["scene_id"] = migrated.get("parent_beat_id") or beat_id
+        _migrate_legacy_frame_wrappers(migrated)
         return migrated
 
     @model_validator(mode="after")
@@ -1142,8 +1156,8 @@ class FrameNode(BaseModel):
         self.scene_id = self.parent_beat_id
 
     # Simplified Manifest Agent graph fields. These are the direct parse
-    # target for Stage 1; legacy nested fields below are compatibility shims
-    # until validators, UI, and prompt assembly are fully migrated.
+    # target for Stage 1; legacy nested frame-wrapper payloads migrate into
+    # these flat strings during validation.
     cast_visible: list[FrameCastVisible] = Field(default_factory=list)
     cast_ids: list[str] = Field(default_factory=list)
     prop_visible: list[FramePropVisible] = Field(default_factory=list)
@@ -1180,18 +1194,6 @@ class FrameNode(BaseModel):
     # (not 1:1 — a dialogue line may span multiple frames via J/L cuts)
     is_dialogue: bool = False
     dialogue_ids: list[str] = Field(default_factory=list)
-
-    # Environment at this frame
-    environment: FrameEnvironment = Field(default_factory=FrameEnvironment)
-
-    # Composition
-    composition: FrameComposition = Field(default_factory=FrameComposition)
-
-    # Background data (structured, beyond FrameEnvironment)
-    background: FrameBackground = Field(default_factory=FrameBackground)
-
-    # Directorial intent
-    directing: FrameDirecting = Field(default_factory=FrameDirecting)
 
     # Narrative flow
     emotional_arc: Optional[EmotionalArc] = None

@@ -178,8 +178,9 @@
   - `FramePromptPacket` now carries `shot_description`; prompt sections render `SHOT DESCRIPTION`; legacy shot-packet `shot_intent` payloads migrate into the flat description on load.
 
 ### Cluster 2 — Frame Sub-Object Wrappers
-- [ ] **3.29** Delete `FrameLighting`, `FrameAtmosphere`, `FrameEnvironment`, `FrameBackground`, `FrameDirecting`, `FrameComposition`, `CinematicTag`
-- [ ] **3.30** Flatten into `FrameNode` flat string fields
+- [x] **3.29** Delete `FrameLighting`, `FrameAtmosphere`, `FrameEnvironment`, `FrameBackground`, `FrameDirecting`, `FrameComposition`, `CinematicTag`
+- [x] **3.30** Flatten into `FrameNode` flat string fields
+  - Legacy nested frame payloads migrate into `shot_description`, `background_visual_description`, `sfx_description`, `atmospheric_sound_description`, and `lighting`; parser and prompt assembly now emit/read the flat fields.
 
 ### Schema Collapse Verification
 - [ ] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)

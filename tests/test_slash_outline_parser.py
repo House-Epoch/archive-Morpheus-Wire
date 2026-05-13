@@ -106,7 +106,7 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
 
     frame = graph.frames["f_001"]
     assert frame.location_id == "loc_command_center_viewing_alcove"
-    assert frame.environment.atmosphere.ambient_motion == "red light sweeps"
+    assert "red light sweeps" in frame.atmospheric_sound_description
 
     cast_state = next(item for item in frame.cast_visible if item.cast_id == "cast_zane")
     assert cast_state.active_state_tag == "transformed"

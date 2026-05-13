@@ -407,7 +407,6 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "beatId",
         "sceneId",
         "sequenceIndex",
-        "cinematicTag",
         "castIds",
         "locationId",
         "propIds",
@@ -480,17 +479,11 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             if key not in projected_frame_keys
         }
 
-        ct = frame.cinematic_tag
         projected_frame = {
             "frameId": frame.frame_id,
             "beatId": frame.beat_id,
             "sceneId": frame.beat_id,
             "sequenceIndex": frame.sequence_index,
-            "cinematicTag": {
-                "tag": ct.tag,
-                "family": ct.family,
-                "ai_prompt_language": ct.ai_prompt_language,
-            },
             "castIds": cast_ids,
             "locationId": location_id,
             "propIds": prop_ids,

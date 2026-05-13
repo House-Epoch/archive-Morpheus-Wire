@@ -62,9 +62,6 @@ from .schema import (
     PropPromptNode,
     BeatPromptNode,
     FramePromptNode,
-    FrameBackground,
-    LightingDirection,
-    LightingQuality,
     EmotionalArc,
     Posture,
     GraphEdge,
@@ -2012,26 +2009,32 @@ def _manifest_translate_beats(
                 "suggested_duration": str(duration),
                 "visual_flow_element": visual_flow,
                 "emotion": frame_emotion or lighting_emotion,
-                "composition.shot": shot_description or "medium shot",
-                "composition.angle": composition_contract["angle"],
-                "composition.movement": composition_contract["movement"],
-                "composition.focus": composition_contract["focus"],
-                "composition.grouping": composition_contract["grouping"],
-                "composition.blocking": composition_contract["blocking"],
-                "environment.lighting.direction": lighting_contract["direction"],
-                "environment.lighting.quality": lighting_contract["quality"],
-                "environment.lighting.color_temp": lighting_contract["color_temp"],
-                "environment.lighting.motivated_source": lighting_contract["motivated_source"],
-                "environment.lighting.shadow_behavior": lighting_contract["shadow_behavior"],
-                "environment.atmosphere.ambient_motion": atmosphere_sound,
-                "background.visible_description": background_visual or shot_description,
-                "background.background_action": background_visual or shot_description,
-                "background.background_sound": background_sound,
-                "background.depth_layers": f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
+                "shot_description": _join_prompt_parts(
+                    shot_description or "medium shot",
+                    composition_contract["angle"],
+                    composition_contract["movement"],
+                    composition_contract["focus"],
+                    composition_contract["grouping"],
+                    composition_contract["blocking"],
+                    *directing_contract.values(),
+                ),
+                "lighting": _join_prompt_parts(
+                    lighting_text,
+                    lighting_contract["direction"],
+                    lighting_contract["quality"],
+                    lighting_contract["color_temp"],
+                    lighting_contract["motivated_source"],
+                    lighting_contract["shadow_behavior"],
+                ),
+                "background_visual_description": _join_prompt_parts(
+                    background_visual or shot_description,
+                    atmosphere_sound,
+                    f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
+                ),
+                "sfx_description": background_sound,
+                "atmospheric_sound_description": atmosphere_sound,
                 "dialogue.coverage": "primary" if dialogue_blocks else "none",
             }
-            for key, value in directing_contract.items():
-                contract_lines[f"directing.{key}"] = value
             for key, value in contract_lines.items():
                 creative_lines.append(f"| {key}: {value}")
             for cid in frame_cast_ids:
@@ -3255,11 +3258,11 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                background=FrameBackground(
-                    camera_facing=cam,
-                    background_sound=marker_fields.get('background_sound', '').strip() or None,
-                    background_action=marker_fields.get('background_action', '').strip() or None,
+                background_visual_description=_join_prompt_parts(
+                    f"camera facing {cam}" if cam else "",
+                    marker_fields.get('background_action', '').strip(),
                 ),
+                sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
@@ -3271,7 +3274,14 @@ def extract_frame_markers(
                     warnings.append(f"WARN: frame {frame_id}: invalid suggested_duration '{suggested_duration_marker}'")
             ambient_motion = marker_fields.get('ambient_motion', '').strip()
             if ambient_motion:
-                frame_node.environment.atmosphere.ambient_motion = ambient_motion
+                frame_node.background_visual_description = _join_prompt_parts(
+                    frame_node.background_visual_description,
+                    ambient_motion,
+                )
+                frame_node.atmospheric_sound_description = _join_prompt_parts(
+                    frame_node.atmospheric_sound_description,
+                    ambient_motion,
+                )
             frames.append(frame_node)
 
             # Register frame with its scene
@@ -3833,31 +3843,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                         + [first_source.video_extension_prompt]
                     ))
 
-        frame.background_visual_description = frame.background_visual_description or _join_prompt_parts(
-            getattr(frame.background, "visible_description", ""),
-            getattr(frame.background, "background_action", ""),
-        )
-        frame.sfx_description = frame.sfx_description or _scalar_text(getattr(frame.background, "background_sound", ""))
-        frame.atmospheric_sound_description = frame.atmospheric_sound_description or _join_prompt_parts(
-            getattr(frame.environment.atmosphere, "ambient_motion", ""),
-            getattr(frame.background, "background_music", ""),
-        )
-        frame.shot_description = frame.shot_description or _join_prompt_parts(
-            getattr(frame.composition, "shot", ""),
-            getattr(frame.composition, "angle", ""),
-            getattr(frame.composition, "movement", ""),
-            getattr(frame.composition, "blocking", ""),
-            getattr(frame, "action_summary", ""),
-        )
-        lighting = getattr(frame.environment, "lighting", None)
-        frame.lighting = frame.lighting or _join_prompt_parts(
-            getattr(frame, "location_lighting_override", ""),
-            getattr(lighting, "motivated_source", "") if lighting else "",
-            getattr(lighting, "direction", "") if lighting else "",
-            getattr(lighting, "quality", "") if lighting else "",
-            getattr(lighting, "color_temp", "") if lighting else "",
-            getattr(lighting, "shadow_behavior", "") if lighting else "",
-        )
+        frame.shot_description = frame.shot_description or _join_prompt_parts(frame.action_summary)
+        frame.lighting = frame.lighting or _join_prompt_parts(frame.location_lighting_override)
         if not frame.emotion:
             for state in getattr(frame, "cast_visible", []) or []:
                 if state.emotion:
@@ -4164,6 +4151,14 @@ def _apply_frame_contracts(
             if cleaned:
                 setattr(frame, attr, cleaned)
 
+        def _append_frame_text(attr: str, label: str, value: str) -> None:
+            cleaned = value.strip()
+            if not cleaned:
+                return
+            line = f"{label}: {cleaned}" if label else cleaned
+            existing = getattr(frame, attr, "")
+            setattr(frame, attr, _join_prompt_parts(existing, line))
+
         def _set_enum(obj: object, attr: str, enum_cls: object, value: str) -> None:
             cleaned = value.strip()
             if not cleaned:
@@ -4190,7 +4185,17 @@ def _apply_frame_contracts(
             if not key:
                 continue
 
-            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element", "emotion"}:
+            if key in {
+                "action_summary",
+                "video_optimized_prompt_block",
+                "visual_flow_element",
+                "emotion",
+                "shot_description",
+                "lighting",
+                "background_visual_description",
+                "sfx_description",
+                "atmospheric_sound_description",
+            }:
                 _set_frame_text(key, value)
                 continue
             if key == "suggested_duration":
@@ -4211,45 +4216,47 @@ def _apply_frame_contracts(
 
             if key.startswith("composition."):
                 field = key.split(".", 1)[1]
-                if hasattr(frame.composition, field):
-                    setattr(frame.composition, field, value)
+                _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
             if key.startswith("environment.lighting."):
                 field = key.split(".", 2)[2]
-                if field == "direction":
-                    _set_enum(frame.environment.lighting, "direction", LightingDirection, value)
-                elif field == "quality":
-                    _set_enum(frame.environment.lighting, "quality", LightingQuality, value)
-                elif hasattr(frame.environment.lighting, field):
-                    setattr(frame.environment.lighting, field, value)
+                _append_frame_text("lighting", field.replace("_", " "), value)
                 continue
 
             if key.startswith("environment.atmosphere."):
                 field = key.split(".", 2)[2]
-                if hasattr(frame.environment.atmosphere, field):
-                    setattr(frame.environment.atmosphere, field, value)
+                _append_frame_text("background_visual_description", field.replace("_", " "), value)
+                if field in {"ambient_motion", "weather", "particles"}:
+                    _append_frame_text("atmospheric_sound_description", field.replace("_", " "), value)
                 continue
 
             if key in {"environment.materials_present", "environment.foreground_objects"}:
-                setattr(frame.environment, key.split(".", 1)[1], _parse_contract_value_list(value))
+                _append_frame_text(
+                    "background_visual_description",
+                    key.split(".", 1)[1].replace("_", " "),
+                    ", ".join(_parse_contract_value_list(value)),
+                )
                 continue
             if key in {"environment.midground_detail", "environment.background_depth"}:
-                setattr(frame.environment, key.split(".", 1)[1], value)
+                _append_frame_text("background_visual_description", key.split(".", 1)[1].replace("_", " "), value)
                 continue
 
             if key.startswith("background."):
                 field = key.split(".", 1)[1]
-                if field == "depth_layers":
-                    frame.background.depth_layers = _parse_contract_value_list(value)
-                elif hasattr(frame.background, field):
-                    setattr(frame.background, field, value)
+                if field == "background_sound":
+                    _append_frame_text("sfx_description", "", value)
+                elif field == "background_music":
+                    _append_frame_text("atmospheric_sound_description", "", value)
+                elif field == "depth_layers":
+                    _append_frame_text("background_visual_description", "depth layers", ", ".join(_parse_contract_value_list(value)))
+                else:
+                    _append_frame_text("background_visual_description", field.replace("_", " "), value)
                 continue
 
             if key.startswith("directing."):
                 field = key.split(".", 1)[1]
-                if hasattr(frame.directing, field):
-                    setattr(frame.directing, field, value)
+                _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
             if key.startswith("cast."):
@@ -5394,10 +5401,6 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
         if not frame.source_text or not frame.source_text.strip():
             issues.append(f"ERROR: frame {fid} has empty source_text")
 
-        # Missing camera direction
-        if not frame.background.camera_facing:
-            issues.append(f"ERROR: frame {fid} missing background.camera_facing")
-
         # Orphan cast
         for cs in get_frame_cast_records(graph, fid):
             if cs.cast_id not in cast_ids:
@@ -5412,17 +5415,6 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
         # dlg frame without any dialogue_ids
         if frame.is_dialogue and not frame.dialogue_ids:
             issues.append(f"WARN: frame {fid} is_dialogue=True but has no dialogue_ids")
-
-        # camera_facing direction should exist on the location
-        cam = frame.background.camera_facing
-        if cam and frame.location_id and frame.location_id in location_lookup:
-            loc = location_lookup[frame.location_id]
-            if cam in ('north', 'south', 'east', 'west', 'exterior'):
-                if not _direction_text(loc, cam):
-                    issues.append(
-                        f"WARN: frame {fid}: camera_facing='{cam}' but "
-                        f"location '{frame.location_id}' has no '{cam}' direction view"
-                    )
 
     # Orphan props in scenes
     for scene in graph.beats.values():

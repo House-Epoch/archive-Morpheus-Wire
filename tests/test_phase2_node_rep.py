@@ -251,7 +251,8 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert "/// cast:cast_lyra,cast_kael" in text
     assert "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1" in text
     assert "LYRA\n(low and certain)\n    Hold the wire." in text
-    assert "| directing.camera_motivation: hold on Lyra as she chooses" in text
+    assert "| shot_description:" in text
+    assert "hold on Lyra as she chooses" in text
     assert "| dialogue.coverage: primary" in text
     assert "primary_focus" not in text
     assert "focal_object" not in text

@@ -29,8 +29,7 @@ from typing import Any, Optional
 from .schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
     LocationNode, FramePropVisible,
-    LightingDirection, LightingQuality,
-    Posture, EmotionalArc, FrameComposition, FrameEnvironment,
+    Posture, EmotionalArc,
     FramePromptNode,
 )
 from .frame_dialogue import dialogue_records_by_id
@@ -109,65 +108,11 @@ KINETIC_STYLE_HINT: dict[str, str] = {
 # Native runtime floor/ceiling enforced by server.py for grok-video clips.
 MIN_VIDEO_DURATION_SECONDS = 2
 MAX_VIDEO_DURATION_SECONDS = 10
-# Cinematic tag family → default duration (seconds)
-# D=dialogue, E=establishment, R=revealer, A=action, C=cast/portrait,
-# T=transitional, S=stylistic, M=music
-DURATION_BY_CINEMATIC_FAMILY = {
-    "D": 5,
-    "E": 7,
-    "R": 5,
-    "A": 5,
-    "C": 4,
-    "T": 4,
-    "S": 5,
-    "M": 4,
-}
-
-# Cinematic tag modifier → camera movement directive
-_CINEMATIC_MODIFIER_CAMERA: dict[str, str] = {
-    "+push":     "Slow forward dolly",
-    "+pull":     "Slow backward dolly",
-    "+pan":      "Slow pan",
-    "+pan_l":    "Slow pan left",
-    "+pan_r":    "Slow pan right",
-    "+tilt":     "Slow tilt",
-    "+tilt_up":  "Slow tilt up",
-    "+tilt_dn":  "Slow tilt down",
-    "+crane":    "Slow crane",
-    "+static":   "Static",
-    "+handheld": "Handheld",
-    "+orbit":    "Slow orbit",
-    "+zoom_in":  "Slow zoom in",
-    "+zoom_out": "Slow zoom out",
-}
-
-
-def _ct_field(ct: dict | object, key: str) -> str:
-    """Safe accessor for cinematic_tag dict or model."""
-    if isinstance(ct, dict):
-        return (ct.get(key) or "")
-    return (getattr(ct, key, None) or "")
-
-
 def _frame_beat_id(frame: dict | object) -> str:
     """Return canonical beat id while accepting legacy frame payloads."""
     if isinstance(frame, dict):
         return str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
     return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
-
-
-def _modifier_to_camera_movement(modifier: str) -> str:
-    """Translate a cinematic tag modifier string (+push, etc.) to camera movement prose."""
-    if not modifier:
-        return ""
-    return _CINEMATIC_MODIFIER_CAMERA.get(modifier.strip(), "")
-
-
-def _resolve_shot_description(frame: dict) -> str:
-    """Return the shot/composition directive from cinematic_tag.ai_prompt_language."""
-    ct = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    ct = ct or {}
-    return _ct_field(ct, "ai_prompt_language")
 
 
 DIALOGUE_SHOT_COMPOSITION_LIBRARY = {
@@ -524,46 +469,6 @@ def _compact_text(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(str(value).split())
-
-
-def _resolve_directing_ref(graph: NarrativeGraph, ctx: dict, ref: str | None) -> str:
-    """Resolve IDs or symbolic references used in FrameDirecting into readable labels."""
-    ref_value = _compact_text(ref)
-    if not ref_value:
-        return ""
-    if ref_value == "audience":
-        return "audience"
-    if ref_value.startswith("cast_"):
-        return _get_cast_name(ctx.get("cast", []), ref_value) or ref_value
-    if ref_value.startswith("prop_"):
-        prop = graph.props.get(ref_value)
-        return prop.name if prop else ref_value
-    if ref_value.startswith("loc_"):
-        loc = graph.locations.get(ref_value) or (getattr(graph, "sublocations", {}) or {}).get(ref_value)
-        return loc.name if loc else ref_value
-    return ref_value.replace("_", " ")
-
-
-def _extract_directing_data(graph: NarrativeGraph, ctx: dict, frame: dict) -> dict[str, str]:
-    """Normalize the optional FrameDirecting block for prompt assembly."""
-    directing = frame.get("directing") if isinstance(frame, dict) else getattr(frame, "directing", None)
-    directing = directing or {}
-    if not isinstance(directing, dict):
-        directing = {}
-
-    return {
-        "dramatic_purpose": _compact_text(directing.get("dramatic_purpose")),
-        "beat_turn": _compact_text(directing.get("beat_turn")),
-        "pov_owner": _resolve_directing_ref(graph, ctx, directing.get("pov_owner")),
-        "viewer_knowledge_delta": _compact_text(directing.get("viewer_knowledge_delta")),
-        "power_dynamic": _compact_text(directing.get("power_dynamic")),
-        "tension_source": _compact_text(directing.get("tension_source")),
-        "camera_motivation": _compact_text(directing.get("camera_motivation")),
-        "movement_motivation": _compact_text(directing.get("movement_motivation")),
-        "movement_path": _compact_text(directing.get("movement_path")),
-        "reaction_target": _resolve_directing_ref(graph, ctx, directing.get("reaction_target")),
-        "background_life": _compact_text(directing.get("background_life")),
-    }
 
 
 SIZE_PRESET_MAP = {
@@ -1263,7 +1168,6 @@ def _cast_blocking_names(packet, lines: list[str]) -> list[str]:
 
 def _shot_descriptor_text(packet, frame) -> str:
     parts = [
-        _resolve_shot_description(frame),
         _compact_text(getattr(packet, "shot_description", "")),
         _compact_text(packet.current_beat),
     ]
@@ -1960,10 +1864,7 @@ def _allocate_dialogue_span_duration(
 
 
 def _formula_default_duration(frame: dict, tag: str) -> int:
-    ct = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    ct = ct or {}
-    family = _ct_field(ct, "family")
-    duration = DURATION_BY_CINEMATIC_FAMILY.get(family, 4)
+    duration = 4
     visual_flow = frame.get("visual_flow_element") if isinstance(frame, dict) else getattr(frame, "visual_flow_element", "")
     visual_flow = (visual_flow or "").lower()
     if visual_flow in {"establishment", "transition", "weight"}:
@@ -1971,10 +1872,8 @@ def _formula_default_duration(frame: dict, tag: str) -> int:
     elif visual_flow in {"reaction", "dialogue"}:
         duration = max(duration, 3)
 
-    composition = frame.get("composition") if isinstance(frame, dict) else getattr(frame, "composition", {})
-    composition = composition or {}
-    transition = _compact_text(composition.get("transition") if isinstance(composition, dict) else getattr(composition, "transition", "")).lower()
-    if transition and any(token in transition for token in ("match", "carry", "linger", "hold")):
+    shot_description = frame.get("shot_description", "") if isinstance(frame, dict) else getattr(frame, "shot_description", "")
+    if any(token in _compact_text(shot_description).lower() for token in ("match", "carry", "linger", "hold")):
         duration += 1
     return min(max(duration, MIN_VIDEO_DURATION_SECONDS), MAX_VIDEO_DURATION_SECONDS)
 
@@ -1987,7 +1886,6 @@ def _resolve_video_duration(
     dialogue_coverage: list[dict[str, object]],
     primary_voice_tempo: str,
 ) -> dict[str, object]:
-    tag = frame.get("cinematic_tag", {}) if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
     formula_duration = _formula_default_duration(frame, "")
     authored_duration = frame.get("suggested_duration") if isinstance(frame, dict) else getattr(frame, "suggested_duration", None)
     dialogue_lines = [turn.line for turn in packet.audio.turns if _normalize_ws(turn.line)]
@@ -2417,7 +2315,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "position_block_tokens": [],
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
-        "cinematic_tag": _ct_field(getattr(frame, "cinematic_tag", None), "tag"),
         "style_prefix_used": style_prefix,
         "shot_packet_path": "",
         "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
@@ -2535,22 +2432,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     if scene.get("mood_keywords"):
         lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
 
-    # Cinematic tag composition directive — inject before audio section
-    shot_desc = _resolve_shot_description(frame)
-    if shot_desc and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(shot_desc)
-    _ct_img = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    _ct_img = _ct_img or {}
-    _ct_img_definition = _ct_field(_ct_img, "definition")
-    if _ct_img_definition and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_img_definition)
-    _ct_img_dof = _ct_field(_ct_img, "dof_guidance")
-    if _ct_img_dof and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_img_dof)
-    _ct_img_lens = _ct_field(_ct_img, "lens_guidance")
-    if _ct_img_lens and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_img_lens)
-
     raw_blocking_lines = list(packet.blocking)
     profile_two_shot = _is_profile_two_shot(packet, prompt_mode, frame, raw_blocking_lines)
     image_blocking_lines = _image_blocking_lines(
@@ -2663,7 +2544,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "position_block_tokens": _position_block_lines(graph, frame_id),
         "size": size,  # canonical schema key — do not use legacy 'image_size'
         "out_path": frame_image_path(frame_id),
-        "cinematic_tag": _ct_field(_ct_img, "tag"),
         "style_prefix_used": style_prefix,
         "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
         "dialogue_present": packet.audio.dialogue_present,
@@ -2846,14 +2726,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     )
     _require_video_shot_payload(frame_id, packet)
 
-    _ct_vid = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    _ct_vid = _ct_vid or {}
-    shot_type = _ct_field(_ct_vid, "ai_prompt_language")
-    camera_movement = (
-        _modifier_to_camera_movement(_ct_field(_ct_vid, "modifier"))
-        or "as described"
-    )
-    tag = _ct_field(_ct_vid, "tag")
+    camera_movement = "as described"
 
     # Kinetic style hint — preserves motion physics constraint even without style_prefix.
     # style_prefix is omitted from video lead lines to save tokens; KINETIC_STYLE_HINT
@@ -2895,7 +2768,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         lead_lines = ["Generate a cinematic motion clip with native audio."]
     if scene.get("mood_keywords"):
         lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
-    _ct_vid_dof = _ct_field(_ct_vid, "dof_guidance")
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
@@ -3011,10 +2883,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         *packet.blocking,
     ]
     camera_lines = [
-        f"Shot description: {packet.shot_description or shot_type}",
+        f"Shot description: {packet.shot_description}",
         f"Motion: {camera_movement}",
         kinetic_hint,
-        _ct_vid_dof,
     ]
     motion_lines = _motion_continuity_lines(frame, packet)
     if not motion_lines:
@@ -3082,8 +2953,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "video_optimized_prompt_block": packet.video_optimized_prompt_block,
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
-        "cinematic_tag": tag,
-        "shot_type": shot_type or packet.shot_description,
+        "shot_type": packet.shot_description,
         "camera_motion": camera_movement,
         "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
         "dialogue_present": packet.audio.dialogue_present,
@@ -3399,10 +3269,6 @@ TAG_LABELS = {
     "F13": "Flashback", "F17": "Scene Bridge", "F18": "Dramatic Emphasis",
 }
 
-# Priority cinematic families for storyboard sampling — prefer narrative-driving shots
-_KEY_FAMILIES = {"E", "R", "A", "T"}
-
-
 def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str]:
     """Select the most narratively important frames for storyboard panels.
 
@@ -3424,9 +3290,7 @@ def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str
     # Score frames by narrative importance
     scored = []
     for fid, frame in frames:
-        ct = getattr(frame, "cinematic_tag", None)
-        family = (ct.family if ct else "") or ""
-        priority = 2 if family in _KEY_FAMILIES else 1
+        priority = 1
         cast_states = get_frame_cast_records(graph, fid)
         if len(cast_states) >= 2:
             priority += 1

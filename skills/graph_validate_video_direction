@@ -5,8 +5,8 @@ Checks every FrameNode for:
   - suggested_duration is set (minimum 2)
   - action_summary is non-empty
   - Dialogue frames have dialogue_ids linked
-  - Duration is reasonable for the formula tag (dialogue frames may exceed formula range)
-  - Directorial intent fields are populated
+  - Duration stays within the video model range (dialogue frames may use the cap)
+  - Flat frame direction fields are populated
   - Repetitive shot coverage is flagged at scene level
 
 Prints a structured report. Exits 0 if all pass, 1 if any fail.
@@ -24,7 +24,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from graph.api import get_frame_cast_records, get_frame_context
 from graph.prompt_assembler import (
-    DURATION_BY_CINEMATIC_FAMILY,
     _estimate_dialogue_timing,
     MAX_VIDEO_DURATION_SECONDS,
     MIN_VIDEO_DURATION_SECONDS,
@@ -32,47 +31,46 @@ from graph.prompt_assembler import (
 from graph.store import GraphStore
 
 
-# Cinematic family → recommended duration range (min, max)
-DURATION_RANGES_BY_FAMILY = {
-    "D": (4, 8),   # Dialogue
-    "E": (5, 10),  # Establishment
-    "R": (4, 8),   # Revealer
-    "A": (3, 8),   # Action
-    "C": (3, 6),   # Cast/portrait
-    "T": (4, 10),  # Transitional
-    "S": (3, 8),   # Stylistic
-    "M": (3, 6),   # Music
-}
-
-REQUIRED_DIRECTING_FIELDS = ("dramatic_purpose", "beat_turn", "camera_motivation")
-REQUIRED_COMPOSITION_FIELDS = ("shot", "angle", "movement")
+REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "lighting", "background_visual_description")
+OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
-
-# Family → default dramatic purpose phrase. Used as a fallback when the
-# enricher failed to populate directing.dramatic_purpose so --fix can heal
-# the graph without another LLM round-trip. Phrasing is deliberately
-# 4+ chars so it passes the REQUIRED_DIRECTING_FIELDS length gate and
-# lines up with how the validator names these families elsewhere.
-_FAMILY_DEFAULT_DRAMATIC_PURPOSE = {
-    "D": "dialogue exchange",
-    "E": "establish setting",
-    "R": "narrative reveal",
-    "A": "action beat",
-    "C": "character portrait",
-    "T": "transition beat",
-    "S": "stylistic accent",
-    "M": "music cue",
+_SHOT_SCALE_KEYWORDS = (
+    "wide",
+    "full shot",
+    "medium",
+    "close",
+    "close-up",
+    "close up",
+    "insert",
+    "detail",
+    "over-the-shoulder",
+    "over the shoulder",
+)
+_SHOT_ANGLE_KEYWORDS = {
+    "low angle": "low",
+    "low-angle": "low",
+    "high angle": "high",
+    "high-angle": "high",
+    "dutch": "dutch",
+    "overhead": "overhead",
+    "top-down": "overhead",
+    "eye level": "eye_level",
+    "eye-level": "eye_level",
 }
-
-# Fallback defaults for REQUIRED_COMPOSITION_FIELDS. These are deliberately
-# conservative ("medium / eye_level / static") so an auto-healed frame
-# still produces a shot a cinematographer would ship — not exciting, but
-# valid. The enricher should already be filling these; this is the
-# belt-and-braces path for when it partially fails.
-_COMPOSITION_DEFAULTS = {
-    "shot": "medium",
-    "angle": "eye_level",
-    "movement": "static",
+_SHOT_MOVEMENT_KEYWORDS = {
+    "tracking": "tracking",
+    "track": "tracking",
+    "slow push": "slow_push",
+    "push in": "slow_push",
+    "push-in": "slow_push",
+    "dolly": "dolly",
+    "drift": "subtle_drift",
+    "handheld": "handheld",
+    "pan": "pan",
+    "tilt": "tilt",
+    "locked": "static",
+    "static": "static",
+    "hold": "static",
 }
 
 
@@ -225,13 +223,59 @@ def _angle_alternative(current_angle: str | None, occurrence_index: int) -> str:
     return sequence[occurrence_index % len(sequence)]
 
 
+def _shot_description_text(frame) -> str:
+    return (getattr(frame, "shot_description", None) or "").strip()
+
+
+def _shot_scale_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword in _SHOT_SCALE_KEYWORDS:
+        if keyword in text:
+            return keyword.replace(" ", "_").replace("-", "_")
+    return "unset"
+
+
+def _shot_angle_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword, signature in _SHOT_ANGLE_KEYWORDS.items():
+        if keyword in text:
+            return signature
+    return "unset"
+
+
+def _shot_movement_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword, signature in _SHOT_MOVEMENT_KEYWORDS.items():
+        if keyword in text:
+            return signature
+    return "unset"
+
+
+def _frame_facing_signature(graph, frame) -> str:
+    primary = _primary_visible_cast_state(graph, frame.frame_id)
+    if not primary:
+        return "unset"
+    return (getattr(primary, "facing_direction", None) or "unset").strip() or "unset"
+
+
+def _append_shot_note(frame, note: str) -> bool:
+    note = (note or "").strip()
+    if not note:
+        return False
+    existing = _shot_description_text(frame)
+    if note.lower() in existing.lower():
+        return False
+    frame.shot_description = f"{existing}; {note}" if existing else note
+    return True
+
+
 def _movement_alternative(frame, occurrence_index: int) -> str:
-    current = (frame.composition.movement or "static").strip().lower()
+    current = _shot_movement_signature(frame)
     if current in {"tracking", "lateral_track"}:
         return "tracking"
     if current in {"subtle_drift", "slow_push"}:
         return "slow_push" if current == "subtle_drift" else "subtle_drift"
-    if (frame.composition.shot or "").strip() in {"close_up", "medium_close_up"}:
+    if _shot_scale_signature(frame) in {"close_up", "close", "medium"}:
         return "slow_push" if occurrence_index % 2 else "subtle_drift"
     return "subtle_drift"
 
@@ -257,7 +301,7 @@ def _infer_reaction_target(graph, frame) -> str | None:
 
 
 def _infer_movement_path(graph, frame, primary_state) -> str | None:
-    movement = (frame.composition.movement or "").strip().lower()
+    movement = _shot_movement_signature(frame)
     actor = _display_cast_name(graph, primary_state.cast_id) if primary_state else "subject"
     screen_position = (getattr(primary_state, "screen_position", None) or "frame_center").replace("_", " ")
     if movement == "tracking":
@@ -267,57 +311,47 @@ def _infer_movement_path(graph, frame, primary_state) -> str | None:
     return None
 
 
-def _infer_dramatic_purpose(frame) -> str:
-    """Pick a safe default for directing.dramatic_purpose.
-
-    Prefers the frame's cinematic_tag family, falls back to the narrative
-    beat, then to a generic "scene beat" phrase so the validator's length
-    gate still passes.
-    """
-    ct = getattr(frame, "cinematic_tag", None)
-    family = (getattr(ct, "family", None) or "").strip().upper()
-    default = _FAMILY_DEFAULT_DRAMATIC_PURPOSE.get(family)
-    if default:
-        return default
-    beat = (getattr(frame, "narrative_beat", None) or "").strip()
-    if beat and len(beat) >= 4:
-        return beat
-    return "scene beat"
-
-
-def _infer_beat_turn(frame) -> str:
-    """Pick a safe default for directing.beat_turn.
-
-    Uses action_summary if present (it describes what happens in the frame
-    in a single sentence), else source_text, else a family-derived phrase.
-    """
+def _frame_story_text(frame) -> str:
     for candidate in (
         getattr(frame, "action_summary", None),
+        getattr(frame, "narrative_beat", None),
         getattr(frame, "source_text", None),
     ):
         text = (candidate or "").strip()
         if text and len(text) >= 4:
-            # Keep it short so downstream prompt assembly doesn't blow
-            # token budgets with a whole paragraph.
             return text[:160]
-    ct = getattr(frame, "cinematic_tag", None)
-    family = (getattr(ct, "family", None) or "").strip().upper()
-    return _FAMILY_DEFAULT_DRAMATIC_PURPOSE.get(family, "scene beat continues")
+    return "scene beat continues"
 
 
-def _infer_camera_motivation(frame) -> str:
-    """Pick a safe default for directing.camera_motivation.
+def _infer_shot_description(graph, frame) -> str:
+    primary = _primary_visible_cast_state(graph, frame.frame_id)
+    subject = _display_cast_name(graph, primary.cast_id) if primary else "the scene"
+    return f"Medium eye-level static shot holds on {subject}; {_frame_story_text(frame)}"
 
-    Describes the framing intent using the already-populated composition
-    triple (shot, angle, movement) so the result explains *why* this frame
-    is shot the way it is. Falls through to a generic phrase if all three
-    are still missing.
-    """
-    comp = getattr(frame, "composition", None)
-    shot = ((getattr(comp, "shot", None) or "").strip() or "medium")
-    angle = ((getattr(comp, "angle", None) or "").strip() or "eye_level").replace("_", " ")
-    movement = ((getattr(comp, "movement", None) or "").strip() or "static")
-    return f"{shot} {angle} {movement} shot frames the beat for clarity"
+
+def _infer_lighting(frame) -> str:
+    for candidate in (
+        getattr(frame, "lighting", None),
+        getattr(frame, "location_lighting_override", None),
+        getattr(frame, "location_atmosphere_override", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 4:
+            return text[:180]
+    return "motivated scene lighting from the established location"
+
+
+def _infer_background_visual_description(frame) -> str:
+    for candidate in (
+        getattr(frame, "background_visual_description", None),
+        getattr(frame, "location_atmosphere_override", None),
+        getattr(frame, "narrative_beat", None),
+        getattr(frame, "source_text", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 10:
+            return text[:220]
+    return "established location background remains visually present behind the action"
 
 
 def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
@@ -369,26 +403,24 @@ def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> in
                 primary.posture = "hunched" if dominant_occurrence % 2 else "leaning"
                 changed = True
 
-        if (frame.composition.angle or "").strip() == "eye_level":
-            frame.composition.angle = _angle_alternative(frame.composition.angle, dominant_occurrence)
-            changed = True
+        angle_signature = _shot_angle_signature(frame)
+        if angle_signature in {"", "unset", "eye_level"}:
+            alternate_angle = _angle_alternative(angle_signature, dominant_occurrence).replace("_", " ")
+            changed = _append_shot_note(frame, f"{alternate_angle} angle variation") or changed
 
-        if (frame.composition.movement or "").strip().lower() in {"", "static"}:
-            frame.composition.movement = _movement_alternative(frame, dominant_occurrence)
-            changed = True
+        if _shot_movement_signature(frame) in {"", "unset", "static"}:
+            alternate_movement = _movement_alternative(frame, dominant_occurrence).replace("_", " ")
+            changed = _append_shot_note(frame, f"{alternate_movement} camera movement") or changed
 
-        if frame.visual_flow_element == "reaction" and not getattr(frame.directing, "reaction_target", None):
+        if frame.visual_flow_element == "reaction":
             inferred_target = _infer_reaction_target(graph, frame)
             if inferred_target:
-                frame.directing.reaction_target = inferred_target
-                changed = True
+                changed = _append_shot_note(frame, f"reaction target: {inferred_target}") or changed
 
-        if frame.composition.movement and (frame.composition.movement or "").strip().lower() not in {"", "static"}:
-            if not getattr(frame.directing, "movement_path", None):
-                inferred_path = _infer_movement_path(graph, frame, primary)
-                if inferred_path:
-                    frame.directing.movement_path = inferred_path
-                    changed = True
+        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
+            inferred_path = _infer_movement_path(graph, frame, primary)
+            if inferred_path:
+                changed = _append_shot_note(frame, inferred_path) or changed
 
         if changed:
             fixes += 1
@@ -400,7 +432,7 @@ def main():
     parser = argparse.ArgumentParser(description="Validate video direction data on all frames.")
     parser.add_argument("--project-dir", default=os.getcwd())
     parser.add_argument("--fix", action="store_true",
-                        help="Auto-fix missing or undersized durations with formula/dialogue heuristics")
+                        help="Auto-fix missing or undersized durations with dialogue/video heuristics")
     args = parser.parse_args()
 
     store = GraphStore(args.project_dir)
@@ -410,7 +442,7 @@ def main():
     warnings = []
     fixed = 0
     duration_fixes = 0
-    power_dynamic_fixes = 0
+    shot_description_fixes = 0
     splits = 0
     scene_diversity_fixes = 0
     total = len(graph.frame_order)
@@ -423,8 +455,6 @@ def main():
             errors.append(f"{frame_id}: FrameNode not found in graph")
             continue
 
-        ct = frame.cinematic_tag
-        family = (ct.family if ct else "") or ""
         scene_sequences.setdefault(frame.beat_id, []).append(frame)
         ctx = get_frame_context(graph, frame_id)
         dialogue_nodes = ctx.get("dialogue", [])
@@ -445,7 +475,7 @@ def main():
         # Check suggested_duration
         if frame.suggested_duration is None:
             if args.fix:
-                frame.suggested_duration = minimum_dialogue_duration or DURATION_BY_CINEMATIC_FAMILY.get(family, 5)
+                frame.suggested_duration = minimum_dialogue_duration or 5
                 fixed += 1
                 duration_fixes += 1
             else:
@@ -465,19 +495,11 @@ def main():
                     f"(needs at least {minimum_dialogue_duration}s)"
                 )
         else:
-            # Check against cinematic family range — dialogue frames may legitimately exceed
-            # the family range to accommodate longer lines, so only warn
-            lo, hi = DURATION_RANGES_BY_FAMILY.get(family, (MIN_VIDEO_DURATION_SECONDS, 30))
             is_dialogue = frame.is_dialogue or bool(frame.dialogue_ids)
-            if frame.suggested_duration < lo:
+            if frame.suggested_duration > MAX_VIDEO_DURATION_SECONDS and not is_dialogue:
                 warnings.append(
                     f"{frame_id}: suggested_duration={frame.suggested_duration} "
-                    f"below typical minimum {lo} for family '{family or 'unknown'}'"
-                )
-            elif frame.suggested_duration > hi and not is_dialogue:
-                warnings.append(
-                    f"{frame_id}: suggested_duration={frame.suggested_duration} "
-                    f"above typical maximum {hi} for family '{family or 'unknown'}'"
+                    f"above model maximum {MAX_VIDEO_DURATION_SECONDS}"
                 )
 
         # Check each dialogue node individually for overlong duration.
@@ -632,108 +654,99 @@ def main():
         if frame.is_dialogue and not frame.dialogue_ids:
             errors.append(f"{frame_id}: is_dialogue=True but no dialogue_ids linked")
 
-        # Check directorial intent block. The enricher is expected to
-        # populate these, but the xAI call occasionally returns a payload
-        # with one or two required fields null/empty. In --fix mode heal
-        # them deterministically from already-populated graph context so
-        # the pipeline can make forward progress instead of hard-gating
-        # Phase 3. Non-fix mode still surfaces the hole as an error so
-        # upstream breakage gets noticed.
-        directing = frame.directing
-        _directing_inferers = {
-            "dramatic_purpose": lambda: _infer_dramatic_purpose(frame),
-            "beat_turn": lambda: _infer_beat_turn(frame),
-            "camera_motivation": lambda: _infer_camera_motivation(frame),
+        # Check flattened frame direction fields. Older nested composition,
+        # directing, environment, and background wrappers now migrate into
+        # these strings at schema-load time, so this preflight validates the
+        # canonical surface used by prompt assembly and video generation.
+        _direction_inferers = {
+            "shot_description": lambda: _infer_shot_description(graph, frame),
+            "lighting": lambda: _infer_lighting(frame),
+            "background_visual_description": lambda: _infer_background_visual_description(frame),
         }
-        for field_name in REQUIRED_DIRECTING_FIELDS:
-            value = getattr(directing, field_name, None)
-            if not value or len(str(value).strip()) < 4:
+        for field_name in REQUIRED_FRAME_DIRECTION_FIELDS:
+            value = getattr(frame, field_name, None)
+            min_len = 10 if field_name != "lighting" else 4
+            if not value or len(str(value).strip()) < min_len:
                 if args.fix:
-                    healed = _directing_inferers[field_name]()
-                    if healed and len(str(healed).strip()) >= 4:
-                        setattr(directing, field_name, healed)
+                    healed = _direction_inferers[field_name]()
+                    if healed and len(str(healed).strip()) >= min_len:
+                        setattr(frame, field_name, healed)
                         fixed += 1
                         warnings.append(
-                            f"{frame_id}: directing.{field_name} auto-filled from graph context"
+                            f"{frame_id}: {field_name} auto-filled from graph context"
                         )
                         continue
-                errors.append(f"{frame_id}: directing.{field_name} is missing")
+                errors.append(f"{frame_id}: {field_name} is missing")
 
         visible_cast = [
             cs for cs in get_frame_cast_records(graph, frame.frame_id)
             if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
         ]
-        if visible_cast and not getattr(directing, "pov_owner", None):
-            if args.fix:
-                # Default the POV owner to the primary visible subject if
-                # the enricher left it blank. Matches how prompt assembly
-                # picks POV when the block is fully populated.
-                primary_state = next(
-                    (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
-                    visible_cast[0],
-                )
-                inferred_pov = _display_cast_name(graph, primary_state.cast_id)
-                if inferred_pov:
-                    directing.pov_owner = inferred_pov
-                    fixed += 1
-                    warnings.append(
-                        f"{frame_id}: directing.pov_owner auto-filled from primary visible subject"
-                    )
-                else:
-                    errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
-            else:
-                errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
-        if len(visible_cast) >= 2 and not getattr(directing, "power_dynamic", None):
-            if args.fix:
-                directing.power_dynamic = _infer_power_dynamic(graph, visible_cast)
-                fixed += 1
-                power_dynamic_fixes += 1
-            else:
-                errors.append(f"{frame_id}: directing.power_dynamic is missing for multi-character frame")
-        if frame.visual_flow_element == "reaction" and not getattr(directing, "reaction_target", None):
-            if args.fix:
-                inferred_target = _infer_reaction_target(graph, frame)
-                if inferred_target:
-                    directing.reaction_target = inferred_target
-                    fixed += 1
-            else:
-                warnings.append(f"{frame_id}: reaction frame missing directing.reaction_target")
-
-        # Composition fields (shot/angle/movement) are the other half of
-        # the Phase 3 hard-gate. Heal missing slots with conservative
-        # defaults so we ship a valid-but-plain frame rather than halting
-        # the whole pipeline. The enricher still owns the creative call;
-        # this only kicks in when its payload is partially empty.
-        comp = frame.composition
-        for field_name in REQUIRED_COMPOSITION_FIELDS:
-            value = getattr(comp, field_name, None)
-            if not value or len(str(value).strip()) < 3:
+        shot_text_lower = _shot_description_text(frame).lower()
+        if visible_cast:
+            primary_state = next(
+                (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
+                visible_cast[0],
+            )
+            primary_name = _display_cast_name(graph, primary_state.cast_id)
+            if primary_name and primary_name.lower() not in shot_text_lower:
                 if args.fix:
-                    default_val = _COMPOSITION_DEFAULTS.get(field_name)
-                    if default_val:
-                        setattr(comp, field_name, default_val)
+                    if _append_shot_note(frame, f"primary POV holds on {primary_name}"):
                         fixed += 1
+                        shot_description_fixes += 1
                         warnings.append(
-                            f"{frame_id}: composition.{field_name} auto-filled with default '{default_val}'"
+                            f"{frame_id}: shot_description auto-filled with primary POV"
                         )
-                        continue
-                errors.append(f"{frame_id}: composition.{field_name} is missing")
-        if comp.movement and comp.movement not in ("static", "Static"):
-            if not getattr(directing, "movement_path", None):
-                if args.fix:
-                    inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
-                    if inferred_path:
-                        directing.movement_path = inferred_path
-                        fixed += 1
                 else:
-                    warnings.append(f"{frame_id}: moving shot missing directing.movement_path")
+                    warnings.append(f"{frame_id}: shot_description does not name the primary visible subject")
 
-        if family in ("E", "T"):
-            has_bg_life = bool(getattr(directing, "background_life", None))
-            has_bg_action = bool(frame.background.background_action)
-            has_ambient_motion = bool(frame.environment.atmosphere.ambient_motion)
-            if not (has_bg_life or has_bg_action or has_ambient_motion):
-                warnings.append(f"{frame_id}: environment/transition frame has no background life or ambient motion")
+        if len(visible_cast) >= 2:
+            dynamic = _infer_power_dynamic(graph, visible_cast)
+            if dynamic and dynamic.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, dynamic):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: shot_description does not describe multi-character power dynamic")
+
+        if frame.visual_flow_element == "reaction":
+            inferred_target = _infer_reaction_target(graph, frame)
+            if inferred_target and inferred_target.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, f"reaction target: {inferred_target}"):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: reaction frame missing target in shot_description")
+
+        if _shot_scale_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "medium shot"):
+                fixed += 1
+                shot_description_fixes += 1
+        if _shot_angle_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "eye-level angle"):
+                fixed += 1
+                shot_description_fixes += 1
+        if _shot_movement_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "static camera hold"):
+                fixed += 1
+                shot_description_fixes += 1
+
+        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
+            inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
+            if inferred_path and inferred_path.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, inferred_path):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: moving shot missing movement path in shot_description")
+
+        for field_name in OPTIONAL_SOUND_FIELDS:
+            value = (getattr(frame, field_name, None) or "").strip()
+            if not value and frame.visual_flow_element in {"establishment", "establishing", "transition", "environment"}:
+                warnings.append(f"{frame_id}: {field_name} is empty on environment/transition frame")
 
     # Scene-level monotony checks
     for scene_id, frames in scene_sequences.items():
@@ -753,9 +766,9 @@ def main():
         location_counts = {}
 
         for frame in frames:
-            movement = (frame.composition.movement or "unset").strip()
-            angle = (frame.composition.angle or "unset").strip()
-            facing = (frame.background.camera_facing or "unset").strip()
+            movement = _shot_movement_signature(frame)
+            angle = _shot_angle_signature(frame)
+            facing = _frame_facing_signature(graph, frame)
             pose_signature = _primary_pose_signature(graph, frame)
             location_id = (frame.location_id or "unset").strip()
             pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
@@ -791,7 +804,7 @@ def main():
                 )
             if facing_streak >= 4 and facing not in ("unset", ""):
                 warnings.append(
-                    f"{scene_id}: {facing_streak} consecutive frames share camera_facing='{facing}' ending at {frame.frame_id}"
+                    f"{scene_id}: {facing_streak} consecutive frames share primary_facing='{facing}' ending at {frame.frame_id}"
                 )
 
         if frames:
@@ -824,19 +837,19 @@ def main():
                 if len(facing_counts) < 2 or len(angle_counts) < 2:
                     warnings.append(
                         f"{scene_id}: visual rhythm is thin across {total_frames} frames "
-                        f"(camera facings={len(facing_counts)}, angles={len(angle_counts)})"
+                        f"(primary facings={len(facing_counts)}, shot angles={len(angle_counts)})"
                     )
 
                 facing_ratio = dominant_facing_count / total_frames
                 angle_ratio = dominant_angle_count / total_frames
                 if facing_ratio > 0.70:
                     warnings.append(
-                        f"{scene_id}: camera_facing '{dominant_facing}' dominates "
+                        f"{scene_id}: primary_facing '{dominant_facing}' dominates "
                         f"{dominant_facing_count}/{total_frames} frames ({facing_ratio:.0%})"
                     )
                 if angle_ratio > 0.70:
                     warnings.append(
-                        f"{scene_id}: angle '{dominant_angle}' dominates "
+                        f"{scene_id}: shot angle '{dominant_angle}' dominates "
                         f"{dominant_angle_count}/{total_frames} frames ({angle_ratio:.0%})"
                     )
 
@@ -845,9 +858,9 @@ def main():
     if args.fix and (total_fix_count > 0 or splits > 0):
         store.save(graph)
         if duration_fixes > 0:
-            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using formula heuristics")
-        if power_dynamic_fixes > 0:
-            print(f"FIXED: Auto-filled directing.power_dynamic on {power_dynamic_fixes} multi-character frames")
+            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using dialogue/video heuristics")
+        if shot_description_fixes > 0:
+            print(f"FIXED: Auto-filled shot_description notes on {shot_description_fixes} frame(s)")
         if scene_diversity_fixes > 0:
             print(f"FIXED: Auto-diversified {scene_diversity_fixes} high-tension frame(s) to break pose repetition")
         if splits > 0:

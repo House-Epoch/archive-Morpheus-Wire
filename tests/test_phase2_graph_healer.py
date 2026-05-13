@@ -109,12 +109,12 @@ def test_phase2_removed_pose_issue_filter_drops_legacy_counterwave_failures():
     issues = run_pipeline._phase2_drop_removed_pose_issues(
         [
             "HARD scene_02 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction",
-            "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+            "FRAME_CONTRACT #1 missing required key(s): sfx_description",
         ]
     )
 
     assert issues == [
-        "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+        "FRAME_CONTRACT #1 missing required key(s): sfx_description",
     ]
 
 
@@ -125,7 +125,7 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
             "/// cast:Mei | cam:medium",
             "Mei waits at the doorway.",
             "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| composition.angle: eye_level",
+            "| shot_description: eye-level frame on Mei",
             "| cast.cast_mei.frame_role: subject",
             "| cast.cast_mei.posture: standing",
             "| cast.cast_mei.facing_direction: forward",
@@ -142,14 +142,14 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
                     "local_frame": 1,
                     "fields": {
                         "cast.cast_mei.facing_direction": "profile_left",
-                        "composition.angle": "low",
+                        "shot_description": "low-angle frame on Mei",
                         "description": "do not rewrite prose",
                     },
                 },
                 {
                     "scene": "scene_02",
                     "local_frame": 1,
-                    "fields": {"composition.angle": "dutch"},
+                    "fields": {"shot_description": "dutch angle"},
                 },
             ]
         },
@@ -159,6 +159,6 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
     assert result["applied"] is True
     text = (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").read_text(encoding="utf-8")
     assert "| cast.cast_mei.facing_direction: profile_left" in text
-    assert "| composition.angle: low" in text
+    assert "| shot_description: low-angle frame on Mei" in text
     assert "do not rewrite prose" not in text
     assert "dutch" not in text

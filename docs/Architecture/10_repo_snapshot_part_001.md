@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T06:26:33.172899+00:00`
+- Generated at: `2026-05-13T06:57:13.820866+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `579`
 - Text files embedded: `545`
 - Binary files summarized: `34`
-- Total bytes scanned: `12463993`
+- Total bytes scanned: `12430839`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6761,8 +6761,9 @@ CMD ["/app/bin/start-service.sh"]
   - `FramePromptPacket` now carries `shot_description`; prompt sections render `SHOT DESCRIPTION`; legacy shot-packet `shot_intent` payloads migrate into the flat description on load.
 
 ### Cluster 2 — Frame Sub-Object Wrappers
-- [ ] **3.29** Delete `FrameLighting`, `FrameAtmosphere`, `FrameEnvironment`, `FrameBackground`, `FrameDirecting`, `FrameComposition`, `CinematicTag`
-- [ ] **3.30** Flatten into `FrameNode` flat string fields
+- [x] **3.29** Delete `FrameLighting`, `FrameAtmosphere`, `FrameEnvironment`, `FrameBackground`, `FrameDirecting`, `FrameComposition`, `CinematicTag`
+- [x] **3.30** Flatten into `FrameNode` flat string fields
+  - Legacy nested frame payloads migrate into `shot_description`, `background_visual_description`, `sfx_description`, `atmospheric_sound_description`, and `lighting`; parser and prompt assembly now emit/read the flat fields.
 
 ### Schema Collapse Verification
 - [ ] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
@@ -88395,34 +88396,8 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 
 
 def _frame_shot_description_text(frame: FrameNode) -> str:
-    """Return the canonical shot prose, with legacy fields as load fallback."""
-    primary = str(getattr(frame, "shot_description", "") or "").strip()
-    if primary:
-        return primary
-
-    composition = getattr(frame, "composition", None)
-    directing = getattr(frame, "directing", None)
-    parts = [
-        getattr(composition, "shot", "") if composition is not None else "",
-        f"{getattr(composition, 'angle', '')} angle" if composition is not None and getattr(composition, "angle", "") else "",
-        getattr(composition, "movement", "") if composition is not None else "",
-        f"focus on {getattr(composition, 'focus', '')}" if composition is not None and getattr(composition, "focus", "") else "",
-        f"placement {getattr(composition, 'placement', '')}" if composition is not None and getattr(composition, "placement", "") else "",
-        f"grouping {getattr(composition, 'grouping', '')}" if composition is not None and getattr(composition, "grouping", "") else "",
-        f"rule {getattr(composition, 'rule', '')}" if composition is not None and getattr(composition, "rule", "") else "",
-        getattr(directing, "dramatic_purpose", "") if directing is not None else "",
-        getattr(directing, "beat_turn", "") if directing is not None else "",
-        f"POV owner: {getattr(directing, 'pov_owner', '')}" if directing is not None and getattr(directing, "pov_owner", "") else "",
-        f"Viewer learns: {getattr(directing, 'viewer_knowledge_delta', '')}" if directing is not None and getattr(directing, "viewer_knowledge_delta", "") else "",
-        f"Power dynamic: {getattr(directing, 'power_dynamic', '')}" if directing is not None and getattr(directing, "power_dynamic", "") else "",
-        f"Tension source: {getattr(directing, 'tension_source', '')}" if directing is not None and getattr(directing, "tension_source", "") else "",
-        f"Camera motivation: {getattr(directing, 'camera_motivation', '')}" if directing is not None and getattr(directing, "camera_motivation", "") else "",
-        f"Movement motivation: {getattr(directing, 'movement_motivation', '')}" if directing is not None and getattr(directing, "movement_motivation", "") else "",
-        f"Movement path: {getattr(directing, 'movement_path', '')}" if directing is not None and getattr(directing, "movement_path", "") else "",
-        f"Reaction target: {getattr(directing, 'reaction_target', '')}" if directing is not None and getattr(directing, "reaction_target", "") else "",
-        f"Transition in: {getattr(composition, 'transition', '')}" if composition is not None and getattr(composition, "transition", "") else "",
-    ]
-    return " | ".join(_dedupe_preserve_order([str(part).strip() for part in parts if str(part).strip()]))
+    """Return the canonical flat shot prose."""
+    return str(getattr(frame, "shot_description", "") or "").strip()
 
 
 def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket:
@@ -88526,16 +88501,6 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> FramePromptPacket
         + _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
     )
     background = _build_background_lines(frame, ctx)
-
-    # Prepend any user/LLM-authored composition.blocking text as the first
-    # BLOCKING line. This was previously written to the graph and round-
-    # tripped through the manifest but silently dropped at prompt assembly,
-    # so operator edits in the "Blocking" textarea never reached the image
-    # or video generator. Tagging it as "Authored stage direction" makes
-    # the provenance explicit in the prompt.
-    authored_blocking = _compose_authored_blocking_line(frame.composition)
-    if authored_blocking:
-        blocking = [authored_blocking, *blocking]
 
     return FramePromptPacket(
         frame_id=frame.frame_id,
@@ -88816,15 +88781,7 @@ def _looks_screen_mediated_human_beat(text: str, audio: FrameAudioBeat) -> bool:
 
 
 def _looks_single_subject_visible_beat(frame: FrameNode, text: str) -> bool:
-    cinematic = " ".join(
-        part.strip().lower()
-        for part in (
-            getattr(getattr(frame, "cinematic_tag", None), "ai_prompt_language", ""),
-            getattr(getattr(frame, "cinematic_tag", None), "definition", ""),
-        )
-        if isinstance(part, str) and part.strip()
-    )
-    combined = f"{text}\n{cinematic}".lower()
+    combined = f"{text}\n{getattr(frame, 'shot_description', '')}".lower()
     return any(token in combined for token in _SINGLE_SUBJECT_VISIBLE_TOKENS)
 
 
@@ -89120,42 +89077,12 @@ def _build_location_invariants(
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         invariants.append(f"time_of_day {time_of_day}")
 
-    bg = frame.background
-    if bg.camera_facing:
-        invariants.append(f"camera_facing {bg.camera_facing}")
-    visible_description = bg.visible_description
-    if not visible_description and bg.camera_facing and ctx.get("location"):
-        direction_attr = {
-            "north": "northfacing",
-            "south": "southfacing",
-            "east": "eastfacing",
-            "west": "westfacing",
-            "exterior": "exterior_view",
-        }.get(str(bg.camera_facing))
-        if direction_attr:
-            visible_description = str(ctx["location"].get(direction_attr, "") or "")
-    if visible_description:
-        invariants.append(visible_description)
-
-    lighting = frame.environment.lighting
-    if lighting.direction or lighting.quality or lighting.color_temp:
-        lighting_bits = [
-            getattr(lighting.direction, "value", lighting.direction) or "",
-            getattr(lighting.quality, "value", lighting.quality) or "",
-            lighting.color_temp or "",
-            lighting.motivated_source or "",
-        ]
-        invariants.append("lighting " + ", ".join(bit for bit in lighting_bits if bit))
-
-    atmosphere = frame.environment.atmosphere
-    atmosphere_bits = [
-        atmosphere.weather or "",
-        atmosphere.particles or "",
-        atmosphere.ambient_motion or "",
-        atmosphere.temperature_feel or "",
-    ]
-    if any(atmosphere_bits):
-        invariants.append("atmosphere " + ", ".join(bit for bit in atmosphere_bits if bit))
+    if frame.background_visual_description:
+        invariants.append(frame.background_visual_description)
+    if frame.lighting:
+        invariants.append("lighting " + frame.lighting)
+    if frame.atmospheric_sound_description:
+        invariants.append("atmosphere " + frame.atmospheric_sound_description)
 
     if location_state:
         if location_state.condition_modifiers:
@@ -89166,21 +89093,6 @@ def _build_location_invariants(
             invariants.append("location lighting " + location_state.lighting_override)
 
     return invariants
-
-
-def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
-    """Return a single-line BLOCKING entry for any author-supplied stage
-    direction captured on FrameComposition.
-
-    Only the free-text `blocking` field is surfaced here because it has
-    no other path into the prompt. The structured composition fields are
-    already folded into the frame shot description, so emitting them here
-    too would double-count them in the final prompt.
-    """
-    blocking = (getattr(composition, "blocking", None) or "").strip()
-    if not blocking:
-        return ""
-    return f"Authored stage direction: {blocking}"
 
 
 def _build_blocking_lines(
@@ -89395,25 +89307,6 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
         lines.append(f"atmosphere {frame.atmospheric_sound_description}")
     if getattr(frame, "lighting", ""):
         lines.append(f"lighting {frame.lighting}")
-    bg = frame.background
-    if bg.visible_description:
-        lines.append(bg.visible_description)
-    if bg.background_action:
-        lines.append(bg.background_action)
-    if bg.background_sound:
-        lines.append(f"sound cue {bg.background_sound}")
-    if bg.background_music:
-        lines.append(f"music cue {bg.background_music}")
-    for layer in bg.depth_layers[:3]:
-        lines.append(layer)
-
-    env = frame.environment
-    if env.foreground_objects:
-        lines.append("foreground " + ", ".join(env.foreground_objects[:3]))
-    if env.midground_detail:
-        lines.append("midground " + env.midground_detail)
-    if env.background_depth:
-        lines.append("background depth " + env.background_depth)
     return _dedupe_preserve_order(lines)
 
 
@@ -91109,31 +91002,18 @@ def _dialogue_signature(frame: FrameNode) -> tuple[str, ...]:
 
 
 def _camera_signature(frame: FrameNode) -> tuple[str, ...]:
-    comp = frame.composition
-    bg = frame.background
     return (
-        frame.cinematic_tag.tag or "",
-        comp.shot or "",
-        comp.angle or "",
-        comp.movement or "",
-        comp.focus or "",
-        bg.camera_facing or "",
+        frame.shot_description or "",
+        frame.lighting or "",
     )
 
 
 def _background_signature(frame: FrameNode) -> tuple[str, ...]:
-    bg = frame.background
-    env = frame.environment
-    atmo = env.atmosphere
     return (
-        bg.visible_description or "",
-        bg.background_action or "",
-        bg.background_sound or "",
-        bg.background_music or "",
-        env.background_depth or "",
-        atmo.weather or "",
-        atmo.ambient_motion or "",
-        atmo.particles or "",
+        frame.background_visual_description or "",
+        frame.sfx_description or "",
+        frame.atmospheric_sound_description or "",
+        frame.lighting or "",
     )
 
 
@@ -91315,7 +91195,7 @@ def get_frame_cell_image(graph: NarrativeGraph, frame_id: str) -> str | None:
 def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dict[str, Any]]:
     """Group frames in a grid by shared shot setup for visual consistency.
 
-    Groups by (cinematic_tag.tag, visible_cast_set, composition.shot, composition.angle).
+    Groups by (shot_description, visible_cast_set).
     Buckets with 2+ frames become raw match-group dictionaries.
     """
     from collections import defaultdict
@@ -91328,15 +91208,13 @@ def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dic
         if not frame:
             continue
 
-        ct_tag = frame.cinematic_tag.tag or ""
         cast_states = get_frame_cast_records(graph, fid)
         visible_cast = tuple(sorted(
             cs.cast_id for cs in cast_states if cs.frame_role != "referenced"
         ))
-        shot = frame.composition.shot if frame.composition else ""
-        angle = frame.composition.angle if frame.composition else ""
+        shot = frame.shot_description or ""
 
-        key = f"{ct_tag}_{shot}_{angle}_{','.join(visible_cast)}"
+        key = f"{shot}_{','.join(visible_cast)}"
         buckets[key].append(fid)
 
     groups: list[dict[str, Any]] = []
@@ -91598,9 +91476,6 @@ from .schema import (
     PropPromptNode,
     BeatPromptNode,
     FramePromptNode,
-    FrameBackground,
-    LightingDirection,
-    LightingQuality,
     EmotionalArc,
     Posture,
     GraphEdge,
@@ -93548,26 +93423,32 @@ def _manifest_translate_beats(
                 "suggested_duration": str(duration),
                 "visual_flow_element": visual_flow,
                 "emotion": frame_emotion or lighting_emotion,
-                "composition.shot": shot_description or "medium shot",
-                "composition.angle": composition_contract["angle"],
-                "composition.movement": composition_contract["movement"],
-                "composition.focus": composition_contract["focus"],
-                "composition.grouping": composition_contract["grouping"],
-                "composition.blocking": composition_contract["blocking"],
-                "environment.lighting.direction": lighting_contract["direction"],
-                "environment.lighting.quality": lighting_contract["quality"],
-                "environment.lighting.color_temp": lighting_contract["color_temp"],
-                "environment.lighting.motivated_source": lighting_contract["motivated_source"],
-                "environment.lighting.shadow_behavior": lighting_contract["shadow_behavior"],
-                "environment.atmosphere.ambient_motion": atmosphere_sound,
-                "background.visible_description": background_visual or shot_description,
-                "background.background_action": background_visual or shot_description,
-                "background.background_sound": background_sound,
-                "background.depth_layers": f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
+                "shot_description": _join_prompt_parts(
+                    shot_description or "medium shot",
+                    composition_contract["angle"],
+                    composition_contract["movement"],
+                    composition_contract["focus"],
+                    composition_contract["grouping"],
+                    composition_contract["blocking"],
+                    *directing_contract.values(),
+                ),
+                "lighting": _join_prompt_parts(
+                    lighting_text,
+                    lighting_contract["direction"],
+                    lighting_contract["quality"],
+                    lighting_contract["color_temp"],
+                    lighting_contract["motivated_source"],
+                    lighting_contract["shadow_behavior"],
+                ),
+                "background_visual_description": _join_prompt_parts(
+                    background_visual or shot_description,
+                    atmosphere_sound,
+                    f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
+                ),
+                "sfx_description": background_sound,
+                "atmospheric_sound_description": atmosphere_sound,
                 "dialogue.coverage": "primary" if dialogue_blocks else "none",
             }
-            for key, value in directing_contract.items():
-                contract_lines[f"directing.{key}"] = value
             for key, value in contract_lines.items():
                 creative_lines.append(f"| {key}: {value}")
             for cid in frame_cast_ids:
@@ -94791,11 +94672,11 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                background=FrameBackground(
-                    camera_facing=cam,
-                    background_sound=marker_fields.get('background_sound', '').strip() or None,
-                    background_action=marker_fields.get('background_action', '').strip() or None,
+                background_visual_description=_join_prompt_parts(
+                    f"camera facing {cam}" if cam else "",
+                    marker_fields.get('background_action', '').strip(),
                 ),
+                sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
@@ -94807,7 +94688,14 @@ def extract_frame_markers(
                     warnings.append(f"WARN: frame {frame_id}: invalid suggested_duration '{suggested_duration_marker}'")
             ambient_motion = marker_fields.get('ambient_motion', '').strip()
             if ambient_motion:
-                frame_node.environment.atmosphere.ambient_motion = ambient_motion
+                frame_node.background_visual_description = _join_prompt_parts(
+                    frame_node.background_visual_description,
+                    ambient_motion,
+                )
+                frame_node.atmospheric_sound_description = _join_prompt_parts(
+                    frame_node.atmospheric_sound_description,
+                    ambient_motion,
+                )
             frames.append(frame_node)
 
             # Register frame with its scene
@@ -95369,31 +95257,8 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
                         + [first_source.video_extension_prompt]
                     ))
 
-        frame.background_visual_description = frame.background_visual_description or _join_prompt_parts(
-            getattr(frame.background, "visible_description", ""),
-            getattr(frame.background, "background_action", ""),
-        )
-        frame.sfx_description = frame.sfx_description or _scalar_text(getattr(frame.background, "background_sound", ""))
-        frame.atmospheric_sound_description = frame.atmospheric_sound_description or _join_prompt_parts(
-            getattr(frame.environment.atmosphere, "ambient_motion", ""),
-            getattr(frame.background, "background_music", ""),
-        )
-        frame.shot_description = frame.shot_description or _join_prompt_parts(
-            getattr(frame.composition, "shot", ""),
-            getattr(frame.composition, "angle", ""),
-            getattr(frame.composition, "movement", ""),
-            getattr(frame.composition, "blocking", ""),
-            getattr(frame, "action_summary", ""),
-        )
-        lighting = getattr(frame.environment, "lighting", None)
-        frame.lighting = frame.lighting or _join_prompt_parts(
-            getattr(frame, "location_lighting_override", ""),
-            getattr(lighting, "motivated_source", "") if lighting else "",
-            getattr(lighting, "direction", "") if lighting else "",
-            getattr(lighting, "quality", "") if lighting else "",
-            getattr(lighting, "color_temp", "") if lighting else "",
-            getattr(lighting, "shadow_behavior", "") if lighting else "",
-        )
+        frame.shot_description = frame.shot_description or _join_prompt_parts(frame.action_summary)
+        frame.lighting = frame.lighting or _join_prompt_parts(frame.location_lighting_override)
         if not frame.emotion:
             for state in getattr(frame, "cast_visible", []) or []:
                 if state.emotion:
@@ -95700,6 +95565,14 @@ def _apply_frame_contracts(
             if cleaned:
                 setattr(frame, attr, cleaned)
 
+        def _append_frame_text(attr: str, label: str, value: str) -> None:
+            cleaned = value.strip()
+            if not cleaned:
+                return
+            line = f"{label}: {cleaned}" if label else cleaned
+            existing = getattr(frame, attr, "")
+            setattr(frame, attr, _join_prompt_parts(existing, line))
+
         def _set_enum(obj: object, attr: str, enum_cls: object, value: str) -> None:
             cleaned = value.strip()
             if not cleaned:
@@ -95726,7 +95599,17 @@ def _apply_frame_contracts(
             if not key:
                 continue
 
-            if key in {"action_summary", "video_optimized_prompt_block", "visual_flow_element", "emotion"}:
+            if key in {
+                "action_summary",
+                "video_optimized_prompt_block",
+                "visual_flow_element",
+                "emotion",
+                "shot_description",
+                "lighting",
+                "background_visual_description",
+                "sfx_description",
+                "atmospheric_sound_description",
+            }:
                 _set_frame_text(key, value)
                 continue
             if key == "suggested_duration":
@@ -95747,45 +95630,47 @@ def _apply_frame_contracts(
 
             if key.startswith("composition."):
                 field = key.split(".", 1)[1]
-                if hasattr(frame.composition, field):
-                    setattr(frame.composition, field, value)
+                _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
             if key.startswith("environment.lighting."):
                 field = key.split(".", 2)[2]
-                if field == "direction":
-                    _set_enum(frame.environment.lighting, "direction", LightingDirection, value)
-                elif field == "quality":
-                    _set_enum(frame.environment.lighting, "quality", LightingQuality, value)
-                elif hasattr(frame.environment.lighting, field):
-                    setattr(frame.environment.lighting, field, value)
+                _append_frame_text("lighting", field.replace("_", " "), value)
                 continue
 
             if key.startswith("environment.atmosphere."):
                 field = key.split(".", 2)[2]
-                if hasattr(frame.environment.atmosphere, field):
-                    setattr(frame.environment.atmosphere, field, value)
+                _append_frame_text("background_visual_description", field.replace("_", " "), value)
+                if field in {"ambient_motion", "weather", "particles"}:
+                    _append_frame_text("atmospheric_sound_description", field.replace("_", " "), value)
                 continue
 
             if key in {"environment.materials_present", "environment.foreground_objects"}:
-                setattr(frame.environment, key.split(".", 1)[1], _parse_contract_value_list(value))
+                _append_frame_text(
+                    "background_visual_description",
+                    key.split(".", 1)[1].replace("_", " "),
+                    ", ".join(_parse_contract_value_list(value)),
+                )
                 continue
             if key in {"environment.midground_detail", "environment.background_depth"}:
-                setattr(frame.environment, key.split(".", 1)[1], value)
+                _append_frame_text("background_visual_description", key.split(".", 1)[1].replace("_", " "), value)
                 continue
 
             if key.startswith("background."):
                 field = key.split(".", 1)[1]
-                if field == "depth_layers":
-                    frame.background.depth_layers = _parse_contract_value_list(value)
-                elif hasattr(frame.background, field):
-                    setattr(frame.background, field, value)
+                if field == "background_sound":
+                    _append_frame_text("sfx_description", "", value)
+                elif field == "background_music":
+                    _append_frame_text("atmospheric_sound_description", "", value)
+                elif field == "depth_layers":
+                    _append_frame_text("background_visual_description", "depth layers", ", ".join(_parse_contract_value_list(value)))
+                else:
+                    _append_frame_text("background_visual_description", field.replace("_", " "), value)
                 continue
 
             if key.startswith("directing."):
                 field = key.split(".", 1)[1]
-                if hasattr(frame.directing, field):
-                    setattr(frame.directing, field, value)
+                _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
             if key.startswith("cast."):
@@ -96930,10 +96815,6 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
         if not frame.source_text or not frame.source_text.strip():
             issues.append(f"ERROR: frame {fid} has empty source_text")
 
-        # Missing camera direction
-        if not frame.background.camera_facing:
-            issues.append(f"ERROR: frame {fid} missing background.camera_facing")
-
         # Orphan cast
         for cs in get_frame_cast_records(graph, fid):
             if cs.cast_id not in cast_ids:
@@ -96948,17 +96829,6 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
         # dlg frame without any dialogue_ids
         if frame.is_dialogue and not frame.dialogue_ids:
             issues.append(f"WARN: frame {fid} is_dialogue=True but has no dialogue_ids")
-
-        # camera_facing direction should exist on the location
-        cam = frame.background.camera_facing
-        if cam and frame.location_id and frame.location_id in location_lookup:
-            loc = location_lookup[frame.location_id]
-            if cam in ('north', 'south', 'east', 'west', 'exterior'):
-                if not _direction_text(loc, cam):
-                    issues.append(
-                        f"WARN: frame {fid}: camera_facing='{cam}' but "
-                        f"location '{frame.location_id}' has no '{cam}' direction view"
-                    )
 
     # Orphan props in scenes
     for scene in graph.beats.values():
@@ -97701,11 +97571,9 @@ def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
 # ─── Check e: Data completeness ──────────────────────────────────────────────
 
 _REQUIRED_FRAME_FIELDS = [
-    ("composition.shot",        lambda f: f.composition.shot),
-    ("composition.angle",       lambda f: f.composition.angle),
-    ("composition.movement",    lambda f: f.composition.movement),
+    ("shot_description",        lambda f: f.shot_description),
     ("action_summary",          lambda f: f.action_summary),
-    ("background.camera_facing", lambda f: f.background.camera_facing),
+    ("background_visual_description", lambda f: f.background_visual_description),
 ]
 
 # Full enrichment required for cast members the camera is grammatically
@@ -101173,8 +101041,8 @@ Phase B (deferred):
   - Multi-round REP with cross-frame neighbor injection (previous +
     next frame), eye-line / match-cut / parallel-action sensitivities.
   - `position_continuity_score` per adjacent-frame pair as the drift
-    signal; converge when scores at threshold or intentional break is
-    flagged via `composition.intentional_break_reason`.
+    signal; converge when scores are at threshold or an intentional
+    break is described in `shot_description`.
   - Position writer runs BEFORE the prose REP, prose then describes a
     frame whose blocking is already a hard contract.
 
@@ -102140,7 +102008,7 @@ visible in the frame.
 The deterministic prompt carries narrative intent (dialogue, blocking,
 emotional beats). The vision pass grounds that intent in the real pixel
 content — fixing hallucinated positions, correcting character counts,
-and tightening camera/motion cues to match the actual composition.
+and tightening camera/motion cues to match the actual frame image.
 
 Flow:
   1. assemble_video_prompt() builds the graph-derived prompt (unchanged)
@@ -103578,11 +103446,10 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
 def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None:
     """Flag adjacent-frame continuity breaks for the cast in this scene.
     A frame whose cast `screen_position` or `facing_direction` differs
-    from the immediately-prior frame in the SAME scene should also have
-    a `directing.movement_path` narration explaining the move; otherwise
-    the visual will jump-cut. The schema-keeper agent enforces
-    movement_path presence; this agent enforces semantic coherence with
-    the actual cast deltas.
+    from the immediately-prior frame in the SAME scene should also carry
+    a movement-path cue in `shot_description`; otherwise the visual will
+    jump-cut. The schema-keeper agent enforces prompt presence; this agent
+    enforces semantic coherence with the actual cast deltas.
     """
     frames = graph.get("frames") or {}
     scene_frame_ids = [
@@ -104600,7 +104467,6 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "beatId",
         "sceneId",
         "sequenceIndex",
-        "cinematicTag",
         "castIds",
         "locationId",
         "propIds",
@@ -104673,17 +104539,11 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             if key not in projected_frame_keys
         }
 
-        ct = frame.cinematic_tag
         projected_frame = {
             "frameId": frame.frame_id,
             "beatId": frame.beat_id,
             "sceneId": frame.beat_id,
             "sequenceIndex": frame.sequence_index,
-            "cinematicTag": {
-                "tag": ct.tag,
-                "family": ct.family,
-                "ai_prompt_language": ct.ai_prompt_language,
-            },
             "castIds": cast_ids,
             "locationId": location_id,
             "propIds": prop_ids,
@@ -104783,8 +104643,8 @@ node, each with exactly ONE narrow job:
 
   TIER 2  (parallel, per-frame)  ← spawned from SceneStager outputs
     FrameContractWriter × N_frames  — one FRAME_CONTRACT shell per frame
-                                       (composition, environment, directing,
-                                        background, dialogue.coverage)
+                                       (flat shot/background/audio/lighting
+                                        fields, dialogue.coverage)
 
   TIER 3  (parallel, per-(node,frame))  ← spawned from frame contracts
     PerCastBundleWriter × N_cast_in_frame_pairs (~50 × 4 ≈ 200)
@@ -105163,6 +105023,16 @@ def _stub_frame_contract(
         "suggested_duration": suggested_duration,
         "visual_flow_element": visual_flow,
         "emotional_arc": "static",
+        "shot_description": (
+            f"{shot} {angle} {movement} shot frames {', '.join(cast_in_frame) or 'the scene'}; "
+            f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
+        ),
+        "lighting": "ambient soft neutral light motivated by the scene environment",
+        "background_visual_description": (
+            f"{scene.get('location') or 'scene location'}; {background_action}; {ambient_motion}"
+        ),
+        "sfx_description": background_sound,
+        "atmospheric_sound_description": ambient_motion,
         "composition": {
             "shot": shot,
             "angle": angle,
@@ -106836,6 +106706,78 @@ async def _run_frame_contract_writer(
 # ─── Tier 3: Per-Cast / Per-Prop bundle writers ────────────────────────────
 
 
+def _join_contract_parts(*parts: Any) -> str:
+    values: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        if isinstance(part, (list, tuple, set)):
+            text = ", ".join(str(item).strip() for item in part if str(item or "").strip())
+        else:
+            text = str(part or "").strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        values.append(text)
+    return "; ".join(values)
+
+
+def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
+    direct = str(contract.get(field_name) or "").strip()
+    if direct:
+        return direct
+
+    comp = contract.get("composition") if isinstance(contract.get("composition"), dict) else {}
+    env = contract.get("environment") if isinstance(contract.get("environment"), dict) else {}
+    light = env.get("lighting") if isinstance(env.get("lighting"), dict) else {}
+    atmo = env.get("atmosphere") if isinstance(env.get("atmosphere"), dict) else {}
+    bg = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+    direct_block = contract.get("directing") if isinstance(contract.get("directing"), dict) else {}
+
+    if field_name == "shot_description":
+        return _join_contract_parts(
+            _join_contract_parts(comp.get("shot"), comp.get("angle"), comp.get("movement"), comp.get("focus")),
+            comp.get("placement"),
+            comp.get("grouping"),
+            comp.get("blocking"),
+            comp.get("depth_of_field"),
+            direct_block.get("dramatic_purpose"),
+            direct_block.get("beat_turn"),
+            direct_block.get("pov_owner"),
+            direct_block.get("power_dynamic"),
+            direct_block.get("camera_motivation"),
+            direct_block.get("movement_motivation"),
+            direct_block.get("movement_path"),
+            direct_block.get("reaction_target"),
+        )
+    if field_name == "lighting":
+        return _join_contract_parts(
+            light.get("direction"),
+            light.get("quality"),
+            light.get("color_temp"),
+            light.get("motivated_source"),
+        )
+    if field_name == "background_visual_description":
+        return _join_contract_parts(
+            bg.get("visible_description"),
+            bg.get("background_action"),
+            bg.get("depth_layers"),
+            env.get("foreground_objects"),
+            env.get("midground_detail"),
+            env.get("background_depth"),
+            atmo.get("weather"),
+            atmo.get("ambient_motion"),
+            direct_block.get("background_life"),
+        )
+    if field_name == "sfx_description":
+        return str(bg.get("background_sound") or "").strip()
+    if field_name == "atmospheric_sound_description":
+        return _join_contract_parts(bg.get("background_music"), atmo.get("ambient_motion"))
+    return ""
+
+
 def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
     return {
         "type": "object",
@@ -106912,10 +106854,9 @@ async def _run_per_cast_bundle(
         f"stage1_frame_description: {marker.get('description','')}\n"
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
-        f"composition.shot: {(contract_shell.get('composition') or {}).get('shot','')}\n"
-        f"composition.angle: {(contract_shell.get('composition') or {}).get('angle','')}\n"
-        f"directing.dramatic_purpose: {(contract_shell.get('directing') or {}).get('dramatic_purpose','')}\n"
-        f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
+        f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
+        f"background_visual_description: {_contract_flat_field(contract_shell, 'background_visual_description')}\n"
+        f"lighting: {_contract_flat_field(contract_shell, 'lighting')}\n"
         f"\n## Stager hints\n"
         f"screen_position: {screen_position_hint}\n"
         f"looking_at: {looking_at_hint}\n"
@@ -106993,7 +106934,7 @@ async def _run_per_prop_bundle(
         f"stage1_frame_description: {marker.get('description','')}\n"
         f"prop_frame_state_hints: {json.dumps(stage1_prop_state_hints, ensure_ascii=False)}\n"
         f"Use Stage 1 prop_frame_state_hints as locked baseline values. Copy every non-empty hint into the matching field exactly; only synthesize blank or generic fields.\n"
-        f"directing.beat_turn: {(contract_shell.get('directing') or {}).get('beat_turn','')}\n"
+        f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
         + prev_block
     )
     async with sem:
@@ -108380,38 +108321,16 @@ def _render_frame_contract(
     lines.append(f"| suggested_duration: {contract.get('suggested_duration','')}")
     lines.append(f"| visual_flow_element: {contract.get('visual_flow_element','')}")
     lines.append(f"| emotional_arc: {contract.get('emotional_arc','')}")
-
-    comp = contract.get("composition") or {}
-    for k in ("shot", "angle", "movement", "focus", "placement", "grouping", "blocking", "depth_of_field"):
-        if k in comp:
-            lines.append(f"| composition.{k}: {comp[k]}")
-
-    env = contract.get("environment") or {}
-    light = env.get("lighting") or {}
-    for k in ("direction", "quality", "color_temp", "motivated_source"):
-        if k in light:
-            lines.append(f"| environment.lighting.{k}: {light[k]}")
-    atmo = env.get("atmosphere") or {}
-    for k in ("weather", "ambient_motion"):
-        if k in atmo:
-            lines.append(f"| environment.atmosphere.{k}: {atmo[k]}")
-    if env.get("materials_present"):
-        lines.append(f"| environment.materials_present: {','.join(env['materials_present'])}")
-    for k in ("foreground_objects", "midground_detail", "background_depth"):
-        if k in env:
-            lines.append(f"| environment.{k}: {env[k]}")
-
-    bg = contract.get("background") or {}
-    for k in ("visible_description", "background_action", "background_sound", "background_music", "depth_layers"):
-        if k in bg:
-            lines.append(f"| background.{k}: {bg[k]}")
-
-    direct = contract.get("directing") or {}
-    for k in ("dramatic_purpose", "beat_turn", "pov_owner", "viewer_knowledge_delta",
-              "power_dynamic", "tension_source", "camera_motivation", "movement_motivation", "background_life",
-              "movement_path", "reaction_target"):
-        if k in direct:
-            lines.append(f"| directing.{k}: {direct[k]}")
+    for field_name in (
+        "shot_description",
+        "lighting",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+    ):
+        value = _contract_flat_field(contract, field_name)
+        if value:
+            lines.append(f"| {field_name}: {value}")
 
     dlg = dict(contract.get("dialogue") or {})
     if has_primary_dialogue:
@@ -108958,8 +108877,7 @@ from typing import Any, Optional
 from .schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
     LocationNode, FramePropVisible,
-    LightingDirection, LightingQuality,
-    Posture, EmotionalArc, FrameComposition, FrameEnvironment,
+    Posture, EmotionalArc,
     FramePromptNode,
 )
 from .frame_dialogue import dialogue_records_by_id
@@ -109038,65 +108956,11 @@ KINETIC_STYLE_HINT: dict[str, str] = {
 # Native runtime floor/ceiling enforced by server.py for grok-video clips.
 MIN_VIDEO_DURATION_SECONDS = 2
 MAX_VIDEO_DURATION_SECONDS = 10
-# Cinematic tag family → default duration (seconds)
-# D=dialogue, E=establishment, R=revealer, A=action, C=cast/portrait,
-# T=transitional, S=stylistic, M=music
-DURATION_BY_CINEMATIC_FAMILY = {
-    "D": 5,
-    "E": 7,
-    "R": 5,
-    "A": 5,
-    "C": 4,
-    "T": 4,
-    "S": 5,
-    "M": 4,
-}
-
-# Cinematic tag modifier → camera movement directive
-_CINEMATIC_MODIFIER_CAMERA: dict[str, str] = {
-    "+push":     "Slow forward dolly",
-    "+pull":     "Slow backward dolly",
-    "+pan":      "Slow pan",
-    "+pan_l":    "Slow pan left",
-    "+pan_r":    "Slow pan right",
-    "+tilt":     "Slow tilt",
-    "+tilt_up":  "Slow tilt up",
-    "+tilt_dn":  "Slow tilt down",
-    "+crane":    "Slow crane",
-    "+static":   "Static",
-    "+handheld": "Handheld",
-    "+orbit":    "Slow orbit",
-    "+zoom_in":  "Slow zoom in",
-    "+zoom_out": "Slow zoom out",
-}
-
-
-def _ct_field(ct: dict | object, key: str) -> str:
-    """Safe accessor for cinematic_tag dict or model."""
-    if isinstance(ct, dict):
-        return (ct.get(key) or "")
-    return (getattr(ct, key, None) or "")
-
-
 def _frame_beat_id(frame: dict | object) -> str:
     """Return canonical beat id while accepting legacy frame payloads."""
     if isinstance(frame, dict):
         return str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
     return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
-
-
-def _modifier_to_camera_movement(modifier: str) -> str:
-    """Translate a cinematic tag modifier string (+push, etc.) to camera movement prose."""
-    if not modifier:
-        return ""
-    return _CINEMATIC_MODIFIER_CAMERA.get(modifier.strip(), "")
-
-
-def _resolve_shot_description(frame: dict) -> str:
-    """Return the shot/composition directive from cinematic_tag.ai_prompt_language."""
-    ct = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    ct = ct or {}
-    return _ct_field(ct, "ai_prompt_language")
 
 
 DIALOGUE_SHOT_COMPOSITION_LIBRARY = {
@@ -109453,46 +109317,6 @@ def _compact_text(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(str(value).split())
-
-
-def _resolve_directing_ref(graph: NarrativeGraph, ctx: dict, ref: str | None) -> str:
-    """Resolve IDs or symbolic references used in FrameDirecting into readable labels."""
-    ref_value = _compact_text(ref)
-    if not ref_value:
-        return ""
-    if ref_value == "audience":
-        return "audience"
-    if ref_value.startswith("cast_"):
-        return _get_cast_name(ctx.get("cast", []), ref_value) or ref_value
-    if ref_value.startswith("prop_"):
-        prop = graph.props.get(ref_value)
-        return prop.name if prop else ref_value
-    if ref_value.startswith("loc_"):
-        loc = graph.locations.get(ref_value) or (getattr(graph, "sublocations", {}) or {}).get(ref_value)
-        return loc.name if loc else ref_value
-    return ref_value.replace("_", " ")
-
-
-def _extract_directing_data(graph: NarrativeGraph, ctx: dict, frame: dict) -> dict[str, str]:
-    """Normalize the optional FrameDirecting block for prompt assembly."""
-    directing = frame.get("directing") if isinstance(frame, dict) else getattr(frame, "directing", None)
-    directing = directing or {}
-    if not isinstance(directing, dict):
-        directing = {}
-
-    return {
-        "dramatic_purpose": _compact_text(directing.get("dramatic_purpose")),
-        "beat_turn": _compact_text(directing.get("beat_turn")),
-        "pov_owner": _resolve_directing_ref(graph, ctx, directing.get("pov_owner")),
-        "viewer_knowledge_delta": _compact_text(directing.get("viewer_knowledge_delta")),
-        "power_dynamic": _compact_text(directing.get("power_dynamic")),
-        "tension_source": _compact_text(directing.get("tension_source")),
-        "camera_motivation": _compact_text(directing.get("camera_motivation")),
-        "movement_motivation": _compact_text(directing.get("movement_motivation")),
-        "movement_path": _compact_text(directing.get("movement_path")),
-        "reaction_target": _resolve_directing_ref(graph, ctx, directing.get("reaction_target")),
-        "background_life": _compact_text(directing.get("background_life")),
-    }
 
 
 SIZE_PRESET_MAP = {
@@ -110192,7 +110016,6 @@ def _cast_blocking_names(packet, lines: list[str]) -> list[str]:
 
 def _shot_descriptor_text(packet, frame) -> str:
     parts = [
-        _resolve_shot_description(frame),
         _compact_text(getattr(packet, "shot_description", "")),
         _compact_text(packet.current_beat),
     ]
@@ -110889,10 +110712,7 @@ def _allocate_dialogue_span_duration(
 
 
 def _formula_default_duration(frame: dict, tag: str) -> int:
-    ct = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    ct = ct or {}
-    family = _ct_field(ct, "family")
-    duration = DURATION_BY_CINEMATIC_FAMILY.get(family, 4)
+    duration = 4
     visual_flow = frame.get("visual_flow_element") if isinstance(frame, dict) else getattr(frame, "visual_flow_element", "")
     visual_flow = (visual_flow or "").lower()
     if visual_flow in {"establishment", "transition", "weight"}:
@@ -110900,10 +110720,8 @@ def _formula_default_duration(frame: dict, tag: str) -> int:
     elif visual_flow in {"reaction", "dialogue"}:
         duration = max(duration, 3)
 
-    composition = frame.get("composition") if isinstance(frame, dict) else getattr(frame, "composition", {})
-    composition = composition or {}
-    transition = _compact_text(composition.get("transition") if isinstance(composition, dict) else getattr(composition, "transition", "")).lower()
-    if transition and any(token in transition for token in ("match", "carry", "linger", "hold")):
+    shot_description = frame.get("shot_description", "") if isinstance(frame, dict) else getattr(frame, "shot_description", "")
+    if any(token in _compact_text(shot_description).lower() for token in ("match", "carry", "linger", "hold")):
         duration += 1
     return min(max(duration, MIN_VIDEO_DURATION_SECONDS), MAX_VIDEO_DURATION_SECONDS)
 
@@ -110916,7 +110734,6 @@ def _resolve_video_duration(
     dialogue_coverage: list[dict[str, object]],
     primary_voice_tempo: str,
 ) -> dict[str, object]:
-    tag = frame.get("cinematic_tag", {}) if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
     formula_duration = _formula_default_duration(frame, "")
     authored_duration = frame.get("suggested_duration") if isinstance(frame, dict) else getattr(frame, "suggested_duration", None)
     dialogue_lines = [turn.line for turn in packet.audio.turns if _normalize_ws(turn.line)]
@@ -111346,7 +111163,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "position_block_tokens": [],
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
-        "cinematic_tag": _ct_field(getattr(frame, "cinematic_tag", None), "tag"),
         "style_prefix_used": style_prefix,
         "shot_packet_path": "",
         "dialogue_present": bool(getattr(frame, "dialogue", []) or []),
@@ -111464,22 +111280,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     if scene.get("mood_keywords"):
         lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
 
-    # Cinematic tag composition directive — inject before audio section
-    shot_desc = _resolve_shot_description(frame)
-    if shot_desc and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(shot_desc)
-    _ct_img = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    _ct_img = _ct_img or {}
-    _ct_img_definition = _ct_field(_ct_img, "definition")
-    if _ct_img_definition and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_img_definition)
-    _ct_img_dof = _ct_field(_ct_img, "dof_guidance")
-    if _ct_img_dof and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_img_dof)
-    _ct_img_lens = _ct_field(_ct_img, "lens_guidance")
-    if _ct_img_lens and prompt_mode not in {"pure_black", "loading_wheel", "title_card"}:
-        lead_lines.append(_ct_img_lens)
-
     raw_blocking_lines = list(packet.blocking)
     profile_two_shot = _is_profile_two_shot(packet, prompt_mode, frame, raw_blocking_lines)
     image_blocking_lines = _image_blocking_lines(
@@ -111592,7 +111392,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "position_block_tokens": _position_block_lines(graph, frame_id),
         "size": size,  # canonical schema key — do not use legacy 'image_size'
         "out_path": frame_image_path(frame_id),
-        "cinematic_tag": _ct_field(_ct_img, "tag"),
         "style_prefix_used": style_prefix,
         "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
         "dialogue_present": packet.audio.dialogue_present,
@@ -111775,14 +111574,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     )
     _require_video_shot_payload(frame_id, packet)
 
-    _ct_vid = frame.get("cinematic_tag") if isinstance(frame, dict) else getattr(frame, "cinematic_tag", {})
-    _ct_vid = _ct_vid or {}
-    shot_type = _ct_field(_ct_vid, "ai_prompt_language")
-    camera_movement = (
-        _modifier_to_camera_movement(_ct_field(_ct_vid, "modifier"))
-        or "as described"
-    )
-    tag = _ct_field(_ct_vid, "tag")
+    camera_movement = "as described"
 
     # Kinetic style hint — preserves motion physics constraint even without style_prefix.
     # style_prefix is omitted from video lead lines to save tokens; KINETIC_STYLE_HINT
@@ -111824,7 +111616,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         lead_lines = ["Generate a cinematic motion clip with native audio."]
     if scene.get("mood_keywords"):
         lead_lines.append("Mood: " + ", ".join(scene["mood_keywords"]))
-    _ct_vid_dof = _ct_field(_ct_vid, "dof_guidance")
 
     dialogue_turn_lines: list[str] = []
     dialogue_line_all: list[str] = []
@@ -111940,10 +111731,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         *packet.blocking,
     ]
     camera_lines = [
-        f"Shot description: {packet.shot_description or shot_type}",
+        f"Shot description: {packet.shot_description}",
         f"Motion: {camera_movement}",
         kinetic_hint,
-        _ct_vid_dof,
     ]
     motion_lines = _motion_continuity_lines(frame, packet)
     if not motion_lines:
@@ -112011,8 +111801,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "video_optimized_prompt_block": packet.video_optimized_prompt_block,
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
-        "cinematic_tag": tag,
-        "shot_type": shot_type or packet.shot_description,
+        "shot_type": packet.shot_description,
         "camera_motion": camera_movement,
         "shot_packet_path": f"frames/shot_packets/{frame_id}.json",
         "dialogue_present": packet.audio.dialogue_present,
@@ -112328,10 +112117,6 @@ TAG_LABELS = {
     "F13": "Flashback", "F17": "Scene Bridge", "F18": "Dramatic Emphasis",
 }
 
-# Priority cinematic families for storyboard sampling — prefer narrative-driving shots
-_KEY_FAMILIES = [REDACTED]
-
-
 def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str]:
     """Select the most narratively important frames for storyboard panels.
 
@@ -112353,9 +112138,7 @@ def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str
     # Score frames by narrative importance
     scored = []
     for fid, frame in frames:
-        ct = getattr(frame, "cinematic_tag", None)
-        family = (ct.family if ct else "") or ""
-        priority = 2 if family in _KEY_FAMILIES else 1
+        priority = 1
         cast_states = get_frame_cast_records(graph, fid)
         if len(cast_states) >= 2:
             priority += 1
@@ -112873,12 +112656,11 @@ description, and optional suggested_fix. Run after prompt assembly
 and before asset generation.
 
 Checks:
-    a. CINEMATIC_TAG_MATCH     — same cinematic tag and family in both prompts
-    b. CONTINUITY_PARITY       — cast, prop, location metadata in sync
-    c. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
-    d. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
-    e. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
-    f. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
+    a. CONTINUITY_PARITY       — cast, prop, location metadata in sync
+    b. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
+    c. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
+    d. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
+    e. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
 
 CLI:
     python3 graph/prompt_pair_validator.py --project-dir ./projects/test [--json] [--strict]
@@ -112991,7 +112773,6 @@ _EMPTY_TRANSITION_TOKENS: tuple[str, ...] = (
 
 class PromptPairCategory(str, Enum):
     """Categories of prompt pair validation checks (one per spec requirement)."""
-    CINEMATIC_TAG_MATCH = "CINEMATIC_TAG_MATCH"
     CONTINUITY_PARITY = "CONTINUITY_PARITY"
     DIALOGUE_FIT_CONSISTENCY = "DIALOGUE_FIT_CONSISTENCY"
     REFERENCE_LIST_PARITY = "REFERENCE_LIST_PARITY"
@@ -113048,20 +112829,7 @@ class PromptPairIssue:
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
-_TAG_FAMILY_RE = re.compile(r"^([A-Za-z]+)", re.ASCII)
 _INVARIANT_LABEL_RE = re.compile(r"^([A-Z][A-Z0-9_ ]{0,29}):")
-
-
-def _extract_tag_family(cinematic_tag: str) -> str:
-    """Return the family letter(s) from a cinematic tag string.
-
-    Examples:
-        "D01.a +push"  → "D"
-        "E02.b"        → "E"
-        "A01.a -pan"   → "A"
-    """
-    m = _TAG_FAMILY_RE.match(cinematic_tag.strip())
-    return m.group(1).upper() if m else ""
 
 
 def _has_restaging_guard(video_prompt_text: str) -> bool:
@@ -113201,90 +112969,11 @@ class PromptPairValidator:
             List of PromptPairIssue objects, ordered by check category.
         """
         issues: list[PromptPairIssue] = []
-        issues.extend(self._check_cinematic_tag_match(image_prompt, video_prompt))
         issues.extend(self._check_continuity_parity(image_prompt, video_prompt, shot_packet))
         issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, shot_packet))
         issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, shot_packet))
         issues.extend(self._check_restaging_guard(image_prompt, video_prompt))
         issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, shot_packet))
-        return issues
-
-    # ── a. CINEMATIC_TAG_MATCH ─────────────────────────────────────────────
-
-    def _check_cinematic_tag_match(
-        self, image_prompt: dict, video_prompt: dict
-    ) -> list[PromptPairIssue]:
-        """a. Both prompts must carry the same cinematic tag from the same family.
-
-        Severity matrix:
-          - Missing tag in either prompt               → ERROR
-          - Tags differ AND families differ            → ERROR
-          - Tags differ but families match (modifier)  → WARNING
-        """
-        issues: list[PromptPairIssue] = []
-        frame_id = _frame_id_from_prompts(image_prompt, video_prompt)
-
-        img_tag = (image_prompt.get("cinematic_tag") or "").strip()
-        vid_tag = (video_prompt.get("cinematic_tag") or "").strip()
-
-        if not img_tag:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                frame_id=frame_id,
-                severity=IssueSeverity.ERROR,
-                description="Image prompt is missing cinematic_tag",
-                suggested_fix=(
-                    "Re-run assemble_image_prompt. cinematic_tag must be set from "
-                    "frame.cinematic_tag.full_tag."
-                ),
-            ))
-
-        if not vid_tag:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                frame_id=frame_id,
-                severity=IssueSeverity.ERROR,
-                description="Video prompt is missing cinematic_tag",
-                suggested_fix=(
-                    "Re-run assemble_video_prompt. cinematic_tag must be set from "
-                    "frame.cinematic_tag.full_tag."
-                ),
-            ))
-
-        if img_tag and vid_tag and img_tag != vid_tag:
-            img_family = _extract_tag_family(img_tag)
-            vid_family = _extract_tag_family(vid_tag)
-
-            if img_family != vid_family:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.ERROR,
-                    description=(
-                        f"Cinematic tag family mismatch: "
-                        f"image={img_tag!r} (family={img_family}) "
-                        f"vs video={vid_tag!r} (family={vid_family})"
-                    ),
-                    suggested_fix=(
-                        "Both prompts must be assembled from the same FrameNode. "
-                        "Verify the same frame_id was passed to both assemblers."
-                    ),
-                ))
-            else:
-                issues.append(PromptPairIssue(
-                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
-                    frame_id=frame_id,
-                    severity=IssueSeverity.WARNING,
-                    description=(
-                        f"Cinematic tag mismatch within family '{img_family}': "
-                        f"image={img_tag!r} vs video={vid_tag!r}"
-                    ),
-                    suggested_fix=(
-                        "A modifier override may have been applied to one assembler path "
-                        "but not the other. Both should read frame.cinematic_tag.full_tag."
-                    ),
-                ))
-
         return issues
 
     # ── b. CONTINUITY_PARITY ───────────────────────────────────────────────
@@ -113361,7 +113050,7 @@ class PromptPairValidator:
                 ),
                 suggested_fix=(
                     "Both assemblers must populate directing from the same "
-                    "FrameNode.directing model."
+                    "FrameNode shot_description prose."
                 ),
             ))
 
@@ -114513,24 +114202,11 @@ REQUIRED_FRAME_CONTRACT_KEYS = [REDACTED]
     "suggested_duration",
     "visual_flow_element",
     "emotional_arc",
-    "composition.shot",
-    "composition.angle",
-    "composition.movement",
-    "composition.focus",
-    "environment.lighting.direction",
-    "environment.lighting.quality",
-    "environment.atmosphere.ambient_motion",
-    "background.visible_description",
-    "background.background_action",
-    "background.background_sound",
-    "background.depth_layers",
-    "directing.dramatic_purpose",
-    "directing.beat_turn",
-    "directing.pov_owner",
-    "directing.viewer_knowledge_delta",
-    "directing.tension_source",
-    "directing.camera_motivation",
-    "directing.movement_motivation",
+    "shot_description",
+    "lighting",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
     "dialogue.coverage",
 }
 
@@ -114554,29 +114230,6 @@ REQUIRED_PROP_CONTRACT_KEYS = [REDACTED]
 CONTROLLED_VALUES: dict[str, set[str]] = {
     "emotional_arc": {"rising", "falling", "static", "peak", "release"},
     "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
-    "composition.shot": {"wide", "medium", "medium_two_shot", "close_up"},
-    "composition.angle": {"eye_level", "high", "low", "dutch"},
-    "composition.movement": {"static", "slow_push", "tracking", "pan"},
-    "composition.focus": {"character", "environment", "prop", "relationship"},
-    "environment.lighting.direction": {
-        "top",
-        "side_left",
-        "side_right",
-        "side_raking",
-        "back",
-        "rim",
-        "under",
-        "ambient",
-        "split",
-    },
-    "environment.lighting.quality": {
-        "harsh",
-        "soft",
-        "diffused",
-        "dappled",
-        "volumetric",
-        "flickering",
-    },
     "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
 }
 
@@ -115421,52 +115074,6 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
             _coerce_bare_keys(location_fields, set(location_ids), "loc_")
 
         visible_cast_ids, unknown_marker_cast = _visible_cast_ids_from_marker(block.frame_marker, cast_aliases)
-        if len(visible_cast_ids) >= 2 and not block.key_values.get("directing.power_dynamic", "").strip():
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_multi_cast_power_dynamic",
-                    schema_path="directing.power_dynamic",
-                    current_value="missing",
-                    required_value_hint="who holds advantage and how attention shifts among visible cast",
-                    repair_instruction=(
-                        "Add directing.power_dynamic for this multi-character frame so Phase 3 does not infer it."
-                    ),
-                )
-            )
-        if (
-            (block.key_values.get("composition.movement") or "").strip().lower()
-            not in {"", "static"}
-            and not block.key_values.get("directing.movement_path", "").strip()
-        ):
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_movement_path",
-                    schema_path="directing.movement_path",
-                    current_value="missing",
-                    required_value_hint="start-to-end camera or subject movement path",
-                    repair_instruction=(
-                        "Add directing.movement_path explaining the authored movement so Phase 3 does not infer it."
-                    ),
-                )
-            )
-        if (
-            (block.key_values.get("visual_flow_element") or "").strip().lower() == "reaction"
-            and not block.key_values.get("directing.reaction_target", "").strip()
-        ):
-            signals.append(
-                _signal(
-                    block,
-                    issue_type="missing_reaction_target",
-                    schema_path="directing.reaction_target",
-                    current_value="missing",
-                    required_value_hint="the line or action this reaction frame answers",
-                    repair_instruction=(
-                        "Add directing.reaction_target naming the line/action this reaction answers."
-                    ),
-                )
-            )
         if _has_dialogue_marker(block.frame_marker) and coverage not in {"primary", "under_dialogue"}:
             signals.append(
                 _signal(
@@ -115494,18 +115101,14 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                     ),
                 )
             )
-        if not (
-            block.key_values.get("directing.background_life", "").strip()
-            or block.key_values.get("background.background_action", "").strip()
-            or block.key_values.get("environment.atmosphere.ambient_motion", "").strip()
-        ):
+        if not block.key_values.get("background_visual_description", "").strip():
             signals.append(
                 _signal(
                     block,
                     issue_type="missing_background_action",
-                    schema_path="background/directing/environment",
+                    schema_path="background_visual_description",
                     current_value="missing",
-                    required_value_hint="background.background_action, directing.background_life, or environment.atmosphere.ambient_motion",
+                    required_value_hint="background_visual_description",
                     repair_instruction=(
                         "Add background action/life or ambient motion so Phase 3 does not invent background motion."
                     ),
@@ -115646,7 +115249,7 @@ def collect_phase2_schema_counter_signals(project_dir: str | Path) -> list[Graph
                             "For this high-tension scene, vary the primary visible cast posture/facing signature "
                             "across at least one repeated frame before Phase 3. Change the authored frame marker "
                             "and matching cast.*.posture or cast.*.facing_direction contract field; if the pose "
-                            "must stay physically similar, vary composition.angle or composition.movement too."
+                            "must stay physically similar, vary the shot_description prose too."
                         ),
                     )
                 )
@@ -115991,10 +115594,8 @@ def build_schema_template_context_by_scene(
             *[f"- {item}" for item in controlled],
             "",
             "Conditional graph rules to satisfy before Phase 3:",
-            "- Multi-character frames require directing.power_dynamic.",
-            "- Non-static composition.movement requires directing.movement_path.",
-            "- visual_flow_element=reaction requires directing.reaction_target.",
-            "- Every frame needs authored background action/life through background.background_action, directing.background_life, or environment.atmosphere.ambient_motion, plus a concrete background.background_sound bed.",
+            "- Multi-character, motion, reaction, POV, and camera-motivation details belong in shot_description prose.",
+            "- Every frame needs authored background action/life through background_visual_description, plus a concrete sfx_description bed.",
             "- | dlg frames require dialogue.coverage=primary or under_dialogue and suggested_duration long enough for spoken text, capped at 10s.",
             "- Each | dlg parser frame may contain only one primary screenplay speaker turn. If two speakers talk, split them into adjacent | dlg frames, one ///FRAME_CONTRACT per turn.",
             "- reaction/listener/under_dialogue coverage inherits the anchored dialogue node; either set suggested_duration long enough for that dialogue or set coverage=none.",
@@ -116122,33 +115723,6 @@ def _canonical_token_for(schema_path: str, current_value: str | None) -> str | N
             "weighty": "weight",
             "emphasis": "weight",
         },
-        "composition.movement": {
-            "still": "static",
-            "fixed": "static",
-            "push": "slow_push",
-            "dolly": "slow_push",
-            "track": "tracking",
-            "follow": "tracking",
-        },
-        "composition.angle": {
-            "level": "eye_level",
-            "high_angle": "high",
-            "low_angle": "low",
-            "tilted": "dutch",
-        },
-        "composition.shot": {
-            "long": "wide",
-            "two_shot": "medium_two_shot",
-            "twoshot": "medium_two_shot",
-            "closeup": "close_up",
-            "cu": "close_up",
-        },
-        "composition.focus": {
-            "action": "character",
-            "character_action": "character",
-            "scene": "environment",
-            "object": "prop",
-        },
         "emotional_arc": {
             "rise": "rising",
             "fall": "falling",
@@ -116171,10 +115745,6 @@ def _canonical_token_for(schema_path: str, current_value: str | None) -> str | N
     # Otherwise pick the path's neutral default.
     neutral_defaults: dict[str, str] = {
         "visual_flow_element": "motion",
-        "composition.shot": "medium",
-        "composition.angle": "eye_level",
-        "composition.movement": "static",
-        "composition.focus": "character",
         "emotional_arc": "static",
         "dialogue.coverage": "none",
     }
@@ -116225,16 +115795,8 @@ def apply_phase2_schema_counter_repairs(
                         str(duration),
                     )
             elif signal.issue_type == "invalid_controlled_value" and signal.schema_path in CONTROLLED_VALUES:
-                # Generalized canonical-token snap-back. Previously only
-                # `composition.focus` was repaired here, which left every
-                # other controlled-vocabulary path (visual_flow_element,
-                # composition.movement, composition.angle, composition.shot,
-                # emotional_arc, dialogue.coverage) to depend on the LLM
-                # converging in the REP loop. The Interknotted run failed
-                # because the LLM kept emitting `visual_flow_element=transition`
-                # — a token outside the canonical set — and there was no
-                # rule-layer fallback to snap it to a valid token, so 7/7
-                # REP rounds drifted on the same hard issue.
+                # Generalized canonical-token snap-back for the remaining
+                # controlled frame fields.
                 replacement = _canonical_token_for(
                     signal.schema_path, signal.current_value
                 )
@@ -116245,26 +115807,6 @@ def apply_phase2_schema_counter_repairs(
                         signal.schema_path,
                         replacement,
                     )
-            elif (
-                signal.issue_type == "missing_movement_path"
-                and signal.schema_path == "directing.movement_path"
-            ):
-                # Inject a deterministic placeholder when the LLM omits
-                # the movement_path narration on a non-static frame. The
-                # validator only cares that the field is present; Phase
-                # 3 reads it as authored intent for camera/subject motion.
-                # A neutral default ("authored motion as composed") still
-                # satisfies the schema and lets Phase 3 infer specifics
-                # from the surrounding composition fields. The LLM can
-                # still overwrite this on the next REP round if it has
-                # a richer narration to offer — _replace_frame_contract_value
-                # treats a present line as the fast-path replacement target.
-                updated, did_change = _replace_frame_contract_value(
-                    text,
-                    signal,
-                    signal.schema_path,
-                    "authored motion as composed (rule-layer default)",
-                )
             elif (
                 signal.issue_type == "dialogue_coverage_anchor_missing"
                 and signal.schema_path == "dialogue.coverage_anchor"
@@ -116371,27 +115913,10 @@ def apply_phase2_schema_counter_repairs(
                 if cumulative_change:
                     updated, did_change = cumulative_text, True
             elif (
-                signal.issue_type == "missing_multi_cast_power_dynamic"
-                and signal.schema_path == "directing.power_dynamic"
-            ):
-                # Multi-character frames need an explicit power-dynamic
-                # description so Phase 3 doesn't have to infer attention
-                # weighting between visible cast. A neutral default
-                # ("shared focus, balanced screen weight") satisfies the
-                # schema gate and is overridable next round when the LLM
-                # has a richer read on the beat.
-                updated, did_change = _replace_frame_contract_value(
-                    text,
-                    signal,
-                    signal.schema_path,
-                    "shared focus, balanced screen weight (rule-layer default)",
-                )
-            elif (
                 signal.issue_type == "missing_background_action"
                 and signal.schema_path
                 in {
-                    "background/directing/environment",
-                    "directing.background_life",
+                    "background_visual_description",
                 }
             ):
                 # Missing background motion narration. Inject a generic
@@ -116402,7 +115927,7 @@ def apply_phase2_schema_counter_repairs(
                 updated, did_change = _replace_frame_contract_value(
                     text,
                     signal,
-                    "directing.background_life",
+                    "background_visual_description",
                     "ambient environmental motion (rule-layer default)",
                 )
             elif signal.issue_type == "unknown_prop_id" and signal.current_value:
@@ -120163,84 +119688,113 @@ class BeatNode(BaseModel):
 
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
 
-class FrameLighting(BaseModel):
-    """Lighting state for a specific frame."""
-
-    direction: Optional[LightingDirection] = None
-    quality: Optional[LightingQuality] = None
-    color_temp: Optional[str] = None        # "warm_golden", "cool_blue", "neutral"
-    motivated_source: Optional[str] = None  # "window_lattice", "candle", "overhead_fluorescent"
-    shadow_behavior: Optional[str] = None   # "striped_parallel", "deep_pools", "soft_diffused"
+def _legacy_frame_value(container: Any, key: str) -> Any:
+    if not container:
+        return ""
+    if isinstance(container, dict):
+        return container.get(key, "")
+    return getattr(container, key, "")
 
 
-class FrameAtmosphere(BaseModel):
-    """Atmospheric state for a specific frame."""
-
-    particles: Optional[str] = None         # "dust_motes", "pollen", "smoke", "rain"
-    weather: Optional[str] = None           # "rain", "snow", "fog", "clear"
-    ambient_motion: Optional[str] = None    # "curtain_sway", "candle_flicker", "leaves_rustling"
-    temperature_feel: Optional[str] = None  # "humid", "cold", "stifling"
-
-    @field_validator("particles", "weather", "ambient_motion", "temperature_feel", mode="before")
-    @classmethod
-    def _normalize_text_fields(cls, value: Any) -> Any:
-        return _coerce_optional_text(value)
+def _legacy_frame_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, Enum):
+        return str(value.value)
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(part for part in (_legacy_frame_text(item) for item in value) if part)
+    return str(value).strip()
 
 
-class FrameEnvironment(BaseModel):
-    """Complete environmental state for a frame."""
-
-    lighting: FrameLighting = Field(default_factory=FrameLighting)
-    atmosphere: FrameAtmosphere = Field(default_factory=FrameAtmosphere)
-    materials_present: list[str] = Field(default_factory=list)  # Texture detail source
-    foreground_objects: list[str] = Field(default_factory=list)
-    midground_detail: Optional[str] = None
-    background_depth: Optional[str] = None  # "courtyard_through_window", "jungle_canopy"
-
-
-class FrameBackground(BaseModel):
-    """Structured background information for a frame."""
-    visible_description: str = ""
-    camera_facing: Optional[str] = None         # "north", "south", "east", "west"
-    background_action: Optional[str] = None     # "Servants clearing dishes in the distance"
-    background_sound: Optional[str] = None      # "Distant market chatter"
-    background_music: Optional[str] = None      # "Faint erhu melody" (diegetic only)
-    depth_layers: list[str] = Field(default_factory=list)
+def _legacy_frame_join(parts: list[Any]) -> str:
+    seen: set[str] = set()
+    result: list[str] = []
+    for part in parts:
+        text = _legacy_frame_text(part)
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+    return " | ".join(result)
 
 
-class FrameDirecting(BaseModel):
-    """Narrative and directorial intent for a frame.
-
-    These fields explain why the shot exists, whose experience it aligns
-    with, and how camera language should support the beat.
-    """
-
-    dramatic_purpose: Optional[str] = None      # reveal, reaction, intimidation, intimacy, concealment
-    beat_turn: Optional[str] = None             # What changes by the end of the frame
-    pov_owner: Optional[str] = None             # cast_id, prop_id, location feature, or "audience"
-    viewer_knowledge_delta: Optional[str] = None  # New information the viewer learns here
-    power_dynamic: Optional[str] = None         # Who holds advantage and how
-    tension_source: Optional[str] = None        # What is creating pressure in the moment
-    camera_motivation: Optional[str] = None     # Why this framing or movement is being used
-    movement_motivation: Optional[str] = None   # Why the subject/background/camera should feel active
-    movement_path: Optional[str] = None         # Start-to-end movement or blocking path
-    reaction_target: Optional[str] = None       # The line/action this frame answers
-    background_life: Optional[str] = None       # Supporting environmental life behind the subject
+def _legacy_frame_labeled(container: Any, label: str, key: str) -> str:
+    text = _legacy_frame_text(_legacy_frame_value(container, key))
+    return f"{label}: {text}" if text else ""
 
 
-class FrameComposition(BaseModel):
-    """Camera and composition data for a frame.
-    Sourced from Lucid Lines CompositionEngine + ScreenWire formula-to-lens mapping."""
+def _set_legacy_flat_text(data: dict[str, Any], key: str, parts: list[Any]) -> None:
+    if _legacy_frame_text(data.get(key)):
+        return
+    text = _legacy_frame_join(parts)
+    if text:
+        data[key] = text
 
-    shot: Optional[str] = None              # "medium_shot", "close_up", "wide"
-    angle: Optional[str] = None             # "eye_level", "high", "low", "dutch"
-    placement: Optional[str] = None         # Rule of thirds position
-    grouping: Optional[str] = None          # How multiple characters are arranged
-    blocking: Optional[str] = None          # Stage direction
-    movement: Optional[str] = None          # "static", "slow_push", "tracking"
-    focus: Optional[str] = None             # "character", "environment", "prop"
-    transition: Optional[str] = None        # Transition from previous frame
-    rule: Optional[str] = None              # Composition rule applied
+
+def _migrate_legacy_frame_wrappers(data: dict[str, Any]) -> None:
+    composition = data.pop("composition", None) or {}
+    directing = data.pop("directing", None) or {}
+    background = data.pop("background", None) or {}
+    environment = data.pop("environment", None) or {}
+    cinematic_tag = data.pop("cinematic_tag", None) or {}
+
+    lighting = _legacy_frame_value(environment, "lighting")
+    atmosphere = _legacy_frame_value(environment, "atmosphere")
+
+    _set_legacy_flat_text(data, "lighting", [
+        _legacy_frame_labeled(lighting, "direction", "direction"),
+        _legacy_frame_labeled(lighting, "quality", "quality"),
+        _legacy_frame_labeled(lighting, "color temp", "color_temp"),
+        _legacy_frame_labeled(lighting, "motivated source", "motivated_source"),
+        _legacy_frame_labeled(lighting, "shadow behavior", "shadow_behavior"),
+    ])
+    _set_legacy_flat_text(data, "shot_description", [
+        _legacy_frame_value(cinematic_tag, "ai_prompt_language"),
+        _legacy_frame_value(cinematic_tag, "definition"),
+        _legacy_frame_value(cinematic_tag, "lens_guidance"),
+        _legacy_frame_value(cinematic_tag, "dof_guidance"),
+        _legacy_frame_labeled(composition, "shot", "shot"),
+        _legacy_frame_labeled(composition, "angle", "angle"),
+        _legacy_frame_labeled(composition, "movement", "movement"),
+        _legacy_frame_labeled(composition, "focus", "focus"),
+        _legacy_frame_labeled(composition, "placement", "placement"),
+        _legacy_frame_labeled(composition, "grouping", "grouping"),
+        _legacy_frame_labeled(composition, "blocking", "blocking"),
+        _legacy_frame_labeled(composition, "rule", "rule"),
+        _legacy_frame_labeled(composition, "transition", "transition"),
+        _legacy_frame_labeled(directing, "dramatic purpose", "dramatic_purpose"),
+        _legacy_frame_labeled(directing, "beat turn", "beat_turn"),
+        _legacy_frame_labeled(directing, "POV owner", "pov_owner"),
+        _legacy_frame_labeled(directing, "viewer learns", "viewer_knowledge_delta"),
+        _legacy_frame_labeled(directing, "power dynamic", "power_dynamic"),
+        _legacy_frame_labeled(directing, "tension source", "tension_source"),
+        _legacy_frame_labeled(directing, "camera motivation", "camera_motivation"),
+        _legacy_frame_labeled(directing, "movement motivation", "movement_motivation"),
+        _legacy_frame_labeled(directing, "movement path", "movement_path"),
+        _legacy_frame_labeled(directing, "reaction target", "reaction_target"),
+    ])
+    _set_legacy_flat_text(data, "background_visual_description", [
+        _legacy_frame_value(background, "visible_description"),
+        _legacy_frame_labeled(background, "camera facing", "camera_facing"),
+        _legacy_frame_labeled(background, "background action", "background_action"),
+        _legacy_frame_labeled(background, "depth layers", "depth_layers"),
+        _legacy_frame_labeled(environment, "materials", "materials_present"),
+        _legacy_frame_labeled(environment, "foreground objects", "foreground_objects"),
+        _legacy_frame_labeled(environment, "midground", "midground_detail"),
+        _legacy_frame_labeled(environment, "background depth", "background_depth"),
+        _legacy_frame_labeled(atmosphere, "weather", "weather"),
+        _legacy_frame_labeled(atmosphere, "particles", "particles"),
+        _legacy_frame_labeled(atmosphere, "ambient motion", "ambient_motion"),
+        _legacy_frame_labeled(atmosphere, "temperature", "temperature_feel"),
+        _legacy_frame_labeled(directing, "background life", "background_life"),
+    ])
+    _set_legacy_flat_text(data, "sfx_description", [
+        _legacy_frame_value(background, "background_sound"),
+    ])
+    _set_legacy_flat_text(data, "atmospheric_sound_description", [
+        _legacy_frame_value(background, "background_music"),
+        _legacy_frame_labeled(atmosphere, "ambient motion", "ambient_motion"),
+    ])
 
 
 class FrameCastVisible(BaseModel):
@@ -120404,21 +119958,6 @@ class FrameDialogueEnvironment(BaseModel):
         return migrated
 
 
-class CinematicTag(BaseModel):
-    """Cinematic frame tag from the Grok tagging pass.
-    Assigned post-graph from the Cinematic Frame Tag Taxonomy (D/E/R/A/C/T/S/M families)."""
-
-    tag: str = ''                   # e.g. 'D01.a'
-    modifier: str = ''              # e.g. '+push'
-    full_tag: str = ''              # e.g. 'D01.a +push'
-    definition: str = ''            # Textual composition definition from taxonomy
-    family: str = ''                # D, E, R, A, C, T, S, M
-    editorial_function: str = ''
-    ai_prompt_language: str = ''
-    lens_guidance: str = ''
-    dof_guidance: str = ''
-
-
 class FrameNode(BaseModel):
     """A single visual beat — one shot, one composition, one image.
     The atomic unit of the visual pipeline."""
@@ -120428,7 +119967,6 @@ class FrameNode(BaseModel):
     sequence_index: int                     # Global ordering across all scenes
     parent_beat_id: str = ""
     remake: bool = False
-    cinematic_tag: CinematicTag = Field(default_factory=CinematicTag)
 
     @model_validator(mode="before")
     @classmethod
@@ -120442,6 +119980,7 @@ class FrameNode(BaseModel):
             migrated["parent_beat_id"] = beat_id
         if not scene_id and ("beat_id" in migrated or migrated.get("parent_beat_id")):
             migrated["scene_id"] = migrated.get("parent_beat_id") or beat_id
+        _migrate_legacy_frame_wrappers(migrated)
         return migrated
 
     @model_validator(mode="after")
@@ -120462,8 +120001,8 @@ class FrameNode(BaseModel):
         self.scene_id = self.parent_beat_id
 
     # Simplified Manifest Agent graph fields. These are the direct parse
-    # target for Stage 1; legacy nested fields below are compatibility shims
-    # until validators, UI, and prompt assembly are fully migrated.
+    # target for Stage 1; legacy nested frame-wrapper payloads migrate into
+    # these flat strings during validation.
     cast_visible: list[FrameCastVisible] = Field(default_factory=list)
     cast_ids: list[str] = Field(default_factory=list)
     prop_visible: list[FramePropVisible] = Field(default_factory=list)
@@ -120500,18 +120039,6 @@ class FrameNode(BaseModel):
     # (not 1:1 — a dialogue line may span multiple frames via J/L cuts)
     is_dialogue: bool = False
     dialogue_ids: list[str] = Field(default_factory=list)
-
-    # Environment at this frame
-    environment: FrameEnvironment = Field(default_factory=FrameEnvironment)
-
-    # Composition
-    composition: FrameComposition = Field(default_factory=FrameComposition)
-
-    # Background data (structured, beyond FrameEnvironment)
-    background: FrameBackground = Field(default_factory=FrameBackground)
-
-    # Directorial intent
-    directing: FrameDirecting = Field(default_factory=FrameDirecting)
 
     # Narrative flow
     emotional_arc: Optional[EmotionalArc] = None
@@ -121320,8 +120847,8 @@ class SchemaKeeperSensitivity:
     - ``agent_id`` — stable identity (``schema_keeper.<topic>``). Used
       in the rendered block header so the LLM can see the same agent's
       ripple across rounds.
-    - ``schema_path`` — the dotted path the rule constrains
-      (``directing.movement_path``, ``dialogue.coverage_anchor``, …).
+    - ``schema_path`` — the field path the rule constrains
+      (``shot_description``, ``dialogue.coverage_anchor``, …).
     - ``rule`` — natural-language directive describing the invariant
       and what to do when it would be violated. Phrased as a
       sensitivity ("if X, then Y") so it composes with the existing
@@ -121378,9 +120905,9 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         rule=(
             "Every `///FRAME_CONTRACT:` block MUST emit these required "
             "lines (one per line, in any order, exact key spelling): "
-            "composition.shot, composition.angle, composition.movement, "
-            "composition.focus, emotional_arc, visual_flow_element, "
-            "directing.movement_path, dialogue.coverage, suggested_duration. "
+            "shot_description, lighting, background_visual_description, "
+            "sfx_description, atmospheric_sound_description, emotional_arc, "
+            "visual_flow_element, dialogue.coverage, suggested_duration. "
             "Missing any of these is a hard fail. The schema is "
             "load-bearing for Phase 3 (graph composition reads each "
             "key directly); incomplete frames cannot be inferred."
@@ -121398,9 +120925,7 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
             "vocabularies are exactly:\n"
             f"{_all_controlled_vocabularies_block()}\n"
             "Common LLM near-misses to avoid: `transition` is NOT a "
-            "valid `visual_flow_element` — use `motion`. `still` is NOT "
-            "a valid `composition.movement` — use `static`. `closeup` is "
-            "NOT a valid `composition.shot` — use `close_up`. The "
+            "valid `visual_flow_element` — use `motion`. The "
             "rule-layer auto-snaps the closest synonym, but every "
             "snap counts against the round budget; emit canonical "
             "tokens directly."
@@ -121408,23 +120933,6 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         invariant_kind="closed_set",
         on_violation=(
             "prose_schema_counterwave: invalid_controlled_value hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.movement_path",
-        schema_path="directing.movement_path",
-        rule=(
-            "Always emit `directing.movement_path` on every frame. For "
-            "frames where camera and subject are held, write "
-            "`static — subject and camera held`. For non-static frames, "
-            "narrate the actual start-to-end blocking path the camera/"
-            "subject traces. Omitting the line is a hard fail; Phase 3 "
-            "uses this narration as the authored intent and refuses to "
-            "infer it from composition.movement alone."
-        ),
-        invariant_kind="required",
-        on_violation=(
-            "prose_schema_counterwave: missing_movement_path hard signal"
         ),
     ),
     SchemaKeeperSensitivity(
@@ -121488,25 +120996,6 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
         invariant_kind="required",
         on_violation=(
             "prose_schema_counterwave: missing_prop_contract_keys hard signal"
-        ),
-    ),
-    SchemaKeeperSensitivity(
-        agent_id="schema_keeper.multi_cast_power_dynamic",
-        schema_path="directing.power_dynamic",
-        rule=(
-            "When the frame has TWO OR MORE visible cast members in its "
-            "`cast.*` groups, you MUST include `directing.power_dynamic` "
-            "describing who holds attention and how it shifts in this "
-            "frame. Phase 3 uses this to weight cast attention; without "
-            "it the schema gate hard-fails. For solo-cast frames the "
-            "field is optional and may be omitted. Examples: "
-            "`directing.power_dynamic: Petey leads with measuring authority; "
-            "Lyra observes still and curious`, "
-            "`directing.power_dynamic: shared focus, balanced screen weight`."
-        ),
-        invariant_kind="conditional",
-        on_violation=(
-            "prose_schema_counterwave: missing_multi_cast_power_dynamic hard signal"
         ),
     ),
     SchemaKeeperSensitivity(
@@ -121577,12 +121066,12 @@ SCHEMA_KEEPER_AGENTS: tuple[SchemaKeeperSensitivity, ...] = (
     ),
     SchemaKeeperSensitivity(
         agent_id="schema_keeper.background_action",
-        schema_path="directing.background_life",
+        schema_path="background_visual_description",
         rule=(
             "Every frame must include some narration of background "
             "motion or environmental life so Phase 3 doesn't invent it. "
             "For an essentially static frame, write something like "
-            "`directing.background_life: still environment, faint "
+            "`background_visual_description: still environment, faint "
             "ambient drift only`. For a frame with active background, "
             "narrate what the camera sees moving behind the subject."
         ),
@@ -141347,24 +140836,11 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 "suggested_duration",
                 "visual_flow_element",
                 "emotional_arc",
-                "composition.shot",
-                "composition.angle",
-                "composition.movement",
-                "composition.focus",
-                "environment.lighting.direction",
-                "environment.lighting.quality",
-                "environment.atmosphere.ambient_motion",
-                "background.visible_description",
-                "background.background_action",
-                "background.background_sound",
-                "background.depth_layers",
-                "directing.dramatic_purpose",
-                "directing.beat_turn",
-                "directing.pov_owner",
-                "directing.viewer_knowledge_delta",
-                "directing.tension_source",
-                "directing.camera_motivation",
-                "directing.movement_motivation",
+                "shot_description",
+                "lighting",
+                "background_visual_description",
+                "sfx_description",
+                "atmospheric_sound_description",
                 "dialogue.coverage",
             }
             blocks = re.split(r"^///FRAME_CONTRACT:\s*.*$", creative_text, flags=re.MULTILINE)[1:]
@@ -141383,25 +140859,6 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                     break
                 controlled_values = {
                     "emotional_arc": {"rising", "falling", "static", "peak", "release"},
-                    "environment.lighting.direction": {
-                        "top",
-                        "side_left",
-                        "side_right",
-                        "side_raking",
-                        "back",
-                        "rim",
-                        "under",
-                        "ambient",
-                        "split",
-                    },
-                    "environment.lighting.quality": {
-                        "harsh",
-                        "soft",
-                        "diffused",
-                        "dappled",
-                        "volumetric",
-                        "flickering",
-                    },
                 }
                 for key_match in re.finditer(r"^\|\s*([^:]+):\s*(.+?)\s*$", block, flags=re.MULTILINE):
                     key = key_match.group(1).strip()
@@ -144096,40 +143553,15 @@ def _stub_frame_contract_for_legacy(
         "| suggested_duration: 4",
         f"| visual_flow_element: {visual_flow}",
         "| emotional_arc: static",
-        f"| composition.shot: {shot}",
-        "| composition.angle: eye_level",
-        f"| composition.movement: {movement}",
-        f"| composition.focus: {focus}",
-        "| composition.placement: centered",
-        f"| composition.grouping: {'ensemble' if n_cast > 1 else 'solo'}",
-        "| composition.blocking: natural staging",
-        "| composition.depth_of_field: medium",
-        "| environment.lighting.direction: ambient",
-        "| environment.lighting.quality: soft",
-        "| environment.lighting.color_temp: neutral",
-        "| environment.lighting.motivated_source: ambient",
-        f"| environment.atmosphere.weather: {scene_fields.get('time_of_day') or 'indoor'}",
-        "| environment.atmosphere.ambient_motion: still",
-        "| environment.materials_present: scene environment",
-        "| environment.foreground_objects: subject in foreground",
-        f"| environment.midground_detail: {location} midground",
-        "| environment.background_depth: scene background",
-        f"| background.visible_description: {location}",
-        "| background.background_action: ambient",
-        "| background.background_sound: ambient",
-        "| background.background_music: diegetic",
-        "| background.depth_layers: near, mid, far",
-        "| directing.dramatic_purpose: beat continuation",
-        f"| directing.beat_turn: frame {local_frame} beat",
-        f"| directing.pov_owner: {pov_owner}",
-        "| directing.viewer_knowledge_delta: none",
-        "| directing.power_dynamic: neutral",
-        f"| directing.tension_source: {mood_csv}",
-        "| directing.background_life: ambient",
-        "| directing.movement_path: static",
-        f"| directing.reaction_target: {pov_owner}",
-        "| directing.camera_motivation: scene continuity",
-        "| directing.movement_motivation: scene continuity",
+        (
+            f"| shot_description: {shot}; eye-level {movement}; {focus} focus; "
+            f"{'ensemble' if n_cast > 1 else 'solo'} grouping; centered natural staging; "
+            f"beat turn frame {local_frame}; mood {mood_csv}"
+        ),
+        "| lighting: ambient soft neutral light from the scene environment",
+        f"| background_visual_description: {location}; still atmosphere; near, mid, far depth",
+        "| sfx_description: ambient steady location room tone",
+        "| atmospheric_sound_description: diegetic ambience",
         f"| dialogue.coverage: {coverage}",
         f"| dialogue.coverage_anchor: {coverage_anchor}",
         "| _stub: true",
@@ -144252,9 +143684,8 @@ def _repair_creative_output_parity(text: str) -> str:
             pass
 
     # Pass 2: backfill missing required keys in any FRAME_CONTRACT block
-    # the LLM emitted. The legacy prompt drops a key occasionally
-    # (`directing.movement_motivation` is the most common). The quality
-    # gate then rejects the whole project. Mirroring option-1's
+    # the LLM emitted. The prompt can still drop a flat key occasionally;
+    # the quality gate then rejects the whole project. Mirroring option-1's
     # mechanical-parity philosophy: don't ask the LLM to emit each key
     # without fail — derive missing ones from defaults so structural
     # validity is guaranteed.
@@ -144281,24 +143712,11 @@ _REQUIRED_CONTRACT_KEYS: tuple[str, ...] = (
     "suggested_duration",
     "visual_flow_element",
     "emotional_arc",
-    "composition.shot",
-    "composition.angle",
-    "composition.movement",
-    "composition.focus",
-    "environment.lighting.direction",
-    "environment.lighting.quality",
-    "environment.atmosphere.ambient_motion",
-    "background.visible_description",
-    "background.background_action",
-    "background.background_sound",
-    "background.depth_layers",
-    "directing.dramatic_purpose",
-    "directing.beat_turn",
-    "directing.pov_owner",
-    "directing.viewer_knowledge_delta",
-    "directing.tension_source",
-    "directing.camera_motivation",
-    "directing.movement_motivation",
+    "shot_description",
+    "lighting",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
     "dialogue.coverage",
 )
 
@@ -144311,24 +143729,11 @@ _CONTRACT_KEY_DEFAULTS: dict[str, str] = {
     "suggested_duration": "4",
     "visual_flow_element": "motion",
     "emotional_arc": "static",
-    "composition.shot": "medium",
-    "composition.angle": "eye_level",
-    "composition.movement": "static",
-    "composition.focus": "character",
-    "environment.lighting.direction": "ambient",
-    "environment.lighting.quality": "soft",
-    "environment.atmosphere.ambient_motion": "still",
-    "background.visible_description": "scene location",
-    "background.background_action": "ambient",
-    "background.background_sound": "steady location room tone",
-    "background.depth_layers": "near, mid, far",
-    "directing.dramatic_purpose": "beat continuation",
-    "directing.beat_turn": "frame beat",
-    "directing.pov_owner": "observer",
-    "directing.viewer_knowledge_delta": "none",
-    "directing.tension_source": "scene tension",
-    "directing.camera_motivation": "scene continuity",
-    "directing.movement_motivation": "scene continuity",
+    "shot_description": "medium static frame; beat continuation",
+    "lighting": "ambient soft neutral light",
+    "background_visual_description": "scene location; near, mid, far depth",
+    "sfx_description": "steady location room tone",
+    "atmospheric_sound_description": "quiet diegetic ambience",
     "dialogue.coverage": "none",
 }
 
@@ -146960,15 +146365,12 @@ def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coor
         "Every ///FRAME_CONTRACT payload field MUST be one physical line shaped exactly as '| key: value'. "
         "Never put two contract keys on the same line, even if they are both cast fields. "
         "Each ///FRAME_CONTRACT must include action_summary, video_optimized_prompt_block, visual_flow_element, "
-        "emotional_arc, composition.shot/angle/movement/focus, environment.lighting.direction/quality, "
-        "environment.atmosphere.ambient_motion, background.visible_description/background_action/background_sound/depth_layers, "
-        "suggested_duration, directing.dramatic_purpose/beat_turn/pov_owner/viewer_knowledge_delta/"
-        "tension_source/camera_motivation/movement_motivation, dialogue.coverage, and cast.cast_id "
+        "emotional_arc, shot_description, lighting, background_visual_description, sfx_description, "
+        "atmospheric_sound_description, suggested_duration, dialogue.coverage, and cast.cast_id "
         "screen_position/looking_at/facing_direction/eye_direction/frame_role/emotion/emotion_intensity/"
         "posture/action/movement/acting_cue/voice_quality for every visible cast member. "
-        "Multi-character frames must include directing.power_dynamic. Non-static movement must include "
-        "directing.movement_path. Reaction frames must include directing.reaction_target. "
-        "Every frame must define background action/background life and background.background_sound; Phase 3 will not infer it.\n"
+        "Multi-character, motion, reaction, and camera-motivation details belong in shot_description prose. "
+        "Every frame must define background activity and room tone through background_visual_description and sfx_description; Phase 3 will not infer it.\n"
         "Controlled vocabulary fields must use exactly one parser token. For posture, only use: "
         "standing, sitting, crouching, kneeling, lying, walking, running, leaning, hunched, "
         "falling, striking, lunging. "
@@ -147145,10 +146547,6 @@ def _auto_coerce_phase_2_schema_misses(
 _PHASE2_CONTRACT_CONTROLLED_VALUES = {
     "emotional_arc": {"rising", "falling", "static", "peak", "release"},
     "visual_flow_element": {"establishment", "motion", "dialogue", "reaction", "action", "weight"},
-    "composition.shot": {"wide", "medium", "medium_two_shot", "close_up"},
-    "composition.angle": {"eye_level", "high", "low", "dutch"},
-    "composition.movement": {"static", "slow_push", "tracking", "pan"},
-    "composition.focus": {"character", "environment", "prop", "relationship"},
     "dialogue.coverage": {"none", "primary", "reaction", "listener", "under_dialogue"},
 }
 _PHASE2_SCREEN_POSITION_VALUES = {
@@ -147215,21 +146613,11 @@ _PHASE2_FRAME_FREEFORM_FIELDS = {
     "action_summary",
     "video_optimized_prompt_block",
     "suggested_duration",
-    "environment.atmosphere.ambient_motion",
-    "background.visible_description",
-    "background.background_action",
-    "background.background_sound",
-    "background.depth_layers",
-    "directing.dramatic_purpose",
-    "directing.beat_turn",
-    "directing.pov_owner",
-    "directing.viewer_knowledge_delta",
-    "directing.tension_source",
-    "directing.camera_motivation",
-    "directing.movement_motivation",
-    "directing.movement_path",
-    "directing.background_life",
-    "directing.power_dynamic",
+    "shot_description",
+    "lighting",
+    "background_visual_description",
+    "sfx_description",
+    "atmospheric_sound_description",
 }
 _PHASE2_HEALER_BLOCKED_FIELDS = {
     "description",
@@ -147566,14 +146954,6 @@ def _phase2_next_facing(value: str, seed: int = 0) -> str:
     return ladder[(ladder.index(normalized) + 1 + seed) % len(ladder)]
 
 
-def _phase2_next_angle(value: str, seed: int = 0) -> str:
-    ladder = ["eye_level", "low", "high", "dutch"]
-    raw = str(value or "").strip()
-    if raw not in ladder:
-        return ladder[seed % len(ladder)]
-    return ladder[(ladder.index(raw) + 1 + seed) % len(ladder)]
-
-
 def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
     target_scenes = _phase2_high_tension_issue_scene_ids(issues)
     if not target_scenes:
@@ -147613,10 +146993,8 @@ def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> d
         primary = target["primary_cast_id"]
         values = target["values"]
         old_facing = values.get(f"cast.{primary}.facing_direction") or ""
-        old_angle = values.get("composition.angle") or ""
         fields = {
             f"cast.{primary}.facing_direction": _phase2_next_facing(old_facing, seed=target["local_frame"]),
-            "composition.angle": _phase2_next_angle(old_angle, seed=target["local_frame"]),
         }
         patch_payload["patches"].append(
             {
@@ -147691,7 +147069,7 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
         "Allowed output schema:\n"
         "{ \"patches\": [ { \"scene\": \"scene_02\", \"local_frame\": 3, "
         "\"fields\": { \"cast.cast_mei.facing_direction\": \"profile_left\", "
-        "\"composition.angle\": \"low\" } } ], \"notes\": [\"short optional note\"] }\n\n"
+        "\"shot_description\": \"low-angle reaction frame on Mei\" } } ], \"notes\": [\"short optional note\"] }\n\n"
         "General graph-healing method:\n"
         "- Treat the skeleton tags and neighboring FRAME_CONTRACT blocks as the canonical graph shape.\n"
         "- For missing/null/malformed fields, infer the smallest valid value from sibling fields on the same node, "
@@ -147713,8 +147091,6 @@ def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, 
         f"- cast.*.eye_direction: {', '.join(sorted(_PHASE2_EYE_DIRECTION_VALUES))}\n"
         f"- cast.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n"
         f"- cast.*.frame_role: {', '.join(sorted(_PHASE2_CAST_FRAME_ROLE_VALUES))}\n"
-        f"- composition.angle: {', '.join(sorted(_PHASE2_CONTRACT_CONTROLLED_VALUES['composition.angle']))}\n"
-        f"- composition.movement: {', '.join(sorted(_PHASE2_CONTRACT_CONTROLLED_VALUES['composition.movement']))}\n"
         f"- prop.*.frame_role: {', '.join(sorted(_PHASE2_PROP_FRAME_ROLE_VALUES))}\n"
         f"- prop.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n\n"
         "Failure report:\n"
@@ -162060,12 +161436,7 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
         for frame_id in frame_ids
         if (
             (frame := graph.frames.get(frame_id)) is not None
-            and (
-                getattr(frame, "composition", None) is None
-                or not str(getattr(frame.composition, "shot", "") or "").strip()
-                or not str(getattr(frame.composition, "angle", "") or "").strip()
-                or not str(getattr(frame.composition, "movement", "") or "").strip()
-            )
+            and not str(getattr(frame, "shot_description", "") or "").strip()
         )
     ]
     if job is not None:
@@ -170539,8 +169910,8 @@ Checks every FrameNode for:
   - suggested_duration is set (minimum 2)
   - action_summary is non-empty
   - Dialogue frames have dialogue_ids linked
-  - Duration is reasonable for the formula tag (dialogue frames may exceed formula range)
-  - Directorial intent fields are populated
+  - Duration stays within the video model range (dialogue frames may use the cap)
+  - Flat frame direction fields are populated
   - Repetitive shot coverage is flagged at scene level
 
 Prints a structured report. Exits 0 if all pass, 1 if any fail.
@@ -170558,7 +169929,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from graph.api import get_frame_cast_records, get_frame_context
 from graph.prompt_assembler import (
-    DURATION_BY_CINEMATIC_FAMILY,
     _estimate_dialogue_timing,
     MAX_VIDEO_DURATION_SECONDS,
     MIN_VIDEO_DURATION_SECONDS,
@@ -170566,47 +169936,46 @@ from graph.prompt_assembler import (
 from graph.store import GraphStore
 
 
-# Cinematic family → recommended duration range (min, max)
-DURATION_RANGES_BY_FAMILY = {
-    "D": (4, 8),   # Dialogue
-    "E": (5, 10),  # Establishment
-    "R": (4, 8),   # Revealer
-    "A": (3, 8),   # Action
-    "C": (3, 6),   # Cast/portrait
-    "T": (4, 10),  # Transitional
-    "S": (3, 8),   # Stylistic
-    "M": (3, 6),   # Music
-}
-
-REQUIRED_DIRECTING_FIELDS = ("dramatic_purpose", "beat_turn", "camera_motivation")
-REQUIRED_COMPOSITION_FIELDS = ("shot", "angle", "movement")
+REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "lighting", "background_visual_description")
+OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
-
-# Family → default dramatic purpose phrase. Used as a fallback when the
-# enricher failed to populate directing.dramatic_purpose so --fix can heal
-# the graph without another LLM round-trip. Phrasing is deliberately
-# 4+ chars so it passes the REQUIRED_DIRECTING_FIELDS length gate and
-# lines up with how the validator names these families elsewhere.
-_FAMILY_DEFAULT_DRAMATIC_PURPOSE = {
-    "D": "dialogue exchange",
-    "E": "establish setting",
-    "R": "narrative reveal",
-    "A": "action beat",
-    "C": "character portrait",
-    "T": "transition beat",
-    "S": "stylistic accent",
-    "M": "music cue",
+_SHOT_SCALE_KEYWORDS = [REDACTED]
+    "wide",
+    "full shot",
+    "medium",
+    "close",
+    "close-up",
+    "close up",
+    "insert",
+    "detail",
+    "over-the-shoulder",
+    "over the shoulder",
+)
+_SHOT_ANGLE_KEYWORDS = [REDACTED]
+    "low angle": "low",
+    "low-angle": "low",
+    "high angle": "high",
+    "high-angle": "high",
+    "dutch": "dutch",
+    "overhead": "overhead",
+    "top-down": "overhead",
+    "eye level": "eye_level",
+    "eye-level": "eye_level",
 }
-
-# Fallback defaults for REQUIRED_COMPOSITION_FIELDS. These are deliberately
-# conservative ("medium / eye_level / static") so an auto-healed frame
-# still produces a shot a cinematographer would ship — not exciting, but
-# valid. The enricher should already be filling these; this is the
-# belt-and-braces path for when it partially fails.
-_COMPOSITION_DEFAULTS = {
-    "shot": "medium",
-    "angle": "eye_level",
-    "movement": "static",
+_SHOT_MOVEMENT_KEYWORDS = [REDACTED]
+    "tracking": "tracking",
+    "track": "tracking",
+    "slow push": "slow_push",
+    "push in": "slow_push",
+    "push-in": "slow_push",
+    "dolly": "dolly",
+    "drift": "subtle_drift",
+    "handheld": "handheld",
+    "pan": "pan",
+    "tilt": "tilt",
+    "locked": "static",
+    "static": "static",
+    "hold": "static",
 }
 
 
@@ -170759,13 +170128,59 @@ def _angle_alternative(current_angle: str | None, occurrence_index: int) -> str:
     return sequence[occurrence_index % len(sequence)]
 
 
+def _shot_description_text(frame) -> str:
+    return (getattr(frame, "shot_description", None) or "").strip()
+
+
+def _shot_scale_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword in _SHOT_SCALE_KEYWORDS:
+        if keyword in text:
+            return keyword.replace(" ", "_").replace("-", "_")
+    return "unset"
+
+
+def _shot_angle_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword, signature in _SHOT_ANGLE_KEYWORDS.items():
+        if keyword in text:
+            return signature
+    return "unset"
+
+
+def _shot_movement_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword, signature in _SHOT_MOVEMENT_KEYWORDS.items():
+        if keyword in text:
+            return signature
+    return "unset"
+
+
+def _frame_facing_signature(graph, frame) -> str:
+    primary = _primary_visible_cast_state(graph, frame.frame_id)
+    if not primary:
+        return "unset"
+    return (getattr(primary, "facing_direction", None) or "unset").strip() or "unset"
+
+
+def _append_shot_note(frame, note: str) -> bool:
+    note = (note or "").strip()
+    if not note:
+        return False
+    existing = _shot_description_text(frame)
+    if note.lower() in existing.lower():
+        return False
+    frame.shot_description = f"{existing}; {note}" if existing else note
+    return True
+
+
 def _movement_alternative(frame, occurrence_index: int) -> str:
-    current = (frame.composition.movement or "static").strip().lower()
+    current = _shot_movement_signature(frame)
     if current in {"tracking", "lateral_track"}:
         return "tracking"
     if current in {"subtle_drift", "slow_push"}:
         return "slow_push" if current == "subtle_drift" else "subtle_drift"
-    if (frame.composition.shot or "").strip() in {"close_up", "medium_close_up"}:
+    if _shot_scale_signature(frame) in {"close_up", "close", "medium"}:
         return "slow_push" if occurrence_index % 2 else "subtle_drift"
     return "subtle_drift"
 
@@ -170791,7 +170206,7 @@ def _infer_reaction_target(graph, frame) -> str | None:
 
 
 def _infer_movement_path(graph, frame, primary_state) -> str | None:
-    movement = (frame.composition.movement or "").strip().lower()
+    movement = _shot_movement_signature(frame)
     actor = _display_cast_name(graph, primary_state.cast_id) if primary_state else "subject"
     screen_position = (getattr(primary_state, "screen_position", None) or "frame_center").replace("_", " ")
     if movement == "tracking":
@@ -170801,57 +170216,47 @@ def _infer_movement_path(graph, frame, primary_state) -> str | None:
     return None
 
 
-def _infer_dramatic_purpose(frame) -> str:
-    """Pick a safe default for directing.dramatic_purpose.
-
-    Prefers the frame's cinematic_tag family, falls back to the narrative
-    beat, then to a generic "scene beat" phrase so the validator's length
-    gate still passes.
-    """
-    ct = getattr(frame, "cinematic_tag", None)
-    family = (getattr(ct, "family", None) or "").strip().upper()
-    default = _FAMILY_DEFAULT_DRAMATIC_PURPOSE.get(family)
-    if default:
-        return default
-    beat = (getattr(frame, "narrative_beat", None) or "").strip()
-    if beat and len(beat) >= 4:
-        return beat
-    return "scene beat"
-
-
-def _infer_beat_turn(frame) -> str:
-    """Pick a safe default for directing.beat_turn.
-
-    Uses action_summary if present (it describes what happens in the frame
-    in a single sentence), else source_text, else a family-derived phrase.
-    """
+def _frame_story_text(frame) -> str:
     for candidate in (
         getattr(frame, "action_summary", None),
+        getattr(frame, "narrative_beat", None),
         getattr(frame, "source_text", None),
     ):
         text = (candidate or "").strip()
         if text and len(text) >= 4:
-            # Keep it short so downstream prompt assembly doesn't blow
-            # token budgets with a whole paragraph.
             return text[:160]
-    ct = getattr(frame, "cinematic_tag", None)
-    family = (getattr(ct, "family", None) or "").strip().upper()
-    return _FAMILY_DEFAULT_DRAMATIC_PURPOSE.get(family, "scene beat continues")
+    return "scene beat continues"
 
 
-def _infer_camera_motivation(frame) -> str:
-    """Pick a safe default for directing.camera_motivation.
+def _infer_shot_description(graph, frame) -> str:
+    primary = _primary_visible_cast_state(graph, frame.frame_id)
+    subject = _display_cast_name(graph, primary.cast_id) if primary else "the scene"
+    return f"Medium eye-level static shot holds on {subject}; {_frame_story_text(frame)}"
 
-    Describes the framing intent using the already-populated composition
-    triple (shot, angle, movement) so the result explains *why* this frame
-    is shot the way it is. Falls through to a generic phrase if all three
-    are still missing.
-    """
-    comp = getattr(frame, "composition", None)
-    shot = ((getattr(comp, "shot", None) or "").strip() or "medium")
-    angle = ((getattr(comp, "angle", None) or "").strip() or "eye_level").replace("_", " ")
-    movement = ((getattr(comp, "movement", None) or "").strip() or "static")
-    return f"{shot} {angle} {movement} shot frames the beat for clarity"
+
+def _infer_lighting(frame) -> str:
+    for candidate in (
+        getattr(frame, "lighting", None),
+        getattr(frame, "location_lighting_override", None),
+        getattr(frame, "location_atmosphere_override", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 4:
+            return text[:180]
+    return "motivated scene lighting from the established location"
+
+
+def _infer_background_visual_description(frame) -> str:
+    for candidate in (
+        getattr(frame, "background_visual_description", None),
+        getattr(frame, "location_atmosphere_override", None),
+        getattr(frame, "narrative_beat", None),
+        getattr(frame, "source_text", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 10:
+            return text[:220]
+    return "established location background remains visually present behind the action"
 
 
 def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
@@ -170903,26 +170308,24 @@ def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> in
                 primary.posture = "hunched" if dominant_occurrence % 2 else "leaning"
                 changed = True
 
-        if (frame.composition.angle or "").strip() == "eye_level":
-            frame.composition.angle = _angle_alternative(frame.composition.angle, dominant_occurrence)
-            changed = True
+        angle_signature = _shot_angle_signature(frame)
+        if angle_signature in {"", "unset", "eye_level"}:
+            alternate_angle = _angle_alternative(angle_signature, dominant_occurrence).replace("_", " ")
+            changed = _append_shot_note(frame, f"{alternate_angle} angle variation") or changed
 
-        if (frame.composition.movement or "").strip().lower() in {"", "static"}:
-            frame.composition.movement = _movement_alternative(frame, dominant_occurrence)
-            changed = True
+        if _shot_movement_signature(frame) in {"", "unset", "static"}:
+            alternate_movement = _movement_alternative(frame, dominant_occurrence).replace("_", " ")
+            changed = _append_shot_note(frame, f"{alternate_movement} camera movement") or changed
 
-        if frame.visual_flow_element == "reaction" and not getattr(frame.directing, "reaction_target", None):
+        if frame.visual_flow_element == "reaction":
             inferred_target = _infer_reaction_target(graph, frame)
             if inferred_target:
-                frame.directing.reaction_target = inferred_target
-                changed = True
+                changed = _append_shot_note(frame, f"reaction target: {inferred_target}") or changed
 
-        if frame.composition.movement and (frame.composition.movement or "").strip().lower() not in {"", "static"}:
-            if not getattr(frame.directing, "movement_path", None):
-                inferred_path = _infer_movement_path(graph, frame, primary)
-                if inferred_path:
-                    frame.directing.movement_path = inferred_path
-                    changed = True
+        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
+            inferred_path = _infer_movement_path(graph, frame, primary)
+            if inferred_path:
+                changed = _append_shot_note(frame, inferred_path) or changed
 
         if changed:
             fixes += 1
@@ -170934,7 +170337,7 @@ def main():
     parser = argparse.ArgumentParser(description="Validate video direction data on all frames.")
     parser.add_argument("--project-dir", default=os.getcwd())
     parser.add_argument("--fix", action="store_true",
-                        help="Auto-fix missing or undersized durations with formula/dialogue heuristics")
+                        help="Auto-fix missing or undersized durations with dialogue/video heuristics")
     args = parser.parse_args()
 
     store = GraphStore(args.project_dir)
@@ -170944,7 +170347,7 @@ def main():
     warnings = []
     fixed = 0
     duration_fixes = 0
-    power_dynamic_fixes = 0
+    shot_description_fixes = 0
     splits = 0
     scene_diversity_fixes = 0
     total = len(graph.frame_order)
@@ -170957,8 +170360,6 @@ def main():
             errors.append(f"{frame_id}: FrameNode not found in graph")
             continue
 
-        ct = frame.cinematic_tag
-        family = (ct.family if ct else "") or ""
         scene_sequences.setdefault(frame.beat_id, []).append(frame)
         ctx = get_frame_context(graph, frame_id)
         dialogue_nodes = ctx.get("dialogue", [])
@@ -170979,7 +170380,7 @@ def main():
         # Check suggested_duration
         if frame.suggested_duration is None:
             if args.fix:
-                frame.suggested_duration = minimum_dialogue_duration or DURATION_BY_CINEMATIC_FAMILY.get(family, 5)
+                frame.suggested_duration = minimum_dialogue_duration or 5
                 fixed += 1
                 duration_fixes += 1
             else:
@@ -170999,19 +170400,11 @@ def main():
                     f"(needs at least {minimum_dialogue_duration}s)"
                 )
         else:
-            # Check against cinematic family range — dialogue frames may legitimately exceed
-            # the family range to accommodate longer lines, so only warn
-            lo, hi = DURATION_RANGES_BY_FAMILY.get(family, (MIN_VIDEO_DURATION_SECONDS, 30))
             is_dialogue = frame.is_dialogue or bool(frame.dialogue_ids)
-            if frame.suggested_duration < lo:
+            if frame.suggested_duration > MAX_VIDEO_DURATION_SECONDS and not is_dialogue:
                 warnings.append(
                     f"{frame_id}: suggested_duration={frame.suggested_duration} "
-                    f"below typical minimum {lo} for family '{family or 'unknown'}'"
-                )
-            elif frame.suggested_duration > hi and not is_dialogue:
-                warnings.append(
-                    f"{frame_id}: suggested_duration={frame.suggested_duration} "
-                    f"above typical maximum {hi} for family '{family or 'unknown'}'"
+                    f"above model maximum {MAX_VIDEO_DURATION_SECONDS}"
                 )
 
         # Check each dialogue node individually for overlong duration.
@@ -171166,108 +170559,99 @@ def main():
         if frame.is_dialogue and not frame.dialogue_ids:
             errors.append(f"{frame_id}: is_dialogue=True but no dialogue_ids linked")
 
-        # Check directorial intent block. The enricher is expected to
-        # populate these, but the xAI call occasionally returns a payload
-        # with one or two required fields null/empty. In --fix mode heal
-        # them deterministically from already-populated graph context so
-        # the pipeline can make forward progress instead of hard-gating
-        # Phase 3. Non-fix mode still surfaces the hole as an error so
-        # upstream breakage gets noticed.
-        directing = frame.directing
-        _directing_inferers = {
-            "dramatic_purpose": lambda: _infer_dramatic_purpose(frame),
-            "beat_turn": lambda: _infer_beat_turn(frame),
-            "camera_motivation": lambda: _infer_camera_motivation(frame),
+        # Check flattened frame direction fields. Older nested composition,
+        # directing, environment, and background wrappers now migrate into
+        # these strings at schema-load time, so this preflight validates the
+        # canonical surface used by prompt assembly and video generation.
+        _direction_inferers = {
+            "shot_description": lambda: _infer_shot_description(graph, frame),
+            "lighting": lambda: _infer_lighting(frame),
+            "background_visual_description": lambda: _infer_background_visual_description(frame),
         }
-        for field_name in REQUIRED_DIRECTING_FIELDS:
-            value = getattr(directing, field_name, None)
-            if not value or len(str(value).strip()) < 4:
+        for field_name in REQUIRED_FRAME_DIRECTION_FIELDS:
+            value = getattr(frame, field_name, None)
+            min_len = 10 if field_name != "lighting" else 4
+            if not value or len(str(value).strip()) < min_len:
                 if args.fix:
-                    healed = _directing_inferers[field_name]()
-                    if healed and len(str(healed).strip()) >= 4:
-                        setattr(directing, field_name, healed)
+                    healed = _direction_inferers[field_name]()
+                    if healed and len(str(healed).strip()) >= min_len:
+                        setattr(frame, field_name, healed)
                         fixed += 1
                         warnings.append(
-                            f"{frame_id}: directing.{field_name} auto-filled from graph context"
+                            f"{frame_id}: {field_name} auto-filled from graph context"
                         )
                         continue
-                errors.append(f"{frame_id}: directing.{field_name} is missing")
+                errors.append(f"{frame_id}: {field_name} is missing")
 
         visible_cast = [
             cs for cs in get_frame_cast_records(graph, frame.frame_id)
             if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
         ]
-        if visible_cast and not getattr(directing, "pov_owner", None):
-            if args.fix:
-                # Default the POV owner to the primary visible subject if
-                # the enricher left it blank. Matches how prompt assembly
-                # picks POV when the block is fully populated.
-                primary_state = next(
-                    (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
-                    visible_cast[0],
-                )
-                inferred_pov = _display_cast_name(graph, primary_state.cast_id)
-                if inferred_pov:
-                    directing.pov_owner = inferred_pov
-                    fixed += 1
-                    warnings.append(
-                        f"{frame_id}: directing.pov_owner auto-filled from primary visible subject"
-                    )
-                else:
-                    errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
-            else:
-                errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
-        if len(visible_cast) >= 2 and not getattr(directing, "power_dynamic", None):
-            if args.fix:
-                directing.power_dynamic = _infer_power_dynamic(graph, visible_cast)
-                fixed += 1
-                power_dynamic_fixes += 1
-            else:
-                errors.append(f"{frame_id}: directing.power_dynamic is missing for multi-character frame")
-        if frame.visual_flow_element == "reaction" and not getattr(directing, "reaction_target", None):
-            if args.fix:
-                inferred_target = _infer_reaction_target(graph, frame)
-                if inferred_target:
-                    directing.reaction_target = inferred_target
-                    fixed += 1
-            else:
-                warnings.append(f"{frame_id}: reaction frame missing directing.reaction_target")
-
-        # Composition fields (shot/angle/movement) are the other half of
-        # the Phase 3 hard-gate. Heal missing slots with conservative
-        # defaults so we ship a valid-but-plain frame rather than halting
-        # the whole pipeline. The enricher still owns the creative call;
-        # this only kicks in when its payload is partially empty.
-        comp = frame.composition
-        for field_name in REQUIRED_COMPOSITION_FIELDS:
-            value = getattr(comp, field_name, None)
-            if not value or len(str(value).strip()) < 3:
+        shot_text_lower = _shot_description_text(frame).lower()
+        if visible_cast:
+            primary_state = next(
+                (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
+                visible_cast[0],
+            )
+            primary_name = _display_cast_name(graph, primary_state.cast_id)
+            if primary_name and primary_name.lower() not in shot_text_lower:
                 if args.fix:
-                    default_val = _COMPOSITION_DEFAULTS.get(field_name)
-                    if default_val:
-                        setattr(comp, field_name, default_val)
+                    if _append_shot_note(frame, f"primary POV holds on {primary_name}"):
                         fixed += 1
+                        shot_description_fixes += 1
                         warnings.append(
-                            f"{frame_id}: composition.{field_name} auto-filled with default '{default_val}'"
+                            f"{frame_id}: shot_description auto-filled with primary POV"
                         )
-                        continue
-                errors.append(f"{frame_id}: composition.{field_name} is missing")
-        if comp.movement and comp.movement not in ("static", "Static"):
-            if not getattr(directing, "movement_path", None):
-                if args.fix:
-                    inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
-                    if inferred_path:
-                        directing.movement_path = inferred_path
-                        fixed += 1
                 else:
-                    warnings.append(f"{frame_id}: moving shot missing directing.movement_path")
+                    warnings.append(f"{frame_id}: shot_description does not name the primary visible subject")
 
-        if family in ("E", "T"):
-            has_bg_life = bool(getattr(directing, "background_life", None))
-            has_bg_action = bool(frame.background.background_action)
-            has_ambient_motion = bool(frame.environment.atmosphere.ambient_motion)
-            if not (has_bg_life or has_bg_action or has_ambient_motion):
-                warnings.append(f"{frame_id}: environment/transition frame has no background life or ambient motion")
+        if len(visible_cast) >= 2:
+            dynamic = _infer_power_dynamic(graph, visible_cast)
+            if dynamic and dynamic.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, dynamic):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: shot_description does not describe multi-character power dynamic")
+
+        if frame.visual_flow_element == "reaction":
+            inferred_target = _infer_reaction_target(graph, frame)
+            if inferred_target and inferred_target.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, f"reaction target: {inferred_target}"):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: reaction frame missing target in shot_description")
+
+        if _shot_scale_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "medium shot"):
+                fixed += 1
+                shot_description_fixes += 1
+        if _shot_angle_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "eye-level angle"):
+                fixed += 1
+                shot_description_fixes += 1
+        if _shot_movement_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "static camera hold"):
+                fixed += 1
+                shot_description_fixes += 1
+
+        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
+            inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
+            if inferred_path and inferred_path.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, inferred_path):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: moving shot missing movement path in shot_description")
+
+        for field_name in OPTIONAL_SOUND_FIELDS:
+            value = (getattr(frame, field_name, None) or "").strip()
+            if not value and frame.visual_flow_element in {"establishment", "establishing", "transition", "environment"}:
+                warnings.append(f"{frame_id}: {field_name} is empty on environment/transition frame")
 
     # Scene-level monotony checks
     for scene_id, frames in scene_sequences.items():
@@ -171287,9 +170671,9 @@ def main():
         location_counts = {}
 
         for frame in frames:
-            movement = (frame.composition.movement or "unset").strip()
-            angle = (frame.composition.angle or "unset").strip()
-            facing = (frame.background.camera_facing or "unset").strip()
+            movement = _shot_movement_signature(frame)
+            angle = _shot_angle_signature(frame)
+            facing = _frame_facing_signature(graph, frame)
             pose_signature = _primary_pose_signature(graph, frame)
             location_id = (frame.location_id or "unset").strip()
             pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
@@ -171325,7 +170709,7 @@ def main():
                 )
             if facing_streak >= 4 and facing not in ("unset", ""):
                 warnings.append(
-                    f"{scene_id}: {facing_streak} consecutive frames share camera_facing='{facing}' ending at {frame.frame_id}"
+                    f"{scene_id}: {facing_streak} consecutive frames share primary_facing='{facing}' ending at {frame.frame_id}"
                 )
 
         if frames:
@@ -171358,19 +170742,19 @@ def main():
                 if len(facing_counts) < 2 or len(angle_counts) < 2:
                     warnings.append(
                         f"{scene_id}: visual rhythm is thin across {total_frames} frames "
-                        f"(camera facings={len(facing_counts)}, angles={len(angle_counts)})"
+                        f"(primary facings={len(facing_counts)}, shot angles={len(angle_counts)})"
                     )
 
                 facing_ratio = dominant_facing_count / total_frames
                 angle_ratio = dominant_angle_count / total_frames
                 if facing_ratio > 0.70:
                     warnings.append(
-                        f"{scene_id}: camera_facing '{dominant_facing}' dominates "
+                        f"{scene_id}: primary_facing '{dominant_facing}' dominates "
                         f"{dominant_facing_count}/{total_frames} frames ({facing_ratio:.0%})"
                     )
                 if angle_ratio > 0.70:
                     warnings.append(
-                        f"{scene_id}: angle '{dominant_angle}' dominates "
+                        f"{scene_id}: shot angle '{dominant_angle}' dominates "
                         f"{dominant_angle_count}/{total_frames} frames ({angle_ratio:.0%})"
                     )
 
@@ -171379,9 +170763,9 @@ def main():
     if args.fix and (total_fix_count > 0 or splits > 0):
         store.save(graph)
         if duration_fixes > 0:
-            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using formula heuristics")
-        if power_dynamic_fixes > 0:
-            print(f"FIXED: Auto-filled directing.power_dynamic on {power_dynamic_fixes} multi-character frames")
+            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using dialogue/video heuristics")
+        if shot_description_fixes > 0:
+            print(f"FIXED: Auto-filled shot_description notes on {shot_description_fixes} frame(s)")
         if scene_diversity_fixes > 0:
             print(f"FIXED: Auto-diversified {scene_diversity_fixes} high-tension frame(s) to break pose repetition")
         if splits > 0:
@@ -193894,21 +193278,14 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.prop_visible[0].prop_id == "prop_sarah_phone"
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
-    assert frame.background_visual_description.startswith("A busy mall")
+    assert "A busy mall" in frame.background_visual_description
     assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
     assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
     assert "iridescent window light" in frame.lighting
-    assert frame.background.background_sound == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
-    assert frame.environment.atmosphere.ambient_motion == "warm public mall ambience with shoppers passing close to the fountain court"
-    assert frame.environment.lighting.direction == "side_raking"
-    assert frame.environment.lighting.quality == "diffused"
-    assert frame.environment.lighting.motivated_source == "iridescent window light"
-    assert frame.composition.shot.startswith("distant wide angle")
-    assert frame.composition.movement == "tracking"
     assert frame.emotion == "hurried recognition"
-    assert frame.directing.pov_owner == "cast_sarah"
-    assert "dry cleaning" in frame.directing.viewer_knowledge_delta
+    assert "cast_sarah" in frame.shot_description
+    assert "dry cleaning" in frame.shot_description
     assert frame.dialogue_ids
 
     sarah_state = next(item for item in frame.cast_visible if item.cast_id == "cast_sarah")
@@ -194536,9 +193913,9 @@ def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
     assert state.action == "standing over fallen marvin"
     assert "=" not in state.action
     assert state.emotion == "grief"
-    assert frame.composition.angle == "low"
-    assert frame.composition.movement == "slow_push"
-    assert frame.environment.lighting.quality == "flickering"
+    assert "low" in frame.shot_description
+    assert "slow_push" in frame.shot_description
+    assert "flickering" in frame.lighting
 
 
 def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
@@ -195240,8 +194617,8 @@ def test_translate_beats_produces_frame_contracts(canonical_doc, canonical_maps)
     creative = _manifest_translate_beats(canonical_doc, name_map, cast_meta, loc_meta, prop_meta, [], skeleton)
     assert any("///FRAME_CONTRACT:" in line for line in creative)
     assert any("beat_id=scene_01" in line for line in creative)
-    assert any("composition.angle" in line for line in creative)
-    assert any("environment.lighting.direction" in line for line in creative)
+    assert any("shot_description" in line for line in creative)
+    assert any("lighting" in line for line in creative)
 
 
 def test_translate_beats_resolves_cast_state_tags(canonical_doc, canonical_maps):
@@ -197274,12 +196651,12 @@ def test_phase2_removed_pose_issue_filter_drops_legacy_counterwave_failures():
     issues = run_pipeline._phase2_drop_removed_pose_issues(
         [
             "HARD scene_02 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction",
-            "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+            "FRAME_CONTRACT #1 missing required key(s): sfx_description",
         ]
     )
 
     assert issues == [
-        "FRAME_CONTRACT #1 missing required key(s): background.background_sound",
+        "FRAME_CONTRACT #1 missing required key(s): sfx_description",
     ]
 
 
@@ -197290,7 +196667,7 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
             "/// cast:Mei | cam:medium",
             "Mei waits at the doorway.",
             "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
-            "| composition.angle: eye_level",
+            "| shot_description: eye-level frame on Mei",
             "| cast.cast_mei.frame_role: subject",
             "| cast.cast_mei.posture: standing",
             "| cast.cast_mei.facing_direction: forward",
@@ -197307,14 +196684,14 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
                     "local_frame": 1,
                     "fields": {
                         "cast.cast_mei.facing_direction": "profile_left",
-                        "composition.angle": "low",
+                        "shot_description": "low-angle frame on Mei",
                         "description": "do not rewrite prose",
                     },
                 },
                 {
                     "scene": "scene_02",
                     "local_frame": 1,
-                    "fields": {"composition.angle": "dutch"},
+                    "fields": {"shot_description": "dutch angle"},
                 },
             ]
         },
@@ -197324,7 +196701,7 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
     assert result["applied"] is True
     text = (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").read_text(encoding="utf-8")
     assert "| cast.cast_mei.facing_direction: profile_left" in text
-    assert "| composition.angle: low" in text
+    assert "| shot_description: low-angle frame on Mei" in text
     assert "do not rewrite prose" not in text
     assert "dutch" not in text
 ```
@@ -197585,7 +196962,8 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert "/// cast:cast_lyra,cast_kael" in text
     assert "///FRAME_CONTRACT: beat_id=scene_01 | local_frame=1" in text
     assert "LYRA\n(low and certain)\n    Hold the wire." in text
-    assert "| directing.camera_motivation: hold on Lyra as she chooses" in text
+    assert "| shot_description:" in text
+    assert "hold on Lyra as she chooses" in text
     assert "| dialogue.coverage: primary" in text
     assert "primary_focus" not in text
     assert "focal_object" not in text
@@ -198585,16 +197963,8 @@ from graph.schema import (
     CastIdentity,
     CastNode,
     CastVoice,
-    FrameAtmosphere,
-    FrameBackground,
-    FrameComposition,
-    FrameDirecting,
     FrameDialogueTurn,
-    FrameEnvironment,
-    FrameLighting,
     FrameNode,
-    LightingDirection,
-    LightingQuality,
     LocationNode,
     NarrativeGraph,
     NarrativeRole,
@@ -198797,40 +198167,26 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         source_text="Nova holds the roofline and watches the district for movement.",
         location_id=location.location_id,
         time_of_day=TimeOfDay.NIGHT,
-        environment=FrameEnvironment(
-            lighting=FrameLighting(
-                direction=LightingDirection.SIDE_RIGHT,
-                quality=LightingQuality.HARSH,
-                color_temp="cool_blue",
-                motivated_source="district signage reflecting off steel housings",
-                shadow_behavior="hard vent shadows cutting across the roof surface",
-            ),
-            atmosphere=FrameAtmosphere(
-                ambient_motion="distant tower beacons pulsing through haze",
-            ),
-            foreground_objects=["vent housing", "low concrete ledge"],
-            midground_detail="Nova posted near the ledge with the city behind her",
-            background_depth="the district skyline dropping away into surveillance towers",
+        background_visual_description=(
+            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
+            "distant tower beacons pulsing through haze | vent housing, low concrete ledge | "
+            "Nova posted near the ledge with the city behind her | "
+            "the district skyline dropping away into surveillance towers | "
+            "tower beacons pulse across the skyline"
         ),
-        composition=FrameComposition(
-            shot="wide establishing shot",
-            angle="eye_level",
-            movement="static",
-            focus="character",
+        sfx_description="distant traffic wash",
+        atmospheric_sound_description="distant tower beacons pulsing through haze",
+        shot_description=(
+            "wide establishing shot | eye_level | static | character focus | "
+            "establish the watch position before the warning lands | "
+            "The silence is about to break | POV owner: cast_nova | "
+            "Nova is exposed on the roof with no cover | "
+            "She is waiting for a signal that does not come fast enough | "
+            "Hold the whole roof to expose how alone she is"
         ),
-        background=FrameBackground(
-            camera_facing="east",
-            visible_description="the surveillance district skyline blinking beyond the ledge",
-            background_sound="distant traffic wash",
-        ),
-        directing=FrameDirecting(
-            dramatic_purpose="establish the watch position before the warning lands",
-            beat_turn="The silence is about to break",
-            pov_owner=cast.cast_id,
-            viewer_knowledge_delta="Nova is exposed on the roof with no cover",
-            tension_source="She is waiting for a signal that does not come fast enough",
-            camera_motivation="Hold the whole roof to expose how alone she is",
-            background_life="tower beacons pulse across the skyline",
+        lighting=(
+            "side_right harsh cool_blue light motivated by district signage reflecting off steel housings; "
+            "hard vent shadows cutting across the roof surface"
         ),
         action_summary="Nova scans the district from the rooftop ledge.",
         suggested_duration=5,
@@ -198847,44 +198203,25 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         time_of_day=TimeOfDay.NIGHT,
         is_dialogue=True,
         dialogue_ids=["dlg_001"],
-        environment=FrameEnvironment(
-            lighting=FrameLighting(
-                direction=LightingDirection.SIDE_RIGHT,
-                quality=LightingQuality.SOFT,
-                color_temp="cool_green",
-                motivated_source="pager screen spill against Nova's hands",
-                shadow_behavior="soft ledge shadows around her coat sleeves",
-            ),
-            atmosphere=FrameAtmosphere(
-                ambient_motion="the pager's alert light strobing against damp concrete",
-            ),
-            foreground_objects=["signal pager"],
-            midground_detail="Nova under the parapet lip with the pager close to camera",
-            background_depth="the skyline blown into muted bokeh",
+        background_visual_description=(
+            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
+            "the pager's alert light strobing against damp concrete | signal pager | "
+            "Nova under the parapet lip with the pager close to camera | the skyline blown into muted bokeh | "
+            "the skyline keeps flashing behind the message"
         ),
-        composition=FrameComposition(
-            shot="medium close-up",
-            angle="eye_level",
-            movement="slow_push",
-            focus="prop",
+        sfx_description="distant traffic wash",
+        atmospheric_sound_description="the pager's alert light strobing against damp concrete",
+        shot_description=(
+            "medium close-up | eye_level | slow_push | prop focus | "
+            "pivot from surveillance into immediate threat | Nova understands the watchers are moving early | "
+            "POV owner: cast_nova | The warning has arrived too late to feel safe | "
+            "The unseen watchers hold the tempo | The pager compresses the time Nova has left | "
+            "Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | "
+            "coat pocket to eye line | reaction target: prop_signal_pager"
         ),
-        background=FrameBackground(
-            camera_facing="east",
-            visible_description="the surveillance district skyline blinking beyond the ledge",
-            background_sound="distant traffic wash",
-        ),
-        directing=FrameDirecting(
-            dramatic_purpose="pivot from surveillance into immediate threat",
-            beat_turn="Nova understands the watchers are moving early",
-            pov_owner=cast.cast_id,
-            viewer_knowledge_delta="The warning has arrived too late to feel safe",
-            power_dynamic="The unseen watchers hold the tempo",
-            tension_source="The pager compresses the time Nova has left",
-            camera_motivation="Push toward the pager as the warning lands",
-            movement_motivation="Let Nova's hands absorb the shock of the alert",
-            movement_path="coat pocket to eye line",
-            reaction_target=prop.prop_id,
-            background_life="the skyline keeps flashing behind the message",
+        lighting=(
+            "side_right soft cool_green light motivated by pager screen spill against Nova's hands; "
+            "soft ledge shadows around her coat sleeves"
         ),
         action_summary="Nova pulls the pager from her coat and reads the alert.",
         suggested_duration=5,
@@ -200376,6 +199713,40 @@ def test_frame_node_roundtrip():
     )
 
 
+def test_legacy_frame_wrappers_migrate_to_flat_frame_fields():
+    frame = FrameNode.model_validate({
+        "frame_id": "frame_1",
+        "scene_id": "beat_1",
+        "sequence_index": 0,
+        "cinematic_tag": {"ai_prompt_language": "close pressure frame"},
+        "composition": {"shot": "close_up", "angle": "low", "movement": "slow_push"},
+        "directing": {"beat_turn": "Nova realizes the trap", "background_life": "alarms pulse"},
+        "environment": {
+            "lighting": {"direction": "side_right", "quality": "harsh"},
+            "atmosphere": {"ambient_motion": "warning lights sweep"},
+            "background_depth": "corridor falls away",
+        },
+        "background": {
+            "visible_description": "metal corridor",
+            "background_sound": "alarm tone",
+            "background_music": "low pulse",
+        },
+    })
+
+    dumped = frame.model_dump()
+    assert "composition" not in dumped
+    assert "directing" not in dumped
+    assert "environment" not in dumped
+    assert "background" not in dumped
+    assert "cinematic_tag" not in dumped
+    assert "close pressure frame" in frame.shot_description
+    assert "Nova realizes the trap" in frame.shot_description
+    assert "warning lights sweep" in frame.background_visual_description
+    assert "side_right" in frame.lighting
+    assert frame.sfx_description == "alarm tone"
+    assert "low pulse" in frame.atmospheric_sound_description
+
+
 def test_legacy_shot_intent_packet_migrates_to_shot_description():
     packet = FramePromptPacket.model_validate({
         "frame_id": "frame_1",
@@ -200787,7 +200158,7 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
 
     frame = graph.frames["f_001"]
     assert frame.location_id == "loc_command_center_viewing_alcove"
-    assert frame.environment.atmosphere.ambient_motion == "red light sweeps"
+    assert "red light sweeps" in frame.atmospheric_sound_description
 
     cast_state = next(item for item in frame.cast_visible if item.cast_id == "cast_zane")
     assert cast_state.active_state_tag == "transformed"
@@ -216526,20 +215897,19 @@ def _compute_active_phase_detail(
             # used to share one "Finalizing..." label and go silent for
             # 35-80s; fan them out from filesystem + graph signals so the
             # UI can narrate which sub-step is running.
-            tagged_count = sum(
+            direction_count = sum(
                 1
                 for frame in frames.values()
                 if isinstance(frame, dict)
-                and isinstance(frame.get("cinematic_tag"), dict)
-                and str(frame["cinematic_tag"].get("tag") or "").strip()
+                and str(frame.get("shot_description") or "").strip()
             )
             dialogue_ready = (project_dir / "dialogue.json").exists()
             prompts_dir = project_dir / "frames" / "prompts"
             prompts_ready = prompts_dir.is_dir() and any(prompts_dir.glob("*_image.json"))
-            if tagged_count < frame_count:
+            if direction_count < frame_count:
                 return (
                     _phase_progress_value(3, 0.86),
-                    f"Tagging cinematic frames ({tagged_count}/{frame_count})...",
+                    f"Resolving frame shot descriptions ({direction_count}/{frame_count})...",
                     sub,
                 )
             if not dialogue_ready:
@@ -216753,17 +216123,9 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
         and creative_output_path.stat().st_size > 1000
     )
 
-    # Phase-3 completion tightening (2026-04-24): "graph has frames"
-    # alone is too loose — the Phase-2 parser writes frames into the
-    # graph BEFORE the cinematic-tag enrichment pass (Phase 3d) fills
-    # in `cinematic_tag.tag`. The old heuristic flipped phase_2 to
-    # complete as soon as Phase 3a landed, so UI/worker leapt to
-    # Phase 4 against unenriched frames and compounded the reference
-    # loop. True Phase-3 completion requires every frame to carry a
-    # non-empty `cinematic_tag.tag` — the same gate Phase 3d writes
-    # before advance_phase(3, 4). Matches existing tests in
-    # tests/test_workspace_api.py (graph_state_persistence 2026-04-23
-    # Fix 1 fixture now expects activePhase=3 when frames are unenriched).
+    # Phase-3 completion requires every frame to carry direct shot prose.
+    # The cinematic tag wrapper was legacy; the canonical enrichment signal is
+    # now FrameNode.shot_description.
     phase3_enriched_via_graph = False
     if isinstance(graph, dict):
         frames_dict = graph.get("frames")
@@ -216771,8 +216133,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
             phase3_enriched_via_graph = all(
                 bool(
                     isinstance(frame, dict)
-                    and isinstance(frame.get("cinematic_tag"), dict)
-                    and str(frame["cinematic_tag"].get("tag") or "").strip()
+                    and str(frame.get("shot_description") or "").strip()
                 )
                 for frame in frames_dict.values()
             )
