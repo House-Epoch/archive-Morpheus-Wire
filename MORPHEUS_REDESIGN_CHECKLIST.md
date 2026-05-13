@@ -231,7 +231,8 @@
 ### Persistence Split
 - [x] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
   - Added `persistence.client.SupabaseClient` / `SupabaseSettings` for settings, headers, async client lifecycle, retrying request handling, REST upsert/select, and RPC. `SupabasePersistence` now subclasses it so legacy imports stay compatible while domain modules are split out.
-- [ ] **5.1b** Create `persistence/projects.py` (`Projects`)
+- [x] **5.1b** Create `persistence/projects.py` (`Projects`)
+  - Moved project metadata, slug conflict handling, project row upsert/fetch, and user-project approval checkpoint mirroring into `persistence.projects.Projects`. `SupabasePersistence` now inherits that domain mixin while preserving the old module-level exports.
 - [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
 - [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
 - [ ] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)

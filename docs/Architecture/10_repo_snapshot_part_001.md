@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:10:04.029279+00:00`
+- Generated at: `2026-05-13T10:14:51.433750+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `582`
-- Text files embedded: `548`
+- Included files: `584`
+- Text files embedded: `550`
 - Binary files summarized: `34`
-- Total bytes scanned: `12333168`
+- Total bytes scanned: `12335731`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6815,7 +6815,8 @@ CMD ["/app/bin/start-service.sh"]
 ### Persistence Split
 - [x] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
   - Added `persistence.client.SupabaseClient` / `SupabaseSettings` for settings, headers, async client lifecycle, retrying request handling, REST upsert/select, and RPC. `SupabasePersistence` now subclasses it so legacy imports stay compatible while domain modules are split out.
-- [ ] **5.1b** Create `persistence/projects.py` (`Projects`)
+- [x] **5.1b** Create `persistence/projects.py` (`Projects`)
+  - Moved project metadata, slug conflict handling, project row upsert/fetch, and user-project approval checkpoint mirroring into `persistence.projects.Projects`. `SupabasePersistence` now inherits that domain mixin while preserving the old module-level exports.
 - [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
 - [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
 - [ ] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
@@ -134812,8 +134813,9 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
 
 ```python
 from persistence.client import SupabaseClient, SupabaseSettings
+from persistence.projects import Projects
 
-__all__ = ["SupabaseClient", "SupabaseSettings"]
+__all__ = ["Projects", "SupabaseClient", "SupabaseSettings"]
 ```
 
 ## `persistence/client.py`
@@ -135141,6 +135143,204 @@ class SupabaseClient:
 
 
 __all__ = ["SupabaseClient", "SupabaseSettings"]
+```
+
+## `persistence/projects.py`
+
+```python
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from persistence.client import SupabaseClient
+from runtime_logging import configure_logging, log_event
+
+LOGGER = configure_logging("screenwire-runtime")
+
+SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
+USER_PROJECTS_TABLE = "user_projects"
+
+USER_PROJECT_APPROVAL_COLUMNS = {
+    "skeletonApprovedAt": "skeleton_approved_at",
+    "preAssetsApprovedAt": "pre_assets_approved_at",
+    "referencesApprovedAt": "references_approved_at",
+    "timelineApprovedAt": "timeline_approved_at",
+    "videoApprovedAt": "video_approved_at",
+}
+
+
+def _read_json(path: Path, fallback: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: bare-except-ok
+        return fallback
+
+
+def _project_phase_status(manifest: dict[str, Any]) -> str:
+    phases = manifest.get("phases") or {}
+    if not isinstance(phases, dict):
+        return "draft"
+    for phase_number in range(0, 7):
+        phase = phases.get(f"phase_{phase_number}") or {}
+        status = str(phase.get("status") or "").strip().lower()
+        if status != "complete":
+            return status or "draft"
+    return "complete"
+
+
+def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
+    manifest = _read_json(project_dir / "project_manifest.json", {})
+    onboarding = _read_json(project_dir / "source_files" / "onboarding_config.json", {})
+    name = str(manifest.get("projectName") or onboarding.get("projectName") or project_dir.name)
+    slug = str(manifest.get("slug") or project_dir.name)
+    return {
+        "id": project_dir.name,
+        "slug": slug,
+        "name": name,
+        "manifest_project_id": str(manifest.get("projectId") or ""),
+        "status": _project_phase_status(manifest),
+        "storage_prefix": project_dir.name,
+        "metadata": {
+            "frameBudget": onboarding.get("frameBudget"),
+            "mediaStyle": onboarding.get("mediaStyle"),
+            "creativeFreedom": onboarding.get("creativeFreedom"),
+            "aspectRatio": onboarding.get("aspectRatio"),
+            "pipeline": onboarding.get("pipeline"),
+            "sourceFiles": onboarding.get("sourceFiles") or [],
+        },
+    }
+
+
+def stable_project_slug(base_slug: str, project_id: str) -> str:
+    def _slugify(value: str) -> str:
+        normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower())
+        normalized = re.sub(r"-+", "-", normalized).strip("-")
+        return normalized or "project"
+
+    base = _slugify(base_slug)
+    scoped = _slugify(project_id)
+    if base == scoped or base.endswith(f"-{scoped}"):
+        return base
+    if scoped.startswith(f"{base}-"):
+        return scoped
+    return f"{base}-{scoped}"
+
+
+def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
+    text = str(exc)
+    return "screenwire_projects_slug_key" in text or (
+        'Key (slug)=' in text and "screenwire_projects" in text
+    )
+
+
+class Projects(SupabaseClient):
+    async def ensure_project(
+        self,
+        project_dir: Path,
+        *,
+        include_graph_snapshot: bool = False,
+    ) -> dict[str, Any]:
+        payload = project_metadata_from_dir(project_dir)
+        existing = await self.fetch_project(payload["id"])
+        existing_slug = str((existing or {}).get("slug") or "").strip()
+        if existing_slug:
+            payload["slug"] = existing_slug
+        try:
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        except RuntimeError as exc:
+            if not is_screenwire_project_slug_conflict(exc):
+                raise
+            fallback_slug = stable_project_slug(
+                str(payload.get("slug") or project_dir.name),
+                project_dir.name,
+            )
+            if fallback_slug == str(payload.get("slug") or ""):
+                raise
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "ensure_project_slug_conflict_retry",
+                project_id=project_dir.name,
+                original_slug=payload.get("slug"),
+                fallback_slug=fallback_slug,
+            )
+            payload["slug"] = fallback_slug
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
+            await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
+        manifest = _read_json(project_dir / "project_manifest.json", {})
+        export_rel = str(manifest.get("exportPath") or "").strip()
+        if export_rel:
+            export_path = project_dir / export_rel
+            if export_path.exists():
+                await self.ensure_asset_synced(project_dir, export_rel, local_path=export_path)
+        return rows[0] if rows else payload
+
+    async def fetch_project(self, project_id: str) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_PROJECTS_TABLE,
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str] | None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return None
+        columns = ",".join(USER_PROJECT_APPROVAL_COLUMNS.values())
+        rows = await self.select_rows(
+            USER_PROJECTS_TABLE,
+            filters={"id": f"eq.{project_id_clean}", "limit": "1"},
+            columns=columns,
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        approvals: dict[str, str] = {}
+        for key, column in USER_PROJECT_APPROVAL_COLUMNS.items():
+            value = row.get(column)
+            if value:
+                approvals[key] = str(value)
+        return approvals
+
+    async def update_user_project_checkpoint_state(
+        self,
+        project_id: str,
+        approvals: dict[str, Any] | None,
+        *,
+        current_gate: str | None,
+    ) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            return
+        approvals = approvals if isinstance(approvals, dict) else {}
+        row: dict[str, Any] = {
+            column: approvals.get(key) or None
+            for key, column in USER_PROJECT_APPROVAL_COLUMNS.items()
+        }
+        row["current_gate"] = (str(current_gate).strip() or None) if current_gate is not None else None
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json=row,
+        )
+
+
+__all__ = [
+    "Projects",
+    "SCREENWIRE_PROJECTS_TABLE",
+    "USER_PROJECTS_TABLE",
+    "USER_PROJECT_APPROVAL_COLUMNS",
+    "project_metadata_from_dir",
+    "stable_project_slug",
+    "is_screenwire_project_slug_conflict",
+]
 ```
 
 ## `pipeline/__init__.py`
@@ -181739,7 +181939,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import tempfile
 import time
 from contextlib import suppress
@@ -181761,7 +181960,16 @@ from media_paths import (
     prop_generated_dir,
     video_clips_dir,
 )
-from persistence.client import SupabaseClient, SupabaseSettings
+from persistence.client import SupabaseSettings
+from persistence.projects import (
+    Projects,
+    SCREENWIRE_PROJECTS_TABLE,
+    USER_PROJECTS_TABLE,
+    USER_PROJECT_APPROVAL_COLUMNS,
+    is_screenwire_project_slug_conflict,
+    project_metadata_from_dir,
+    stable_project_slug,
+)
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -181769,8 +181977,6 @@ LOGGER = configure_logging("screenwire-runtime")
 _HYDRATE_LOCKS_MAX_SIZE = 200
 _HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
 
-SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
-USER_PROJECTS_TABLE = "user_projects"
 # Sentinel project_id for system-scoped events (boot failures, auth errors,
 # gateway-wide issues) so they remain queryable in screenwire_pipeline_events
 # instead of being silently dropped by the sink drain.
@@ -181799,13 +182005,6 @@ def _strip_null_bytes(obj: Any) -> Any:
 def _lift_world_lock_pre_persist(project_dir: Path) -> None:
     """Compatibility no-op for the simplified PromptNode schema."""
     return
-USER_PROJECT_APPROVAL_COLUMNS = {
-    "skeletonApprovedAt": "skeleton_approved_at",
-    "preAssetsApprovedAt": "pre_assets_approved_at",
-    "referencesApprovedAt": "references_approved_at",
-    "timelineApprovedAt": "timeline_approved_at",
-    "videoApprovedAt": "video_approved_at",
-}
 # Disabled-until timestamp: set when the table is missing (migration not yet
 # applied) so we skip writes for a short cooldown window rather than
 # spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
@@ -181943,27 +182142,6 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
         return None
 
 
-def _read_json(path: Path, fallback: Any) -> Any:
-    if not path.exists():
-        return fallback
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: bare-except-ok
-        return fallback
-
-
-def _project_phase_status(manifest: dict[str, Any]) -> str:
-    phases = manifest.get("phases") or {}
-    if not isinstance(phases, dict):
-        return "draft"
-    for phase_number in range(0, 7):
-        phase = phases.get(f"phase_{phase_number}") or {}
-        status = str(phase.get("status") or "").strip().lower()
-        if status != "complete":
-            return status or "draft"
-    return "complete"
-
-
 def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
 
@@ -182071,50 +182249,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
-    manifest = _read_json(project_dir / "project_manifest.json", {})
-    onboarding = _read_json(project_dir / "source_files" / "onboarding_config.json", {})
-    name = str(manifest.get("projectName") or onboarding.get("projectName") or project_dir.name)
-    slug = str(manifest.get("slug") or project_dir.name)
-    return {
-        "id": project_dir.name,
-        "slug": slug,
-        "name": name,
-        "manifest_project_id": str(manifest.get("projectId") or ""),
-        "status": _project_phase_status(manifest),
-        "storage_prefix": project_dir.name,
-        "metadata": {
-            "frameBudget": onboarding.get("frameBudget"),
-            "mediaStyle": onboarding.get("mediaStyle"),
-            "creativeFreedom": onboarding.get("creativeFreedom"),
-            "aspectRatio": onboarding.get("aspectRatio"),
-            "pipeline": onboarding.get("pipeline"),
-            "sourceFiles": onboarding.get("sourceFiles") or [],
-        },
-    }
-
-
-def stable_project_slug(base_slug: str, project_id: str) -> str:
-    def _slugify(value: str) -> str:
-        normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower())
-        normalized = re.sub(r"-+", "-", normalized).strip("-")
-        return normalized or "project"
-
-    base = _slugify(base_slug)
-    scoped = _slugify(project_id)
-    if base == scoped or base.endswith(f"-{scoped}"):
-        return base
-    if scoped.startswith(f"{base}-"):
-        return scoped
-    return f"{base}-{scoped}"
-
-
-def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
-    text = str(exc)
-    return "screenwire_projects_slug_key" in text or ('Key (slug)=' in text and "screenwire_projects" in text)
-
-
-class SupabasePersistence(SupabaseClient):
+class SupabasePersistence(Projects):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -182130,113 +182265,6 @@ class SupabasePersistence(SupabaseClient):
         # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
         self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
         self._hydrate_registry_lock = asyncio.Lock()
-
-    async def ensure_project(self, project_dir: Path, *, include_graph_snapshot: bool = False) -> dict[str, Any]:
-        payload = project_metadata_from_dir(project_dir)
-        existing = await self.fetch_project(payload["id"])
-        existing_slug = str((existing or {}).get("slug") or "").strip()
-        if existing_slug:
-            payload["slug"] = existing_slug
-        try:
-            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
-        except RuntimeError as exc:
-            if not is_screenwire_project_slug_conflict(exc):
-                raise
-            fallback_slug = stable_project_slug(str(payload.get("slug") or project_dir.name), project_dir.name)
-            if fallback_slug == str(payload.get("slug") or ""):
-                raise
-            log_event(
-                LOGGER,
-                logging.WARNING,
-                "ensure_project_slug_conflict_retry",
-                project_id=project_dir.name,
-                original_slug=payload.get("slug"),
-                fallback_slug=fallback_slug,
-            )
-            payload["slug"] = fallback_slug
-            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
-        if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
-            await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
-        manifest = _read_json(project_dir / "project_manifest.json", {})
-        export_rel = str(manifest.get("exportPath") or "").strip()
-        if export_rel:
-            export_path = project_dir / export_rel
-            if export_path.exists():
-                await self.ensure_asset_synced(project_dir, export_rel, local_path=export_path)
-        return rows[0] if rows else payload
-
-    async def fetch_project(self, project_id: str) -> dict[str, Any] | None:
-        rows = await self.select_rows(
-            SCREENWIRE_PROJECTS_TABLE,
-            filters={"id": f"eq.{project_id}", "limit": "1"},
-        )
-        return rows[0] if rows else None
-
-    async def fetch_user_project_approvals(self, project_id: str) -> dict[str, str] | None:
-        """Read durable gate approvals from `user_projects` and return them
-        in the same key shape as `logs/ui_workspace_state.json::approvals`.
-
-        The web gateway already overlays this data via
-        `workspace_state_with_user_project_row` when running
-        `derive_workflow_status`. The sidecar doesn't do that overlay, so a
-        project hydrated from Storage scaffold-only (A4) without a fresh
-        `ui_workspace_state.json` snapshot reports a status one or two
-        phases behind what the DB says — surfacing as a HomeScreen vs
-        ProjectWorkspace status disagreement (e.g. "Rendering Film" on the
-        card vs "Generating References" inside the project). The catchup
-        path on the sidecar uses this to back-fill the local cache.
-
-        Returns ``None`` when the row is missing or the table is unreachable
-        so callers can leave the local file untouched.
-        """
-        project_id_clean = str(project_id or "").strip()
-        if not project_id_clean:
-            return None
-        columns = ",".join(USER_PROJECT_APPROVAL_COLUMNS.values())
-        rows = await self.select_rows(
-            USER_PROJECTS_TABLE,
-            filters={"id": f"eq.{project_id_clean}", "limit": "1"},
-            columns=columns,
-        )
-        if not rows:
-            return None
-        row = rows[0]
-        approvals: dict[str, str] = {}
-        for key, column in USER_PROJECT_APPROVAL_COLUMNS.items():
-            value = row.get(column)
-            if value:
-                approvals[key] = str(value)
-        return approvals
-
-    async def update_user_project_checkpoint_state(
-        self,
-        project_id: str,
-        approvals: dict[str, Any] | None,
-        *,
-        current_gate: str | None,
-    ) -> None:
-        """Persist the approval cache fields used by the web checkpoint UI.
-
-        The sidecar keeps writing logs/ui_workspace_state.json for local
-        compatibility. This mirror makes the same gate state durable and
-        queryable from the gateway's public.user_projects listing row.
-        """
-        project_id_clean = str(project_id or "").strip()
-        if not project_id_clean:
-            return
-        approvals = approvals if isinstance(approvals, dict) else {}
-        row: dict[str, Any] = {
-            column: approvals.get(key) or None
-            for key, column in USER_PROJECT_APPROVAL_COLUMNS.items()
-        }
-        row["current_gate"] = (str(current_gate).strip() or None) if current_gate is not None else None
-        await self._request(
-            "PATCH",
-            f"/rest/v1/{USER_PROJECTS_TABLE}",
-            params={"id": f"eq.{project_id_clean}"},
-            headers=self._headers({"Prefer": "return=minimal"}),
-            json=row,
-        )
 
     async def fetch_graph_snapshot(
         self,
@@ -193991,6 +194019,96 @@ def test_parse_multiple_casts(tmp_path: Path):
     assert len(graph.cast) == 2
     assert graph.cast["cast_a"].name == "Alice"
     assert graph.cast["cast_b"].name == "Bob"
+```
+
+## `tests/test_persistence_projects.py`
+
+```python
+import asyncio
+import json
+
+from persistence.projects import Projects, SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_supabase_persistence_inherits_projects_domain(tmp_path):
+    project_dir = tmp_path / "project_123"
+    project_dir.mkdir()
+    (project_dir / "source_files").mkdir()
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Manifest Name",
+                "slug": "manifest-slug",
+                "projectId": "manifest-id",
+                "phases": {"phase_0": {"status": "complete"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 8, "mediaStyle": "noir"}),
+        encoding="utf-8",
+    )
+    client = _client()
+    captured: list[dict] = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        assert table == SCREENWIRE_PROJECTS_TABLE
+        return []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        assert table == SCREENWIRE_PROJECTS_TABLE
+        assert on_conflict == "id"
+        captured.append(payload)
+        return [payload]
+
+    client.select_rows = fake_select
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(client.ensure_project(project_dir))
+
+    assert isinstance(client, Projects)
+    assert result["id"] == "project_123"
+    assert captured[0]["name"] == "Manifest Name"
+    assert captured[0]["metadata"]["frameBudget"] == 8
+
+
+def test_update_user_project_checkpoint_state_patches_user_project_row():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+
+    asyncio.run(
+        client.update_user_project_checkpoint_state(
+            "project_123",
+            {"skeletonApprovedAt": "2026-01-02T03:04:05Z"},
+            current_gate="references",
+        )
+    )
+
+    method, path, kwargs = calls[0]
+    assert method == "PATCH"
+    assert path == f"/rest/v1/{USER_PROJECTS_TABLE}"
+    assert kwargs["params"] == {"id": "eq.project_123"}
+    assert kwargs["json"]["skeleton_approved_at"] == "2026-01-02T03:04:05Z"
+    assert kwargs["json"]["current_gate"] == "references"
 ```
 
 ## `tests/test_phase1_frame_blueprint_normalization.py`

@@ -1,3 +1,4 @@
 from persistence.client import SupabaseClient, SupabaseSettings
+from persistence.projects import Projects
 
-__all__ = ["SupabaseClient", "SupabaseSettings"]
+__all__ = ["Projects", "SupabaseClient", "SupabaseSettings"]
