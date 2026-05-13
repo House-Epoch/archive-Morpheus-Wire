@@ -241,7 +241,8 @@
   - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
 - [x] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
   - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
-- [ ] **5.1g** Create `persistence/grants.py` (`Grants`)
+- [x] **5.1g** Create `persistence/grants.py` (`Grants`)
+  - Added `persistence.grants.Grants` for access-grant lookup, expired trial lookup, grant list/upsert/update/revoke helpers, active-grant filtering, and grant table constants. Caller migration remains deferred to 5.1m.
 - [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
 - [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
 - [ ] **5.1j** Create `persistence/assets/` sub-package (`Assets`)

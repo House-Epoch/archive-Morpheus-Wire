@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:29:20.699578+00:00`
+- Generated at: `2026-05-13T10:32:27.184098+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `591`
-- Text files embedded: `557`
+- Included files: `593`
+- Text files embedded: `559`
 - Binary files summarized: `34`
-- Total bytes scanned: `12339856`
+- Total bytes scanned: `12349336`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6825,7 +6825,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
 - [x] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
   - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
-- [ ] **5.1g** Create `persistence/grants.py` (`Grants`)
+- [x] **5.1g** Create `persistence/grants.py` (`Grants`)
+  - Added `persistence.grants.Grants` for access-grant lookup, expired trial lookup, grant list/upsert/update/revoke helpers, active-grant filtering, and grant table constants. Caller migration remains deferred to 5.1m.
 - [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
 - [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
 - [ ] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
@@ -134818,6 +134819,7 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
 ```python
 from persistence.client import SupabaseClient, SupabaseSettings
 from persistence.graph_snapshots import GraphSnapshots
+from persistence.grants import Grants
 from persistence.pipeline_events import PipelineEvents
 from persistence.pipeline_jobs import PipelineJobs
 from persistence.pipeline_reports import PipelineReports
@@ -134825,6 +134827,7 @@ from persistence.projects import Projects
 
 __all__ = [
     "GraphSnapshots",
+    "Grants",
     "PipelineEvents",
     "PipelineJobs",
     "PipelineReports",
@@ -135159,6 +135162,191 @@ class SupabaseClient:
 
 
 __all__ = ["SupabaseClient", "SupabaseSettings"]
+```
+
+## `persistence/grants.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from persistence.pipeline_reports import PipelineReports
+
+ACCESS_GRANTS_TABLE = "access_grants"
+TRIAL_INVITE_TOKENS_TABLE = [REDACTED]
+
+ACCESS_GRANT_COLUMNS = (
+    "id,email,role,permissions,expires_at,granted_by_email,note,"
+    "revoked_at,created_at,updated_at"
+)
+
+
+def normalize_email(value: str | None) -> str:
+    return str(value or "").strip().lower()
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def is_grant_active(grant: dict[str, Any], *, now: datetime | None = None) -> bool:
+    if grant.get("revoked_at"):
+        return False
+    expires_at = _parse_datetime(grant.get("expires_at"))
+    return expires_at is None or expires_at > (now or datetime.now(timezone.utc))
+
+
+class Grants(PipelineReports):
+    async def fetch_access_grants(self, email: str) -> list[dict[str, Any]]:
+        normalized = normalize_email(email)
+        if not normalized:
+            return []
+        grants = await self.select_rows(
+            ACCESS_GRANTS_TABLE,
+            filters={
+                "email": f"eq.{normalized}",
+                "revoked_at": "is.null",
+                "order": "created_at.desc",
+            },
+            columns=ACCESS_GRANT_COLUMNS,
+        )
+        return [grant for grant in grants if is_grant_active(grant)]
+
+    async def fetch_latest_expired_trial_grant(self, email: str) -> dict[str, Any] | None:
+        normalized = normalize_email(email)
+        if not normalized:
+            return None
+        grants = await self.select_rows(
+            ACCESS_GRANTS_TABLE,
+            filters={
+                "email": f"eq.{normalized}",
+                "role": "eq.trial",
+                "revoked_at": "is.null",
+                "order": "created_at.desc",
+                "limit": "1",
+            },
+            columns=ACCESS_GRANT_COLUMNS,
+        )
+        if not grants:
+            return None
+        grant = grants[0]
+        expires_at = _parse_datetime(grant.get("expires_at"))
+        if expires_at and expires_at <= datetime.now(timezone.utc):
+            return grant
+        return None
+
+    async def list_access_grants(
+        self,
+        *,
+        role: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "order": "created_at.desc",
+            "limit": str(max(1, min(int(limit or 200), 500))),
+            "offset": str(max(0, int(offset or 0))),
+        }
+        if role:
+            filters["role"] = f"eq.{str(role).strip().lower()}"
+        return await self.select_rows(
+            ACCESS_GRANTS_TABLE,
+            filters=filters,
+            columns=ACCESS_GRANT_COLUMNS,
+        )
+
+    async def upsert_access_grant(
+        self,
+        *,
+        email: str,
+        role: str,
+        permissions: list[str],
+        expires_at: str | None = None,
+        granted_by_email: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any] | None:
+        normalized = normalize_email(email)
+        role_clean = str(role or "").strip().lower()
+        if not normalized or not role_clean:
+            return None
+        payload = {
+            "email": normalized,
+            "role": role_clean,
+            "permissions": permissions,
+            "expires_at": expires_at,
+            "granted_by_email": normalize_email(granted_by_email) or None,
+            "note": str(note or "").strip() or None,
+            "revoked_at": None,
+        }
+        rows = await self.upsert_rows(
+            ACCESS_GRANTS_TABLE,
+            payload,
+            on_conflict="email,role",
+        )
+        return rows[0] if rows else payload
+
+    async def update_access_grant(
+        self,
+        grant_id: str,
+        patch: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        grant_id_clean = str(grant_id or "").strip()
+        if not grant_id_clean or not patch:
+            return None
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{ACCESS_GRANTS_TABLE}",
+            params={"id": f"eq.{grant_id_clean}"},
+            headers=self._headers({"Prefer": "return=representation"}),
+            json=patch,
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else None
+
+    async def revoke_access_grant(
+        self,
+        grant_id: str,
+        *,
+        role: str | None = None,
+    ) -> dict[str, Any] | None:
+        grant_id_clean = str(grant_id or "").strip()
+        if not grant_id_clean:
+            return None
+        params = {"id": f"eq.{grant_id_clean}"}
+        if role:
+            params["role"] = f"eq.{str(role).strip().lower()}"
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{ACCESS_GRANTS_TABLE}",
+            params=params,
+            headers=self._headers({"Prefer": "return=representation"}),
+            json={"revoked_at": datetime.now(timezone.utc).isoformat()},
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else None
+
+
+__all__ = [
+    "ACCESS_GRANTS_TABLE",
+    "TRIAL_INVITE_TOKENS_TABLE",
+    "ACCESS_GRANT_COLUMNS",
+    "Grants",
+    "is_grant_active",
+    "normalize_email",
+]
 ```
 
 ## `persistence/graph_snapshots.py`
@@ -182607,6 +182795,13 @@ from persistence.graph_snapshots import (
     _lift_world_lock_pre_persist,
     _strip_null_bytes,
 )
+from persistence.grants import (
+    ACCESS_GRANTS_TABLE,
+    TRIAL_INVITE_TOKENS_TABLE,
+    Grants,
+    is_grant_active,
+    normalize_email,
+)
 from persistence.pipeline_jobs import (
     SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
@@ -182818,7 +183013,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(PipelineReports):
+class SupabasePersistence(Grants):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -194070,6 +194265,114 @@ def test_parse_multiple_casts(tmp_path: Path):
     assert len(graph.cast) == 2
     assert graph.cast["cast_a"].name == "Alice"
     assert graph.cast["cast_b"].name == "Bob"
+```
+
+## `tests/test_persistence_grants.py`
+
+```python
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from persistence.grants import ACCESS_GRANTS_TABLE, Grants, is_grant_active, normalize_email
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_is_grant_active_filters_revoked_and_expired():
+    now = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    assert is_grant_active({"expires_at": None}, now=now)
+    assert not is_grant_active({"revoked_at": "2026-01-01T00:00:00Z"}, now=now)
+    assert not is_grant_active({"expires_at": "2026-01-01T00:00:00Z"}, now=now)
+    assert is_grant_active({"expires_at": "2026-01-03T00:00:00Z"}, now=now)
+
+
+def test_fetch_access_grants_normalizes_email_and_filters_active():
+    client = _client()
+    future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    captured = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        captured.append((table, filters, columns))
+        return [
+            {"email": "user@example.com", "expires_at": future},
+            {"email": "user@example.com", "expires_at": past},
+            {"email": "user@example.com", "revoked_at": future},
+        ]
+
+    client.select_rows = fake_select
+
+    grants = asyncio.run(client.fetch_access_grants(" User@Example.COM "))
+
+    assert isinstance(client, Grants)
+    assert normalize_email(" User@Example.COM ") == "user@example.com"
+    table, filters, _columns = captured[0]
+    assert table == ACCESS_GRANTS_TABLE
+    assert filters["email"] == "eq.user@example.com"
+    assert len(grants) == 1
+
+
+def test_upsert_access_grant_writes_expected_payload():
+    client = _client()
+    captured = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        captured.append((table, payload, on_conflict))
+        return [payload]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(
+        client.upsert_access_grant(
+            email="User@Example.COM",
+            role="Member",
+            permissions=["view_directory"],
+            granted_by_email="Admin@Example.COM",
+        )
+    )
+
+    table, payload, on_conflict = captured[0]
+    assert table == ACCESS_GRANTS_TABLE
+    assert on_conflict == "email,role"
+    assert payload["email"] == "user@example.com"
+    assert payload["role"] == "member"
+    assert payload["granted_by_email"] == "admin@example.com"
+    assert result == payload
+
+
+def test_revoke_access_grant_patches_revoked_at():
+    client = _client()
+    calls = []
+
+    class FakeResponse:
+        def json(self):
+            return [{"id": "grant_1"}]
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+        return FakeResponse()
+
+    client._request = fake_request
+
+    result = asyncio.run(client.revoke_access_grant("grant_1", role="trial"))
+
+    method, path, kwargs = calls[0]
+    assert result == {"id": "grant_1"}
+    assert method == "PATCH"
+    assert path == f"/rest/v1/{ACCESS_GRANTS_TABLE}"
+    assert kwargs["params"] == {"id": "eq.grant_1", "role": "eq.trial"}
+    assert "revoked_at" in kwargs["json"]
 ```
 
 ## `tests/test_persistence_graph_snapshots.py`

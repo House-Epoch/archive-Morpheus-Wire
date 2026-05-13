@@ -33,6 +33,13 @@ from persistence.graph_snapshots import (
     _lift_world_lock_pre_persist,
     _strip_null_bytes,
 )
+from persistence.grants import (
+    ACCESS_GRANTS_TABLE,
+    TRIAL_INVITE_TOKENS_TABLE,
+    Grants,
+    is_grant_active,
+    normalize_email,
+)
 from persistence.pipeline_jobs import (
     SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
     SCREENWIRE_PIPELINE_JOBS_TABLE,
@@ -244,7 +251,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(PipelineReports):
+class SupabasePersistence(Grants):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try

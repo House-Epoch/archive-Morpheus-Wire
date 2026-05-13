@@ -1,5 +1,6 @@
 from persistence.client import SupabaseClient, SupabaseSettings
 from persistence.graph_snapshots import GraphSnapshots
+from persistence.grants import Grants
 from persistence.pipeline_events import PipelineEvents
 from persistence.pipeline_jobs import PipelineJobs
 from persistence.pipeline_reports import PipelineReports
@@ -7,6 +8,7 @@ from persistence.projects import Projects
 
 __all__ = [
     "GraphSnapshots",
+    "Grants",
     "PipelineEvents",
     "PipelineJobs",
     "PipelineReports",
