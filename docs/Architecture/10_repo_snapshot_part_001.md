@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T19:56:31.833499+00:00`
+- Generated at: `2026-05-13T19:59:25.487628+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `651`
-- Text files embedded: `617`
+- Included files: `653`
+- Text files embedded: `619`
 - Binary files summarized: `34`
-- Total bytes scanned: `12525019`
+- Total bytes scanned: `12528813`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140557,6 +140557,7 @@ from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
+from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
@@ -142584,184 +142585,25 @@ def _validate_graph_has_frames(project_dir: Path) -> bool:
 
 
 def _run_phase_3_postprocessing(project_dir: Path) -> None:
-    """Assemble, materialize, and hard-gate video-direction validity."""
-    log("Running deterministic prompt assembly + materialization...")
-
-    assemble_result = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-         "--project-dir", str(project_dir)],
-        cwd=project_dir, label="graph_assemble_prompts")
-    if assemble_result.returncode != 0:
-        raise RuntimeError("Phase 3 prompt assembly failed. Fix graph shot-packet data before proceeding.")
-
-    _run_project_report(project_dir)
-
-    dialogue_result = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_validate_dialogue"),
-         "--project-dir", str(project_dir)],
-        cwd=project_dir, label="graph_validate_dialogue")
-    if dialogue_result.returncode != 0:
-        raise RuntimeError(
-            "Phase 3 dialogue validation failed. Fix dialogue recovery, frame assignment, "
-            "or creative-freedom tier compliance before proceeding."
-        )
-
-    prompt_pair_result = _stream_subprocess(
-        [sys.executable, str(APP_DIR / "graph" / "prompt_pair_validator.py"),
-         "--project-dir", str(project_dir)],
-        cwd=project_dir, label="prompt_pair_validator")
-    if prompt_pair_result.returncode != 0:
-        raise RuntimeError(
-            "Phase 3 prompt consistency validation failed. Fix contradictory subject counts, "
-            "dialogue metadata, or prompt continuity before proceeding."
-        )
-
-    _reconcile_scene_cast_presence(project_dir)
-
-    materialize_result = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_materialize"),
-         "--project-dir", str(project_dir)],
-        cwd=project_dir, label="graph_materialize")
-    if materialize_result.returncode != 0:
-        raise RuntimeError("Phase 3 materialization failed. Fix graph serialization issues before proceeding.")
-
-    validate_result = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_validate_video_direction"),
-         "--project-dir", str(project_dir)],
-        cwd=project_dir, label="graph_validate_video_direction")
-    # Self-heal: the skill ships with a --fix flag that auto-caps
-    # overlong dialogue + heals missing duration heuristics. The
-    # validator is intentionally strict on the first pass so an
-    # auto-fix run only kicks in when there's something fixable.
-    # If the first pass fails AND --fix produces a clean run, the
-    # operator never sees the validator gate — the pipeline silently
-    # heals and advances. Hard creative issues (missing composition
-    # payloads, bad cast IDs) still fall through to the original
-    # raise below because --fix can't synthesize them.
-    if validate_result.returncode != 0:
-        log_warn(
-            "Phase 3 video-direction validator flagged issues — retrying with --fix "
-            "to auto-cap durations and heal mechanical gaps before bouncing the operator."
-        )
-        fix_result = _stream_subprocess(
-            [sys.executable, str(SKILLS_DIR / "graph_validate_video_direction"),
-             "--project-dir", str(project_dir), "--fix"],
-            cwd=project_dir, label="graph_validate_video_direction --fix")
-        if fix_result.returncode == 0:
-            log_ok("Phase 3 video-direction auto-fix resolved all flagged issues")
-            # Stamp the manifest so the auto-resolved trail is visible
-            # in Team Console (transparent, not silent — operators can
-            # see what the pipeline rescued).
-            try:
-                manifest = read_manifest()
-                auto_log = manifest.setdefault("autoResolved", [])
-                auto_log.append({
-                    "phase": 3,
-                    "at": datetime.now(timezone.utc).isoformat(),
-                    "kind": "video_direction_fix",
-                    "skill": "graph_validate_video_direction",
-                })
-                write_manifest(manifest)
-            except Exception:
-                pass
-            log_ok("Deterministic post-processing complete")
-            return
-        # --fix didn't help — surface the original validator's diagnosis
-        # so the operator knows what creative gap remains.
-        validate_result = fix_result
-    if validate_result.returncode != 0:
-        # Surface the validator's ERRORS block directly in the worker
-        # exception so it lands in screenwire_pipeline_events /
-        # worker_pipeline_stderr instead of only Railway logs. Without
-        # this, "Phase 3 video-direction validation failed" was the only
-        # signal reaching Supabase, making diagnosis from the UI/events
-        # stream impossible.
-        stdout_text = (validate_result.stdout or "").strip()
-        stderr_text = (validate_result.stderr or "").strip()
-        error_detail_lines: list[str] = []
-        if stdout_text:
-            in_errors_block = False
-            for raw_line in stdout_text.splitlines():
-                line = raw_line.rstrip()
-                if line.startswith("ERRORS:"):
-                    in_errors_block = True
-                    continue
-                if in_errors_block:
-                    if not line or (not line.startswith("  -") and not line.startswith("\t")):
-                        break
-                    error_detail_lines.append(line.strip().lstrip("-").strip())
-                    if len(error_detail_lines) >= 20:
-                        error_detail_lines.append("... (truncated)")
-                        break
-        detail_suffix = ""
-        if error_detail_lines:
-            detail_suffix = " Validator reported: " + " | ".join(error_detail_lines)
-        elif stderr_text:
-            detail_suffix = " Validator stderr tail: " + stderr_text[-500:]
-        raise RuntimeError(
-            "Phase 3 video-direction validation failed. Fix missing composition/directing payloads "
-            "or split overlong dialogue before proceeding to Phase 4."
-            + detail_suffix
-        )
-
-    log_ok("Deterministic post-processing complete")
+    _phase3_postprocessing.run_phase_3_postprocessing(
+        project_dir,
+        _phase3_postprocessing.Phase3PostprocessingContext(
+            app_dir=APP_DIR,
+            skills_dir=SKILLS_DIR,
+            stream_subprocess=_stream_subprocess,
+            run_project_report=_run_project_report,
+            reconcile_scene_cast_presence=_reconcile_scene_cast_presence,
+            read_manifest=read_manifest,
+            write_manifest=write_manifest,
+            log=log,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+    )
 
 
 def _reconcile_scene_cast_presence(project_dir: Path) -> None:
-    """Fold actual visible-cast usage back into scene.cast_present after enrichment.
-
-    Stage 1 scene cast rosters can be sparse or omit late-discovered visible participants
-    (phone voices, collective beats, etc.). After prompt assembly we have the deterministic
-    shot packet view of who is visibly active per frame, so use that to reconcile the scene-
-    level cast roster before materialization and quality gating.
-    """
-    from graph.api import build_shot_packet
-    from graph.store import GraphStore
-
-    store = GraphStore(str(project_dir))
-    graph = store.load()
-
-    shot_packet_dir = project_dir / "frames" / "shot_packets"
-
-    beat_cast_usage: dict[str, set[str]] = {
-        beat_id: set(beat.cast_present or [])
-        for beat_id, beat in graph.beats.items()
-    }
-    for frame_id in graph.frame_order:
-        frame = graph.frames.get(frame_id)
-        if frame is None or frame.beat_id not in graph.beats:
-            continue
-        visible_cast_ids: list[str] = []
-        packet_path = shot_packet_dir / f"{frame_id}.json"
-        if packet_path.exists():
-            try:
-                packet_data = json.loads(packet_path.read_text(encoding="utf-8"))
-                raw_ids = packet_data.get("visible_cast_ids") or []
-                if isinstance(raw_ids, list):
-                    visible_cast_ids = [cid for cid in raw_ids if isinstance(cid, str)]
-            except Exception:
-                visible_cast_ids = []
-        if not visible_cast_ids and not packet_path.exists():
-            try:
-                visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
-            except Exception:
-                visible_cast_ids = []
-        beat_cast_usage.setdefault(frame.beat_id, set()).update(
-            cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
-        )
-
-    changed = False
-    for beat_id, cast_ids in beat_cast_usage.items():
-        beat = graph.beats.get(beat_id)
-        if beat is None:
-            continue
-        resolved = sorted(cast_ids)
-        if resolved != list(beat.cast_present or []):
-            beat.cast_present = resolved
-            changed = True
-
-    if changed:
-        store.save(graph)
+    _phase3_postprocessing.reconcile_scene_cast_presence(project_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -159154,6 +158996,230 @@ def apply_graph_media_snapshot(graph: Any, snapshot: dict[str, Any]) -> int:
                 set_if_present(variant, field, variant_data.get(field))
 
     return applied
+```
+
+## `pipeline/phase3_postprocessing.py`
+
+```python
+"""Phase 3 deterministic post-processing helpers."""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+@dataclass(frozen=True)
+class Phase3PostprocessingContext:
+    app_dir: Path
+    skills_dir: Path
+    stream_subprocess: Callable[..., Any]
+    run_project_report: Callable[[Path], None]
+    reconcile_scene_cast_presence: Callable[[Path], None]
+    read_manifest: Callable[[], dict[str, Any]]
+    write_manifest: Callable[[dict[str, Any]], None]
+    log: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    python_executable: str = sys.executable
+
+
+def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingContext) -> None:
+    """Assemble, materialize, and hard-gate video-direction validity."""
+    context.log("Running deterministic prompt assembly + materialization...")
+
+    assemble_result = context.stream_subprocess(
+        [
+            context.python_executable,
+            str(context.skills_dir / "graph_assemble_prompts"),
+            "--project-dir",
+            str(project_dir),
+        ],
+        cwd=project_dir,
+        label="graph_assemble_prompts",
+    )
+    if assemble_result.returncode != 0:
+        raise RuntimeError("Phase 3 prompt assembly failed. Fix graph shot-packet data before proceeding.")
+
+    context.run_project_report(project_dir)
+
+    dialogue_result = context.stream_subprocess(
+        [
+            context.python_executable,
+            str(context.skills_dir / "graph_validate_dialogue"),
+            "--project-dir",
+            str(project_dir),
+        ],
+        cwd=project_dir,
+        label="graph_validate_dialogue",
+    )
+    if dialogue_result.returncode != 0:
+        raise RuntimeError(
+            "Phase 3 dialogue validation failed. Fix dialogue recovery, frame assignment, "
+            "or creative-freedom tier compliance before proceeding."
+        )
+
+    prompt_pair_result = context.stream_subprocess(
+        [
+            context.python_executable,
+            str(context.app_dir / "graph" / "prompt_pair_validator.py"),
+            "--project-dir",
+            str(project_dir),
+        ],
+        cwd=project_dir,
+        label="prompt_pair_validator",
+    )
+    if prompt_pair_result.returncode != 0:
+        raise RuntimeError(
+            "Phase 3 prompt consistency validation failed. Fix contradictory subject counts, "
+            "dialogue metadata, or prompt continuity before proceeding."
+        )
+
+    context.reconcile_scene_cast_presence(project_dir)
+
+    materialize_result = context.stream_subprocess(
+        [
+            context.python_executable,
+            str(context.skills_dir / "graph_materialize"),
+            "--project-dir",
+            str(project_dir),
+        ],
+        cwd=project_dir,
+        label="graph_materialize",
+    )
+    if materialize_result.returncode != 0:
+        raise RuntimeError("Phase 3 materialization failed. Fix graph serialization issues before proceeding.")
+
+    validate_result = context.stream_subprocess(
+        [
+            context.python_executable,
+            str(context.skills_dir / "graph_validate_video_direction"),
+            "--project-dir",
+            str(project_dir),
+        ],
+        cwd=project_dir,
+        label="graph_validate_video_direction",
+    )
+    if validate_result.returncode != 0:
+        context.log_warn(
+            "Phase 3 video-direction validator flagged issues — retrying with --fix "
+            "to auto-cap durations and heal mechanical gaps before bouncing the operator."
+        )
+        fix_result = context.stream_subprocess(
+            [
+                context.python_executable,
+                str(context.skills_dir / "graph_validate_video_direction"),
+                "--project-dir",
+                str(project_dir),
+                "--fix",
+            ],
+            cwd=project_dir,
+            label="graph_validate_video_direction --fix",
+        )
+        if fix_result.returncode == 0:
+            context.log_ok("Phase 3 video-direction auto-fix resolved all flagged issues")
+            try:
+                manifest = context.read_manifest()
+                auto_log = manifest.setdefault("autoResolved", [])
+                auto_log.append(
+                    {
+                        "phase": 3,
+                        "at": datetime.now(timezone.utc).isoformat(),
+                        "kind": "video_direction_fix",
+                        "skill": "graph_validate_video_direction",
+                    }
+                )
+                context.write_manifest(manifest)
+            except Exception:
+                pass
+            context.log_ok("Deterministic post-processing complete")
+            return
+        validate_result = fix_result
+    if validate_result.returncode != 0:
+        stdout_text = (validate_result.stdout or "").strip()
+        stderr_text = (validate_result.stderr or "").strip()
+        error_detail_lines: list[str] = []
+        if stdout_text:
+            in_errors_block = False
+            for raw_line in stdout_text.splitlines():
+                line = raw_line.rstrip()
+                if line.startswith("ERRORS:"):
+                    in_errors_block = True
+                    continue
+                if in_errors_block:
+                    if not line or (not line.startswith("  -") and not line.startswith("\t")):
+                        break
+                    error_detail_lines.append(line.strip().lstrip("-").strip())
+                    if len(error_detail_lines) >= 20:
+                        error_detail_lines.append("... (truncated)")
+                        break
+        detail_suffix = ""
+        if error_detail_lines:
+            detail_suffix = " Validator reported: " + " | ".join(error_detail_lines)
+        elif stderr_text:
+            detail_suffix = " Validator stderr tail: " + stderr_text[-500:]
+        raise RuntimeError(
+            "Phase 3 video-direction validation failed. Fix missing composition/directing payloads "
+            "or split overlong dialogue before proceeding to Phase 4."
+            + detail_suffix
+        )
+
+    context.log_ok("Deterministic post-processing complete")
+
+
+def reconcile_scene_cast_presence(project_dir: Path) -> None:
+    """Fold actual visible-cast usage back into scene.cast_present after enrichment."""
+    from graph.api import build_shot_packet
+    from graph.store import GraphStore
+
+    store = GraphStore(str(project_dir))
+    graph = store.load()
+
+    shot_packet_dir = project_dir / "frames" / "shot_packets"
+
+    beat_cast_usage: dict[str, set[str]] = {
+        beat_id: set(beat.cast_present or [])
+        for beat_id, beat in graph.beats.items()
+    }
+    for frame_id in graph.frame_order:
+        frame = graph.frames.get(frame_id)
+        if frame is None or frame.beat_id not in graph.beats:
+            continue
+        visible_cast_ids: list[str] = []
+        packet_path = shot_packet_dir / f"{frame_id}.json"
+        if packet_path.exists():
+            try:
+                packet_data = json.loads(packet_path.read_text(encoding="utf-8"))
+                raw_ids = packet_data.get("visible_cast_ids") or []
+                if isinstance(raw_ids, list):
+                    visible_cast_ids = [cast_id for cast_id in raw_ids if isinstance(cast_id, str)]
+            except Exception:
+                visible_cast_ids = []
+        if not visible_cast_ids and not packet_path.exists():
+            try:
+                visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
+            except Exception:
+                visible_cast_ids = []
+        beat_cast_usage.setdefault(frame.beat_id, set()).update(
+            cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
+        )
+
+    changed = False
+    for beat_id, cast_ids in beat_cast_usage.items():
+        beat = graph.beats.get(beat_id)
+        if beat is None:
+            continue
+        resolved = sorted(cast_ids)
+        if resolved != list(beat.cast_present or []):
+            beat.cast_present = resolved
+            changed = True
+
+    if changed:
+        store.save(graph)
 ```
 
 ## `pipeline/phase3_simplified_contract.py`
@@ -200621,6 +200687,108 @@ def test_apply_graph_media_snapshot_restores_present_non_empty_fields_only():
     assert graph.cast["cast_mei"].state_variants["default"].media_path == ""
     assert graph.locations["loc_shop"].primary_image_path == "media/locations/shop.png"
     assert graph.props["prop_flower"].image_path == "media/props/flower.png"
+```
+
+## `tests/test_phase3_postprocessing.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pipeline.phase3_postprocessing import (
+    Phase3PostprocessingContext,
+    run_phase_3_postprocessing,
+)
+
+
+def _context(tmp_path: Path, returncodes: dict[str, int], *, manifest: dict | None = None):
+    calls: list[str] = []
+    report_calls: list[Path] = []
+    reconcile_calls: list[Path] = []
+    written: list[dict] = []
+    manifest_payload = manifest if manifest is not None else {}
+
+    def stream_subprocess(cmd, *, cwd, label, **kwargs):
+        calls.append(label)
+        stdout = ""
+        stderr = ""
+        if label == "graph_validate_video_direction --fix":
+            stdout = "ERRORS:\n  - dialogue too long\n"
+        return SimpleNamespace(
+            returncode=returncodes.get(label, 0),
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+    context = Phase3PostprocessingContext(
+        app_dir=tmp_path / "app",
+        skills_dir=tmp_path / "skills",
+        stream_subprocess=stream_subprocess,
+        run_project_report=report_calls.append,
+        reconcile_scene_cast_presence=reconcile_calls.append,
+        read_manifest=lambda: manifest_payload,
+        write_manifest=written.append,
+        log=lambda message: None,
+        log_ok=lambda message: None,
+        log_warn=lambda message: None,
+        python_executable="python",
+    )
+    return context, calls, report_calls, reconcile_calls, written
+
+
+def test_phase3_postprocessing_runs_success_path(tmp_path: Path) -> None:
+    context, calls, report_calls, reconcile_calls, written = _context(tmp_path, {})
+
+    run_phase_3_postprocessing(tmp_path, context)
+
+    assert calls == [
+        "graph_assemble_prompts",
+        "graph_validate_dialogue",
+        "prompt_pair_validator",
+        "graph_materialize",
+        "graph_validate_video_direction",
+    ]
+    assert report_calls == [tmp_path]
+    assert reconcile_calls == [tmp_path]
+    assert written == []
+
+
+def test_phase3_postprocessing_stamps_manifest_when_video_direction_fix_succeeds(tmp_path: Path) -> None:
+    manifest: dict = {}
+    context, calls, _report_calls, _reconcile_calls, written = _context(
+        tmp_path,
+        {
+            "graph_validate_video_direction": 1,
+            "graph_validate_video_direction --fix": 0,
+        },
+        manifest=manifest,
+    )
+
+    run_phase_3_postprocessing(tmp_path, context)
+
+    assert calls[-2:] == [
+        "graph_validate_video_direction",
+        "graph_validate_video_direction --fix",
+    ]
+    assert written == [manifest]
+    assert manifest["autoResolved"][0]["kind"] == "video_direction_fix"
+
+
+def test_phase3_postprocessing_surfaces_video_direction_error_details(tmp_path: Path) -> None:
+    context, _calls, _report_calls, _reconcile_calls, _written = _context(
+        tmp_path,
+        {
+            "graph_validate_video_direction": 1,
+            "graph_validate_video_direction --fix": 1,
+        },
+    )
+
+    with pytest.raises(RuntimeError, match="Validator reported: dialogue too long"):
+        run_phase_3_postprocessing(tmp_path, context)
 ```
 
 ## `tests/test_phase6_export_readiness.py`
