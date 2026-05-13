@@ -74,6 +74,7 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
@@ -9194,168 +9195,40 @@ def _phase_3a_build_or_resume_graph(
     rebuild_forced: bool,
     run_id: str,
 ):
-    """Step 3a entry point — resume from disk or re-run the CC parser.
-
-    Mission B / Fix 2 — see docs/inspections/graph_state_persistence_2026-04-23.md.
-    Before this helper existed, Phase 3a always overwrote `graph/narrative_graph.json`
-    with a fresh parser-only payload, destroying any previously-enriched graph on
-    a resumed worker run (the "always rebuilds from scratch" stall).
-
-    Returns: (graph, store, origin) where origin is one of:
-        "resumed_from_disk" — existing file loaded; parser skipped
-        "parsed_fresh"      — parser ran (no existing file) + parser_seed sidecar
-        "parsed_rebuild"    — parser ran (--rebuild-graph forced overwrite)
-        "parsed_fallback"   — existing file present but load raised; parser ran
-    """
-    from pipeline.graph.parser import parse_cc_output
+    from graph.reference_collector import ReferenceImageCollector
     from graph.schema import ProjectNode
     from graph.store import GraphStore
+    from pipeline.graph.parser import parse_cc_output
 
-    store = GraphStore(project_dir)
-    existing_graph_path = store.graph_path
-    had_existing = existing_graph_path.exists()
-    try:
+    def load_dirty_pipeline_phases(project_dir: Path):
         from workspace_api import dirty_pipeline_phases
-        if 3 in set(dirty_pipeline_phases(project_dir)):
-            rebuild_forced = True
-            log_warn(
-                "phase_3a_rebuild_graph_forced: Phase 3 is dirty from creative text changes; "
-                "rehydrating graph from creative_output files"
-            )
-    except Exception as exc:
-        log_warn(f"phase_3a_dirty_check_failed: {type(exc).__name__}: {exc}")
-    source_dirty, source_path, source_mtime, graph_mtime = _phase_3_text_sources_newer_than_graph(project_dir)
-    if source_dirty:
-        rebuild_forced = True
-        source_time = datetime.fromtimestamp(source_mtime, timezone.utc).isoformat()
-        graph_time = datetime.fromtimestamp(graph_mtime, timezone.utc).isoformat() if graph_mtime else "missing"
-        log_warn(
-            "phase_3a_rebuild_graph_forced: Phase 2 text is newer than narrative_graph.json; "
-            f"rehydrating graph from text (source={source_path.relative_to(project_dir)}, "
-            f"source_mtime={source_time}, graph_mtime={graph_time})"
-        )
 
-    if rebuild_forced and had_existing:
-        log_warn(
-            "phase_3a_rebuild_graph_forced: --rebuild-graph flag or dirty text requires rebuild; "
-            "overwriting existing narrative_graph.json"
-        )
-    elif had_existing:
-        try:
-            graph = store.load()
-        except Exception as exc:
-            load_reason = f"{type(exc).__name__}: {exc}"
-            log_warn(
-                f"phase_3a_resume_load_failed: could not parse existing "
-                f"narrative_graph.json — {load_reason}. Falling back to "
-                "parser rebuild."
-            )
-        else:
-            # A zero-content graph on disk means an earlier parser run crashed
-            # mid-write, a crash happened between graph init and first frame
-            # insert, or the scaffold template seeded an empty graph. Reusing
-            # it wedges Phase 3 forever: every retry hits the same empty graph,
-            # the 3b/3c steps early-exit on "Graph has no frames", and the
-            # postprocessing validator throws RuntimeError. Treat it as missing
-            # and fall through to the parser rebuild path.
-            if (
-                not graph.frames
-                and not graph.cast
-                and not graph.locations
-                and not graph.props
-                and not graph.edges
-            ):
-                log_warn(
-                    "phase_3a_existing_graph_empty: narrative_graph.json exists "
-                    "but contains no frames/cast/locations/props/edges — "
-                    "rebuilding from parser instead of resuming."
-                )
-            else:
-                # Schema-staleness gate: even if mtimes say the graph is
-                # fresh, fall through to the parser when the outline
-                # carries era / cultural_grounding fields that the
-                # resumed graph hasn't lifted yet. Closes the cloud-sync
-                # race where sync_graph_snapshot_to_local stamps the
-                # local graph with now() AFTER entity_enrichment edited
-                # the outline — an mtime check by itself can't tell
-                # which side actually has the latest content.
-                resume_stale = _resumed_graph_missing_world_lock(
-                    project_dir, graph
-                )
-                if resume_stale:
-                    log_warn(
-                        "phase_3a_resume_schema_stale: outline_skeleton.md "
-                        f"declares era on {resume_stale} entit"
-                        f"{'y' if resume_stale == 1 else 'ies'} that the "
-                        "resumed graph has not lifted; rebuilding from parser"
-                    )
-                else:
-                    log_ok(
-                        "phase_3a_resumed_from_disk: reusing existing narrative_graph.json "
-                        f"({len(graph.frames)} frames, {len(graph.cast)} cast, "
-                        f"{len(graph.locations)} locations, {len(graph.props)} props, "
-                        f"{len(graph.edges)} edges) — skipping parser"
-                    )
-                    return graph, store, "resumed_from_disk"
+        return dirty_pipeline_phases(project_dir)
 
-    # Parser path — file missing, forced rebuild, or load raised.
-    config = _read_onboarding_config(project_dir)
-    frame_budget = _project_frame_budget(project_dir)
-    declared_frame_budget = config.get("frameBudget", config.get("frame_budget", "auto"))
-    project_node = ProjectNode(
-        project_id=config.get("projectId", ""),
-        title=config.get("projectName", ""),
-        pipeline=config.get("pipeline", "story_upload"),
-        creative_freedom=config.get("creativeFreedom", "balanced"),
-        creative_freedom_permission=config.get("creativeFreedomPermission", ""),
-        creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
-        dialogue_policy=config.get("dialoguePolicy", ""),
-        frame_budget=frame_budget,
-        output_size=derive_output_size_from_frame_budget(declared_frame_budget),
-        output_size_label=derive_output_size_label_from_frame_budget(declared_frame_budget),
-        frame_range=derive_frame_range_from_budget(declared_frame_budget),
-        media_style=config.get("mediaStyle", "live_clear"),
-        media_style_prefix=config.get("mediaStylePrefix", ""),
-        aspect_ratio=config.get("aspectRatio", "16:9"),
-        style=config.get("style", []),
-        genre=config.get("genre", []),
-        mood=config.get("mood", []),
-        extra_details=config.get("extraDetails", ""),
-        source_files=config.get("sourceFiles", []),
-    )
-
-    media_snapshot: dict[str, Any] = {}
-    if had_existing:
-        try:
-            media_snapshot = _graph_media_snapshot(store.load())
-        except Exception as exc:
-            log_warn(f"phase_3a_media_snapshot_skipped: {type(exc).__name__}: {exc}")
-
-    graph = parse_cc_output(project_dir, project_node)
-    media_restored = _apply_graph_media_snapshot(graph, media_snapshot)
-    if media_restored:
-        log_ok(
-            "Preserved uploaded/generated entity media across manifest graph rebuild "
-            f"({media_restored} field(s))"
-        )
-    store.save(graph)
-    # Sibling parser-seed file — see _write_parser_seed_sidecar docstring.
-    _write_parser_seed_sidecar(store, graph)
-    from graph.reference_collector import ReferenceImageCollector
-
-    ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
-        store=store,
+    return _phase3_graph_builder.phase_3a_build_or_resume_graph(
+        project_dir,
+        rebuild_forced=rebuild_forced,
         run_id=run_id,
-        sequence_id=project_node.project_id,
+        context=_phase3_graph_builder.Phase3GraphBuildContext(
+            graph_store_factory=GraphStore,
+            project_node_factory=ProjectNode,
+            parse_cc_output=parse_cc_output,
+            reference_collector_factory=ReferenceImageCollector,
+            dirty_pipeline_phases=load_dirty_pipeline_phases,
+            text_sources_newer_than_graph=_phase_3_text_sources_newer_than_graph,
+            resumed_graph_missing_world_lock=_resumed_graph_missing_world_lock,
+            read_onboarding_config=_read_onboarding_config,
+            project_frame_budget=_project_frame_budget,
+            derive_output_size_from_frame_budget=derive_output_size_from_frame_budget,
+            derive_output_size_label_from_frame_budget=derive_output_size_label_from_frame_budget,
+            derive_frame_range_from_budget=derive_frame_range_from_budget,
+            graph_media_snapshot=_graph_media_snapshot,
+            apply_graph_media_snapshot=_apply_graph_media_snapshot,
+            write_parser_seed_sidecar=_write_parser_seed_sidecar,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
     )
-
-    if rebuild_forced and had_existing:
-        origin = "parsed_rebuild"
-    elif had_existing:
-        origin = "parsed_fallback"
-    else:
-        origin = "parsed_fresh"
-    return graph, store, origin
 
 
 def _phase_3_text_source_paths(project_dir: Path) -> list[Path]:

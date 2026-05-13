@@ -114,6 +114,7 @@ graph TD
     pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
     pipeline_phase2_rep_layer["pipeline.phase2_rep_layer"]
     pipeline_phase2_schema_auto_coerce["pipeline.phase2_schema_auto_coerce"]
+    pipeline_phase3_graph_builder["pipeline.phase3_graph_builder"]
     pipeline_phase3_graph_staleness["pipeline.phase3_graph_staleness"]
     pipeline_phase3_media_snapshot["pipeline.phase3_media_snapshot"]
     pipeline_phase3_postprocessing["pipeline.phase3_postprocessing"]
@@ -184,6 +185,7 @@ graph TD
     tests_test_phase2_rep_layer["tests.test_phase2_rep_layer"]
     tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
     tests_test_phase2_schema_auto_coerce["tests.test_phase2_schema_auto_coerce"]
+    tests_test_phase3_graph_builder["tests.test_phase3_graph_builder"]
     tests_test_phase3_graph_staleness["tests.test_phase3_graph_staleness"]
     tests_test_phase3_media_snapshot["tests.test_phase3_media_snapshot"]
     tests_test_phase3_postprocessing["tests.test_phase3_postprocessing"]
@@ -470,6 +472,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase2_graph_healer
     pipeline_legacy_runner --> pipeline_phase2_rep_layer
     pipeline_legacy_runner --> pipeline_phase2_schema_auto_coerce
+    pipeline_legacy_runner --> pipeline_phase3_graph_builder
     pipeline_legacy_runner --> pipeline_phase3_graph_staleness
     pipeline_legacy_runner --> pipeline_phase3_media_snapshot
     pipeline_legacy_runner --> pipeline_phase3_postprocessing
@@ -642,6 +645,7 @@ graph TD
     tests_test_phase2_rep_layer --> pipeline_phase2_rep_layer
     tests_test_phase2_rep_round_budget --> pipeline_schema_rep_rounds
     tests_test_phase2_schema_auto_coerce --> pipeline_phase2_schema_auto_coerce
+    tests_test_phase3_graph_builder --> pipeline_phase3_graph_builder
     tests_test_phase3_graph_staleness --> pipeline_phase3_graph_staleness
     tests_test_phase3_media_snapshot --> pipeline_phase3_media_snapshot
     tests_test_phase3_postprocessing --> pipeline_phase3_postprocessing
