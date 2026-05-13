@@ -79,6 +79,10 @@ from pipeline.frame_continuity import (
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
     select_frame_ladder_reference,
 )
+from pipeline.schema_rep_rounds import (
+    schema_rep_round_budget,
+    schema_rep_round_label as _schema_rep_round_label,
+)
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -5928,48 +5932,11 @@ def _recover_scene_draft_from_worker_output(
     return None
 
 
-def _parse_schema_rep_round_limit(raw_value: str | None) -> int | None:
-    value = (raw_value or "7").strip().lower()
-    if value in {"0", "none", "no_limit", "unlimited", "until_clean"}:
-        return None
-    try:
-        return max(1, int(value))
-    except ValueError:
-        log_warn(
-            "Invalid MORPHEUSWIRE_PROSE_SCHEMA_REP_MAX_ROUNDS="
-            f"{raw_value!r}; using default 7"
-        )
-        return 7
-
-
-def _parse_schema_rep_min_rounds(raw_value: str | None) -> int:
-    value = (raw_value or "1").strip()
-    try:
-        return max(1, int(value))
-    except ValueError:
-        log_warn(
-            "Invalid MORPHEUSWIRE_PROSE_SCHEMA_REP_MIN_ROUNDS="
-            f"{raw_value!r}; using default 1"
-        )
-        return 1
-
-
 def _schema_rep_round_budget(
     max_rounds_raw: str | None,
     min_rounds_raw: str | None,
 ) -> tuple[int, int | None]:
-    min_integrated_rounds = _parse_schema_rep_min_rounds(min_rounds_raw)
-    schema_round_limit = _parse_schema_rep_round_limit(max_rounds_raw)
-    integrated_round_limit = (
-        None if schema_round_limit is None else max(int(schema_round_limit), min_integrated_rounds)
-    )
-    return min_integrated_rounds, integrated_round_limit
-
-
-def _schema_rep_round_label(round_number: int, round_limit: int | None) -> str:
-    if round_limit is None:
-        return f"{round_number}/unlimited"
-    return f"{round_number}/{round_limit}"
+    return schema_rep_round_budget(max_rounds_raw, min_rounds_raw, warn=log_warn)
 
 
 def _normalized_onboarding_signature(project_dir: Path) -> dict:
