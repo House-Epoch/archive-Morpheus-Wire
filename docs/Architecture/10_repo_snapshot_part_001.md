@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:17:17.880885+00:00`
+- Generated at: `2026-05-13T21:18:54.449138+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `683`
 - Text files embedded: `649`
 - Binary files summarized: `34`
-- Total bytes scanned: `12642140`
+- Total bytes scanned: `12641211`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -151024,26 +151024,6 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
 # ---------------------------------------------------------------------------
 # Phase 7 -- Programmatic Export (ffmpeg)
 # ---------------------------------------------------------------------------
-
-def _run_cmd(cmd: list[str], step_label: str, cwd: str | Path = PROJECT_DIR,
-             dry_run: bool = False) -> subprocess.CompletedProcess:
-    """Run a shell command, printing it first. Fail on non-zero exit."""
-    cmd_str = " ".join(str(c) for c in cmd)
-    if dry_run:
-        log(f"[DRY-RUN] {step_label}: {cmd_str}", YELLOW)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    log(f"  $ {cmd_str}", DIM)
-    try:
-        result = _stream_subprocess(cmd, cwd=cwd, timeout=3600, label=step_label)
-    except subprocess.TimeoutExpired:
-        log_err(f"{step_label} timed out after 3600s — continuing")
-        return subprocess.CompletedProcess(cmd, returncode=-1, stdout="", stderr="TIMEOUT")
-    if result.returncode != 0:
-        log_err(f"{step_label} failed (exit={result.returncode})")
-        log_warn(f"Export step '{step_label}' failed — continuing pipeline")
-    return result
-
 
 def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     def graph_store_factory(*args, **kwargs):

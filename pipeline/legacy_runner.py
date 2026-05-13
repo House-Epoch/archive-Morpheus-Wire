@@ -10544,26 +10544,6 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
 # Phase 7 -- Programmatic Export (ffmpeg)
 # ---------------------------------------------------------------------------
 
-def _run_cmd(cmd: list[str], step_label: str, cwd: str | Path = PROJECT_DIR,
-             dry_run: bool = False) -> subprocess.CompletedProcess:
-    """Run a shell command, printing it first. Fail on non-zero exit."""
-    cmd_str = " ".join(str(c) for c in cmd)
-    if dry_run:
-        log(f"[DRY-RUN] {step_label}: {cmd_str}", YELLOW)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    log(f"  $ {cmd_str}", DIM)
-    try:
-        result = _stream_subprocess(cmd, cwd=cwd, timeout=3600, label=step_label)
-    except subprocess.TimeoutExpired:
-        log_err(f"{step_label} timed out after 3600s — continuing")
-        return subprocess.CompletedProcess(cmd, returncode=-1, stdout="", stderr="TIMEOUT")
-    if result.returncode != 0:
-        log_err(f"{step_label} failed (exit={result.returncode})")
-        log_warn(f"Export step '{step_label}' failed — continuing pipeline")
-    return result
-
-
 def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     def graph_store_factory(*args, **kwargs):
         from graph.store import GraphStore
