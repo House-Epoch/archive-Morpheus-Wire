@@ -50,7 +50,7 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         graph.cast,
         graph.locations,
         graph.props,
-        graph.scenes,
+        graph.beats,
         graph.frames,
         graph.dialogue,
         graph.storyboard_grids,

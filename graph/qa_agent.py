@@ -104,7 +104,7 @@ _DIALOGUE_TIDY_SYSTEM_PROMPT = """You are a post-production continuity editor cl
 Your only job: for a given silent frame, decide whether it naturally plays UNDER an adjacent dialogue line as a listener / reaction beat, and if so which one.
 
 Rules:
-- Pick a dialogue only if the cast on-screen in the silent frame could plausibly be hearing the line (same scene, not the speaker).
+- Pick a dialogue only if the cast on-screen in the silent frame could plausibly be hearing the line (same beat, not the speaker).
 - Prefer dialogue whose primary_visual_frame is within ±2 frames of the silent frame.
 - If the silent frame is obviously an action beat (a cut to a prop, a transition, no cast present, a POV shot of something unrelated), return action=skip.
 - Never invent a new dialogue line. Never change what someone says. You only LINK an existing dialogue to a silent frame as reaction coverage.
@@ -160,7 +160,8 @@ def _summarize_dialogue(d: DialogueNode) -> dict[str, Any]:
         text = text[:237] + "..."
     return {
         "dialogue_id": d.id,
-        "scene_id": d.scene_id,
+        "beat_id": d.beat_id,
+        "scene_id": d.beat_id,
         "speaker_cast_id": d.speaker_cast_id,
         "primary_visual_frame": d.primary_visual_frame,
         "text": text,
@@ -180,7 +181,8 @@ def _summarize_frame(graph: NarrativeGraph, frame_id: str) -> dict[str, Any]:
         ]
     return {
         "frame_id": frame.id,
-        "scene_id": frame.scene_id,
+        "beat_id": frame.beat_id,
+        "scene_id": frame.beat_id,
         "source_text": (frame.source_text or frame.narrative_beat or "")[:200],
         "is_dialogue": frame.is_dialogue,
         "cast_on_screen": sorted(cast_ids),
@@ -213,11 +215,11 @@ class DialogueDensityTidier:
         if ratio >= _DIALOGUE_TARGET_RATIO:
             return []
 
-        # Only queue frames that (a) are silent, (b) belong to a scene that
+        # Only queue frames that (a) are silent, (b) belong to a beat that
         # actually contains at least one DialogueNode — a silent frame in a
-        # totally silent scene isn't a coverage gap, it's just action.
-        scenes_with_dialogue: set[str] = {
-            d.scene_id for d in graph.dialogue.values() if d.scene_id
+        # totally silent beat isn't a coverage gap, it's just action.
+        beats_with_dialogue: set[str] = {
+            d.beat_id for d in graph.dialogue.values() if d.beat_id
         }
 
         gaps: list[QAGap] = []
@@ -225,7 +227,7 @@ class DialogueDensityTidier:
             frame = graph.frames.get(fid)
             if frame is None or _frame_carries_dialogue(frame):
                 continue
-            if frame.scene_id not in scenes_with_dialogue:
+            if frame.beat_id not in beats_with_dialogue:
                 continue
             gaps.append(
                 QAGap(
@@ -233,10 +235,10 @@ class DialogueDensityTidier:
                     gap_id=fid,
                     severity="warn",
                     description=(
-                        f"Silent frame {fid} in scene {frame.scene_id}; "
+                        f"Silent frame {fid} in beat {frame.beat_id}; "
                         f"overall density {ratio:.0%} below {_DIALOGUE_TARGET_RATIO:.0%} target."
                     ),
-                    data={"scene_id": frame.scene_id},
+                    data={"beat_id": frame.beat_id},
                 )
             )
         return gaps
@@ -272,12 +274,12 @@ class DialogueDensityTidier:
             def _emit_checkpoint(**_: object) -> None:  # type: ignore[misc]
                 pass
 
-        # Pre-index dialogues by scene so the Grok prompt can enumerate
+        # Pre-index dialogues by beat so the Grok prompt can enumerate
         # realistic candidates per gap without round-tripping the whole list.
-        dialogues_by_scene: dict[str, list[DialogueNode]] = {}
+        dialogues_by_beat: dict[str, list[DialogueNode]] = {}
         for d in graph.dialogue.values():
-            if d.scene_id:
-                dialogues_by_scene.setdefault(d.scene_id, []).append(d)
+            if d.beat_id:
+                dialogues_by_beat.setdefault(d.beat_id, []).append(d)
 
         client = _xai_client(api_key)
         semaphore = asyncio.Semaphore(max(1, concurrency))
@@ -295,8 +297,8 @@ class DialogueDensityTidier:
                 done=completed,
                 total=total,
             )
-            scene_id = str(gap.data.get("scene_id") or "")
-            candidates = dialogues_by_scene.get(scene_id, [])
+            beat_id = str(gap.data.get("beat_id") or gap.data.get("scene_id") or "")
+            candidates = dialogues_by_beat.get(beat_id, [])
             # Rank candidates by proximity to the silent frame, cap to
             # _MAX_WINDOW_DIALOGUES so the prompt stays small.
             if candidates and frame_id in graph.frame_order:

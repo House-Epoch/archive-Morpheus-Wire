@@ -254,7 +254,8 @@ def materialize_dialogue(graph: NarrativeGraph, output_path: Path) -> int:
             continue
         lines.append({
             "dialogueId": dnode.dialogue_id,
-            "sceneId": dnode.scene_id,
+            "beatId": dnode.beat_id,
+            "sceneId": dnode.beat_id,
             "frameId": dnode.primary_visual_frame,
             "startFrame": dnode.start_frame,
             "endFrame": dnode.end_frame,
@@ -400,6 +401,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
     # Frames array
     projected_frame_keys = {
         "frameId",
+        "beatId",
         "sceneId",
         "sequenceIndex",
         "cinematicTag",
@@ -478,7 +480,8 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         ct = frame.cinematic_tag
         projected_frame = {
             "frameId": frame.frame_id,
-            "sceneId": frame.scene_id,
+            "beatId": frame.beat_id,
+            "sceneId": frame.beat_id,
             "sequenceIndex": frame.sequence_index,
             "cinematicTag": {
                 "tag": ct.tag,
@@ -521,6 +524,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "frameCount": g.frame_count,
             "rows": g.rows,
             "cols": g.cols,
+            "beatIds": g.scene_ids,
             "sceneIds": g.scene_ids,
             "breakReason": g.break_reason,
             "previousGridId": g.previous_grid_id,

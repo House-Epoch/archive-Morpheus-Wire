@@ -145,7 +145,8 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
 
     return {
         "frame_id": prompt_data.get("frame_id"),
-        "scene_id": prompt_data.get("scene_id"),
+        "beat_id": prompt_data.get("beat_id") or prompt_data.get("scene_id"),
+        "scene_id": prompt_data.get("beat_id") or prompt_data.get("scene_id"),
         "input_image_path": prompt_data.get("input_image_path"),
         "duration": prompt_data.get("duration"),
         "dialogue_present": bool(prompt_data.get("dialogue_present")),
@@ -231,7 +232,7 @@ def _render_projection_markdown(project_dir: Path, payloads: list[dict[str, Any]
         frame_id = payload.get("frame_id") or "unknown"
         lines.append(f"### `{frame_id}`")
         lines.append("")
-        lines.append(f"- Scene: `{payload.get('scene_id')}`")
+        lines.append(f"- Beat: `{payload.get('beat_id')}`")
         lines.append(f"- Image path: `{payload.get('input_image_path')}`")
         lines.append(f"- Duration: `{payload.get('duration')}`")
         lines.append(f"- Shot type: `{payload.get('shot_type')}`")

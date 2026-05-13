@@ -199,7 +199,7 @@ def _position_block_plan() -> dict[str, Any]:
 
 
 def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
-    """Build Scene Pack JSON artifacts for every scene in the skeleton."""
+    """Build Scene Pack JSON artifacts for every beat in the skeleton."""
     base = Path(project_dir)
     skeleton_path = base / "creative_output" / "outline_skeleton.md"
     if not skeleton_path.exists():
@@ -218,6 +218,7 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
 
     for scene_id in scene_order:
         scene = scenes[scene_id]
+        beat_id = scene.beat_id
         scene_number = int(scene.scene_number or 0)
         scene_dir = base / "scene_packs" / f"scene_{scene_number:02d}"
         frame_budget = _allocated_budget(scene_number, scene_count, total_budget, explicit_budget)
@@ -227,7 +228,8 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
             "end": "end",
         }
         contract = {
-            "scene_id": scene.scene_id,
+            "beat_id": beat_id,
+            "scene_id": beat_id,
             "scene_number": scene_number,
             "title": scene.title,
             "frame_budget": frame_budget,
@@ -241,25 +243,28 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
             "position_block_plan": _position_block_plan(),
         }
         staging = {
-            "scene_id": scene.scene_id,
+            "beat_id": beat_id,
+            "scene_id": beat_id,
             "beats": _model_to_json(scene.staging_plan),
         }
         summary = {
-            "scene_id": scene.scene_id,
+            "beat_id": beat_id,
+            "scene_id": beat_id,
             "scene_number": scene_number,
-            "summary": _extract_scene_summary(skeleton_text, scene.scene_id),
+            "summary": _extract_scene_summary(skeleton_text, beat_id),
             "warnings": warnings,
         }
-        dialogue = dialogue_by_scene.get(scene.scene_id, {})
+        dialogue = dialogue_by_scene.get(beat_id, {})
 
         _write_json(scene_dir / "scene_contract.json", contract)
         _write_json(scene_dir / "staging_sequence.json", staging)
         _write_json(scene_dir / "summary.json", summary)
         _write_json(scene_dir / "dialogue_by_speaker.json", dialogue)
-        written[scene.scene_id] = scene_dir.relative_to(base).as_posix()
+        written[beat_id] = scene_dir.relative_to(base).as_posix()
 
     manifest = {
         "scene_count": scene_count,
+        "beat_order": scene_order,
         "scene_order": scene_order,
         "scene_packs": written,
         "warnings": warnings,

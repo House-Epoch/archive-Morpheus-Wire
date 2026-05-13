@@ -578,16 +578,16 @@ def delete_graph_node(
     if normalized_type == "cast":
         if any(dialogue.cast_id == node_id for dialogue in graph.dialogue.values()):
             raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
-        for scene in graph.scenes.values():
+        for scene in graph.beats.values():
             scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
         for frame in graph.frames.values():
             frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != node_id]
             frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
     elif normalized_type == "location":
-        if any(scene.location_id == node_id for scene in graph.scenes.values()) or any(
+        if any(scene.location_id == node_id for scene in graph.beats.values()) or any(
             frame.location_id == node_id for frame in graph.frames.values()
         ):
-            raise ValueError(f"Cannot delete location '{node_id}' while scenes or frames still reference it")
+            raise ValueError(f"Cannot delete location '{node_id}' while beats or frames still reference it")
         for frame in graph.frames.values():
             if frame.location_id == node_id:
                 frame.location_id = None
@@ -596,7 +596,7 @@ def delete_graph_node(
                 frame.location_lighting_override = ""
                 frame.location_damage_level = "none"
     elif normalized_type == "prop":
-        for scene in graph.scenes.values():
+        for scene in graph.beats.values():
             scene.props_present = [prop_id for prop_id in scene.props_present if prop_id != node_id]
         for frame in graph.frames.values():
             frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != node_id]

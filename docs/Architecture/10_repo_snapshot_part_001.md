@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T04:13:57.205897+00:00`
+- Generated at: `2026-05-13T04:17:31.240761+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12397919`
+- Total bytes scanned: `12398479`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -103510,7 +103510,8 @@ def materialize_dialogue(graph: NarrativeGraph, output_path: Path) -> int:
             continue
         lines.append({
             "dialogueId": dnode.dialogue_id,
-            "sceneId": dnode.scene_id,
+            "beatId": dnode.beat_id,
+            "sceneId": dnode.beat_id,
             "frameId": dnode.primary_visual_frame,
             "startFrame": dnode.start_frame,
             "endFrame": dnode.end_frame,
@@ -103656,6 +103657,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
     # Frames array
     projected_frame_keys = {
         "frameId",
+        "beatId",
         "sceneId",
         "sequenceIndex",
         "cinematicTag",
@@ -103734,7 +103736,8 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         ct = frame.cinematic_tag
         projected_frame = {
             "frameId": frame.frame_id,
-            "sceneId": frame.scene_id,
+            "beatId": frame.beat_id,
+            "sceneId": frame.beat_id,
             "sequenceIndex": frame.sequence_index,
             "cinematicTag": {
                 "tag": ct.tag,
@@ -103777,6 +103780,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "frameCount": g.frame_count,
             "rows": g.rows,
             "cols": g.cols,
+            "beatIds": g.scene_ids,
             "sceneIds": g.scene_ids,
             "breakReason": g.break_reason,
             "previousGridId": g.previous_grid_id,
@@ -115610,7 +115614,7 @@ _DIALOGUE_TIDY_SYSTEM_PROMPT = """You are a post-production continuity editor cl
 Your only job: for a given silent frame, decide whether it naturally plays UNDER an adjacent dialogue line as a listener / reaction beat, and if so which one.
 
 Rules:
-- Pick a dialogue only if the cast on-screen in the silent frame could plausibly be hearing the line (same scene, not the speaker).
+- Pick a dialogue only if the cast on-screen in the silent frame could plausibly be hearing the line (same beat, not the speaker).
 - Prefer dialogue whose primary_visual_frame is within ±2 frames of the silent frame.
 - If the silent frame is obviously an action beat (a cut to a prop, a transition, no cast present, a POV shot of something unrelated), return action=skip.
 - Never invent a new dialogue line. Never change what someone says. You only LINK an existing dialogue to a silent frame as reaction coverage.
@@ -115666,7 +115670,8 @@ def _summarize_dialogue(d: DialogueNode) -> dict[str, Any]:
         text = text[:237] + "..."
     return {
         "dialogue_id": d.id,
-        "scene_id": d.scene_id,
+        "beat_id": d.beat_id,
+        "scene_id": d.beat_id,
         "speaker_cast_id": d.speaker_cast_id,
         "primary_visual_frame": d.primary_visual_frame,
         "text": text,
@@ -115686,7 +115691,8 @@ def _summarize_frame(graph: NarrativeGraph, frame_id: str) -> dict[str, Any]:
         ]
     return {
         "frame_id": frame.id,
-        "scene_id": frame.scene_id,
+        "beat_id": frame.beat_id,
+        "scene_id": frame.beat_id,
         "source_text": (frame.source_text or frame.narrative_beat or "")[:200],
         "is_dialogue": frame.is_dialogue,
         "cast_on_screen": sorted(cast_ids),
@@ -115719,11 +115725,11 @@ class DialogueDensityTidier:
         if ratio >= _DIALOGUE_TARGET_RATIO:
             return []
 
-        # Only queue frames that (a) are silent, (b) belong to a scene that
+        # Only queue frames that (a) are silent, (b) belong to a beat that
         # actually contains at least one DialogueNode — a silent frame in a
-        # totally silent scene isn't a coverage gap, it's just action.
-        scenes_with_dialogue: set[str] = {
-            d.scene_id for d in graph.dialogue.values() if d.scene_id
+        # totally silent beat isn't a coverage gap, it's just action.
+        beats_with_dialogue: set[str] = {
+            d.beat_id for d in graph.dialogue.values() if d.beat_id
         }
 
         gaps: list[QAGap] = []
@@ -115731,7 +115737,7 @@ class DialogueDensityTidier:
             frame = graph.frames.get(fid)
             if frame is None or _frame_carries_dialogue(frame):
                 continue
-            if frame.scene_id not in scenes_with_dialogue:
+            if frame.beat_id not in beats_with_dialogue:
                 continue
             gaps.append(
                 QAGap(
@@ -115739,10 +115745,10 @@ class DialogueDensityTidier:
                     gap_id=fid,
                     severity="warn",
                     description=(
-                        f"Silent frame {fid} in scene {frame.scene_id}; "
+                        f"Silent frame {fid} in beat {frame.beat_id}; "
                         f"overall density {ratio:.0%} below {_DIALOGUE_TARGET_RATIO:.0%} target."
                     ),
-                    data={"scene_id": frame.scene_id},
+                    data={"beat_id": frame.beat_id},
                 )
             )
         return gaps
@@ -115778,12 +115784,12 @@ class DialogueDensityTidier:
             def _emit_checkpoint(**_: object) -> None:  # type: ignore[misc]
                 pass
 
-        # Pre-index dialogues by scene so the Grok prompt can enumerate
+        # Pre-index dialogues by beat so the Grok prompt can enumerate
         # realistic candidates per gap without round-tripping the whole list.
-        dialogues_by_scene: dict[str, list[DialogueNode]] = {}
+        dialogues_by_beat: dict[str, list[DialogueNode]] = {}
         for d in graph.dialogue.values():
-            if d.scene_id:
-                dialogues_by_scene.setdefault(d.scene_id, []).append(d)
+            if d.beat_id:
+                dialogues_by_beat.setdefault(d.beat_id, []).append(d)
 
         client = _xai_client(api_key)
         semaphore = asyncio.Semaphore(max(1, concurrency))
@@ -115801,8 +115807,8 @@ class DialogueDensityTidier:
                 done=completed,
                 total=total,
             )
-            scene_id = str(gap.data.get("scene_id") or "")
-            candidates = dialogues_by_scene.get(scene_id, [])
+            beat_id = str(gap.data.get("beat_id") or gap.data.get("scene_id") or "")
+            candidates = dialogues_by_beat.get(beat_id, [])
             # Rank candidates by proximity to the silent frame, cap to
             # _MAX_WINDOW_DIALOGUES so the prompt stays small.
             if candidates and frame_id in graph.frame_order:
@@ -117429,7 +117435,7 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         graph.cast,
         graph.locations,
         graph.props,
-        graph.scenes,
+        graph.beats,
         graph.frames,
         graph.dialogue,
         graph.storyboard_grids,
@@ -118282,7 +118288,7 @@ def _position_block_plan() -> dict[str, Any]:
 
 
 def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
-    """Build Scene Pack JSON artifacts for every scene in the skeleton."""
+    """Build Scene Pack JSON artifacts for every beat in the skeleton."""
     base = Path(project_dir)
     skeleton_path = base / "creative_output" / "outline_skeleton.md"
     if not skeleton_path.exists():
@@ -118301,6 +118307,7 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
 
     for scene_id in scene_order:
         scene = scenes[scene_id]
+        beat_id = scene.beat_id
         scene_number = int(scene.scene_number or 0)
         scene_dir = base / "scene_packs" / f"scene_{scene_number:02d}"
         frame_budget = _allocated_budget(scene_number, scene_count, total_budget, explicit_budget)
@@ -118310,7 +118317,8 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
             "end": "end",
         }
         contract = {
-            "scene_id": scene.scene_id,
+            "beat_id": beat_id,
+            "scene_id": beat_id,
             "scene_number": scene_number,
             "title": scene.title,
             "frame_budget": frame_budget,
@@ -118324,25 +118332,28 @@ def build_scene_packs(project_dir: str | Path) -> dict[str, str]:
             "position_block_plan": _position_block_plan(),
         }
         staging = {
-            "scene_id": scene.scene_id,
+            "beat_id": beat_id,
+            "scene_id": beat_id,
             "beats": _model_to_json(scene.staging_plan),
         }
         summary = {
-            "scene_id": scene.scene_id,
+            "beat_id": beat_id,
+            "scene_id": beat_id,
             "scene_number": scene_number,
-            "summary": _extract_scene_summary(skeleton_text, scene.scene_id),
+            "summary": _extract_scene_summary(skeleton_text, beat_id),
             "warnings": warnings,
         }
-        dialogue = dialogue_by_scene.get(scene.scene_id, {})
+        dialogue = dialogue_by_scene.get(beat_id, {})
 
         _write_json(scene_dir / "scene_contract.json", contract)
         _write_json(scene_dir / "staging_sequence.json", staging)
         _write_json(scene_dir / "summary.json", summary)
         _write_json(scene_dir / "dialogue_by_speaker.json", dialogue)
-        written[scene.scene_id] = scene_dir.relative_to(base).as_posix()
+        written[beat_id] = scene_dir.relative_to(base).as_posix()
 
     manifest = {
         "scene_count": scene_count,
+        "beat_order": scene_order,
         "scene_order": scene_order,
         "scene_packs": written,
         "warnings": warnings,
@@ -121855,7 +121866,7 @@ class GraphStore:
         _merge_dict(base.cast, overlay.cast)
         _merge_dict(base.locations, overlay.locations)
         _merge_dict(base.props, overlay.props)
-        _merge_dict(base.scenes, overlay.scenes)
+        _merge_dict(base.beats, overlay.beats)
         _merge_dict(base.frames, overlay.frames)
         _merge_dict(base.dialogue, overlay.dialogue)
         _merge_dict(base.storyboard_grids, overlay.storyboard_grids)
@@ -121877,11 +121888,11 @@ class GraphStore:
                 base.frame_order.append(fid)
                 base_frame_set.add(fid)
 
-        base_scene_set = set(base.scene_order)
-        for sid in overlay.scene_order:
-            if sid not in base_scene_set:
-                base.scene_order.append(sid)
-                base_scene_set.add(sid)
+        base_beat_set = set(base.beat_order)
+        for bid in overlay.beat_order:
+            if bid not in base_beat_set:
+                base.beat_order.append(bid)
+                base_beat_set.add(bid)
 
         base_dialogue_set = set(base.dialogue_order)
         for did in overlay.dialogue_order:
@@ -130263,7 +130274,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 "properties": {
                     "node_type": {
                         "type": "string",
-                        "description": "Graph node class: cast, location, prop, frame, dialogue, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
+                        "description": "Graph node class: cast, location, prop, frame, dialogue, beat, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
                     },
                     "node_id": {"type": "string"},
                     "updates": {
@@ -130904,7 +130915,8 @@ def make_project_tool_executor(
             "cast": graph.cast,
             "location": graph.locations,
             "prop": graph.props,
-            "scene": graph.scenes,
+            "beat": graph.beats,
+            "scene": graph.beats,
             "frame": graph.frames,
             "dialogue": graph.dialogue,
             "cast_frame_state": graph.cast_frame_states,
@@ -131096,7 +131108,7 @@ def make_project_tool_executor(
             available = [
                 fid
                 for fid in available
-                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "scene_id", "") or "") == str(scene_id)
+                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "beat_id", "") or "") == str(scene_id)
             ]
         focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
         focused = [fid for fid in focused if fid in available]
@@ -131155,7 +131167,8 @@ def make_project_tool_executor(
         return {
             "frame_id": frame_id,
             "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
-            "scene_id": str(getattr(frame, "scene_id", "") or ""),
+            "beat_id": str(getattr(frame, "beat_id", "") or ""),
+            "scene_id": str(getattr(frame, "beat_id", "") or ""),
             "location_id": str(getattr(frame, "location_id", "") or ""),
             "image_path": image_rel,
             "image_exists": bool(image_path and image_path.exists()),
@@ -131400,7 +131413,7 @@ def make_project_tool_executor(
             frame = (getattr(graph, "frames", None) or {}).get(frame_id)
             if frame is None:
                 continue
-            if scene_id and str(getattr(frame, "scene_id", "") or "") != str(scene_id):
+            if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
                 continue
             checked_ids.append(frame_id)
 
@@ -162251,7 +162264,7 @@ def _focus_target_context_summary(target: dict[str, Any]) -> str:
     frame = context.get("frame") or {}
     image_path = str(frame.get("composed_image_path") or frame_image_path(target_id))
     video_path = str(frame.get("video_path") or frame_video_path(target_id))
-    scene_id = str(frame.get("scene_id") or "")
+    beat_id = str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
     dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
     action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
     if len(action_summary) > 220:
@@ -162261,7 +162274,7 @@ def _focus_target_context_summary(target: dict[str, Any]) -> str:
         f"image_path={image_path}; video_path={video_path}; "
         f"image_prompt=frames/prompts/{target_id}_image.json; "
         f"video_prompt=video/prompts/{target_id}_video.json; "
-        f"scene_id={scene_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
+        f"beat_id={beat_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
         f"action_summary={action_summary or 'n/a'}."
     )
 
@@ -203663,7 +203676,8 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
 
     return {
         "frame_id": prompt_data.get("frame_id"),
-        "scene_id": prompt_data.get("scene_id"),
+        "beat_id": prompt_data.get("beat_id") or prompt_data.get("scene_id"),
+        "scene_id": prompt_data.get("beat_id") or prompt_data.get("scene_id"),
         "input_image_path": prompt_data.get("input_image_path"),
         "duration": prompt_data.get("duration"),
         "dialogue_present": bool(prompt_data.get("dialogue_present")),
@@ -203749,7 +203763,7 @@ def _render_projection_markdown(project_dir: Path, payloads: list[dict[str, Any]
         frame_id = payload.get("frame_id") or "unknown"
         lines.append(f"### `{frame_id}`")
         lines.append("")
-        lines.append(f"- Scene: `{payload.get('scene_id')}`")
+        lines.append(f"- Beat: `{payload.get('beat_id')}`")
         lines.append(f"- Image path: `{payload.get('input_image_path')}`")
         lines.append(f"- Duration: `{payload.get('duration')}`")
         lines.append(f"- Shot type: `{payload.get('shot_type')}`")
@@ -213792,16 +213806,16 @@ def delete_graph_node(
     if normalized_type == "cast":
         if any(dialogue.cast_id == node_id for dialogue in graph.dialogue.values()):
             raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
-        for scene in graph.scenes.values():
+        for scene in graph.beats.values():
             scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
         for frame in graph.frames.values():
             frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != node_id]
             frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
     elif normalized_type == "location":
-        if any(scene.location_id == node_id for scene in graph.scenes.values()) or any(
+        if any(scene.location_id == node_id for scene in graph.beats.values()) or any(
             frame.location_id == node_id for frame in graph.frames.values()
         ):
-            raise ValueError(f"Cannot delete location '{node_id}' while scenes or frames still reference it")
+            raise ValueError(f"Cannot delete location '{node_id}' while beats or frames still reference it")
         for frame in graph.frames.values():
             if frame.location_id == node_id:
                 frame.location_id = None
@@ -213810,7 +213824,7 @@ def delete_graph_node(
                 frame.location_lighting_override = ""
                 frame.location_damage_level = "none"
     elif normalized_type == "prop":
-        for scene in graph.scenes.values():
+        for scene in graph.beats.values():
             scene.props_present = [prop_id for prop_id in scene.props_present if prop_id != node_id]
         for frame in graph.frames.values():
             frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != node_id]

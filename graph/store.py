@@ -692,7 +692,7 @@ class GraphStore:
         _merge_dict(base.cast, overlay.cast)
         _merge_dict(base.locations, overlay.locations)
         _merge_dict(base.props, overlay.props)
-        _merge_dict(base.scenes, overlay.scenes)
+        _merge_dict(base.beats, overlay.beats)
         _merge_dict(base.frames, overlay.frames)
         _merge_dict(base.dialogue, overlay.dialogue)
         _merge_dict(base.storyboard_grids, overlay.storyboard_grids)
@@ -714,11 +714,11 @@ class GraphStore:
                 base.frame_order.append(fid)
                 base_frame_set.add(fid)
 
-        base_scene_set = set(base.scene_order)
-        for sid in overlay.scene_order:
-            if sid not in base_scene_set:
-                base.scene_order.append(sid)
-                base_scene_set.add(sid)
+        base_beat_set = set(base.beat_order)
+        for bid in overlay.beat_order:
+            if bid not in base_beat_set:
+                base.beat_order.append(bid)
+                base_beat_set.add(bid)
 
         base_dialogue_set = set(base.dialogue_order)
         for did in overlay.dialogue_order:

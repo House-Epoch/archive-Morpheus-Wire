@@ -361,7 +361,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 "properties": {
                     "node_type": {
                         "type": "string",
-                        "description": "Graph node class: cast, location, prop, frame, dialogue, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
+                        "description": "Graph node class: cast, location, prop, frame, dialogue, beat, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
                     },
                     "node_id": {"type": "string"},
                     "updates": {
@@ -1002,7 +1002,8 @@ def make_project_tool_executor(
             "cast": graph.cast,
             "location": graph.locations,
             "prop": graph.props,
-            "scene": graph.scenes,
+            "beat": graph.beats,
+            "scene": graph.beats,
             "frame": graph.frames,
             "dialogue": graph.dialogue,
             "cast_frame_state": graph.cast_frame_states,
@@ -1194,7 +1195,7 @@ def make_project_tool_executor(
             available = [
                 fid
                 for fid in available
-                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "scene_id", "") or "") == str(scene_id)
+                if str(getattr((getattr(graph, "frames", None) or {}).get(fid), "beat_id", "") or "") == str(scene_id)
             ]
         focused = [str(fid).strip() for fid in (frame_ids or []) if str(fid or "").strip()]
         focused = [fid for fid in focused if fid in available]
@@ -1253,7 +1254,8 @@ def make_project_tool_executor(
         return {
             "frame_id": frame_id,
             "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
-            "scene_id": str(getattr(frame, "scene_id", "") or ""),
+            "beat_id": str(getattr(frame, "beat_id", "") or ""),
+            "scene_id": str(getattr(frame, "beat_id", "") or ""),
             "location_id": str(getattr(frame, "location_id", "") or ""),
             "image_path": image_rel,
             "image_exists": bool(image_path and image_path.exists()),
@@ -1498,7 +1500,7 @@ def make_project_tool_executor(
             frame = (getattr(graph, "frames", None) or {}).get(frame_id)
             if frame is None:
                 continue
-            if scene_id and str(getattr(frame, "scene_id", "") or "") != str(scene_id):
+            if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
                 continue
             checked_ids.append(frame_id)
 

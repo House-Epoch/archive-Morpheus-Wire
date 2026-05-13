@@ -5462,7 +5462,7 @@ def _focus_target_context_summary(target: dict[str, Any]) -> str:
     frame = context.get("frame") or {}
     image_path = str(frame.get("composed_image_path") or frame_image_path(target_id))
     video_path = str(frame.get("video_path") or frame_video_path(target_id))
-    scene_id = str(frame.get("scene_id") or "")
+    beat_id = str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
     dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
     action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
     if len(action_summary) > 220:
@@ -5472,7 +5472,7 @@ def _focus_target_context_summary(target: dict[str, Any]) -> str:
         f"image_path={image_path}; video_path={video_path}; "
         f"image_prompt=frames/prompts/{target_id}_image.json; "
         f"video_prompt=video/prompts/{target_id}_video.json; "
-        f"scene_id={scene_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
+        f"beat_id={beat_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
         f"action_summary={action_summary or 'n/a'}."
     )
 
