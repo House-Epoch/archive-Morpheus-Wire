@@ -27,8 +27,14 @@ from media_paths import (
     video_clips_dir,
 )
 from persistence.client import SupabaseSettings
+from persistence.graph_snapshots import (
+    GraphSnapshots,
+    SCREENWIRE_GRAPH_OPS_TABLE,
+    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+    _lift_world_lock_pre_persist,
+    _strip_null_bytes,
+)
 from persistence.projects import (
-    Projects,
     SCREENWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
     USER_PROJECT_APPROVAL_COLUMNS,
@@ -52,25 +58,7 @@ SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
 SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
 SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
-SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
-SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
-
-
-def _strip_null_bytes(obj: Any) -> Any:
-    """Recursively remove null bytes from strings in a JSON-serializable structure."""
-    if isinstance(obj, str):
-        return obj.replace("\x00", "")
-    if isinstance(obj, dict):
-        return {k: _strip_null_bytes(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_strip_null_bytes(v) for v in obj]
-    return obj
-
-
-def _lift_world_lock_pre_persist(project_dir: Path) -> None:
-    """Compatibility no-op for the simplified PromptNode schema."""
-    return
 # Disabled-until timestamp: set when the table is missing (migration not yet
 # applied) so we skip writes for a short cooldown window rather than
 # spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
@@ -315,7 +303,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(Projects):
+class SupabasePersistence(GraphSnapshots):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -331,81 +319,6 @@ class SupabasePersistence(Projects):
         # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
         self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
         self._hydrate_registry_lock = asyncio.Lock()
-
-    async def fetch_graph_snapshot(
-        self,
-        project_id: str,
-        *,
-        snapshot_kind: str = "current",
-    ) -> dict[str, Any] | None:
-        rows = await self.select_rows(
-            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
-            filters={
-                "project_id": f"eq.{project_id}",
-                "snapshot_kind": f"eq.{snapshot_kind}",
-                "limit": "1",
-            },
-            columns="project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
-        )
-        return rows[0] if rows else None
-
-    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> dict[str, Any] | None:
-        graph_path = project_dir / "graph" / "narrative_graph.json"
-        if not graph_path.exists():
-            return None
-        # Lift any pending world-lock fields from outline → graph before
-        # we read the bytes that go into the snapshot table. Without
-        # this, every snapshot upsert from any code path (worker
-        # tree-sync, web overlay, schema-refresh, worker-complete) can
-        # propagate an era-less graph and clobber a freshly-patched
-        # snapshot from a different pod.
-        _lift_world_lock_pre_persist(project_dir)
-        raw = graph_path.read_text(encoding="utf-8")
-        try:
-            graph_payload = _strip_null_bytes(json.loads(raw))
-        except Exception:  # noqa: bare-except-ok
-            graph_payload = {}
-        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-        payload = {
-            "project_id": project_dir.name,
-            "snapshot_kind": "current",
-            "graph": graph_payload,
-            "graph_checksum": digest,
-            "metadata": {
-                "reason": reason,
-                "sourcePath": graph_path.relative_to(project_dir).as_posix(),
-            },
-            "updated_at": _utc_now(),
-        }
-        rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict="project_id,snapshot_kind")
-        return rows[0] if rows else payload
-
-    async def record_graph_op(
-        self,
-        *,
-        project_id: str,
-        operation: str,
-        node_type: str,
-        node_id: str,
-        actor: str,
-        payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        response = await self._request(
-            "POST",
-            f"/rest/v1/{SCREENWIRE_GRAPH_OPS_TABLE}",
-            headers=self._headers({"Prefer": "return=representation"}),
-            json={
-                "project_id": project_id,
-                "operation": operation,
-                "node_type": node_type,
-                "node_id": node_id,
-                "actor": actor,
-                "payload": payload or {},
-                "created_at": _utc_now(),
-            },
-        )
-        data = response.json()
-        return data[0] if isinstance(data, list) and data else data
 
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(

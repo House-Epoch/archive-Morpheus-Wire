@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:14:51.433750+00:00`
+- Generated at: `2026-05-13T10:17:58.788886+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `584`
-- Text files embedded: `550`
+- Included files: `586`
+- Text files embedded: `552`
 - Binary files summarized: `34`
-- Total bytes scanned: `12335731`
+- Total bytes scanned: `12338771`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6817,7 +6817,8 @@ CMD ["/app/bin/start-service.sh"]
   - Added `persistence.client.SupabaseClient` / `SupabaseSettings` for settings, headers, async client lifecycle, retrying request handling, REST upsert/select, and RPC. `SupabasePersistence` now subclasses it so legacy imports stay compatible while domain modules are split out.
 - [x] **5.1b** Create `persistence/projects.py` (`Projects`)
   - Moved project metadata, slug conflict handling, project row upsert/fetch, and user-project approval checkpoint mirroring into `persistence.projects.Projects`. `SupabasePersistence` now inherits that domain mixin while preserving the old module-level exports.
-- [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
+- [x] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
+  - Moved graph snapshot fetch/upsert, graph operation recording, snapshot table constants, and graph pre-persist compatibility helpers into `persistence.graph_snapshots.GraphSnapshots`. `SupabasePersistence` now inherits that mixin before the remaining monolith methods.
 - [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
 - [ ] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
 - [ ] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
@@ -134813,9 +134814,10 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
 
 ```python
 from persistence.client import SupabaseClient, SupabaseSettings
+from persistence.graph_snapshots import GraphSnapshots
 from persistence.projects import Projects
 
-__all__ = ["Projects", "SupabaseClient", "SupabaseSettings"]
+__all__ = ["GraphSnapshots", "Projects", "SupabaseClient", "SupabaseSettings"]
 ```
 
 ## `persistence/client.py`
@@ -135143,6 +135145,127 @@ class SupabaseClient:
 
 
 __all__ = ["SupabaseClient", "SupabaseSettings"]
+```
+
+## `persistence/graph_snapshots.py`
+
+```python
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from persistence.projects import Projects
+
+SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
+SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
+
+
+def _strip_null_bytes(obj: Any) -> Any:
+    """Recursively remove null bytes from strings in a JSON-serializable structure."""
+    if isinstance(obj, str):
+        return obj.replace("\x00", "")
+    if isinstance(obj, dict):
+        return {k: _strip_null_bytes(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_strip_null_bytes(v) for v in obj]
+    return obj
+
+
+def _lift_world_lock_pre_persist(project_dir: Path) -> None:
+    """Compatibility no-op for the simplified PromptNode schema."""
+    return
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class GraphSnapshots(Projects):
+    async def fetch_graph_snapshot(
+        self,
+        project_id: str,
+        *,
+        snapshot_kind: str = "current",
+    ) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "snapshot_kind": f"eq.{snapshot_kind}",
+                "limit": "1",
+            },
+            columns="project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
+        )
+        return rows[0] if rows else None
+
+    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> dict[str, Any] | None:
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if not graph_path.exists():
+            return None
+        _lift_world_lock_pre_persist(project_dir)
+        raw = graph_path.read_text(encoding="utf-8")
+        try:
+            graph_payload = _strip_null_bytes(json.loads(raw))
+        except Exception:  # noqa: bare-except-ok
+            graph_payload = {}
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        payload = {
+            "project_id": project_dir.name,
+            "snapshot_kind": "current",
+            "graph": graph_payload,
+            "graph_checksum": digest,
+            "metadata": {
+                "reason": reason,
+                "sourcePath": graph_path.relative_to(project_dir).as_posix(),
+            },
+            "updated_at": _utc_now(),
+        }
+        rows = await self.upsert_rows(
+            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+            payload,
+            on_conflict="project_id,snapshot_kind",
+        )
+        return rows[0] if rows else payload
+
+    async def record_graph_op(
+        self,
+        *,
+        project_id: str,
+        operation: str,
+        node_type: str,
+        node_id: str,
+        actor: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        response = await self._request(
+            "POST",
+            f"/rest/v1/{SCREENWIRE_GRAPH_OPS_TABLE}",
+            headers=self._headers({"Prefer": "return=representation"}),
+            json={
+                "project_id": project_id,
+                "operation": operation,
+                "node_type": node_type,
+                "node_id": node_id,
+                "actor": actor,
+                "payload": payload or {},
+                "created_at": _utc_now(),
+            },
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else data
+
+
+__all__ = [
+    "GraphSnapshots",
+    "SCREENWIRE_GRAPH_SNAPSHOTS_TABLE",
+    "SCREENWIRE_GRAPH_OPS_TABLE",
+    "_lift_world_lock_pre_persist",
+    "_strip_null_bytes",
+]
 ```
 
 ## `persistence/projects.py`
@@ -181961,8 +182084,14 @@ from media_paths import (
     video_clips_dir,
 )
 from persistence.client import SupabaseSettings
+from persistence.graph_snapshots import (
+    GraphSnapshots,
+    SCREENWIRE_GRAPH_OPS_TABLE,
+    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+    _lift_world_lock_pre_persist,
+    _strip_null_bytes,
+)
 from persistence.projects import (
-    Projects,
     SCREENWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
     USER_PROJECT_APPROVAL_COLUMNS,
@@ -181986,25 +182115,7 @@ SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
 SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
 SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
-SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
-SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
-
-
-def _strip_null_bytes(obj: Any) -> Any:
-    """Recursively remove null bytes from strings in a JSON-serializable structure."""
-    if isinstance(obj, str):
-        return obj.replace("\x00", "")
-    if isinstance(obj, dict):
-        return {k: _strip_null_bytes(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_strip_null_bytes(v) for v in obj]
-    return obj
-
-
-def _lift_world_lock_pre_persist(project_dir: Path) -> None:
-    """Compatibility no-op for the simplified PromptNode schema."""
-    return
 # Disabled-until timestamp: set when the table is missing (migration not yet
 # applied) so we skip writes for a short cooldown window rather than
 # spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
@@ -182249,7 +182360,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class SupabasePersistence(Projects):
+class SupabasePersistence(GraphSnapshots):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -182265,81 +182376,6 @@ class SupabasePersistence(Projects):
         # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
         self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
         self._hydrate_registry_lock = asyncio.Lock()
-
-    async def fetch_graph_snapshot(
-        self,
-        project_id: str,
-        *,
-        snapshot_kind: str = "current",
-    ) -> dict[str, Any] | None:
-        rows = await self.select_rows(
-            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
-            filters={
-                "project_id": f"eq.{project_id}",
-                "snapshot_kind": f"eq.{snapshot_kind}",
-                "limit": "1",
-            },
-            columns="project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
-        )
-        return rows[0] if rows else None
-
-    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> dict[str, Any] | None:
-        graph_path = project_dir / "graph" / "narrative_graph.json"
-        if not graph_path.exists():
-            return None
-        # Lift any pending world-lock fields from outline → graph before
-        # we read the bytes that go into the snapshot table. Without
-        # this, every snapshot upsert from any code path (worker
-        # tree-sync, web overlay, schema-refresh, worker-complete) can
-        # propagate an era-less graph and clobber a freshly-patched
-        # snapshot from a different pod.
-        _lift_world_lock_pre_persist(project_dir)
-        raw = graph_path.read_text(encoding="utf-8")
-        try:
-            graph_payload = _strip_null_bytes(json.loads(raw))
-        except Exception:  # noqa: bare-except-ok
-            graph_payload = {}
-        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-        payload = {
-            "project_id": project_dir.name,
-            "snapshot_kind": "current",
-            "graph": graph_payload,
-            "graph_checksum": digest,
-            "metadata": {
-                "reason": reason,
-                "sourcePath": graph_path.relative_to(project_dir).as_posix(),
-            },
-            "updated_at": _utc_now(),
-        }
-        rows = await self.upsert_rows(SCREENWIRE_GRAPH_SNAPSHOTS_TABLE, payload, on_conflict="project_id,snapshot_kind")
-        return rows[0] if rows else payload
-
-    async def record_graph_op(
-        self,
-        *,
-        project_id: str,
-        operation: str,
-        node_type: str,
-        node_id: str,
-        actor: str,
-        payload: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        response = await self._request(
-            "POST",
-            f"/rest/v1/{SCREENWIRE_GRAPH_OPS_TABLE}",
-            headers=self._headers({"Prefer": "return=representation"}),
-            json={
-                "project_id": project_id,
-                "operation": operation,
-                "node_type": node_type,
-                "node_id": node_id,
-                "actor": actor,
-                "payload": payload or {},
-                "created_at": _utc_now(),
-            },
-        )
-        data = response.json()
-        return data[0] if isinstance(data, list) and data else data
 
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
@@ -194019,6 +194055,92 @@ def test_parse_multiple_casts(tmp_path: Path):
     assert len(graph.cast) == 2
     assert graph.cast["cast_a"].name == "Alice"
     assert graph.cast["cast_b"].name == "Bob"
+```
+
+## `tests/test_persistence_graph_snapshots.py`
+
+```python
+import asyncio
+import json
+
+from persistence.graph_snapshots import (
+    GraphSnapshots,
+    SCREENWIRE_GRAPH_OPS_TABLE,
+    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+)
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_upsert_graph_snapshot_uses_graph_snapshots_domain(tmp_path):
+    project_dir = tmp_path / "project_123"
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.json").write_text(
+        json.dumps({"title": "A\x00B", "items": ["C\x00D"]}),
+        encoding="utf-8",
+    )
+    client = _client()
+    captured = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        captured.append((table, payload, on_conflict))
+        return [payload]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(client.upsert_graph_snapshot(project_dir, reason="test"))
+
+    assert isinstance(client, GraphSnapshots)
+    table, payload, on_conflict = captured[0]
+    assert table == SCREENWIRE_GRAPH_SNAPSHOTS_TABLE
+    assert on_conflict == "project_id,snapshot_kind"
+    assert payload["project_id"] == "project_123"
+    assert payload["graph"] == {"title": "AB", "items": ["CD"]}
+    assert result["metadata"]["reason"] == "test"
+
+
+def test_record_graph_op_posts_graph_op_row():
+    client = _client()
+    calls = []
+
+    class FakeResponse:
+        def json(self):
+            return [{"id": "op_1"}]
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+        return FakeResponse()
+
+    client._request = fake_request
+
+    result = asyncio.run(
+        client.record_graph_op(
+            project_id="project_123",
+            operation="patch",
+            node_type="Frame",
+            node_id="f_001",
+            actor="test",
+            payload={"field": "value"},
+        )
+    )
+
+    method, path, kwargs = calls[0]
+    assert result == {"id": "op_1"}
+    assert method == "POST"
+    assert path == f"/rest/v1/{SCREENWIRE_GRAPH_OPS_TABLE}"
+    assert kwargs["json"]["payload"] == {"field": "value"}
 ```
 
 ## `tests/test_persistence_projects.py`

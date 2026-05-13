@@ -233,7 +233,8 @@
   - Added `persistence.client.SupabaseClient` / `SupabaseSettings` for settings, headers, async client lifecycle, retrying request handling, REST upsert/select, and RPC. `SupabasePersistence` now subclasses it so legacy imports stay compatible while domain modules are split out.
 - [x] **5.1b** Create `persistence/projects.py` (`Projects`)
   - Moved project metadata, slug conflict handling, project row upsert/fetch, and user-project approval checkpoint mirroring into `persistence.projects.Projects`. `SupabasePersistence` now inherits that domain mixin while preserving the old module-level exports.
-- [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
+- [x] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
+  - Moved graph snapshot fetch/upsert, graph operation recording, snapshot table constants, and graph pre-persist compatibility helpers into `persistence.graph_snapshots.GraphSnapshots`. `SupabasePersistence` now inherits that mixin before the remaining monolith methods.
 - [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
 - [ ] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
 - [ ] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
