@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:18:54.449138+00:00`
+- Generated at: `2026-05-13T21:22:37.643672+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `683`
-- Text files embedded: `649`
+- Included files: `687`
+- Text files embedded: `653`
 - Binary files summarized: `34`
-- Total bytes scanned: `12641211`
+- Total bytes scanned: `12642421`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -195309,6 +195309,31 @@ def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -
     assert not (tmp_path / "frames" / "storyboard_prompts").exists()
 ```
 
+## `tests/test_gateway_sidecar_launch.py`
+
+```python
+from __future__ import annotations
+
+import sys
+
+import web_gateway
+
+
+def test_sidecar_launch_command_uses_module_entrypoint(monkeypatch) -> None:
+    monkeypatch.setattr(web_gateway, "SIDECAR_APP_MODULE", "web.sidecar:app")
+
+    assert web_gateway.sidecar_launch_command(4567) == [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "web.sidecar:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4567",
+    ]
+```
+
 ## `tests/test_graph_validate_video_direction.py`
 
 ```python
@@ -207641,6 +207666,20 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
     assert persisted["phases"]["phase_5"]["status"] == "ready"
 ```
 
+## `tests/test_sidecar_entrypoint.py`
+
+```python
+from __future__ import annotations
+
+
+def test_sidecar_entrypoint_reexports_server_app() -> None:
+    import server
+    from web import sidecar
+
+    assert sidecar.app is server.app
+    assert sidecar.__all__ == ["app"]
+```
+
 ## `tests/test_slash_outline_parser.py`
 
 ```python
@@ -212311,6 +212350,28 @@ if __name__ == "__main__":
     main()
 ```
 
+## `web/__init__.py`
+
+```python
+"""Web runtime entrypoints and route modules."""
+```
+
+## `web/sidecar.py`
+
+```python
+"""Runtime sidecar FastAPI entrypoint.
+
+The implementation currently lives in ``server.py`` while route groups are
+split into dedicated modules.
+"""
+
+from __future__ import annotations
+
+from server import app
+
+__all__ = ["app"]
+```
+
 ## `web_gateway.py`
 
 ```python
@@ -212341,7 +212402,7 @@ import websockets
 # at import time to decide is_available()). On Railway these are preset in the
 # shell, but locally they only materialize after load_dotenv runs.
 #
-# Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (server.py sidecars,
+# Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (runtime sidecars,
 # run_pipeline.py workers) inherit the parent's env verbatim instead of
 # re-overriding values the parent deliberately mutated per-call (e.g.
 # SCREENWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
@@ -212429,6 +212490,19 @@ def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def sidecar_launch_command(port: int) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        SIDECAR_APP_MODULE,
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+    ]
+
+
 # Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
 # the CorrelationLogFilter installed below can stamp trace_id/span_id from
 # the active span on every record. configure_otel() is idempotent and
@@ -212457,7 +212531,7 @@ DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else AP
 PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
 TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", APP_DIR / "projects" / "_template")).resolve()
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
-BACKEND_SCRIPT = APP_DIR / "server.py"
+SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "create_project.py"
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
 SUPABASE_ANON_KEY = [REDACTED]
@@ -214222,7 +214296,7 @@ class RuntimeManager:
             await self._enforce_backend_cap_locked(keep_project_id=project_id)
             port = allocate_port()
             process = subprocess.Popen(
-                [sys.executable, str(BACKEND_SCRIPT)],
+                sidecar_launch_command(port),
                 cwd=str(APP_DIR),
                 env=self.backend_env(project_dir, port),
                 stdout=sys.stdout,

@@ -172,6 +172,7 @@ graph TD
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
     tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
+    tests_test_gateway_sidecar_launch["tests.test_gateway_sidecar_launch"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
@@ -238,6 +239,7 @@ graph TD
     tests_test_schema_canonical_surface["tests.test_schema_canonical_surface"]
     tests_test_schema_roundtrip["tests.test_schema_roundtrip"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
+    tests_test_sidecar_entrypoint["tests.test_sidecar_entrypoint"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
     tests_test_stale_running_repair["tests.test_stale_running_repair"]
     tests_test_storyboard_export["tests.test_storyboard_export"]
@@ -257,6 +259,8 @@ graph TD
     train_agent["train_agent"]
     usage_tracking["usage_tracking"]
     video_prompt_projection["video_prompt_projection"]
+    web["web"]
+    web_sidecar["web.sidecar"]
     web_gateway["web_gateway"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
     workspace_api["workspace_api"]
@@ -635,6 +639,7 @@ graph TD
     tests_test_frame_prompt_cast_contract --> graph_schema
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
+    tests_test_gateway_sidecar_launch --> web_gateway
     tests_test_image_tagger_paths --> image_tagger
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_legacy_runner
@@ -762,6 +767,9 @@ graph TD
     tests_test_schema_roundtrip --> graph_store
     tests_test_server_phase_gate_routing --> persistence_runtime
     tests_test_server_phase_gate_routing --> server
+    tests_test_sidecar_entrypoint --> server
+    tests_test_sidecar_entrypoint --> web
+    tests_test_sidecar_entrypoint --> web_sidecar
     tests_test_slash_outline_parser --> graph_schema
     tests_test_slash_outline_parser --> pipeline_graph_parser
     tests_test_stale_running_repair --> workers_supabase_pipeline_worker
@@ -794,6 +802,7 @@ graph TD
     train_agent --> pipeline_llm_xai_client
     usage_tracking --> persistence
     usage_tracking --> persistence_usage
+    web_sidecar --> server
     web_gateway --> alerts
     web_gateway --> body_limit
     web_gateway --> circuit_breaker

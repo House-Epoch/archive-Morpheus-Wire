@@ -25,7 +25,7 @@ import websockets
 # at import time to decide is_available()). On Railway these are preset in the
 # shell, but locally they only materialize after load_dotenv runs.
 #
-# Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (server.py sidecars,
+# Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (runtime sidecars,
 # run_pipeline.py workers) inherit the parent's env verbatim instead of
 # re-overriding values the parent deliberately mutated per-call (e.g.
 # SCREENWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
@@ -113,6 +113,19 @@ def _env_truthy(name: str) -> bool:
     return str(os.getenv(name) or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def sidecar_launch_command(port: int) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        SIDECAR_APP_MODULE,
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+    ]
+
+
 # Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
 # the CorrelationLogFilter installed below can stamp trace_id/span_id from
 # the active span on every record. configure_otel() is idempotent and
@@ -141,7 +154,7 @@ DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else AP
 PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
 TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", APP_DIR / "projects" / "_template")).resolve()
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
-BACKEND_SCRIPT = APP_DIR / "server.py"
+SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "create_project.py"
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY") or os.getenv("VITE_SUPABASE_ANON_KEY") or ""
@@ -1906,7 +1919,7 @@ class RuntimeManager:
             await self._enforce_backend_cap_locked(keep_project_id=project_id)
             port = allocate_port()
             process = subprocess.Popen(
-                [sys.executable, str(BACKEND_SCRIPT)],
+                sidecar_launch_command(port),
                 cwd=str(APP_DIR),
                 env=self.backend_env(project_dir, port),
                 stdout=sys.stdout,
