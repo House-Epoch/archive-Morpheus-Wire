@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T19:53:25.423317+00:00`
+- Generated at: `2026-05-13T19:56:31.869768+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `228`
-- Internal dependency edges: `521`
+- Python modules indexed: `229`
+- Internal dependency edges: `525`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -13,60 +13,60 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `50` internal imports
+- `pipeline.legacy_runner` -> `51` internal imports
 - `server` -> `24` internal imports
 - `web_gateway` -> `22` internal imports
-- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `team_console_api` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `tests.test_video_bundle_planner` -> `5` internal imports
+- `workspace_api` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
+- `graph.video_bundle_planner` -> `6` internal imports
 - `tests.test_media_content_types` -> `5` internal imports
+- `tests.test_project_cover_generation` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
-- `graph.schema` <- `28` internal dependents
+- `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
+- `graph.store` <- `20` internal dependents
 - `media_paths` <- `19` internal dependents
-- `graph.store` <- `19` internal dependents
 - `graph.api` <- `18` internal dependents
-- `workspace_api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
+- `workspace_api` <- `14` internal dependents
 - `pipeline` <- `13` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.legacy_runner` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
-- `persistence.pipeline_jobs` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `171` time(s)
-- `pathlib` referenced `131` time(s)
-- `typing` referenced `121` time(s)
+- `__future__` referenced `172` time(s)
+- `pathlib` referenced `132` time(s)
+- `typing` referenced `122` time(s)
 - `json` referenced `80` time(s)
-- `os` referenced `68` time(s)
+- `os` referenced `69` time(s)
 - `asyncio` referenced `60` time(s)
 - `logging` referenced `57` time(s)
-- `re` referenced `56` time(s)
+- `re` referenced `57` time(s)
 - `datetime` referenced `54` time(s)
 - `sys` referenced `43` time(s)
 - `dataclasses` referenced `36` time(s)
@@ -80,8 +80,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `shutil` referenced `9` time(s)
 - `base64` referenced `9` time(s)
 - `contextlib` referenced `8` time(s)
+- `tempfile` referenced `7` time(s)
 - `mimetypes` referenced `7` time(s)
-- `tempfile` referenced `6` time(s)
 - `threading` referenced `6` time(s)
 - `uuid` referenced `5` time(s)
 - `io` referenced `5` time(s)
@@ -243,6 +243,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phase2_schema_auto_coerce` -> `pipeline/phase2_schema_auto_coerce.py`
 - `pipeline.phase3_graph_staleness` -> `pipeline/phase3_graph_staleness.py`
 - `pipeline.phase3_media_snapshot` -> `pipeline/phase3_media_snapshot.py`
+- `pipeline.phase3_simplified_contract` -> `pipeline/phase3_simplified_contract.py`
 - `pipeline.phases` -> `pipeline/phases/__init__.py`
 - `pipeline.phases.phase_0_onboard` -> `pipeline/phases/phase_0_onboard.py`
 - `pipeline.phases.phase_1_outline` -> `pipeline/phases/phase_1_outline.py`
@@ -599,6 +600,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.phase2_schema_auto_coerce`
 - `pipeline.legacy_runner` -> `pipeline.phase3_graph_staleness`
 - `pipeline.legacy_runner` -> `pipeline.phase3_media_snapshot`
+- `pipeline.legacy_runner` -> `pipeline.phase3_simplified_contract`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_0_onboard`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_1_outline`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_2_writer`
@@ -638,6 +640,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phase2_rep_layer` -> `graph.store`
 - `pipeline.phase2_rep_layer` -> `pipeline.llm.xai_client`
 - `pipeline.phase2_schema_auto_coerce` -> `pipeline.llm.project_tools`
+- `pipeline.phase3_simplified_contract` -> `graph.schema`
+- `pipeline.phase3_simplified_contract` -> `graph.store`
 - `pipeline.phases.phase_4_references` -> `image_tagger`
 - `project_report` -> `video_prompt_projection`
 - `runtime_logging` -> `observability`
@@ -774,6 +778,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase_3_graph` -> `pipeline.phases.phase_3_graph`
 - `tests.test_phase_3_simplified_contract_gate` -> `pipeline`
 - `tests.test_phase_3_simplified_contract_gate` -> `pipeline.legacy_runner`
+- `tests.test_phase_3_simplified_contract_gate` -> `pipeline.phase3_simplified_contract`
 - `tests.test_phase_4_references` -> `pipeline.phases.phase_4_references`
 - `tests.test_phase_5_frames` -> `pipeline.phases.phase_5_frames`
 - `tests.test_phase_6_video` -> `pipeline.phases.phase_6_video`

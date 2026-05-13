@@ -3,6 +3,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from pipeline import legacy_runner as run_pipeline
+from pipeline.phase3_simplified_contract import (
+    manifest_language_frame_count,
+    phase_3_simplified_contract_gaps,
+)
 
 
 def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> None:
@@ -37,8 +41,10 @@ def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> No
         beat_prompt_nodes={},
     )
 
-    gaps = run_pipeline._phase_3_simplified_contract_gaps(tmp_path, legacy_graph)
+    gaps = phase_3_simplified_contract_gaps(tmp_path, legacy_graph)
 
+    assert manifest_language_frame_count(tmp_path) == 2
+    assert run_pipeline._phase_3_simplified_contract_gaps(tmp_path, legacy_graph) == gaps
     assert "manifest.md declares 2 //:Frames block(s) but graph has 1 frame(s)" in gaps
     assert "graph.beats is empty" in gaps
     assert "graph.frame_prompt_nodes is empty" in gaps
@@ -65,4 +71,5 @@ def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
         beat_prompt_nodes={"scene_01": object()},
     )
 
+    assert phase_3_simplified_contract_gaps(tmp_path, graph) == []
     assert run_pipeline._phase_3_simplified_contract_gaps(tmp_path, graph) == []

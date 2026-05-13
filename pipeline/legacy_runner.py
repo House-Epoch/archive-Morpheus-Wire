@@ -76,6 +76,7 @@ from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
+from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -9528,127 +9529,25 @@ def _phase_3_text_sources_newer_than_graph(project_dir: Path) -> tuple[bool, Pat
 
 
 def _write_parser_seed_sidecar(store, graph) -> None:
-    """Persist the raw parser output next to the master graph.
-
-    Writes `graph/narrative_graph.parser_seed.json` atomically (temp+rename,
-    same semantics as GraphStore.save) so future debug sessions can diff the
-    deterministic parser output against the enriched/validated graph on disk.
-    Failures are logged but never block the pipeline — the seed file is a
-    debug aid, not a correctness contract.
-    """
-    try:
-        from graph.store import _raw_model_data  # re-export from GraphStore module
-        from graph.schema import NarrativeGraph
-
-        # Re-validate to match the master save contract. If the graph is
-        # schema-clean for .save(), it is schema-clean for the sibling.
-        validated = NarrativeGraph.model_validate(_raw_model_data(graph))
-        store.ensure_dirs()
-        seed_path = store.graph_dir / "narrative_graph.parser_seed.json"
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(store.graph_dir), suffix=".tmp", prefix="graph_parser_seed_"
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(validated.model_dump_json(indent=2))
-            os.replace(tmp_path, str(seed_path))
-        except Exception:
-            try:
-                Path(tmp_path).unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise
-    except Exception as exc:  # pragma: no cover - best-effort debug sidecar
-        log_warn(f"phase_3a_parser_seed_write_failed: {type(exc).__name__}: {exc}")
+    _phase3_simplified_contract.write_parser_seed_sidecar(store, graph, log_warn=log_warn)
 
 
 def _manifest_language_frame_count(project_dir: Path) -> int:
-    manifest_path = Path(project_dir) / "creative_output" / "manifest.md"
-    if not manifest_path.exists():
-        return 0
-    try:
-        text = manifest_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return 0
-    return len(re.findall(r"^//:\s*Frames\b", text, flags=re.MULTILINE | re.IGNORECASE))
+    return _phase3_simplified_contract.manifest_language_frame_count(project_dir)
 
 
 def _phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]:
-    frames = list((getattr(graph, "frames", {}) or {}).values())
-    if not frames:
-        return ["graph has no frames"]
-
-    gaps: list[str] = []
-    manifest_frame_count = _manifest_language_frame_count(project_dir)
-    if manifest_frame_count and manifest_frame_count != len(frames):
-        gaps.append(
-            f"manifest.md declares {manifest_frame_count} //:Frames block(s) but graph has {len(frames)} frame(s)"
-        )
-
-    if not (getattr(graph, "beats", {}) or {}):
-        gaps.append("graph.beats is empty")
-    if not (getattr(graph, "frame_prompt_nodes", {}) or {}):
-        gaps.append("graph.frame_prompt_nodes is empty")
-    if not (getattr(graph, "beat_prompt_nodes", {}) or {}):
-        gaps.append("graph.beat_prompt_nodes is empty")
-
-    missing_counts = {
-        "shot_description": sum(1 for frame in frames if not str(getattr(frame, "shot_description", "") or "").strip()),
-        "background_visual_description": sum(
-            1 for frame in frames if not str(getattr(frame, "background_visual_description", "") or "").strip()
-        ),
-        "lighting": sum(1 for frame in frames if not str(getattr(frame, "lighting", "") or "").strip()),
-        "emotion": sum(1 for frame in frames if not str(getattr(frame, "emotion", "") or "").strip()),
-    }
-    for field, count in missing_counts.items():
-        if count:
-            gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
-
-    cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
-    if frames and cast_visible_count == 0:
-        gaps.append("all frames have empty cast_visible/cast_ids")
-
-    return gaps
+    return _phase3_simplified_contract.phase_3_simplified_contract_gaps(project_dir, graph)
 
 
 def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
-    """Hard-stop legacy-shaped graph output before Phase 4 burns media jobs."""
-    from graph.store import GraphStore
-
-    store = GraphStore(project_dir)
-    graph = store.load()
-    gaps = _phase_3_simplified_contract_gaps(project_dir, graph)
-    if not gaps:
-        log_ok(
-            "Phase 3 simplified graph contract verified: "
-            f"{len(graph.beats)} beat(s), {len(graph.frames)} frame(s), "
-            f"{len(graph.frame_prompt_nodes)} frame prompt node(s)"
-        )
-        return
-
-    log_warn(
-        "Phase 3 simplified graph contract incomplete; rebuilding graph from manifest before Phase 4. "
-        + " | ".join(gaps[:8])
-    )
-    rebuilt_graph, rebuilt_store, origin = _phase_3a_build_or_resume_graph(
+    _phase3_simplified_contract.ensure_phase_3_simplified_contract(
         project_dir,
-        rebuild_forced=True,
-        run_id=PIPELINE_RUN_ID,
-    )
-    rebuilt_store.save(rebuilt_graph)
-    _run_phase_3_postprocessing(project_dir)
-
-    verified_graph = GraphStore(project_dir).load()
-    remaining = _phase_3_simplified_contract_gaps(project_dir, verified_graph)
-    if remaining:
-        raise RuntimeError(
-            "Phase 3 simplified graph contract did not converge after rebuild: "
-            + " | ".join(remaining[:12])
-        )
-    log_ok(
-        "Phase 3 simplified graph contract healed from manifest "
-        f"(origin={origin}, {len(verified_graph.beats)} beat(s), "
-        f"{len(verified_graph.frames)} frame(s))"
+        pipeline_run_id=PIPELINE_RUN_ID,
+        build_or_resume_graph=_phase_3a_build_or_resume_graph,
+        run_phase_3_postprocessing=_run_phase_3_postprocessing,
+        log_ok=log_ok,
+        log_warn=log_warn,
     )
 
 
