@@ -1,0 +1,250 @@
+"""
+Schema round-trip tests — every §3.3 canonical node serializes and deserializes
+preserving every field. Catches accidental field drops during cluster work.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from graph.schema import (
+    ProjectNode,
+    WorldContext,
+    VisualDirection,
+    CastNode,
+    CastIdentity,
+    CastVoice,
+    CastStateVariant,
+    LocationNode,
+    SubLocationNode,
+    PropNode,
+    PropStateVariant,
+    BeatNode,
+    FrameNode,
+    FrameCastVisible,
+    FrameDialogueTurn,
+    NarrativeGraph,
+    Provenance,
+    FieldProvenance,
+)
+from graph.store import GraphStore
+
+
+def _assert_roundtrip(original):
+    """Assert that a Pydantic model survives dump -> validate."""
+    dumped = original.model_dump(mode="json")
+    restored = original.__class__.model_validate_json(original.model_dump_json())
+    restored_dumped = restored.model_dump(mode="json")
+    assert restored_dumped == dumped, (
+        f"{original.__class__.__name__} round-trip failed:\n"
+        f"  original keys: {sorted(dumped.keys())}\n"
+        f"  restored keys: {sorted(restored_dumped.keys())}"
+    )
+
+
+def test_project_node_roundtrip():
+    _assert_roundtrip(
+        ProjectNode(
+            project_id="roundtrip-test",
+            title="Test Project",
+            pipeline="story_upload",
+            creative_freedom="high",
+            dialogue_policy="natural",
+            frame_budget=24,
+            output_size="1080p",
+            aspect_ratio="16:9",
+            source_files=["outline.md"],
+            provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+        )
+    )
+
+
+def test_world_context_roundtrip():
+    _assert_roundtrip(
+        WorldContext(
+            era="modern",
+            culture="urban",
+            technology_level="advanced",
+            world_description="a cyberpunk city",
+            architecture_style="brutalist",
+            principles="no flying cars",
+        )
+    )
+
+
+def test_visual_direction_roundtrip():
+    _assert_roundtrip(
+        VisualDirection(
+            media_style="live_clear",
+            style_prefix="cinematic noir",
+        )
+    )
+
+
+def test_cast_node_roundtrip():
+    _assert_roundtrip(
+        CastNode(
+            cast_id="cast_test",
+            name="Test Character",
+            display_name="Test",
+            personality="stoic",
+            role="protagonist",
+            story_summary="hero arc",
+            identity=CastIdentity(
+                gender="male",
+                hair="short black",
+                eyes="brown",
+                build="athletic",
+            ),
+            voice=CastVoice(
+                voice_description="deep",
+                tone="serious",
+            ),
+            state_variants={
+                "default": CastStateVariant(
+                    parent_node_id="cast_test",
+                    state_tag="default",
+                    description="default state",
+                    clothing="jacket",
+                    top="shirt",
+                    bottom="pants",
+                    foot_ware="boots",
+                )
+            },
+        )
+    )
+
+
+def test_location_node_roundtrip():
+    _assert_roundtrip(
+        LocationNode(
+            location_id="loc_test",
+            name="Test Location",
+            description="a dark alley",
+            story_summary="key scene",
+            size="medium",
+            structures="brick walls",
+            appearance="grime-covered",
+            northfacing="brick wall",
+            southfacing="street entrance",
+            eastfacing="fire escape",
+            westfacing="dumpster",
+            exterior_view="narrow urban alley",
+        )
+    )
+
+
+def test_sublocation_node_roundtrip():
+    _assert_roundtrip(
+        SubLocationNode(
+            location_id="sub_test",
+            name="Alcove",
+            parent_location_id="loc_test",
+            description="shaded recess",
+            size="small",
+            structures="overhang",
+            appearance="shadowed",
+        )
+    )
+
+
+def test_prop_node_roundtrip():
+    _assert_roundtrip(
+        PropNode(
+            prop_id="prop_test",
+            name="Test Prop",
+            description="a glowing orb",
+            story_summary="macguffin",
+            appearance="smooth sphere",
+            use="light source",
+            states=["dormant", "active"],
+            state_variants={
+                "active": PropStateVariant(
+                    parent_node_id="prop_test",
+                    state_tag="active",
+                    name="Glowing Orb",
+                    description="pulsing with light",
+                    appearance="bright sphere",
+                )
+            },
+        )
+    )
+
+
+def test_beat_node_roundtrip():
+    _assert_roundtrip(
+        BeatNode(
+            beat_id="beat_1",
+            time_of_day="night",
+            cast_present=["cast_test"],
+            primary_location="loc_test",
+            props_present=["prop_test"],
+        )
+    )
+
+
+def test_frame_node_roundtrip():
+    _assert_roundtrip(
+        FrameNode(
+            frame_id="frame_1",
+            scene_id="scene_1",
+            sequence_index=0,
+            parent_beat_id="beat_1",
+            cast_visible=[FrameCastVisible(cast_id="cast_test", position="center")],
+            dialogue=[FrameDialogueTurn(speaker_tag="cast_test", text="Hello")],
+            shot_description="wide shot",
+            background_visual_description="dark alley",
+            lighting="low-key",
+            emotion="tense",
+        )
+    )
+
+
+def test_narrative_graph_store_roundtrip(tmp_path: Path):
+    """NarrativeGraph survives GraphStore save -> load."""
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="store-test", title="Store Test"),
+        world=WorldContext(era="modern", culture="urban"),
+        visual=VisualDirection(media_style="live_clear"),
+        cast={"cast_test": CastNode(
+            cast_id="cast_test", name="Alice",
+            provenance=Provenance(source_prose_chunk="test", generated_by="test")
+        )},
+        locations={"loc_test": LocationNode(
+            location_id="loc_test", name="Alley",
+            provenance=Provenance(source_prose_chunk="test", generated_by="test")
+        )},
+        sublocations={"sub_test": SubLocationNode(
+            location_id="sub_test", name="Nook", parent_location_id="loc_test",
+            provenance=Provenance(source_prose_chunk="test", generated_by="test")
+        )},
+        props={"prop_test": PropNode(
+            prop_id="prop_test", name="Orb",
+            provenance=Provenance(source_prose_chunk="test", generated_by="test")
+        )},
+        beats={"beat_1": BeatNode(
+            beat_id="beat_1", time_of_day="night",
+            provenance=Provenance(source_prose_chunk="test", generated_by="test")
+        )},
+        frames={
+            "frame_1": FrameNode(
+                frame_id="frame_1",
+                scene_id="scene_1",
+                sequence_index=0,
+                parent_beat_id="beat_1",
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+    )
+
+    store = GraphStore(tmp_path)
+    store.save(graph)
+    loaded = store.load()
+
+    assert loaded.project.project_id == graph.project.project_id
+    assert loaded.world.era == graph.world.era
+    assert loaded.cast["cast_test"].name == graph.cast["cast_test"].name
+    assert loaded.locations["loc_test"].name == graph.locations["loc_test"].name
+    assert loaded.beats["beat_1"].time_of_day == graph.beats["beat_1"].time_of_day
