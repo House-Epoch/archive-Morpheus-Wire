@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T04:19:37.528843+00:00`
+- Generated at: `2026-05-13T04:21:33.871173+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12398724`
+- Total bytes scanned: `12399289`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -216234,15 +216234,17 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
 def _build_outline_scene_packs(project_dir: Path) -> list[dict[str, Any]]:
     manifest = load_json(project_dir / "scene_packs" / "manifest.json", {})
     scene_packs = manifest.get("scene_packs") if isinstance(manifest, dict) else {}
+    beat_order = manifest.get("beat_order") if isinstance(manifest, dict) else []
     scene_order = manifest.get("scene_order") if isinstance(manifest, dict) else []
     if not isinstance(scene_packs, dict):
         return []
-    if not isinstance(scene_order, list) or not scene_order:
-        scene_order = list(scene_packs.keys())
+    ordered_ids = beat_order if isinstance(beat_order, list) and beat_order else scene_order
+    if not isinstance(ordered_ids, list) or not ordered_ids:
+        ordered_ids = list(scene_packs.keys())
 
     out: list[dict[str, Any]] = []
-    for scene_id in scene_order:
-        rel_dir = scene_packs.get(scene_id)
+    for beat_id in ordered_ids:
+        rel_dir = scene_packs.get(beat_id)
         if not isinstance(rel_dir, str) or not rel_dir:
             continue
         scene_dir = project_dir / rel_dir
@@ -216256,9 +216258,11 @@ def _build_outline_scene_packs(project_dir: Path) -> list[dict[str, Any]]:
             staging = {}
         if not isinstance(summary, dict):
             summary = {}
+        canonical_beat_id = str(contract.get("beat_id") or contract.get("scene_id") or beat_id)
         out.append(
             {
-                "sceneId": str(contract.get("scene_id") or scene_id),
+                "beatId": canonical_beat_id,
+                "sceneId": canonical_beat_id,
                 "sceneNumber": _safe_int(contract.get("scene_number"), len(out) + 1),
                 "title": str(contract.get("title") or ""),
                 "summary": str(summary.get("summary") or "").strip(),
@@ -217097,17 +217101,17 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
 
 def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
-    scenes = graph.get("scenes") or {}
-    scene_order = graph.get("scene_order") or sorted(scenes.keys())
     beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
     beat_order = graph.get("beat_order") if isinstance(graph.get("beat_order"), list) else []
+    legacy_scenes = graph.get("scenes") or {}
+    legacy_scene_order = graph.get("scene_order") or sorted(legacy_scenes.keys())
     locations = _graph_registry(graph, "locations")
     skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
     if not skeleton_markdown.strip():
         skeleton_markdown = read_text(project_dir / "creative_output" / "manifest.md")
     bible = _build_outline_bible(project_dir)
     scene_packs = _build_outline_scene_packs(project_dir)
-    scene_pack_by_id = {str(pack.get("sceneId") or ""): pack for pack in scene_packs}
+    scene_pack_by_id = {str(pack.get("beatId") or pack.get("sceneId") or ""): pack for pack in scene_packs}
     outline_frames_by_scene = _parse_outline_frames(skeleton_markdown)
     graph_frames_by_beat = _graph_outline_frames_by_beat(graph)
     if graph_frames_by_beat:
@@ -217143,6 +217147,8 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             items.append(
                 {
                     "id": beat_id,
+                    "beatId": beat_id,
+                    "sceneId": beat_id,
                     "number": len(items) + 1,
                     "heading": beat.get("title") or beat_id,
                     "title": beat.get("title") or "",
@@ -217174,8 +217180,9 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             )
 
     if not items:
-        for scene_id in scene_order:
-            scene = scenes.get(scene_id) or {}
+        for scene_id in legacy_scene_order:
+            scene = legacy_scenes.get(scene_id) or {}
+            beat_id = str(scene.get("beat_id") or scene_id)
             location_id = scene.get("location_id")
             location_node = locations.get(str(location_id or ""), {})
             location_name = location_node.get("name") or location_id or ""
@@ -217186,6 +217193,8 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             items.append(
                 {
                     "id": scene_id,
+                    "beatId": beat_id,
+                    "sceneId": beat_id,
                     "number": scene.get("scene_number") or len(items) + 1,
                     "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
                     "title": scene.get("title") or "",
