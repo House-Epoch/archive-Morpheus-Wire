@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:31:32.229467+00:00`
+- Generated at: `2026-05-13T21:33:28.022994+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `694`
-- Text files embedded: `660`
+- Included files: `696`
+- Text files embedded: `662`
 - Binary files summarized: `34`
-- Total bytes scanned: `12659541`
+- Total bytes scanned: `12661434`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168119,6 +168119,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
 from pipeline.handlers import (
     get_handler,
@@ -170761,8 +170762,6 @@ app.include_router(
         )
     )
 )
-
-
 def _set_timeline_frame_duration(frame_id: str, duration: float, overrides: dict[str, Any]) -> None:
     expanded_frames = overrides.get("expandedFrames") or []
     expanded = next((item for item in expanded_frames if item.get("id") == frame_id), None)
@@ -174436,15 +174435,19 @@ async def _spawn_pipeline_phase_job(
     return job
 
 
+app.include_router(
+    create_workspace_router(
+        WorkspaceRouteDependencies(
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
+
+
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/workspace")
-async def get_workspace(project_id: str):
-    await _ensure_pipeline_catchup(project_id)
-    return await _workspace_snapshot_async(project_id)
-
 
 @app.get("/api/projects/{project_id}/schema/staleness")
 async def get_schema_staleness(project_id: str):
@@ -207952,6 +207955,44 @@ def test_project_scoped_thumbnail_route_uses_asserted_project(tmp_path: Path) ->
     assert thumbnail_calls == [(project_dir, "frames/f_001.png")]
 ```
 
+## `tests/test_sidecar_workspace_route.py`
+
+```python
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
+
+
+def test_workspace_route_runs_catchup_before_snapshot() -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def ensure_pipeline_catchup(project_id: str) -> None:
+        calls.append(("catchup", project_id))
+
+    async def workspace_snapshot(project_id: str) -> dict:
+        calls.append(("snapshot", project_id))
+        return {"projectId": project_id, "workspace": True}
+
+    app = FastAPI()
+    app.include_router(
+        create_workspace_router(
+            WorkspaceRouteDependencies(
+                ensure_pipeline_catchup=ensure_pipeline_catchup,
+                workspace_snapshot=workspace_snapshot,
+            )
+        )
+    )
+
+    response = TestClient(app).get("/api/projects/demo/workspace")
+
+    assert response.status_code == 200
+    assert response.json() == {"projectId": "demo", "workspace": True}
+    assert calls == [("catchup", "demo"), ("snapshot", "demo")]
+```
+
 ## `tests/test_slash_outline_parser.py`
 
 ```python
@@ -212877,6 +212918,35 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
             fmt=format,
             quality=q,
         )
+
+    return router
+```
+
+## `web/routes/workspace.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class WorkspaceRouteDependencies:
+    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
+    workspace_snapshot: Callable[[str], Awaitable[Any]]
+
+
+def create_workspace_router(deps: WorkspaceRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/workspace")
+    async def get_workspace(project_id: str) -> Any:
+        await deps.ensure_pipeline_catchup(project_id)
+        return await deps.workspace_snapshot(project_id)
 
     return router
 ```

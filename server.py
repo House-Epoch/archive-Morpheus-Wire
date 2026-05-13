@@ -136,6 +136,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
 from pipeline.handlers import (
     get_handler,
@@ -2778,8 +2779,6 @@ app.include_router(
         )
     )
 )
-
-
 def _set_timeline_frame_duration(frame_id: str, duration: float, overrides: dict[str, Any]) -> None:
     expanded_frames = overrides.get("expandedFrames") or []
     expanded = next((item for item in expanded_frames if item.get("id") == frame_id), None)
@@ -6453,15 +6452,19 @@ async def _spawn_pipeline_phase_job(
     return job
 
 
+app.include_router(
+    create_workspace_router(
+        WorkspaceRouteDependencies(
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
+
+
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/workspace")
-async def get_workspace(project_id: str):
-    await _ensure_pipeline_catchup(project_id)
-    return await _workspace_snapshot_async(project_id)
-
 
 @app.get("/api/projects/{project_id}/schema/staleness")
 async def get_schema_staleness(project_id: str):
