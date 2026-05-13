@@ -2203,7 +2203,7 @@ def _attach_alerts_to_registered_breakers() -> int:
     Returns the count of breakers wired (useful for the startup log).
     """
     try:
-        import circuit_breaker as _cb_module
+        import core.circuit_breaker as _cb_module
     except Exception as exc:  # pragma: no cover - defensive
         gateway_log(
             logging.WARNING,
@@ -2486,7 +2486,7 @@ async def startup_event() -> None:
     # the process-wide registry. No-op if none exist (gateway imports
     # don't yet create breakers at boot); leaves the hook in place so
     # any future gateway-level breaker open transition flows through
-    # the alert channel without touching circuit_breaker.py.
+    # the alert channel without touching core/circuit_breaker.py.
     try:
         wired = _attach_alerts_to_registered_breakers()
         gateway_log(

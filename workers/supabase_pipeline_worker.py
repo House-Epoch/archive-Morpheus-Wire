@@ -41,7 +41,7 @@ from graph.api import (  # noqa: E402
     trace_fields as _trace_fields,
 )
 from workspace_api import clear_pipeline_invalidations  # noqa: E402
-from circuit_breaker import get_breaker  # noqa: E402
+from core.circuit_breaker import get_breaker  # noqa: E402
 from rep_health_coordinator import (  # noqa: E402
     WORKER_HEALTH_TABLE,
     aggregate_health_signals,

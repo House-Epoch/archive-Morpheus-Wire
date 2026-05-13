@@ -52,7 +52,7 @@ from .models import MODEL_ROUTES, ModelRoute
 # probes once via half_open. The retry decorator still wraps the
 # breaker call so transient blips inside a closed window heal.
 try:
-    from circuit_breaker import (
+    from core.circuit_breaker import (
         CircuitBreakerOpenError,
         get_breaker,
     )

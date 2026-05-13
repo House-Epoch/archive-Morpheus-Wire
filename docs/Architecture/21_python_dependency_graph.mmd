@@ -11,8 +11,8 @@ graph TD
     body_limit["body_limit"]
     build_api_reference["build_api_reference"]
     build_architecture_reports["build_architecture_reports"]
-    circuit_breaker["circuit_breaker"]
     core["core"]
+    core_circuit_breaker["core.circuit_breaker"]
     core_idempotency["core.idempotency"]
     core_trace_cache["core.trace_cache"]
     create_project["create_project"]
@@ -182,6 +182,7 @@ graph TD
     tests_test_alpha_gating_access_routes["tests.test_alpha_gating_access_routes"]
     tests_test_alpha_gating_feedback_routes["tests.test_alpha_gating_feedback_routes"]
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
+    tests_test_core_circuit_breaker["tests.test_core_circuit_breaker"]
     tests_test_core_idempotency["tests.test_core_idempotency"]
     tests_test_core_trace_cache["tests.test_core_trace_cache"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
@@ -514,7 +515,7 @@ graph TD
     pipeline_handlers --> pipeline_handlers_models
     pipeline_handlers --> pipeline_handlers_video_clip
     pipeline_handlers --> pipeline_handlers_xai_image
-    pipeline_handlers_base --> circuit_breaker
+    pipeline_handlers_base --> core_circuit_breaker
     pipeline_handlers_base --> persistence
     pipeline_handlers_base --> pipeline_handlers_models
     pipeline_handlers_base --> pipeline_handlers_xai_image
@@ -621,7 +622,7 @@ graph TD
     pipeline_llm_project_tools --> pipeline_llm_xai_client
     pipeline_llm_project_tools --> video_prompt_projection
     pipeline_llm_project_tools --> workspace_api
-    pipeline_llm_xai_client --> circuit_breaker
+    pipeline_llm_xai_client --> core_circuit_breaker
     pipeline_llm_xai_client --> usage_tracking
     pipeline_phase2_graph_healer --> pipeline
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
@@ -720,6 +721,8 @@ graph TD
     tests_test_cast_identity_quality --> pipeline
     tests_test_cast_identity_quality --> pipeline_cast_identity_quality
     tests_test_cast_identity_quality --> pipeline_legacy_runner
+    tests_test_core_circuit_breaker --> core
+    tests_test_core_circuit_breaker --> core_circuit_breaker
     tests_test_core_idempotency --> core_idempotency
     tests_test_core_trace_cache --> core
     tests_test_core_trace_cache --> core_trace_cache
@@ -958,7 +961,7 @@ graph TD
     web_gateway --> alpha_gating_routes_access
     web_gateway --> alpha_gating_routes_feedback
     web_gateway --> body_limit
-    web_gateway --> circuit_breaker
+    web_gateway --> core_circuit_breaker
     web_gateway --> core_idempotency
     web_gateway --> error_responses
     web_gateway --> gateway_metrics
@@ -982,7 +985,7 @@ graph TD
     web_gateway --> web_routes_gateway_health
     web_gateway --> web_ws
     web_gateway --> workspace_api
-    workers_supabase_pipeline_worker --> circuit_breaker
+    workers_supabase_pipeline_worker --> core_circuit_breaker
     workers_supabase_pipeline_worker --> graph_api
     workers_supabase_pipeline_worker --> observability_otel_setup
     workers_supabase_pipeline_worker --> persistence

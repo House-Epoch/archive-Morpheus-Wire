@@ -46,7 +46,7 @@ from typing import Awaitable, Callable, Dict, TypeVar
 
 T = TypeVar("T")
 
-_logger = logging.getLogger("circuit_breaker")
+_logger = logging.getLogger("core.circuit_breaker")
 
 
 class CircuitBreakerOpenError(Exception):

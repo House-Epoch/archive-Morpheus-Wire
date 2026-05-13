@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:42:56.572546+00:00`
+- Generated at: `2026-05-13T23:46:07.477459+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `759`
-- Text files embedded: `725`
+- Included files: `760`
+- Text files embedded: `726`
 - Binary files summarized: `34`
-- Total bytes scanned: `12823956`
+- Total bytes scanned: `12826153`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6893,7 +6893,7 @@ CMD ["/app/bin/start-service.sh"]
 - [ ] **5.12** Extract `alpha_gating/` subsystem (`whitelist`, `locked_state`, `contact_request`, `beta_signup`, `middleware`, `routes/*`)
 - [ ] **5.13** Collect `core/` infra:
   - [x] `core/idempotency.py`
-  - [ ] `circuit_breaker.py`
+  - [x] `core/circuit_breaker.py`
   - [ ] `tier_guard.py` → `core/quotas.py`
   - [ ] `usage_tracking.py`
   - [ ] `gateway_metrics.py`
@@ -87267,7 +87267,13 @@ Modify `workers/supabase_pipeline_worker.py` to:
 *Date: 2026-05-09*
 ```
 
-## `circuit_breaker.py`
+## `core/__init__.py`
+
+```python
+"""Cross-cutting core infrastructure."""
+```
+
+## `core/circuit_breaker.py`
 
 ```python
 """Minimal async circuit breaker.
@@ -87318,7 +87324,7 @@ from typing import Awaitable, Callable, Dict, TypeVar
 
 T = TypeVar("T")
 
-_logger = logging.getLogger("circuit_breaker")
+_logger = logging.getLogger("core.circuit_breaker")
 
 
 class CircuitBreakerOpenError(Exception):
@@ -87532,12 +87538,6 @@ def get_breaker(
     )
     _registry[name] = breaker
     return breaker
-```
-
-## `core/__init__.py`
-
-```python
-"""Cross-cutting core infrastructure."""
 ```
 
 ## `core/idempotency.py`
@@ -137821,7 +137821,7 @@ from .models import MODEL_ROUTES, ModelRoute
 # probes once via half_open. The retry decorator still wraps the
 # breaker call so transient blips inside a closed window heal.
 try:
-    from circuit_breaker import (
+    from core.circuit_breaker import (
         CircuitBreakerOpenError,
         get_breaker,
     )
@@ -155907,7 +155907,7 @@ class XAIClient(_BaseXAIClient):
         from "xAI is in cooldown, fail fast and retry later".
         """
         try:
-            from circuit_breaker import get_breaker
+            from core.circuit_breaker import get_breaker
             breaker = get_breaker(
                 "xai.chat",
                 failure_threshold=10,
@@ -193133,6 +193133,86 @@ def test_legacy_runner_keeps_compatibility_wrappers() -> None:
     assert legacy_runner._suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
 ```
 
+## `tests/test_core_circuit_breaker.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from core import circuit_breaker
+from core.circuit_breaker import CircuitBreaker, CircuitBreakerOpenError, get_breaker
+
+
+def test_circuit_breaker_opens_and_fails_fast_after_threshold() -> None:
+    opened: list[str] = []
+    breaker = CircuitBreaker(
+        "test.service",
+        failure_threshold=2,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+    breaker.on_open(opened.append)
+
+    async def _exercise() -> None:
+        async def fail() -> None:
+            raise RuntimeError("downstream failed")
+
+        with pytest.raises(RuntimeError):
+            await breaker.guard(fail)
+        with pytest.raises(RuntimeError):
+            await breaker.guard(fail)
+        assert breaker.state == "open"
+
+        with pytest.raises(CircuitBreakerOpenError) as exc_info:
+            await breaker.guard(lambda: asyncio.sleep(0))
+        assert exc_info.value.name == "test.service"
+        assert exc_info.value.remaining_seconds > 0
+
+    asyncio.run(_exercise())
+    assert opened == ["test.service"]
+
+
+def test_circuit_breaker_half_open_success_closes() -> None:
+    closed: list[str] = []
+    breaker = CircuitBreaker(
+        "test.recovery",
+        failure_threshold=1,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+    breaker.on_close(closed.append)
+
+    async def _exercise() -> None:
+        async def fail() -> None:
+            raise RuntimeError("downstream failed")
+
+        with pytest.raises(RuntimeError):
+            await breaker.guard(fail)
+        assert breaker.state == "open"
+
+        breaker._opened_at -= breaker.open_seconds + 1.0
+        result = await breaker.guard(lambda: asyncio.sleep(0, result="ok"))
+
+        assert result == "ok"
+        assert breaker.state == "closed"
+
+    asyncio.run(_exercise())
+    assert closed == ["test.recovery"]
+
+
+def test_get_breaker_returns_process_singleton() -> None:
+    circuit_breaker._registry.clear()
+
+    first = get_breaker("singleton", failure_threshold=3)
+    second = get_breaker("singleton", failure_threshold=99)
+
+    assert second is first
+    assert second.failure_threshold == 3
+```
+
 ## `tests/test_core_idempotency.py`
 
 ```python
@@ -220586,7 +220666,7 @@ def _attach_alerts_to_registered_breakers() -> int:
     Returns the count of breakers wired (useful for the startup log).
     """
     try:
-        import circuit_breaker as _cb_module
+        import core.circuit_breaker as _cb_module
     except Exception as exc:  # pragma: no cover - defensive
         gateway_log(
             logging.WARNING,
@@ -220869,7 +220949,7 @@ async def startup_event() -> None:
     # the process-wide registry. No-op if none exist (gateway imports
     # don't yet create breakers at boot); leaves the hook in place so
     # any future gateway-level breaker open transition flows through
-    # the alert channel without touching circuit_breaker.py.
+    # the alert channel without touching core/circuit_breaker.py.
     try:
         wired = _attach_alerts_to_registered_breakers()
         gateway_log(
@@ -223114,7 +223194,7 @@ from graph.api import (  # noqa: E402
     trace_fields as _trace_fields,
 )
 from workspace_api import clear_pipeline_invalidations  # noqa: E402
-from circuit_breaker import get_breaker  # noqa: E402
+from core.circuit_breaker import get_breaker  # noqa: E402
 from rep_health_coordinator import (  # noqa: E402
     WORKER_HEALTH_TABLE,
     aggregate_health_signals,

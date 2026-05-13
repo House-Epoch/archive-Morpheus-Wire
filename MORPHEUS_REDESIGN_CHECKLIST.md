@@ -305,7 +305,7 @@
 - [ ] **5.12** Extract `alpha_gating/` subsystem (`whitelist`, `locked_state`, `contact_request`, `beta_signup`, `middleware`, `routes/*`)
 - [ ] **5.13** Collect `core/` infra:
   - [x] `core/idempotency.py`
-  - [ ] `circuit_breaker.py`
+  - [x] `core/circuit_breaker.py`
   - [ ] `tier_guard.py` → `core/quotas.py`
   - [ ] `usage_tracking.py`
   - [ ] `gateway_metrics.py`

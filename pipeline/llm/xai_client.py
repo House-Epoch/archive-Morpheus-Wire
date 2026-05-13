@@ -385,7 +385,7 @@ class XAIClient(_BaseXAIClient):
         from "xAI is in cooldown, fail fast and retry later".
         """
         try:
-            from circuit_breaker import get_breaker
+            from core.circuit_breaker import get_breaker
             breaker = get_breaker(
                 "xai.chat",
                 failure_threshold=10,
