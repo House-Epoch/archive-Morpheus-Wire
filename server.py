@@ -138,6 +138,7 @@ from web.routes.current_project import (
     create_current_project_router,
 )
 from web.routes.entities import EntityRouteDependencies, create_entity_router
+from web.routes.graph import GraphRouteDependencies, create_graph_router
 from web.routes.health import HealthRouteDependencies, create_health_router
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
@@ -1282,10 +1283,6 @@ class UIConversationCreateRequest(BaseModel):
 
 class UIConversationRenameRequest(BaseModel):
     title: str
-
-
-class UIGraphNodePatchRequest(BaseModel):
-    updates: dict[str, Any] = Field(default_factory=dict)
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -6599,41 +6596,20 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/graph/{node_type}/{node_id}")
-async def get_project_graph_node(project_id: str, node_type: str, node_id: str):
-    _assert_project(project_id)
-    try:
-        graph_collection_name(node_type)
-        node = get_graph_node(PROJECT_DIR, node_type, node_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if node is None:
-        raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found")
-    return node
-
-
-@app.get("/api/projects/{project_id}/graph/frame/{frame_id}/context")
-async def get_project_frame_context(project_id: str, frame_id: str):
-    _assert_project(project_id)
-    context = build_frame_context(PROJECT_DIR, frame_id)
-    if context is None:
-        raise HTTPException(status_code=404, detail=f"frame:{frame_id} not found")
-    return context
-
-
-@app.patch("/api/projects/{project_id}/graph/{node_type}/{node_id}")
-async def patch_project_graph_node(project_id: str, node_type: str, node_id: str, req: UIGraphNodePatchRequest):
-    _assert_project(project_id)
-    try:
-        patch_graph_node(PROJECT_DIR, node_type, node_id, req.updates, modified_by="ui")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
-    if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
-        await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return await _workspace_snapshot_async(project_id)
+app.include_router(
+    create_graph_router(
+        GraphRouteDependencies(
+            assert_project=_assert_project,
+            graph_collection_name=graph_collection_name,
+            get_graph_node=get_graph_node,
+            build_frame_context=build_frame_context,
+            patch_graph_node=patch_graph_node,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
 
 
 @app.get("/api/projects/{project_id}/storyboard")

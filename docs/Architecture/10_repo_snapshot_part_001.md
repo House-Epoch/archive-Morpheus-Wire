@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:11:33.844917+00:00`
+- Generated at: `2026-05-13T22:13:37.764071+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `712`
-- Text files embedded: `678`
+- Included files: `714`
+- Text files embedded: `680`
 - Binary files summarized: `34`
-- Total bytes scanned: `12712364`
+- Total bytes scanned: `12719182`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168121,6 +168121,7 @@ from web.routes.current_project import (
     create_current_project_router,
 )
 from web.routes.entities import EntityRouteDependencies, create_entity_router
+from web.routes.graph import GraphRouteDependencies, create_graph_router
 from web.routes.health import HealthRouteDependencies, create_health_router
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
@@ -169265,10 +169266,6 @@ class UIConversationCreateRequest(BaseModel):
 
 class UIConversationRenameRequest(BaseModel):
     title: str
-
-
-class UIGraphNodePatchRequest(BaseModel):
-    updates: dict[str, Any] = Field(default_factory=dict)
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -174582,41 +174579,20 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/graph/{node_type}/{node_id}")
-async def get_project_graph_node(project_id: str, node_type: str, node_id: str):
-    _assert_project(project_id)
-    try:
-        graph_collection_name(node_type)
-        node = get_graph_node(PROJECT_DIR, node_type, node_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if node is None:
-        raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found")
-    return node
-
-
-@app.get("/api/projects/{project_id}/graph/frame/{frame_id}/context")
-async def get_project_frame_context(project_id: str, frame_id: str):
-    _assert_project(project_id)
-    context = build_frame_context(PROJECT_DIR, frame_id)
-    if context is None:
-        raise HTTPException(status_code=404, detail=f"frame:{frame_id} not found")
-    return context
-
-
-@app.patch("/api/projects/{project_id}/graph/{node_type}/{node_id}")
-async def patch_project_graph_node(project_id: str, node_type: str, node_id: str, req: UIGraphNodePatchRequest):
-    _assert_project(project_id)
-    try:
-        patch_graph_node(PROJECT_DIR, node_type, node_id, req.updates, modified_by="ui")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
-    if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
-        await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return await _workspace_snapshot_async(project_id)
+app.include_router(
+    create_graph_router(
+        GraphRouteDependencies(
+            assert_project=_assert_project,
+            graph_collection_name=graph_collection_name,
+            get_graph_node=get_graph_node,
+            build_frame_context=build_frame_context,
+            patch_graph_node=patch_graph_node,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            workspace_snapshot=_workspace_snapshot_async,
+        )
+    )
+)
 
 
 @app.get("/api/projects/{project_id}/storyboard")
@@ -207640,6 +207616,140 @@ def test_sidecar_entrypoint_reexports_server_app() -> None:
     assert sidecar.__all__ == ["app"]
 ```
 
+## `tests/test_sidecar_graph_route.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.graph import GraphRouteDependencies, create_graph_router
+
+
+def _client_for(
+    project_dir: Path,
+    *,
+    nodes: dict[tuple[str, str], dict[str, Any]] | None = None,
+    frame_contexts: dict[str, dict[str, Any]] | None = None,
+    patched: list[tuple[str, str, dict[str, Any], str]] | None = None,
+    side_effects: list[tuple[str, str | None]] | None = None,
+) -> TestClient:
+    node_map = nodes or {("cast", "cast_nova"): {"cast_id": "cast_nova", "name": "Nova"}}
+    context_map = frame_contexts or {"f_001": {"frameId": "f_001", "prompt": "Look up."}}
+
+    def graph_collection_name(node_type: str) -> str:
+        if node_type == "bad":
+            raise ValueError("bad node type")
+        return f"{node_type}s"
+
+    def get_graph_node(_project_dir: Path, node_type: str, node_id: str) -> dict[str, Any] | None:
+        return node_map.get((node_type, node_id))
+
+    def build_frame_context(_project_dir: Path, frame_id: str) -> dict[str, Any] | None:
+        return context_map.get(frame_id)
+
+    def patch_graph_node(
+        _project_dir: Path,
+        node_type: str,
+        node_id: str,
+        updates: dict[str, Any],
+        *,
+        modified_by: str,
+    ) -> None:
+        if patched is not None:
+            patched.append((node_type, node_id, updates, modified_by))
+
+    async def sync_context_review() -> None:
+        if side_effects is not None:
+            side_effects.append(("context", None))
+
+    async def ensure_pipeline_catchup(project_id: str) -> None:
+        if side_effects is not None:
+            side_effects.append(("catchup", project_id))
+
+    async def workspace_snapshot(project_id: str) -> dict[str, Any]:
+        return {"projectId": project_id, "workspace": True}
+
+    app = FastAPI()
+    app.include_router(
+        create_graph_router(
+            GraphRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                graph_collection_name=graph_collection_name,
+                get_graph_node=get_graph_node,
+                build_frame_context=build_frame_context,
+                patch_graph_node=patch_graph_node,
+                sync_context_review_if_needed=sync_context_review,
+                ensure_pipeline_catchup=ensure_pipeline_catchup,
+                workspace_snapshot=workspace_snapshot,
+            )
+        )
+    )
+    return TestClient(app)
+
+
+def test_graph_node_and_frame_context_reads(tmp_path: Path) -> None:
+    client = _client_for(tmp_path / "project-a")
+
+    node_response = client.get("/api/projects/project-a/graph/cast/cast_nova")
+    context_response = client.get("/api/projects/project-a/graph/frame/f_001/context")
+
+    assert node_response.status_code == 200
+    assert node_response.json() == {"cast_id": "cast_nova", "name": "Nova"}
+    assert context_response.status_code == 200
+    assert context_response.json() == {"frameId": "f_001", "prompt": "Look up."}
+
+
+def test_graph_reads_return_http_errors(tmp_path: Path) -> None:
+    client = _client_for(tmp_path / "project-a", nodes={}, frame_contexts={})
+
+    bad_type_response = client.get("/api/projects/project-a/graph/bad/node-1")
+    missing_node_response = client.get("/api/projects/project-a/graph/cast/missing")
+    missing_context_response = client.get("/api/projects/project-a/graph/frame/missing/context")
+
+    assert bad_type_response.status_code == 400
+    assert bad_type_response.json()["detail"] == "bad node type"
+    assert missing_node_response.status_code == 404
+    assert missing_node_response.json()["detail"] == "cast:missing not found"
+    assert missing_context_response.status_code == 404
+    assert missing_context_response.json()["detail"] == "frame:missing not found"
+
+
+def test_graph_patch_syncs_entity_context_and_returns_workspace(tmp_path: Path) -> None:
+    patched: list[tuple[str, str, dict[str, Any], str]] = []
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        patched=patched,
+        side_effects=side_effects,
+    ).patch(
+        "/api/projects/project-a/graph/cast/cast_nova",
+        json={"updates": {"name": "Nova Prime"}},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"projectId": "project-a", "workspace": True}
+    assert patched == [("cast", "cast_nova", {"name": "Nova Prime"}, "ui")]
+    assert side_effects == [("context", None), ("catchup", "project-a")]
+
+
+def test_graph_patch_skips_context_sync_for_non_entity_nodes(tmp_path: Path) -> None:
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(tmp_path / "project-a", side_effects=side_effects).patch(
+        "/api/projects/project-a/graph/frame/f_001",
+        json={"updates": {"prompt": "Look up."}},
+    )
+
+    assert response.status_code == 200
+    assert side_effects == [("catchup", "project-a")]
+```
+
 ## `tests/test_sidecar_health_route.py`
 
 ```python
@@ -213847,6 +213957,85 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
             "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
             "cancelledJobs": cancelled_jobs,
         }
+
+    return router
+```
+
+## `web/routes/graph.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+
+class UIGraphNodePatchRequest(BaseModel):
+    updates: dict[str, Any] = Field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class GraphRouteDependencies:
+    assert_project: Callable[[str], Path]
+    graph_collection_name: Callable[[str], str]
+    get_graph_node: Callable[[Path, str, str], dict[str, Any] | None]
+    build_frame_context: Callable[[Path, str], dict[str, Any] | None]
+    patch_graph_node: Callable[..., Any]
+    sync_context_review_if_needed: Callable[[], Awaitable[None]]
+    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
+    workspace_snapshot: Callable[[str], Awaitable[dict[str, Any]]]
+
+
+def create_graph_router(deps: GraphRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/graph/{node_type}/{node_id}")
+    async def get_project_graph_node(
+        project_id: str,
+        node_type: str,
+        node_id: str,
+    ) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        try:
+            deps.graph_collection_name(node_type)
+            node = deps.get_graph_node(project_dir, node_type, node_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if node is None:
+            raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found")
+        return node
+
+    @router.get("/api/projects/{project_id}/graph/frame/{frame_id}/context")
+    async def get_project_frame_context(project_id: str, frame_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        context = deps.build_frame_context(project_dir, frame_id)
+        if context is None:
+            raise HTTPException(status_code=404, detail=f"frame:{frame_id} not found")
+        return context
+
+    @router.patch("/api/projects/{project_id}/graph/{node_type}/{node_id}")
+    async def patch_project_graph_node(
+        project_id: str,
+        node_type: str,
+        node_id: str,
+        req: UIGraphNodePatchRequest,
+    ) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        try:
+            deps.patch_graph_node(project_dir, node_type, node_id, req.updates, modified_by="ui")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
+        if str(node_type or "").strip().lower().rstrip("s") in {"cast", "location", "prop"}:
+            await deps.sync_context_review_if_needed()
+        await deps.ensure_pipeline_catchup(project_id)
+        return await deps.workspace_snapshot(project_id)
 
     return router
 ```
