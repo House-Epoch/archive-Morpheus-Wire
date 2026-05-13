@@ -172,7 +172,7 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "dry cleaning" in frame.directing.viewer_knowledge_delta
     assert frame.dialogue_ids
 
-    sarah_state = graph.cast_frame_states["cast_sarah@f_001"]
+    sarah_state = next(item for item in frame.cast_visible if item.cast_id == "cast_sarah")
     assert sarah_state.active_state_tag == "footlocker_uniform"
     assert sarah_state.screen_position == "frame_left"
     assert sarah_state.eye_direction == "head_facing_right"
@@ -790,12 +790,12 @@ def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="manifest-test", title="Manifest Test"))
 
-    state = graph.cast_frame_states["cast_gregory@f_001"]
+    frame = graph.frames["f_001"]
+    state = next(item for item in frame.cast_visible if item.cast_id == "cast_gregory")
     assert state.active_state_tag == "solstice_ranger"
     assert state.action == "standing over fallen marvin"
     assert "=" not in state.action
     assert state.emotion == "grief"
-    frame = graph.frames["f_001"]
     assert frame.composition.angle == "low"
     assert frame.composition.movement == "slow_push"
     assert frame.environment.lighting.quality == "flickering"

@@ -6,10 +6,10 @@ from PIL import Image
 
 from graph.schema import (
     CastFrameRole,
-    CastFrameState,
     CastIdentity,
     CastNode,
     CastVoice,
+    FrameCastVisible,
     FrameNode,
     NarrativeRole,
     Posture,
@@ -70,26 +70,29 @@ def _add_continuity_frames(graph) -> None:
             next_frame_id="f_004" if frame_id == "f_003" else "",
             provenance=_prov("Nova and Ion continue the rooftop movement."),
         )
-        graph.cast_frame_states[f"cast_nova@{frame_id}"] = CastFrameState(
+        graph.frames[frame_id].cast_visible.append(FrameCastVisible(
             cast_id="cast_nova",
             frame_id=frame_id,
             frame_role=CastFrameRole.SUBJECT,
             posture=Posture.WALKING,
+            position="frame_left",
             screen_position="frame_left",
+            body_facing="profile_right",
             facing_direction="profile_right",
             emotion="focused",
-            provenance=_prov("Nova walks through frame left."),
-        )
-        graph.cast_frame_states[f"cast_ion@{frame_id}"] = CastFrameState(
+        ))
+        graph.frames[frame_id].cast_visible.append(FrameCastVisible(
             cast_id="cast_ion",
             frame_id=frame_id,
             frame_role=CastFrameRole.SUBJECT,
             posture=Posture.WALKING,
+            position="frame_right",
             screen_position="frame_right",
+            body_facing="profile_right",
             facing_direction="profile_right",
             emotion="alert",
-            provenance=_prov("Ion walks through frame right."),
-        )
+        ))
+        graph.frames[frame_id].cast_ids.extend(["cast_nova", "cast_ion"])
     graph.frame_order.extend(["f_003", "f_004"])
 
 

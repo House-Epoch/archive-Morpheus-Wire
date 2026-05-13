@@ -5306,17 +5306,23 @@ def _review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) ->
         if not node_type or not node_id:
             continue
         if node_type == "cast":
-            for state in graph.cast_frame_states.values():
-                if state.cast_id == node_id:
-                    frame_ids.add(state.frame_id)
+            for frame in graph.frames.values():
+                if node_id in (getattr(frame, "cast_ids", []) or []):
+                    frame_ids.add(frame.frame_id)
+                    continue
+                if any(record.cast_id == node_id for record in getattr(frame, "cast_visible", []) or []):
+                    frame_ids.add(frame.frame_id)
         elif node_type == "location":
             for frame in graph.frames.values():
                 if frame.location_id == node_id:
                     frame_ids.add(frame.frame_id)
         elif node_type == "prop":
-            for state in graph.prop_frame_states.values():
-                if state.prop_id == node_id:
-                    frame_ids.add(state.frame_id)
+            for frame in graph.frames.values():
+                if node_id in (getattr(frame, "prop_ids", []) or []):
+                    frame_ids.add(frame.frame_id)
+                    continue
+                if any(record.prop_id == node_id for record in getattr(frame, "prop_visible", []) or []):
+                    frame_ids.add(frame.frame_id)
     return sorted(frame_ids)
 
 

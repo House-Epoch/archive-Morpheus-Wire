@@ -18,7 +18,7 @@ import json
 import logging
 from pathlib import Path
 
-from .api import build_shot_packet, get_frame_cast_state_models, get_frame_prop_state_models
+from .api import build_shot_packet, get_frame_cast_records, get_frame_prop_records
 
 _logger = logging.getLogger("graph.materializer")
 from .schema import NarrativeGraph
@@ -443,8 +443,8 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         if not frame:
             continue
 
-        cast_states = get_frame_cast_state_models(graph, fid)
-        prop_states = get_frame_prop_state_models(graph, fid)
+        cast_states = get_frame_cast_records(graph, fid)
+        prop_states = get_frame_prop_records(graph, fid)
 
         cast_ids = [cs.cast_id for cs in cast_states
                     if cs.frame_role not in ("referenced",)]

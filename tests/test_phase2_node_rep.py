@@ -276,11 +276,13 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.frames["f_002"].is_dialogue is True
     assert graph.dialogue["dlg_001"].raw_line == "Hold the wire."
     assert graph.dialogue["dlg_001"].primary_visual_frame == "f_002"
-    assert graph.cast_frame_states["cast_lyra@f_002"].frame_role == CastFrameRole.SUBJECT
-    assert graph.cast_frame_states["cast_lyra@f_002"].movement == "keeps the wire steady"
-    assert graph.cast_frame_states["cast_lyra@f_002"].acting_cue == "hold fear under control"
-    assert graph.cast_frame_states["cast_lyra@f_002"].voice_quality == "low and certain"
-    assert graph.prop_frame_states["prop_coin@f_001"].frame_role == PropFrameRole.PASSIVE_PRESENT
+    lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
+    prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
+    assert lyra_state.frame_role == CastFrameRole.SUBJECT
+    assert lyra_state.movement == "keeps the wire steady"
+    assert lyra_state.acting_cue == "hold fear under control"
+    assert lyra_state.voice_quality == "low and certain"
+    assert prop_state.frame_role == PropFrameRole.PASSIVE_PRESENT
     assert _write_scene_drafts(tmp_path, text) == 1
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
 

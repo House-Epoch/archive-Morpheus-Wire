@@ -108,11 +108,11 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     assert frame.location_id == "loc_command_center_viewing_alcove"
     assert frame.environment.atmosphere.ambient_motion == "red light sweeps"
 
-    cast_state = graph.cast_frame_states["cast_zane@f_001"]
+    cast_state = next(item for item in frame.cast_visible if item.cast_id == "cast_zane")
     assert cast_state.active_state_tag == "transformed"
     assert cast_state.screen_position == "frame_center"
     assert cast_state.facing_direction == "profile_left"
 
-    prop_state = graph.prop_frame_states["prop_morpher@f_001"]
+    prop_state = next(item for item in frame.prop_visible if item.prop_id == "prop_morpher")
     assert prop_state.screen_position == "frame_center"
     assert prop_state.condition == "lit"

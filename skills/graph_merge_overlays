@@ -45,9 +45,10 @@ def main():
           f"{len(graph.props)} props, {len(graph.scenes)} scenes, "
           f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, "
           f"{len(graph.edges)} edges")
-    print(f"  States: {len(graph.cast_frame_states)} cast, "
-          f"{len(graph.prop_frame_states)} prop, "
-          f"{len(graph.location_frame_states)} location")
+    cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
+    prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
+    location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
+    print(f"  Frame records: {cast_records} cast, {prop_records} prop, {location_records} location")
 
 
 if __name__ == "__main__":

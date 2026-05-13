@@ -16,7 +16,7 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from graph.api import get_frame_cast_state_models
+from graph.api import get_frame_cast_records
 from graph.reference_collector import ReferenceImageCollector
 from graph.schema import DialogueNode, FrameNode, NarrativeGraph
 from graph.video_prompt_node import dump_video_prompt_node
@@ -204,7 +204,7 @@ def _visible_cast_payload(graph: NarrativeGraph, frame_id: str) -> list[dict[str
     authored_by_cast = {item.cast_id: item for item in getattr(frame, "cast_visible", []) or []}
     state_by_cast = {
         state.cast_id: state
-        for state in get_frame_cast_state_models(graph, frame_id)
+        for state in get_frame_cast_records(graph, frame_id)
     }
     cast_ids = list(dict.fromkeys(
         list(authored_by_cast.keys())

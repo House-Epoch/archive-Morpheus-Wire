@@ -433,6 +433,87 @@ def _frame_response_schema(
 # ─── runner ─────────────────────────────────────────────────────────────────
 
 
+def _frame_record_views(graph_dict: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    frames = graph_dict.get("frames") or {}
+    cast_records: dict[str, dict[str, Any]] = {}
+    prop_records: dict[str, dict[str, Any]] = {}
+    location_records: dict[str, dict[str, Any]] = {}
+    if not isinstance(frames, dict):
+        return cast_records, prop_records, location_records
+    for frame_id, frame in frames.items():
+        if not isinstance(frame, dict):
+            continue
+        for record in frame.get("cast_visible") or []:
+            if isinstance(record, dict) and record.get("cast_id"):
+                record.setdefault("frame_id", frame_id)
+                cast_records[f"{record['cast_id']}@{frame_id}"] = record
+        for record in frame.get("prop_visible") or []:
+            if isinstance(record, dict) and record.get("prop_id"):
+                record.setdefault("frame_id", frame_id)
+                prop_records[f"{record['prop_id']}@{frame_id}"] = record
+        if frame.get("location_id"):
+            location_records[f"{frame['location_id']}@{frame_id}"] = {
+                "location_id": frame.get("location_id"),
+                "frame_id": frame_id,
+                "condition_modifiers": frame.get("location_condition_modifiers") or [],
+                "atmosphere_override": frame.get("location_atmosphere_override") or "",
+                "lighting_override": frame.get("location_lighting_override") or "",
+                "damage_level": frame.get("location_damage_level") or "none",
+            }
+    return cast_records, prop_records, location_records
+
+
+def _sync_frame_record_views(
+    graph_dict: dict[str, Any],
+    cast_records: dict[str, dict[str, Any]],
+    prop_records: dict[str, dict[str, Any]],
+    location_records: dict[str, dict[str, Any]],
+) -> None:
+    frames = graph_dict.get("frames") or {}
+    if not isinstance(frames, dict):
+        return
+    for key, record in cast_records.items():
+        cast_id, _, frame_id = key.partition("@")
+        frame = frames.get(frame_id)
+        if not isinstance(frame, dict):
+            continue
+        records = frame.setdefault("cast_visible", [])
+        existing = next((item for item in records if isinstance(item, dict) and item.get("cast_id") == cast_id), None)
+        if existing is None:
+            records.append(record)
+        else:
+            existing.update(record)
+        cast_ids = frame.setdefault("cast_ids", [])
+        if cast_id and cast_id not in cast_ids:
+            cast_ids.append(cast_id)
+    for key, record in prop_records.items():
+        prop_id, _, frame_id = key.partition("@")
+        frame = frames.get(frame_id)
+        if not isinstance(frame, dict):
+            continue
+        records = frame.setdefault("prop_visible", [])
+        existing = next((item for item in records if isinstance(item, dict) and item.get("prop_id") == prop_id), None)
+        if existing is None:
+            records.append(record)
+        else:
+            existing.update(record)
+        prop_ids = frame.setdefault("prop_ids", [])
+        if prop_id and prop_id not in prop_ids:
+            prop_ids.append(prop_id)
+    for record in location_records.values():
+        frame = frames.get(str(record.get("frame_id") or ""))
+        if not isinstance(frame, dict):
+            continue
+        frame["location_id"] = record.get("location_id") or frame.get("location_id")
+        frame["location_condition_modifiers"] = record.get("condition_modifiers") or []
+        frame["location_atmosphere_override"] = record.get("atmosphere_override") or ""
+        frame["location_lighting_override"] = record.get("lighting_override") or ""
+        frame["location_damage_level"] = record.get("damage_level") or "none"
+    graph_dict.pop("cast_frame_states", None)
+    graph_dict.pop("prop_frame_states", None)
+    graph_dict.pop("location_frame_states", None)
+
+
 async def run_frame_position_rep(
     project_dir: Path,
     *,
@@ -463,9 +544,7 @@ async def run_frame_position_rep(
     scenes = graph_dict.get("scenes") or {}
     cast = graph_dict.get("cast") or {}
     props = graph_dict.get("props") or {}
-    cast_frame_states = graph_dict.setdefault("cast_frame_states", {})
-    prop_frame_states = graph_dict.setdefault("prop_frame_states", {})
-    loc_frame_states = graph_dict.setdefault("location_frame_states", {})
+    cast_frame_states, prop_frame_states, loc_frame_states = _frame_record_views(graph_dict)
     frame_order = graph_dict.get("frame_order") or sorted(frames.keys())
 
     cov_before = coverage_report(cast_frame_states, prop_frame_states, loc_frame_states)
@@ -691,6 +770,7 @@ async def run_frame_position_rep(
         prev_id = fid
 
     cov_after = coverage_report(cast_frame_states, prop_frame_states, loc_frame_states)
+    _sync_frame_record_views(graph_dict, cast_frame_states, prop_frame_states, loc_frame_states)
     frames_filled = sum(
         1 for k in cov_before["cast"]["missing"] if k not in cov_after["cast"]["missing"]
     )

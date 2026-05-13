@@ -140,10 +140,10 @@
 - [x] **3.8** `CastNode` becomes canonical character sheet
 
 ### Cluster 6 — Per-Entity Frame-State Sidecars
-- [ ] **3.9** Delete `CastFrameState`, `PropFrameState`, `LocationFrameState`
-- [ ] **3.10** Migrate per-frame data to `FrameNode` direct fields
+- [x] **3.9** Delete `CastFrameState`, `PropFrameState`, `LocationFrameState`
+- [x] **3.10** Migrate per-frame data to `FrameNode` direct fields
 - [x] **3.11** Add `PropStateVariant` class
-- [ ] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
+- [x] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
 
 ### Cluster 4 — Scene/Beat Overlay
 - [ ] **3.13** Delete `SceneNode`, `StagingBeat`
@@ -382,7 +382,7 @@ Run at the end of EVERY phase:
 | Phase 0b | `[x]` Complete | Backend suite currently 260 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
 | Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7 and 5 complete; Cluster 6 PropStateVariant already present; next is sidecar migration |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, and 6 complete; next cluster is Scene/Beat Overlay |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |

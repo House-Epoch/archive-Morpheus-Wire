@@ -35,7 +35,6 @@ def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> No
         beats={},
         frame_prompt_nodes={},
         beat_prompt_nodes={},
-        cast_frame_states={"cast_a@f_001": object()},
     )
 
     gaps = run_pipeline._phase_3_simplified_contract_gaps(tmp_path, legacy_graph)
@@ -43,7 +42,7 @@ def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> No
     assert "manifest.md declares 2 //:Frames block(s) but graph has 1 frame(s)" in gaps
     assert "graph.beats is empty" in gaps
     assert "graph.frame_prompt_nodes is empty" in gaps
-    assert "all frames have empty simplified cast_visible/cast_ids despite cast_frame_states" in gaps
+    assert "all frames have empty cast_visible/cast_ids" in gaps
 
 
 def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
@@ -64,7 +63,6 @@ def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
         beats={"scene_01": object()},
         frame_prompt_nodes={"f_001": object()},
         beat_prompt_nodes={"scene_01": object()},
-        cast_frame_states={"cast_a@f_001": object()},
     )
 
     assert run_pipeline._phase_3_simplified_contract_gaps(tmp_path, graph) == []

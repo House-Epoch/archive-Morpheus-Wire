@@ -130,12 +130,6 @@ _GRAPH_COLLECTIONS = {
     "frame": "frames",
     "frames": "frames",
     "dialogue": "dialogue",
-    "cast_frame_state": "cast_frame_states",
-    "cast_frame_states": "cast_frame_states",
-    "prop_frame_state": "prop_frame_states",
-    "prop_frame_states": "prop_frame_states",
-    "location_frame_state": "location_frame_states",
-    "location_frame_states": "location_frame_states",
 }
 
 
@@ -240,7 +234,7 @@ def patch_graph_node(
             )
     elif (
         not suppress_invalidation
-        and collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}
+        and collection_name in {"scenes", "frames", "dialogue"}
     ):
         mark_pipeline_invalidation(
             project_dir,
@@ -586,20 +580,27 @@ def delete_graph_node(
             raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
         for scene in graph.scenes.values():
             scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
-        for state_id in [state_id for state_id, state in graph.cast_frame_states.items() if state.cast_id == node_id]:
-            graph.cast_frame_states.pop(state_id, None)
+        for frame in graph.frames.values():
+            frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != node_id]
+            frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
     elif normalized_type == "location":
         if any(scene.location_id == node_id for scene in graph.scenes.values()) or any(
             frame.location_id == node_id for frame in graph.frames.values()
         ):
             raise ValueError(f"Cannot delete location '{node_id}' while scenes or frames still reference it")
-        for state_id in [state_id for state_id, state in graph.location_frame_states.items() if state.location_id == node_id]:
-            graph.location_frame_states.pop(state_id, None)
+        for frame in graph.frames.values():
+            if frame.location_id == node_id:
+                frame.location_id = None
+                frame.location_condition_modifiers = []
+                frame.location_atmosphere_override = ""
+                frame.location_lighting_override = ""
+                frame.location_damage_level = "none"
     elif normalized_type == "prop":
         for scene in graph.scenes.values():
             scene.props_present = [prop_id for prop_id in scene.props_present if prop_id != node_id]
-        for state_id in [state_id for state_id, state in graph.prop_frame_states.items() if state.prop_id == node_id]:
-            graph.prop_frame_states.pop(state_id, None)
+        for frame in graph.frames.values():
+            frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != node_id]
+            frame.prop_ids = [prop_id for prop_id in frame.prop_ids if prop_id != node_id]
 
     graph.edges = [
         edge for edge in graph.edges
@@ -773,9 +774,6 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
 
     scenes = graph.get("scenes") or {}
     dialogue = graph.get("dialogue") or {}
-    cast_states = graph.get("cast_frame_states") or {}
-    prop_states = graph.get("prop_frame_states") or {}
-    location_states = graph.get("location_frame_states") or {}
 
     frame_scene = scenes.get(frame.get("scene_id")) if isinstance(scenes, dict) else None
     frame_dialogue = []
@@ -785,31 +783,28 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
             if isinstance(item, dict):
                 frame_dialogue.append(item)
 
-    frame_cast_states = []
-    if isinstance(cast_states, dict):
-        frame_cast_states = [
-            state
-            for state in cast_states.values()
-            if isinstance(state, dict) and state.get("frame_id") == frame_id
-        ]
-        frame_cast_states.sort(key=lambda item: str(item.get("cast_id") or ""))
+    frame_cast_states = [
+        state for state in (frame.get("cast_visible") or [])
+        if isinstance(state, dict)
+    ]
+    frame_cast_states.sort(key=lambda item: str(item.get("cast_id") or ""))
 
-    frame_prop_states = []
-    if isinstance(prop_states, dict):
-        frame_prop_states = [
-            state
-            for state in prop_states.values()
-            if isinstance(state, dict) and state.get("frame_id") == frame_id
-        ]
-        frame_prop_states.sort(key=lambda item: str(item.get("prop_id") or ""))
+    frame_prop_states = [
+        state for state in (frame.get("prop_visible") or [])
+        if isinstance(state, dict)
+    ]
+    frame_prop_states.sort(key=lambda item: str(item.get("prop_id") or ""))
 
     frame_location_states = []
-    if isinstance(location_states, dict):
-        frame_location_states = [
-            state
-            for state in location_states.values()
-            if isinstance(state, dict) and state.get("frame_id") == frame_id
-        ]
+    if frame.get("location_id"):
+        frame_location_states.append({
+            "location_id": frame.get("location_id"),
+            "frame_id": frame_id,
+            "condition_modifiers": frame.get("location_condition_modifiers") or [],
+            "atmosphere_override": frame.get("location_atmosphere_override") or "",
+            "lighting_override": frame.get("location_lighting_override") or "",
+            "damage_level": frame.get("location_damage_level") or "none",
+        })
 
     return {
         "frame": frame,
@@ -4846,14 +4841,15 @@ def _prompt_path(project_dir: Path, frame_id: str, kind: str) -> Path:
 
 
 def _visible_cast_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
-    cast_states = graph.get("cast_frame_states") or {}
-    if not isinstance(cast_states, dict):
+    frames = graph.get("frames") or {}
+    if not isinstance(frames, dict):
+        return []
+    frame = frames.get(frame_id) or {}
+    if not isinstance(frame, dict):
         return []
     ids: list[str] = []
-    for state in cast_states.values():
+    for state in frame.get("cast_visible") or []:
         if not isinstance(state, dict):
-            continue
-        if state.get("frame_id") != frame_id:
             continue
         cast_id = str(state.get("cast_id") or "").strip()
         frame_role = str(state.get("frame_role") or "").strip().lower()
@@ -4863,14 +4859,15 @@ def _visible_cast_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[st
 
 
 def _prop_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
-    prop_states = graph.get("prop_frame_states") or {}
-    if not isinstance(prop_states, dict):
+    frames = graph.get("frames") or {}
+    if not isinstance(frames, dict):
+        return []
+    frame = frames.get(frame_id) or {}
+    if not isinstance(frame, dict):
         return []
     ids: list[str] = []
-    for state in prop_states.values():
+    for state in frame.get("prop_visible") or []:
         if not isinstance(state, dict):
-            continue
-        if state.get("frame_id") != frame_id:
             continue
         prop_id = str(state.get("prop_id") or "").strip()
         if prop_id:

@@ -278,10 +278,10 @@ class CastStateVariant(BaseModel):
 class PropStateVariant(BaseModel):
     """A named static visual state for a prop.
 
-    Frame-level PropFrameState still handles normal movement, holding, and
-    visibility. These variants are for operator or Stage 1 declarations where
-    the prop has a distinct renderable state such as open, broken, powered,
-    bloodied, or transformed.
+    FrameNode.prop_visible handles normal movement, holding, and visibility.
+    These variants are for operator or Stage 1 declarations where the prop
+    has a distinct renderable state such as open, broken, powered, bloodied,
+    or transformed.
     """
 
     parent_node_id: str = ""
@@ -566,194 +566,13 @@ class CastNode(BaseModel):
         return self
 
 
-# ─── Cast State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────────
-
-class CastFrameState(BaseModel):
-    """ABSOLUTE SNAPSHOT of a cast member at a specific frame.
-
-    NOT a delta. Morpheus copies the previous frame's state for this
-    cast member, mutates only the fields that changed in the new prose
-    chunk, and saves the complete snapshot. This means querying the
-    state at any frame is a single read — no backward traversal.
-
-    Storage cost: ~200 bytes per cast member per frame. For a 300-frame
-    project with 5 cast members = ~300KB. Trivial."""
-
-    cast_id: str
-    frame_id: str
-
-    # Role in this frame
-    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
-
-    # Physical state at this moment
-    action: Optional[str] = None            # "crosses_to_window", "grips_door_frame"
-    movement: Optional[str] = None          # "steps closer", "holds still", "turns toward window"
-    acting_cue: Optional[str] = None        # "hide the fear until the last beat"
-    voice_quality: Optional[str] = None     # "silent", "low and controlled", "breathless"
-    posture: Optional[Posture] = None
-    facing_direction: Optional[str] = None  # "toward_camera", "away", "profile_left"
-    spatial_position: Optional[str] = None  # "center_frame", "foreground_left", "background"
-    eye_direction: Optional[str] = None     # "forward", "glancing_left", "glancing_right", "downward", "upward", "closed"
-    screen_position: Optional[str] = None       # "frame_left", "frame_center", "frame_right", "frame_left_third", "frame_right_third"
-    looking_at: Optional[str] = None            # cast_id, prop_id, location feature, "camera", or "distance"
-    position_block_token: str = ""
-
-    # Emotional state at this moment
-    emotion: Optional[str] = None           # "contemplative", "fearful", "controlled_fury"
-    emotion_intensity: Optional[float] = None  # 0.0 - 1.0
-
-    # Clothing/wardrobe state (absolute — what they're wearing NOW)
-    clothing_state: str = "base"            # "base", "damaged", "wet", "changed", "removed"
-    clothing_current: list[str] = Field(default_factory=list)  # What they're actually wearing
-    # If "base", clothing_current can be empty (inherit from CastIdentity).
-    # If anything else, clothing_current is the authoritative wardrobe.
-    injury: Optional[str] = None            # "wounded_left_arm", "bruised_face", None = uninjured
-    hair_state: Optional[str] = None        # "disheveled", "wet", "tied_back" — if changed from identity
-
-    # Active state tag — determines which reference image variant to use
-    active_state_tag: str = "base"
-
-    # Props (absolute — what they hold RIGHT NOW)
-    props_held: list[str] = Field(default_factory=list)         # prop_ids currently in hand
-    props_interacted: list[str] = Field(default_factory=list)   # prop_ids touched/used this frame
-
-    # Structured cast↔prop relations for this frame.
-    # Keyed prop_id -> PropRelation value (see enum). Example:
-    #   {"prop_needle": "holding", "prop_workbench": "leaning_on"}
-    # This is the authoritative per-frame blocking field. props_held /
-    # props_interacted remain as flat convenience lists; the prompt
-    # assembler prefers prop_relations when present and falls back to
-    # the lists when older graphs lack the structured data.
-    # Kept in sync with the reciprocal PropFrameState.interacting_cast
-    # so reads from either side give the same answer.
-    prop_relations: dict[str, str] = Field(default_factory=dict)
-
-    # What changed from previous frame (for Morpheus's diff log — NOT for querying state)
-    delta_fields: list[str] = Field(default_factory=list)
-    # e.g. ["emotion", "props_held"] — which fields Morpheus mutated from previous snapshot
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
-# ─── Prop State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────────
-
-class PropFrameState(BaseModel):
-    """ABSOLUTE SNAPSHOT of a prop at a specific frame.
-
-    Tracks prop mutations: a sword that shatters in F_020 shows
-    condition='shattered' from F_020 onward. The prompt builder for
-    F_021 pulls 'shattered sword', not 'sword'.
-
-    Only created for frames where the prop is present or referenced.
-    If a prop doesn't appear in a frame, no PropFrameState exists
-    for it at that frame — query the most recent one."""
-
-    prop_id: str
-    frame_id: str
-
-    # Current physical state
-    condition: str = "intact"               # "intact", "damaged", "broken", "shattered",
-                                            # "burning", "bloodied", "wet", "opened", "empty"
-    condition_detail: Optional[str] = None  # Freeform: "blade snapped at hilt, only handle remains"
-
-    # Spatial
-    holder_cast_id: Optional[str] = None    # Who's holding it (None = on surface/ground)
-    spatial_position: Optional[str] = None  # "on_table", "in_hand", "on_ground", "mounted_on_wall"
-    screen_position: Optional[str] = None   # 16:9 frame slot — shared vocab with CastFrameState.screen_position
-                                            # ("frame_left", "frame_center_left", "frame_center",
-                                            # "frame_center_right", "frame_right", "frame_left_third",
-                                            # "frame_right_third", "foreground", "midground", "background")
-                                            # Without this, the image model has no positional
-                                            # anchor for the prop and can place it anywhere on
-                                            # re-draw, breaking continuity.
-    position_block_token: str = ""
-    visibility: str = "visible"             # "visible", "partially_hidden", "concealed", "off_frame"
-    size_hint: Optional[str] = None         # "small" / "medium" / "large" — rough screen footprint
-
-    # Role in this frame
-    frame_role: PropFrameRole = PropFrameRole.PASSIVE_PRESENT
-
-    # Structured prop↔cast relations active in this frame.
-    # Keyed cast_id -> PropRelation value (see enum). Example:
-    #   {"cast_001_lyra": "holding", "cast_002_kael": "looking_at"}
-    # Multiple characters can share a relation to one prop (e.g., two
-    # cast leaning on the same railing). This is the mirror of
-    # CastFrameState.prop_relations — Morpheus keeps both in sync so a
-    # prompt builder reading from either direction gets the same truth.
-    interacting_cast: dict[str, str] = Field(default_factory=dict)
-
-    # What changed
-    delta_fields: list[str] = Field(default_factory=list)
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
-# ─── Location State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────
-
-class LocationFrameState(BaseModel):
-    """ABSOLUTE SNAPSHOT of a location at a specific frame.
-
-    Tracks location mutations: a room that catches fire in F_030,
-    a window that shatters in F_015, blood on the floor from F_022.
-    The prompt builder pulls the current state, not the pristine
-    description from LocationNode.
-
-    Only created when the location state diverges from its base
-    description. If no LocationFrameState exists for a frame,
-    the location is in its default state per LocationNode."""
-
-    location_id: str
-    frame_id: str
-
-    # Condition overrides (layered on top of LocationNode.description)
-    condition_modifiers: list[str] = Field(default_factory=list)
-    # e.g. ["fire_spreading_east_wall", "broken_window_north", "blood_on_floor"]
-    # These are ADDITIVE — the base description still applies, plus these modifiers.
-
-    # Atmosphere overrides (replaces LocationNode atmosphere for this frame onward)
-    atmosphere_override: Optional[str] = None  # "smoke-filled, visibility dropping, orange glow"
-
-    # Lighting shift (if the location's lighting changed — fire, power outage, dawn breaking)
-    lighting_override: Optional[str] = None
-
-    # Destruction/damage level
-    damage_level: str = "none"              # "none", "minor", "moderate", "severe", "destroyed"
-    position_block_token: str = ""
-
-    # What changed
-    delta_fields: list[str] = Field(default_factory=list)
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
 # ─── Location ───────────────────────────────────────────────────────────────
 
 
 class LocationNode(BaseModel):
     """A root location in the story. Child areas live in SubLocationNode.
-    This is the BASE description — pristine, as first established.
-    Per-frame mutations are tracked in LocationFrameState."""
+    This is the BASE description as first established. Per-frame location
+    mutations live on FrameNode background/location fields."""
 
     location_id: str
     name: str
@@ -849,7 +668,7 @@ class SubLocationNode(BaseModel):
 
 class PropNode(BaseModel):
     """A narratively significant object. BASE description — pristine state.
-    Per-frame mutations tracked in PropFrameState."""
+    Per-frame prop placement and active variant references live on FrameNode."""
 
     prop_id: str
     name: str
@@ -915,7 +734,7 @@ class StagingBeat(BaseModel):
     # frame_center_right in the opening beat and a spool at frame_left,
     # then shift them over the scene. Missing entries inherit from the
     # previous beat. Downstream enrichers use these as seed hints when
-    # populating PropFrameState.screen_position.
+    # populating FrameNode.prop_visible screen_position.
     prop_positions: dict[str, str] = {}     # prop_id -> screen_position
     # Cast↔prop relations, keyed by prop_id → {cast_id → relation verb}.
     # The parser writes this out of any ///PROP_RELATION directives so
@@ -1075,6 +894,7 @@ class FrameCastVisible(BaseModel):
     """One visible cast member as authored on a `/:cast_visible` line."""
 
     cast_id: str
+    frame_id: str = ""
     position: str = ""
     depth: str = ""
     head_facing: str = ""
@@ -1083,14 +903,84 @@ class FrameCastVisible(BaseModel):
     interaction_document: str = ""
     media_path: Optional[str] = None
 
+    # Per-frame cast facts live on the frame-owned visible record. These
+    # fields replace the former per-entity sidecar snapshot.
+    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
+    action: str = ""
+    movement: str = ""
+    acting_cue: str = ""
+    voice_quality: str = ""
+    posture: Optional[Posture] = None
+    facing_direction: str = ""
+    spatial_position: str = ""
+    eye_direction: str = ""
+    screen_position: str = ""
+    looking_at: str = ""
+    emotion: str = ""
+    emotion_intensity: Optional[float] = None
+    clothing_state: str = "base"
+    clothing_current: list[str] = Field(default_factory=list)
+    injury: str = ""
+    hair_state: str = ""
+    active_state_tag: str = "base"
+    props_held: list[str] = Field(default_factory=list)
+    props_interacted: list[str] = Field(default_factory=list)
+    prop_relations: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
+        if not self.active_state_tag:
+            self.active_state_tag = self.state or "base"
+        if not self.state:
+            self.state = self.active_state_tag or "base"
+        if not self.screen_position:
+            self.screen_position = self.position
+        if not self.spatial_position:
+            self.spatial_position = self.depth or self.position
+        if not self.position:
+            self.position = self.screen_position or self.spatial_position
+        if not self.depth:
+            self.depth = self.spatial_position
+        if not self.eye_direction:
+            self.eye_direction = self.head_facing
+        if not self.facing_direction:
+            self.facing_direction = self.body_facing
+        if not self.head_facing:
+            self.head_facing = self.eye_direction
+        if not self.body_facing:
+            self.body_facing = self.facing_direction
+        return self
+
 
 class FramePropVisible(BaseModel):
     """One prop reference as authored on a `/:props` line."""
 
     prop_id: str
+    frame_id: str = ""
     holder_cast_id: Optional[str] = None
     condition_or_action: str = ""
     media_path: Optional[str] = None
+
+    # Per-frame prop facts live on the frame-owned visible record. These
+    # fields replace the former per-entity sidecar snapshot.
+    condition: str = "intact"
+    condition_detail: str = ""
+    spatial_position: str = ""
+    screen_position: str = ""
+    visibility: str = "visible"
+    size_hint: str = ""
+    frame_role: PropFrameRole = PropFrameRole.PASSIVE_PRESENT
+    interacting_cast: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sync_frame_prop_aliases(self) -> "FramePropVisible":
+        if not self.condition_or_action:
+            self.condition_or_action = " ".join(
+                part
+                for part in (self.condition_detail, self.condition, self.spatial_position)
+                if part
+            )
+        return self
 
 
 class FrameDialogueTurn(BaseModel):
@@ -1146,6 +1036,10 @@ class FrameNode(BaseModel):
     shot_description: str = ""
     lighting: str = ""
     emotion: str = ""
+    location_condition_modifiers: list[str] = Field(default_factory=list)
+    location_atmosphere_override: str = ""
+    location_lighting_override: str = ""
+    location_damage_level: str = "none"
 
     # Prose origin (preserved from decomposition)
     narrative_beat: str = ""                 # Environment-first visual description
@@ -1612,6 +1506,176 @@ class GraphEdge(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+def _legacy_model_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return dict(value)
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    try:
+        return dict(value)
+    except Exception:
+        return {}
+
+
+def _legacy_state_items(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        raw_items = value.values()
+    elif isinstance(value, list):
+        raw_items = value
+    else:
+        raw_items = []
+    return [_legacy_model_dict(item) for item in raw_items]
+
+
+def _ensure_frame_payload(frames: dict[str, Any], frame_id: str) -> dict[str, Any] | None:
+    frame = frames.get(frame_id)
+    if frame is None:
+        return None
+    if isinstance(frame, dict):
+        return frame
+    if hasattr(frame, "model_dump"):
+        payload = frame.model_dump(mode="json")
+        frames[frame_id] = payload
+        return payload
+    return None
+
+
+def _upsert_frame_cast_payload(frame: dict[str, Any], state: dict[str, Any]) -> None:
+    cast_id = str(state.get("cast_id") or "").strip()
+    if not cast_id:
+        return
+    records = frame.setdefault("cast_visible", [])
+    if not isinstance(records, list):
+        records = []
+        frame["cast_visible"] = records
+    existing = next(
+        (item for item in records if isinstance(item, dict) and item.get("cast_id") == cast_id),
+        None,
+    )
+    if existing is None:
+        existing = {"cast_id": cast_id}
+        records.append(existing)
+    existing["frame_id"] = str(state.get("frame_id") or "")
+    field_map = {
+        "frame_role": "frame_role",
+        "action": "action",
+        "movement": "movement",
+        "acting_cue": "acting_cue",
+        "voice_quality": "voice_quality",
+        "posture": "posture",
+        "facing_direction": "facing_direction",
+        "spatial_position": "spatial_position",
+        "eye_direction": "eye_direction",
+        "screen_position": "screen_position",
+        "looking_at": "looking_at",
+        "emotion": "emotion",
+        "emotion_intensity": "emotion_intensity",
+        "clothing_state": "clothing_state",
+        "clothing_current": "clothing_current",
+        "injury": "injury",
+        "hair_state": "hair_state",
+        "active_state_tag": "active_state_tag",
+        "props_held": "props_held",
+        "props_interacted": "props_interacted",
+        "prop_relations": "prop_relations",
+    }
+    for source_key, target_key in field_map.items():
+        value = state.get(source_key)
+        if value not in (None, "", []):
+            existing[target_key] = value
+    active_state = str(existing.get("active_state_tag") or existing.get("state") or "base")
+    existing["state"] = active_state
+    existing["active_state_tag"] = active_state
+    if state.get("screen_position") and not existing.get("position"):
+        existing["position"] = state["screen_position"]
+    if state.get("spatial_position") and not existing.get("depth"):
+        existing["depth"] = state["spatial_position"]
+    if state.get("eye_direction") and not existing.get("head_facing"):
+        existing["head_facing"] = state["eye_direction"]
+    if state.get("facing_direction") and not existing.get("body_facing"):
+        existing["body_facing"] = state["facing_direction"]
+    interaction_parts = [
+        state.get("action"),
+        state.get("movement"),
+        state.get("acting_cue"),
+    ]
+    if not existing.get("interaction_document"):
+        existing["interaction_document"] = "; ".join(
+            str(part).strip() for part in interaction_parts if str(part or "").strip()
+        )
+    cast_ids = frame.setdefault("cast_ids", [])
+    if isinstance(cast_ids, list) and cast_id not in cast_ids:
+        cast_ids.append(cast_id)
+    if state.get("emotion") and not frame.get("emotion"):
+        frame["emotion"] = state["emotion"]
+
+
+def _upsert_frame_prop_payload(frame: dict[str, Any], state: dict[str, Any]) -> None:
+    prop_id = str(state.get("prop_id") or "").strip()
+    if not prop_id:
+        return
+    records = frame.setdefault("prop_visible", [])
+    if not isinstance(records, list):
+        records = []
+        frame["prop_visible"] = records
+    existing = next(
+        (item for item in records if isinstance(item, dict) and item.get("prop_id") == prop_id),
+        None,
+    )
+    if existing is None:
+        existing = {"prop_id": prop_id}
+        records.append(existing)
+    existing["frame_id"] = str(state.get("frame_id") or "")
+    for key in (
+        "holder_cast_id",
+        "condition",
+        "condition_detail",
+        "spatial_position",
+        "screen_position",
+        "visibility",
+        "size_hint",
+        "frame_role",
+        "interacting_cast",
+    ):
+        value = state.get(key)
+        if value not in (None, "", []):
+            existing[key] = value
+    if not existing.get("condition_or_action"):
+        existing["condition_or_action"] = " ".join(
+            str(part).strip()
+            for part in (
+                state.get("condition_detail"),
+                state.get("condition"),
+                state.get("spatial_position"),
+            )
+            if str(part or "").strip()
+        )
+    prop_ids = frame.setdefault("prop_ids", [])
+    if isinstance(prop_ids, list) and prop_id not in prop_ids:
+        prop_ids.append(prop_id)
+
+
+def _apply_frame_location_payload(frame: dict[str, Any], state: dict[str, Any]) -> None:
+    if state.get("condition_modifiers"):
+        frame["location_condition_modifiers"] = list(state.get("condition_modifiers") or [])
+    if state.get("atmosphere_override"):
+        frame["location_atmosphere_override"] = state["atmosphere_override"]
+    if state.get("lighting_override"):
+        frame["location_lighting_override"] = state["lighting_override"]
+    if state.get("damage_level"):
+        frame["location_damage_level"] = state["damage_level"]
+    background_parts = [
+        frame.get("background_visual_description"),
+        "; ".join(frame.get("location_condition_modifiers") or []),
+        frame.get("location_atmosphere_override"),
+        frame.get("location_lighting_override"),
+        "" if frame.get("location_damage_level") in (None, "", "none") else f"damage={frame.get('location_damage_level')}",
+    ]
+    frame["background_visual_description"] = "; ".join(
+        str(part).strip() for part in background_parts if str(part or "").strip()
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # THE GRAPH — Top-level container
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1653,11 +1717,6 @@ class NarrativeGraph(BaseModel):
     # Storyboard grids (guidance-only sequential batches of up to 6 frames)
     storyboard_grids: dict[str, StoryboardGrid] = Field(default_factory=dict)
 
-    # Per-frame state snapshots (keyed by "{entity_id}@{frame_id}")
-    cast_frame_states: dict[str, CastFrameState] = Field(default_factory=dict)
-    prop_frame_states: dict[str, PropFrameState] = Field(default_factory=dict)
-    location_frame_states: dict[str, LocationFrameState] = Field(default_factory=dict)
-
     # Relationships
     edges: list[GraphEdge] = Field(default_factory=list)
 
@@ -1681,9 +1740,6 @@ class NarrativeGraph(BaseModel):
         "frames": False,
         "dialogue": False,
         "storyboard_grids": False,
-        "cast_frame_states": False,
-        "prop_frame_states": False,
-        "location_frame_states": False,
         "frame_environments": False,
         "frame_compositions": False,
         "edges_relationships": False,
@@ -1751,6 +1807,42 @@ class NarrativeGraph(BaseModel):
                 sd["storyboard_grids"] = sd.pop("chained_frame_groups")
         return data
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_frame_sidecars(cls, data: Any) -> Any:
+        """Fold legacy per-entity frame state payloads into FrameNode records."""
+        if not isinstance(data, dict):
+            return data
+        frames = data.get("frames")
+        if not isinstance(frames, dict):
+            return data
+
+        for state in _legacy_state_items(data.get("cast_frame_states")):
+            frame_id = str(state.get("frame_id") or "").strip()
+            frame = _ensure_frame_payload(frames, frame_id)
+            if frame is not None:
+                _upsert_frame_cast_payload(frame, state)
+        for state in _legacy_state_items(data.get("prop_frame_states")):
+            frame_id = str(state.get("frame_id") or "").strip()
+            frame = _ensure_frame_payload(frames, frame_id)
+            if frame is not None:
+                _upsert_frame_prop_payload(frame, state)
+        for state in _legacy_state_items(data.get("location_frame_states")):
+            frame_id = str(state.get("frame_id") or "").strip()
+            frame = _ensure_frame_payload(frames, frame_id)
+            if frame is not None:
+                _apply_frame_location_payload(frame, state)
+
+        data.pop("cast_frame_states", None)
+        data.pop("prop_frame_states", None)
+        data.pop("location_frame_states", None)
+        seeded = data.get("seeded_domains")
+        if isinstance(seeded, dict):
+            seeded.pop("cast_frame_states", None)
+            seeded.pop("prop_frame_states", None)
+            seeded.pop("location_frame_states", None)
+        return data
+
     @model_validator(mode="after")
     def _validate_contracts(self) -> "NarrativeGraph":
         """Enforce canonical graph contracts on persisted data."""
@@ -1764,9 +1856,6 @@ class NarrativeGraph(BaseModel):
             ("frame", self.frames),
             ("dialogue", self.dialogue),
             ("storyboard_grid", self.storyboard_grids),
-            ("cast_frame_state", self.cast_frame_states),
-            ("prop_frame_state", self.prop_frame_states),
-            ("location_frame_state", self.location_frame_states),
         ]
         for registry_name, registry in node_registries:
             for node_id, node in registry.items():
@@ -1774,19 +1863,6 @@ class NarrativeGraph(BaseModel):
                 source_prose_chunk = getattr(provenance, "source_prose_chunk", "")
                 if not source_prose_chunk or not source_prose_chunk.strip():
                     errors.append(f"{registry_name}:{node_id} missing provenance.source_prose_chunk")
-
-        for key, state in self.cast_frame_states.items():
-            expected_key = f"{state.cast_id}@{state.frame_id}"
-            if key != expected_key:
-                errors.append(f"cast_frame_state key mismatch: expected {expected_key}, found {key}")
-        for key, state in self.prop_frame_states.items():
-            expected_key = f"{state.prop_id}@{state.frame_id}"
-            if key != expected_key:
-                errors.append(f"prop_frame_state key mismatch: expected {expected_key}, found {key}")
-        for key, state in self.location_frame_states.items():
-            expected_key = f"{state.location_id}@{state.frame_id}"
-            if key != expected_key:
-                errors.append(f"location_frame_state key mismatch: expected {expected_key}, found {key}")
 
         seen_edge_ids: set[str] = set()
         for edge in self.edges:

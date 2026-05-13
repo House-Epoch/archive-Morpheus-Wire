@@ -97,11 +97,10 @@ def _backfill_provenance(node_dict: dict, fallback_source: str) -> None:
     """Ensure a serialized node dict carries non-empty provenance.source_prose_chunk.
 
     Defensive fix for the graph_state_persistence 2026-04-23 M3 category:
-    frame-enricher and continuity-validator paths occasionally create
-    cast_frame_state / prop_frame_state / location_frame_state entries
-    with a default Provenance(source_prose_chunk="").  Rather than hunting
-    every creation site, we backfill at the load boundary so old or
-    partially-enriched graphs never fail validation on save.
+    older generation paths occasionally created nodes with a default
+    Provenance(source_prose_chunk=""). Rather than hunting every creation
+    site, we backfill at the load boundary so old or partially-enriched
+    graphs never fail validation on save.
     """
     if not isinstance(node_dict, dict):
         return
@@ -281,7 +280,6 @@ class GraphStore:
         for registry_name in (
             "cast", "locations", "props", "scenes", "frames",
             "dialogue", "storyboard_grids",
-            "cast_frame_states", "prop_frame_states", "location_frame_states",
         ):
             registry = raw.get(registry_name)
             if not isinstance(registry, dict):
@@ -698,11 +696,6 @@ class GraphStore:
         _merge_dict(base.frames, overlay.frames)
         _merge_dict(base.dialogue, overlay.dialogue)
         _merge_dict(base.storyboard_grids, overlay.storyboard_grids)
-
-        # Per-frame state snapshots (dict[str, StateNode])
-        _merge_dict(base.cast_frame_states, overlay.cast_frame_states)
-        _merge_dict(base.prop_frame_states, overlay.prop_frame_states)
-        _merge_dict(base.location_frame_states, overlay.location_frame_states)
 
         # Edges — list, keyed by canonical (source, target, edge_type)
         existing_edge_keys = {

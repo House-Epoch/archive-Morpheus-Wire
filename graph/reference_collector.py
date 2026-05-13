@@ -30,11 +30,11 @@ from PIL import Image, ImageOps
 
 from .api import (
     build_shot_packet,
-    get_frame_cast_state_models,
+    get_frame_cast_records,
     get_frame_cell_image,
-    get_frame_prop_state_models,
+    get_frame_prop_records,
 )
-from .schema import CastFrameRole, CastFrameState, NarrativeGraph, Provenance
+from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
 from .store import GraphStore
 from telemetry import current_run_id
 
@@ -157,7 +157,7 @@ def _pose_for_frame(sheet: dict[str, Any], frame_id: str) -> dict[str, Any] | No
 
 
 def pose_state_from_cast_state(
-    cast_state: CastFrameState,
+    cast_state: FrameCastVisible,
     *,
     frame_id: str = "",
     sequence_index: Optional[int] = None,
@@ -259,7 +259,7 @@ def cast_bible_snapshot_for_frame(
 
     visible_cast_ids = cast_ids or [
         state.cast_id
-        for state in get_frame_cast_state_models(graph, frame_id)
+        for state in get_frame_cast_records(graph, frame_id)
         if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
     ]
 
@@ -622,7 +622,7 @@ class ReferenceImageCollector:
             }
 
         characters = working.setdefault("characters", {})
-        for cast_state in get_frame_cast_state_models(self.graph, frame_id):
+        for cast_state in get_frame_cast_records(self.graph, frame_id):
             role = getattr(getattr(cast_state, "frame_role", None), "value", getattr(cast_state, "frame_role", None))
             if role == "referenced":
                 continue
@@ -775,8 +775,8 @@ class ReferenceImageCollector:
 
         return None
 
-    def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[CastFrameState, Path]]:
-        """Resolve visible cast states paired with their reference images.
+    def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[FrameCastVisible, Path]]:
+        """Resolve visible cast records paired with their reference images.
 
         Respects active_state_tag — a non-base state tag uses the variant image
         (e.g. wounded, formal) if available. Falls back to base composite, then
@@ -785,7 +785,7 @@ class ReferenceImageCollector:
         Excludes cast with frame_role "referenced" (off-screen/mentioned only).
         Cap: _CAST_MAX (5).
         """
-        cast_states = get_frame_cast_state_models(self.graph, frame_id)
+        cast_states = get_frame_cast_records(self.graph, frame_id)
         visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
         if not visible:
             try:
@@ -794,20 +794,16 @@ class ReferenceImageCollector:
                 packet = None
             inferred_cast_ids = list(getattr(packet, "visible_cast_ids", []) or [])
             visible = [
-                CastFrameState(
+                FrameCastVisible(
                     cast_id=cast_id,
                     frame_id=frame_id,
                     frame_role=CastFrameRole.SUBJECT,
                     active_state_tag="base",
-                    provenance=Provenance(
-                        source_prose_chunk=f"(reference_collector inferred {cast_id}@{frame_id})",
-                        generated_by="reference_collector",
-                    ),
                 )
                 for cast_id in inferred_cast_ids[:_CAST_MAX]
             ]
 
-        entries: list[tuple[CastFrameState, Path]] = []
+        entries: list[tuple[FrameCastVisible, Path]] = []
         for cs in visible[:_CAST_MAX]:
             cast = self.graph.cast.get(cs.cast_id)
             if not cast:
@@ -959,10 +955,10 @@ class ReferenceImageCollector:
     def _resolve_props(self, frame_id: str) -> list[Path]:
         """Resolve prop reference images for props active in this frame.
 
-        Uses PropFrameState to identify which props appear here.
+        Uses FrameNode.prop_visible to identify which props appear here.
         Cap: _PROP_MAX (3).
         """
-        prop_states = get_frame_prop_state_models(self.graph, frame_id)
+        prop_states = get_frame_prop_records(self.graph, frame_id)
         paths: list[Path] = []
 
         for ps in prop_states[:_PROP_MAX]:

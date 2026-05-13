@@ -26,7 +26,6 @@ from graph.materializer import materialize_all
 from graph.prompt_assembler import assemble_all_prompts
 from graph.schema import (
     CastFrameRole,
-    CastFrameState,
     CastIdentity,
     CastNode,
     CastVoice,
@@ -40,18 +39,18 @@ from graph.schema import (
     FrameNode,
     LightingDirection,
     LightingQuality,
-    LocationFrameState,
     LocationNode,
     NarrativeGraph,
     NarrativeRole,
     Posture,
     ProjectNode,
     PropFrameRole,
-    PropFrameState,
     PropNode,
     Provenance,
     SceneNode,
     TimeOfDay,
+    FrameCastVisible,
+    FramePropVisible,
 )
 from graph.store import GraphStore
 
@@ -363,43 +362,40 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     graph.dialogue_order.append("dlg_001")
 
-    graph.cast_frame_states["cast_nova@f_001"] = CastFrameState(
+    frame_1.cast_visible.append(FrameCastVisible(
         cast_id=cast.cast_id,
         frame_id="f_001",
         frame_role=CastFrameRole.SUBJECT,
         posture=Posture.STANDING,
         emotion="wary",
+        position="frame_left",
         screen_position="frame_left",
         looking_at="distance",
-        provenance=_prov("Nova watches the district from frame left."),
-    )
-    graph.cast_frame_states["cast_nova@f_002"] = CastFrameState(
+    ))
+    frame_1.cast_ids.append(cast.cast_id)
+    frame_2.cast_visible.append(FrameCastVisible(
         cast_id=cast.cast_id,
         frame_id="f_002",
         frame_role=CastFrameRole.SUBJECT,
         posture=Posture.STANDING,
         action="reading the vibrating pager",
         emotion="determined",
+        position="frame_center",
         screen_position="frame_center",
         props_held=[prop.prop_id],
-        provenance=_prov("Nova reads the vibrating pager at center frame."),
-    )
-    graph.prop_frame_states["prop_signal_pager@f_002"] = PropFrameState(
+    ))
+    frame_2.cast_ids.append(cast.cast_id)
+    frame_2.prop_visible.append(FramePropVisible(
         prop_id=prop.prop_id,
         frame_id="f_002",
         holder_cast_id=cast.cast_id,
         spatial_position="in_hand",
         frame_role=PropFrameRole.ACTIVE_HELD,
-        provenance=_prov("The pager stays in Nova's hand."),
-    )
-    graph.location_frame_states["loc_rooftop@f_002"] = LocationFrameState(
-        location_id=location.location_id,
-        frame_id="f_002",
-        atmosphere_override="colder and more compressed as the pager lights her face",
-        condition_modifiers=["fresh rain beads on the ledge"],
-        lighting_override="the pager glow adds a sharp green accent to the roofline",
-        provenance=_prov("The pager changes how the rooftop reads on Nova's face."),
-    )
+    ))
+    frame_2.prop_ids.append(prop.prop_id)
+    frame_2.location_atmosphere_override = "colder and more compressed as the pager lights her face"
+    frame_2.location_condition_modifiers = ["fresh rain beads on the ledge"]
+    frame_2.location_lighting_override = "the pager glow adds a sharp green accent to the roofline"
 
     return graph
 

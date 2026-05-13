@@ -171,10 +171,13 @@ def _summarize_frame(graph: NarrativeGraph, frame_id: str) -> dict[str, Any]:
     frame = graph.frames.get(frame_id)
     if frame is None:
         return {"frame_id": frame_id}
-    cast_ids: list[str] = []
-    for key, state in graph.cast_frame_states.items():
-        if key.endswith(f"@{frame_id}"):
-            cast_ids.append(key.split("@")[0])
+    cast_ids = list(getattr(frame, "cast_ids", []) or [])
+    if not cast_ids:
+        cast_ids = [
+            record.cast_id
+            for record in getattr(frame, "cast_visible", []) or []
+            if getattr(record, "cast_id", "")
+        ]
     return {
         "frame_id": frame.id,
         "scene_id": frame.scene_id,

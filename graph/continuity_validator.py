@@ -38,11 +38,11 @@ from typing import Any, Optional
 # ─── Import resolution (package vs. direct execution) ─────────────────────────
 
 if __package__:
-    from .api import get_frame_cast_state_models
+    from .api import get_frame_cast_records
     from .reference_collector import pose_state_from_cast_state
     from .schema import (
         NarrativeGraph,
-        CastFrameState,
+        FrameCastVisible,
         CastFrameRole,
         EdgeType,
         FrameNode,
@@ -55,11 +55,11 @@ if __package__:
 else:
     # Direct CLI execution: add repo root to path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from graph.api import get_frame_cast_state_models
+    from graph.api import get_frame_cast_records
     from graph.reference_collector import pose_state_from_cast_state
     from graph.schema import (
         NarrativeGraph,
-        CastFrameState,
+        FrameCastVisible,
         CastFrameRole,
         EdgeType,
         FrameNode,
@@ -133,9 +133,12 @@ def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNod
 
 def _get_cast_state(
     graph: NarrativeGraph, cast_id: str, frame_id: str
-) -> Optional[CastFrameState]:
-    """Retrieve CastFrameState for cast_id at frame_id from the canonical registry."""
-    return graph.cast_frame_states.get(f"{cast_id}@{frame_id}")
+) -> Optional[FrameCastVisible]:
+    """Retrieve a frame-owned cast record for cast_id at frame_id."""
+    return next(
+        (record for record in get_frame_cast_records(graph, frame_id) if record.cast_id == cast_id),
+        None,
+    )
 
 
 def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
@@ -168,14 +171,14 @@ _MOTION_ACTION_WORDS = {"cross", "walk", "run", "move", "approach", "retreat", "
                         "lunge", "sprint", "stride", "dart", "rush"}
 
 
-def _is_motivated_move(cs: CastFrameState) -> bool:
+def _is_motivated_move(cs: FrameCastVisible) -> bool:
     """Return True if the cast state's action or posture implies purposeful movement."""
     if cs.posture and cs.posture.value in _MOVEMENT_POSTURES:
         return True
     action = (cs.action or "").lower()
     if any(word in action for word in _MOTION_ACTION_WORDS):
         return True
-    if _MOTION_DELTA_FIELDS & set(cs.delta_fields):
+    if cs.movement:
         return True
     return False
 
@@ -192,7 +195,7 @@ def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
         if fn.scene_id != fn1.scene_id:
             continue  # scene cuts are exempt
 
-        for cs_n in get_frame_cast_state_models(graph, fn.frame_id):
+        for cs_n in get_frame_cast_records(graph, fn.frame_id):
             if cs_n.frame_role == CastFrameRole.REFERENCED:
                 continue
             cast_id = cs_n.cast_id
@@ -243,7 +246,7 @@ _STATE_TAG_TRIGGERS: dict[str, set[str]] = {
 }
 
 
-def _action_text(cs: CastFrameState, frame: Optional[FrameNode] = None) -> str:
+def _action_text(cs: FrameCastVisible, frame: Optional[FrameNode] = None) -> str:
     parts = [cs.action or ""]
     if frame:
         parts.append(frame.narrative_beat or "")
@@ -260,7 +263,7 @@ def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
         fn = ordered[i]
         fn1 = ordered[i + 1]
 
-        for cs_n1 in get_frame_cast_state_models(graph, fn1.frame_id):
+        for cs_n1 in get_frame_cast_records(graph, fn1.frame_id):
             if cs_n1.frame_role == CastFrameRole.REFERENCED:
                 continue
             cast_id = cs_n1.cast_id
@@ -441,7 +444,7 @@ def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
             ))
 
         # APPEARS_IN for each physically-present cast member
-        for cs in get_frame_cast_state_models(graph, frame_id):
+        for cs in get_frame_cast_records(graph, frame_id):
             if cs.frame_role == CastFrameRole.REFERENCED:
                 continue
             appears_in_frames = _fwd(idx, cs.cast_id, EdgeType.APPEARS_IN)
@@ -526,7 +529,7 @@ def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
                     f"Frame {frame_id} missing required field: {field_name}",
                 ))
 
-        for cs in get_frame_cast_state_models(graph, frame_id):
+        for cs in get_frame_cast_records(graph, frame_id):
             if cs.frame_role == CastFrameRole.REFERENCED:
                 continue
             label = _cast_label(graph, cs.cast_id)
@@ -536,7 +539,7 @@ def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
                         "ERROR",
                         frame_id,
                         "INCOMPLETE_CAST_STATE",
-                        f"CastFrameState for {label} in {frame_id} "
+                        f"FrameCastVisible for {label} in {frame_id} "
                         f"missing required field: {field_name}",
                     ))
 
@@ -634,7 +637,7 @@ def _staging_cone_for_frame(
 
 
 def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
-    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
+    """f. Flag STAGING_VIOLATION when a FrameCastVisible drifts outside the
     cone between the frame's current beat and its destination beat without
     a motivated-move exemption.
 
@@ -671,7 +674,7 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
             if now_beat is None:
                 continue
 
-            for cs in get_frame_cast_state_models(graph, frame.frame_id):
+            for cs in get_frame_cast_records(graph, frame.frame_id):
                 if cs.frame_role == CastFrameRole.REFERENCED:
                     continue
                 if _is_motivated_move(cs):
@@ -839,7 +842,7 @@ def _check_cast_bible_alignment(
 
     issues: list[dict] = []
     for frame in ordered:
-        for cast_state in get_frame_cast_state_models(graph, frame.frame_id):
+        for cast_state in get_frame_cast_records(graph, frame.frame_id):
             if cast_state.frame_role == CastFrameRole.REFERENCED:
                 continue
 

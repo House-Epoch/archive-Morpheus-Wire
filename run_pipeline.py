@@ -1166,23 +1166,18 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
 
     frame_sets: dict[tuple[str, str], set[str]] = {}
 
-    for state in (graph.get("cast_frame_states") or {}).values():
-        if not isinstance(state, dict):
-            continue
-        cast_id = str(state.get("cast_id") or "").strip()
-        frame_id = str(state.get("frame_id") or "").strip()
-        if cast_id and frame_id:
-            frame_sets.setdefault(("cast", cast_id), set()).add(frame_id)
-
-    for state in (graph.get("prop_frame_states") or {}).values():
-        if not isinstance(state, dict):
-            continue
-        prop_id = str(state.get("prop_id") or "").strip()
-        frame_id = str(state.get("frame_id") or "").strip()
-        if prop_id and frame_id:
-            frame_sets.setdefault(("prop", prop_id), set()).add(frame_id)
-
     for frame_id, frame in (graph.get("frames") or {}).items():
+        if isinstance(frame, dict):
+            for state in frame.get("cast_visible") or []:
+                if isinstance(state, dict):
+                    cast_id = str(state.get("cast_id") or "").strip()
+                    if cast_id:
+                        frame_sets.setdefault(("cast", cast_id), set()).add(str(frame_id))
+            for state in frame.get("prop_visible") or []:
+                if isinstance(state, dict):
+                    prop_id = str(state.get("prop_id") or "").strip()
+                    if prop_id:
+                        frame_sets.setdefault(("prop", prop_id), set()).add(str(frame_id))
         if not isinstance(frame, dict):
             continue
         location_id = str(frame.get("location_id") or "").strip()
@@ -3123,7 +3118,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
     try:
         from graph.store import GraphStore
-        from graph.api import build_shot_packet, get_frame_cast_state_models
+        from graph.api import build_shot_packet, get_frame_cast_records
 
         def _dialogue_requires_visible_primary_speaker(frame, dialogue_node, visible_cast_ids) -> bool:
             cast_id = (getattr(dialogue_node, "cast_id", "") or "").lower()
@@ -3187,7 +3182,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
             raw_visible_cast_ids = sorted({
                 cs.cast_id
-                for cs in get_frame_cast_state_models(graph, frame_id)
+                for cs in get_frame_cast_records(graph, frame_id)
                 if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
             })
             try:
@@ -3933,10 +3928,9 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
       - cc_parser's collect_phase2_schema_counter_signals tells us
         which entities are referenced
 
-    Shape mirrors the canonical narrative_graph.json: keys cast,
-    locations, props, frames, frame_order, cast_frame_states,
-    prop_frame_states. Fields that aren't yet computable (per-frame
-    states) are populated best-effort from the prose contracts.
+    Shape mirrors the canonical narrative_graph.json: keys cast, locations,
+    props, frames, and frame_order. Per-frame cast/prop facts are populated
+    directly on each frame from the prose contracts.
     """
     import json as _json
     import re as _re
@@ -3947,8 +3941,6 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
         "props": {},
         "frames": {},
         "frame_order": [],
-        "cast_frame_states": {},
-        "prop_frame_states": {},
     }
 
     bible_dir = project_dir / "bible"
@@ -3968,9 +3960,8 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             if ident:
                 snapshot[key][ident] = item
 
-    # Walk creative_output.md for FRAME_CONTRACT blocks; build
-    # frames + cast_frame_states + prop_frame_states keyed by
-    # `<id>@<frame_id>`.
+    # Walk creative_output.md for FRAME_CONTRACT blocks; build frames plus
+    # frame-owned cast_visible / prop_visible records.
     creative_path = project_dir / "creative_output" / "creative_output.md"
     if not creative_path.exists():
         return snapshot
@@ -3992,6 +3983,10 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             "frame_id": fid,
             "scene_id": scene_id,
             "directing": {},
+            "cast_visible": [],
+            "cast_ids": [],
+            "prop_visible": [],
+            "prop_ids": [],
         }
         snapshot["frame_order"].append(fid)
         # movement_path lookup so the continuity-drift agent can read it
@@ -4002,14 +3997,28 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             cast_id = cm.group(1).strip()
             field = cm.group(2).strip()
             value = cm.group(3).strip()
-            key = f"{cast_id}@{fid}"
-            snapshot["cast_frame_states"].setdefault(key, {"cast_id": cast_id, "frame_id": fid})[field] = value
+            frame = snapshot["frames"][fid]
+            records = frame.setdefault("cast_visible", [])
+            record = next((item for item in records if item.get("cast_id") == cast_id), None)
+            if record is None:
+                record = {"cast_id": cast_id, "frame_id": fid}
+                records.append(record)
+            record[field] = value
+            if cast_id not in frame["cast_ids"]:
+                frame["cast_ids"].append(cast_id)
         for pm in prop_field_re.finditer(block):
             prop_id = pm.group(1).strip()
             field = pm.group(2).strip()
             value = pm.group(3).strip()
-            key = f"{prop_id}@{fid}"
-            snapshot["prop_frame_states"].setdefault(key, {"prop_id": prop_id, "frame_id": fid})[field] = value
+            frame = snapshot["frames"][fid]
+            records = frame.setdefault("prop_visible", [])
+            record = next((item for item in records if item.get("prop_id") == prop_id), None)
+            if record is None:
+                record = {"prop_id": prop_id, "frame_id": fid}
+                records.append(record)
+            record[field] = value
+            if prop_id not in frame["prop_ids"]:
+                frame["prop_ids"].append(prop_id)
     return snapshot
 
 
@@ -10741,10 +10750,9 @@ def _phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str
         if count:
             gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
 
-    has_cast_state_source = bool(getattr(graph, "cast_frame_states", {}) or {})
     cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
-    if has_cast_state_source and cast_visible_count == 0:
-        gaps.append("all frames have empty simplified cast_visible/cast_ids despite cast_frame_states")
+    if frames and cast_visible_count == 0:
+        gaps.append("all frames have empty cast_visible/cast_ids")
 
     return gaps
 
@@ -12141,15 +12149,14 @@ def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
 
 def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
     visible: set[str] = set()
-    for key, state in getattr(graph, "cast_frame_states", {}).items():
-        if str(getattr(state, "frame_id", "") or "") == frame_id:
+    frame = graph.frames.get(frame_id)
+    if frame is not None:
+        for state in getattr(frame, "cast_visible", []) or []:
             cast_id = str(getattr(state, "cast_id", "") or "").strip()
             if cast_id:
                 visible.add(cast_id)
-    frame = graph.frames.get(frame_id)
-    if frame is not None:
-        for state in getattr(frame, "cast_states", []) or []:
-            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+        for cast_id in getattr(frame, "cast_ids", []) or []:
+            cast_id = str(cast_id or "").strip()
             if cast_id:
                 visible.add(cast_id)
     if not visible and frame is not None:

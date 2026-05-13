@@ -237,9 +237,14 @@ def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Pa
     (project_dir / "graph" / "narrative_graph.json").write_text(
         json.dumps(
             {
-                "frames": {"f_001": {"cinematic_tag": {"tag": "wide"}}},
+                "frames": {
+                    "f_001": {
+                        "cinematic_tag": {"tag": "wide"},
+                        "cast_visible": [{"cast_id": "cast_mei", "frame_id": "f_001"}],
+                        "cast_ids": ["cast_mei"],
+                    }
+                },
                 "cast": {"cast_mei": {"display_name": "Mei", "description": "poised lead"}},
-                "cast_frame_states": {"cast_mei@f_001": {"cast_id": "cast_mei", "frame_id": "f_001"}},
             }
         ),
         encoding="utf-8",

@@ -124,7 +124,6 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
     by a known cast member when `holder_cast_id` is set, retired when
     the story says (`scenes_used` from seed).
     """
-    pfs = graph.get("prop_frame_states") or {}
     frames = graph.get("frames") or {}
     scene_frame_ids = [
         fid for fid, f in frames.items() if (f.get("scene_id") == scene_id)
@@ -134,17 +133,24 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
     issues: list[str] = []
     for prop_id in (graph.get("props") or {}):
         seen_in_scene = [
-            k for k in pfs
-            if k.startswith(f"{prop_id}@") and k.split("@", 1)[1] in scene_frame_ids
+            (fid, state)
+            for fid in scene_frame_ids
+            for state in ((frames.get(fid) or {}).get("prop_visible") or [])
+            if isinstance(state, dict) and state.get("prop_id") == prop_id
         ]
         # introduction: first scene the prop appears
         all_scenes_for_prop = sorted({
-            (frames.get(k.split("@", 1)[1]) or {}).get("scene_id")
-            for k in pfs if k.startswith(f"{prop_id}@")
+            frame.get("scene_id")
+            for frame in frames.values()
+            if isinstance(frame, dict)
+            and any(
+                isinstance(state, dict) and state.get("prop_id") == prop_id
+                for state in (frame.get("prop_visible") or [])
+            )
         } - {None, ""})
         if seen_in_scene and all_scenes_for_prop and scene_id == all_scenes_for_prop[0]:
             roles = {
-                pfs[k].get("frame_role") for k in seen_in_scene
+                state.get("frame_role") for _fid, state in seen_in_scene
             }
             if "introduced" not in roles:
                 issues.append(
@@ -152,11 +158,11 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
                     f"frame contract sets prop.{prop_id}.frame_role=introduced"
                 )
         # holder coherence
-        for k in seen_in_scene:
-            holder = (pfs[k] or {}).get("holder_cast_id")
+        for fid, state in seen_in_scene:
+            holder = (state or {}).get("holder_cast_id")
             if holder and holder not in (graph.get("cast") or {}):
                 issues.append(
-                    f"  - prop {prop_id} in {k.split('@',1)[1]} declares "
+                    f"  - prop {prop_id} in {fid} declares "
                     f"holder_cast_id={holder!r}, which is not a known cast id"
                 )
     if not issues:
@@ -177,7 +183,6 @@ def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None
     movement_path presence; this agent enforces semantic coherence with
     the actual cast deltas.
     """
-    cfs = graph.get("cast_frame_states") or {}
     frames = graph.get("frames") or {}
     scene_frame_ids = [
         fid for fid in (graph.get("frame_order") or [])
@@ -192,8 +197,20 @@ def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None
         movement = ((curr_frame.get("directing") or {}).get("movement_path") or "").lower()
         is_static = movement.startswith("static") or "static" in movement.split("—")[0]
         for cast_id in (graph.get("cast") or {}):
-            prev = cfs.get(f"{cast_id}@{prev_fid}")
-            curr = cfs.get(f"{cast_id}@{curr_fid}")
+            prev = next(
+                (
+                    state for state in (prev_frame.get("cast_visible") or [])
+                    if isinstance(state, dict) and state.get("cast_id") == cast_id
+                ),
+                None,
+            )
+            curr = next(
+                (
+                    state for state in (curr_frame.get("cast_visible") or [])
+                    if isinstance(state, dict) and state.get("cast_id") == cast_id
+                ),
+                None,
+            )
             if not prev or not curr:
                 continue
             for field in ("screen_position", "facing_direction", "posture"):

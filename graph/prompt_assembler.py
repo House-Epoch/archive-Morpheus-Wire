@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Optional
 
 from .schema import (
-    NarrativeGraph, FrameNode, CastFrameState, CastNode,
-    LocationNode, SceneNode, DialogueNode, PropFrameState,
-    LocationFrameState, LightingDirection, LightingQuality,
+    NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
+    LocationNode, SceneNode, DialogueNode, FramePropVisible,
+    LightingDirection, LightingQuality,
     Posture, EmotionalArc, FrameComposition, FrameEnvironment,
     FramePromptNode,
 )
@@ -41,8 +41,8 @@ from .reference_collector import (
 from .store import GraphStore
 from .api import (
     get_frame_context,
-    get_frame_cast_state_models,
-    get_frame_prop_state_models,
+    get_frame_cast_records,
+    get_frame_prop_records,
     get_frame_cell_image,
     build_shot_packet,
 )
@@ -898,7 +898,7 @@ def _image_cast_lines(packet, *, mode: str) -> list[str]:
 # Prop blocking lines use spatial_position values that are distinct from
 # cast screen_position / spatial_position. Prop state rows may use values
 # like "on_table" or "in_hand" (see
-# graph/schema.py::PropFrameState.spatial_position). Matching against these
+# graph/schema.py::FramePropVisible.spatial_position). Matching against these
 # prefixes lets us exclude pure-prop rows from _blocking_names without relying on the presence of a
 # "frame_" substring, which legitimately-positioned cast rows ("at
 # center_frame", "at foreground_left") do not contain.
@@ -1744,24 +1744,8 @@ def _pose_lock_lines(snapshot: dict | None, *, include_history: bool = True) -> 
 
 
 def _position_block_lines(graph: NarrativeGraph, frame_id: str) -> list[str]:
-    """Return deterministic position block tokens for prompt anchoring."""
-    lines: list[str] = []
-    for state in get_frame_cast_state_models(graph, frame_id):
-        token = _compact_text(getattr(state, "position_block_token", "") or "")
-        if token:
-            lines.append(token)
-    for state in get_frame_prop_state_models(graph, frame_id):
-        token = _compact_text(getattr(state, "position_block_token", "") or "")
-        if token:
-            lines.append(token)
-    frame = graph.frames.get(frame_id)
-    location_id = getattr(frame, "location_id", "") if frame is not None else ""
-    if location_id:
-        state = graph.location_frame_states.get(f"{location_id}@{frame_id}")
-        token = _compact_text(getattr(state, "position_block_token", "") or "") if state else ""
-        if token:
-            lines.append(token)
-    return lines
+    """Position-block sidecars were removed; frame records carry blocking directly."""
+    return []
 
 
 def _build_core_sections(
@@ -3449,7 +3433,7 @@ def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str
         ct = getattr(frame, "cinematic_tag", None)
         family = (ct.family if ct else "") or ""
         priority = 2 if family in _KEY_FAMILIES else 1
-        cast_states = get_frame_cast_state_models(graph, fid)
+        cast_states = get_frame_cast_records(graph, fid)
         if len(cast_states) >= 2:
             priority += 1
         scored.append((fid, priority))
@@ -3556,7 +3540,7 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
             if loc and loc.primary_image_path and loc.primary_image_path not in seen_refs:
                 seen_refs.add(loc.primary_image_path)
                 refs.append(loc.primary_image_path)
-        for prop_state in get_frame_prop_state_models(graph, fid)[:2]:
+        for prop_state in get_frame_prop_records(graph, fid)[:2]:
             prop = graph.props.get(prop_state.prop_id)
             if prop and prop.image_path and prop.image_path not in seen_refs:
                 seen_refs.add(prop.image_path)

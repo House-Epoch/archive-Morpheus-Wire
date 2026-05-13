@@ -54,9 +54,6 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         graph.frames,
         graph.dialogue,
         graph.storyboard_grids,
-        graph.cast_frame_states,
-        graph.prop_frame_states,
-        graph.location_frame_states,
     ):
         for node in registry.values():
             if hasattr(node, "provenance"):

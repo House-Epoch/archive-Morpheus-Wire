@@ -22,7 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.api import get_frame_cast_state_models, get_frame_context
+from graph.api import get_frame_cast_records, get_frame_context
 from graph.prompt_assembler import (
     DURATION_BY_CINEMATIC_FAMILY,
     _estimate_dialogue_timing,
@@ -109,7 +109,7 @@ def _is_repeated_high_tension_pose_error(
 
 def _primary_pose_signature(graph, frame) -> str:
     visible_cast = [
-        cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
+        cs for cs in get_frame_cast_records(graph, frame.frame_id)
         if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
     ]
     subject_states = [
@@ -140,7 +140,7 @@ def _frame_role_value(state) -> str:
 
 def _primary_visible_cast_state(graph, frame_id: str):
     visible_cast = [
-        cs for cs in get_frame_cast_state_models(graph, frame_id)
+        cs for cs in get_frame_cast_records(graph, frame_id)
         if _frame_role_value(cs) != "referenced"
     ]
     subject_states = [cs for cs in visible_cast if _frame_role_value(cs) == "subject"]
@@ -660,7 +660,7 @@ def main():
                 errors.append(f"{frame_id}: directing.{field_name} is missing")
 
         visible_cast = [
-            cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
+            cs for cs in get_frame_cast_records(graph, frame.frame_id)
             if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
         ]
         if visible_cast and not getattr(directing, "pov_owner", None):

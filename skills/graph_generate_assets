@@ -643,13 +643,14 @@ def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str =
 
 def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
     tags: dict[str, str] = {}
-    for state in graph.cast_frame_states.values():
-        if state.cast_id != cast_id:
-            continue
-        tag = str(state.active_state_tag or "").strip()
-        if not tag or tag == "base":
-            continue
-        tags.setdefault(tag, state.frame_id)
+    for frame in graph.frames.values():
+        for state in getattr(frame, "cast_visible", []) or []:
+            if state.cast_id != cast_id:
+                continue
+            tag = str(state.active_state_tag or state.state or "").strip()
+            if not tag or tag == "base":
+                continue
+            tags.setdefault(tag, frame.frame_id)
     return tags
 
 

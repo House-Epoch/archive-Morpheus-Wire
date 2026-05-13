@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T02:54:21.112629+00:00`
+- Generated at: `2026-05-13T03:16:30.605376+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12383866`
+- Total bytes scanned: `12389953`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6723,10 +6723,10 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **3.8** `CastNode` becomes canonical character sheet
 
 ### Cluster 6 — Per-Entity Frame-State Sidecars
-- [ ] **3.9** Delete `CastFrameState`, `PropFrameState`, `LocationFrameState`
-- [ ] **3.10** Migrate per-frame data to `FrameNode` direct fields
+- [x] **3.9** Delete `CastFrameState`, `PropFrameState`, `LocationFrameState`
+- [x] **3.10** Migrate per-frame data to `FrameNode` direct fields
 - [x] **3.11** Add `PropStateVariant` class
-- [ ] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
+- [x] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
 
 ### Cluster 4 — Scene/Beat Overlay
 - [ ] **3.13** Delete `SceneNode`, `StagingBeat`
@@ -6965,7 +6965,7 @@ Run at the end of EVERY phase:
 | Phase 0b | `[x]` Complete | Backend suite currently 260 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
 | Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7 and 5 complete; Cluster 6 PropStateVariant already present; next is sidecar migration |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, and 6 complete; next cluster is Scene/Beat Overlay |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |
@@ -87594,9 +87594,9 @@ from pydantic import ValidationError
 from .errors import GraphSchemaDriftError
 from .schema import (
     NarrativeGraph,
-    CastNode, CastFrameState,
-    LocationNode, LocationFrameState,
-    PropNode, PropFrameState,
+    CastNode, FrameCastVisible,
+    LocationNode,
+    PropNode, FramePropVisible,
     SceneNode, FrameNode, DialogueNode,
     StoryboardGrid, ShotMatchGroup,
     ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
@@ -87987,7 +87987,7 @@ _GROUP_OF_RE = re.compile(
     + r")\b",
     re.IGNORECASE,
 )
-_GRAPH_INDEX_CACHE: dict[int, tuple[weakref.ReferenceType, tuple[int, int, int, int, int], dict[str, Any]]] = {}
+_GRAPH_INDEX_CACHE: dict[int, tuple[weakref.ReferenceType, str, dict[str, Any]]] = {}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -88003,14 +88003,13 @@ def query_graph(
     """Query graph nodes by type with optional field filters.
 
     node_type: "cast", "location", "prop", "scene", "frame", "dialogue",
-               "cast_frame_state", "prop_frame_state", "location_frame_state"
+               "storyboard_grid"
     filters: dict of field_name → value to match (exact match)
 
     Returns list of matching nodes as dicts.
 
     Examples:
         query_graph(g, "cast", {"name": "Mei"})
-        query_graph(g, "cast_frame_state", {"cast_id": "cast_001_mei", "frame_id": "f_014"})
         query_graph(g, "frame", {"scene_id": "scene_02"})
     """
     registry_map = {
@@ -88021,9 +88020,6 @@ def query_graph(
         "frame": graph.frames,
         "dialogue": graph.dialogue,
         "storyboard_grid": graph.storyboard_grids,
-        "cast_frame_state": graph.cast_frame_states,
-        "prop_frame_state": graph.prop_frame_states,
-        "location_frame_state": graph.location_frame_states,
     }
 
     registry = registry_map.get(node_type)
@@ -88048,9 +88044,8 @@ def query_graph(
 def _graph_index_signature(graph: NarrativeGraph) -> str:
     """Return a content hash that captures in-place mutations.
 
-    The old length-based signature (len(frames), len(cast_frame_states), …)
-    returned identical tuples when a frame's cast state was mutated in-place
-    (e.g. posture, screen_position, frame_role) without changing counts.
+    The old length-based signature returned identical tuples when a frame's
+    direct cast/prop records were mutated in-place without changing counts.
     This caused _get_graph_indexes to serve stale cached data, which
     propagated wrong visible_cast_ids into build_shot_packet and continuity
     checks.
@@ -88063,8 +88058,7 @@ def _graph_index_signature(graph: NarrativeGraph) -> str:
     raw = _raw_model_data(graph)
     # Only hash the mutable registries that affect indexes; this keeps the
     # hash cheap while still catching in-place mutations.
-    keys = ["frames", "frame_order", "cast_frame_states", "prop_frame_states",
-            "location_frame_states", "dialogue", "edges"]
+    keys = ["frames", "frame_order", "dialogue", "edges"]
     payload = json.dumps({k: raw.get(k) for k in keys}, sort_keys=True, default=str)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
@@ -88136,17 +88130,15 @@ def _get_graph_indexes(graph: NarrativeGraph) -> dict[str, Any]:
     if len(_GRAPH_INDEX_CACHE) > 32:
         _GRAPH_INDEX_CACHE.clear()
 
-    cast_states_by_frame: dict[str, list[CastFrameState]] = defaultdict(list)
-    for state in graph.cast_frame_states.values():
-        cast_states_by_frame[str(state.frame_id)].append(state)
-    for states in cast_states_by_frame.values():
-        states.sort(key=lambda item: (str(item.cast_id), str(getattr(item, "frame_role", ""))))
-
-    prop_states_by_frame: dict[str, list[PropFrameState]] = defaultdict(list)
-    for state in graph.prop_frame_states.values():
-        prop_states_by_frame[str(state.frame_id)].append(state)
-    for states in prop_states_by_frame.values():
-        states.sort(key=lambda item: str(item.prop_id))
+    cast_records_by_frame: dict[str, list[FrameCastVisible]] = defaultdict(list)
+    prop_records_by_frame: dict[str, list[FramePropVisible]] = defaultdict(list)
+    for frame_id, frame in graph.frames.items():
+        cast_records_by_frame[str(frame_id)].extend(list(getattr(frame, "cast_visible", []) or []))
+        prop_records_by_frame[str(frame_id)].extend(list(getattr(frame, "prop_visible", []) or []))
+    for records in cast_records_by_frame.values():
+        records.sort(key=lambda item: (str(item.cast_id), str(getattr(item, "frame_role", ""))))
+    for records in prop_records_by_frame.values():
+        records.sort(key=lambda item: str(item.prop_id))
 
     frame_order_index = {frame_id: index for index, frame_id in enumerate(graph.frame_order)}
 
@@ -88165,8 +88157,8 @@ def _get_graph_indexes(graph: NarrativeGraph) -> dict[str, Any]:
                 dialogue_ids_by_frame[frame_id].append(dialogue_id)
 
     indexes = {
-        "cast_states_by_frame": cast_states_by_frame,
-        "prop_states_by_frame": prop_states_by_frame,
+        "cast_records_by_frame": cast_records_by_frame,
+        "prop_records_by_frame": prop_records_by_frame,
         "frame_order_index": frame_order_index,
         "dialogue_ids_by_frame": dialogue_ids_by_frame,
     }
@@ -88174,41 +88166,56 @@ def _get_graph_indexes(graph: NarrativeGraph) -> dict[str, Any]:
     return indexes
 
 
-def get_frame_cast_state_models(
+def get_frame_cast_records(
     graph: NarrativeGraph,
     frame_id: str,
-) -> list[CastFrameState]:
-    """Return cast states for a frame from the canonical flat registry."""
+) -> list[FrameCastVisible]:
+    """Return frame-owned cast visibility/state records."""
     if graph.frames.get(frame_id) is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
     indexes = _get_graph_indexes(graph)
-    return list(indexes["cast_states_by_frame"].get(frame_id, []))
+    return list(indexes["cast_records_by_frame"].get(frame_id, []))
 
 
-def get_frame_prop_state_models(
+def get_frame_prop_records(
     graph: NarrativeGraph,
     frame_id: str,
-) -> list[PropFrameState]:
-    """Return prop states for a frame from the canonical flat registry."""
+) -> list[FramePropVisible]:
+    """Return frame-owned prop visibility/state records."""
     if graph.frames.get(frame_id) is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
     indexes = _get_graph_indexes(graph)
-    return list(indexes["prop_states_by_frame"].get(frame_id, []))
+    return list(indexes["prop_records_by_frame"].get(frame_id, []))
 
 
-def get_frame_location_state_model(
+def get_frame_location_state(
     graph: NarrativeGraph,
     frame_id: str,
     location_id: Optional[str] = None,
-) -> Optional[LocationFrameState]:
-    """Return the location state for a frame from the canonical flat registry."""
+) -> Optional[dict[str, Any]]:
+    """Return frame-owned location mutation fields, if any are present."""
     frame = graph.frames.get(frame_id)
     if frame is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
     resolved_location_id = location_id or frame.location_id
     if not resolved_location_id:
         return None
-    return graph.location_frame_states.get(f"{resolved_location_id}@{frame_id}")
+    state = {
+        "location_id": resolved_location_id,
+        "frame_id": frame_id,
+        "condition_modifiers": list(getattr(frame, "location_condition_modifiers", []) or []),
+        "atmosphere_override": getattr(frame, "location_atmosphere_override", "") or "",
+        "lighting_override": getattr(frame, "location_lighting_override", "") or "",
+        "damage_level": getattr(frame, "location_damage_level", "") or "none",
+    }
+    if (
+        state["condition_modifiers"]
+        or state["atmosphere_override"]
+        or state["lighting_override"]
+        or state["damage_level"] != "none"
+    ):
+        return state
+    return None
 
 
 def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
@@ -88219,11 +88226,11 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
         frame: the FrameNode
         scene: the parent SceneNode
         cast: list of CastNode dicts for characters in this frame
-        cast_states: list of CastFrameState snapshots for this frame
+        cast_states: list of frame-owned cast visibility/state records
         location: the LocationNode for this frame
-        location_state: LocationFrameState if the location has mutated, else None
+        location_state: frame-owned location mutation dict if present, else None
         props: list of PropNode dicts for props in this frame
-        prop_states: list of PropFrameState snapshots for this frame
+        prop_states: list of frame-owned prop visibility/state records
         dialogue: list of DialogueNode dicts audible during this frame
         adjacent_frames: {previous: FrameNode or None, next: FrameNode or None}
         world: WorldContext
@@ -88237,9 +88244,8 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     # Scene
     scene = graph.scenes.get(frame.scene_id)
 
-    # Cast nodes + frame states
-    # Prefer frame-level cast_states; fall back to graph-level registry if empty
-    frame_cast_states = get_frame_cast_state_models(graph, frame_id)
+    # Cast nodes + frame records
+    frame_cast_states = get_frame_cast_records(graph, frame_id)
     cast_ids_in_frame = [cs.cast_id for cs in frame_cast_states]
     cast_nodes = [graph.cast[cid].model_dump() for cid in cast_ids_in_frame if cid in graph.cast]
     cast_states = [cs.model_dump() for cs in frame_cast_states]
@@ -88248,10 +88254,10 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     loc_node = None
     if frame.location_id:
         loc_node = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
-    loc_state = get_frame_location_state_model(graph, frame_id)
+    loc_state = get_frame_location_state(graph, frame_id)
 
-    # Props + states
-    frame_prop_states = get_frame_prop_state_models(graph, frame_id)
+    # Props + state records
+    frame_prop_states = get_frame_prop_records(graph, frame_id)
     all_prop_ids = list({ps.prop_id for ps in frame_prop_states})
     prop_nodes = [graph.props[pid].model_dump() for pid in all_prop_ids if pid in graph.props]
     prop_states = [ps.model_dump() for ps in frame_prop_states]
@@ -88319,7 +88325,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
         "cast": cast_nodes,
         "cast_states": cast_states,
         "location": loc_node.model_dump() if loc_node else None,
-        "location_state": loc_state.model_dump() if loc_state else None,
+        "location_state": loc_state if loc_state else None,
         "props": prop_nodes,
         "prop_states": prop_states,
         "dialogue": dialogue_nodes,
@@ -88351,13 +88357,13 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
 
     prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
     next_frame = graph.frames.get(frame.next_frame_id) if frame.next_frame_id else None
-    cast_states = get_frame_cast_state_models(graph, frame_id)
+    cast_states = get_frame_cast_records(graph, frame_id)
     visible_cast_states = [
         state for state in cast_states
         if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
     ]
-    prop_states = get_frame_prop_state_models(graph, frame_id)
-    location_state = get_frame_location_state_model(graph, frame_id)
+    prop_states = get_frame_prop_records(graph, frame_id)
+    location_state = get_frame_location_state(graph, frame_id)
     audio = _build_audio_beat(ctx)
     if not audio.turns and getattr(frame, "dialogue", None):
         audio = _build_audio_from_frame_dialogue(frame)
@@ -88523,7 +88529,7 @@ def _visible_cast_ids_for_frame(graph: NarrativeGraph, frame_id: str | None) -> 
         return []
     return [
         state.cast_id
-        for state in get_frame_cast_state_models(graph, frame_id)
+        for state in get_frame_cast_records(graph, frame_id)
         if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
     ]
 
@@ -88754,7 +88760,7 @@ def _infer_visible_cast_ids(
     next_frame: FrameNode | None,
     ctx: dict[str, Any],
     audio: ShotAudioBeat,
-    visible_cast_states: list[CastFrameState],
+    visible_cast_states: list[FrameCastVisible],
 ) -> list[str]:
     explicit_ids = [state.cast_id for state in visible_cast_states]
 
@@ -88826,7 +88832,7 @@ def _resolve_subject_count(
     frame: FrameNode,
     ctx: dict[str, Any],
     audio: ShotAudioBeat,
-    visible_cast_states: list[CastFrameState],
+    visible_cast_states: list[FrameCastVisible],
     inferred_visible_cast_ids: list[str],
 ) -> int:
     explicit_count = len(visible_cast_states)
@@ -88877,9 +88883,9 @@ def _build_continuity_deltas(
     graph: NarrativeGraph,
     frame: FrameNode,
     prev_frame: Optional[FrameNode],
-    cast_states: list[CastFrameState],
-    prop_states: list[PropFrameState],
-    location_state: Optional[LocationFrameState],
+    cast_states: list[FrameCastVisible],
+    prop_states: list[FramePropVisible],
+    location_state: Optional[dict[str, Any]],
 ) -> list[str]:
     if prev_frame is None:
         return ["Sequence opener."]
@@ -88888,7 +88894,7 @@ def _build_continuity_deltas(
 
     prev_cast = {
         state.cast_id: state
-        for state in get_frame_cast_state_models(graph, prev_frame.frame_id)
+        for state in get_frame_cast_records(graph, prev_frame.frame_id)
         if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
     }
     current_cast = {state.cast_id: state for state in cast_states}
@@ -88931,7 +88937,7 @@ def _build_continuity_deltas(
 
     prev_props = {
         state.prop_id: state
-        for state in get_frame_prop_state_models(graph, prev_frame.frame_id)
+        for state in get_frame_prop_records(graph, prev_frame.frame_id)
     }
     current_props = {state.prop_id: state for state in prop_states}
     for prop_id in sorted(set(prev_props) | set(current_props)):
@@ -88954,7 +88960,7 @@ def _build_continuity_deltas(
             if prop_changes:
                 deltas.append(f"{prop_id}: " + "; ".join(prop_changes))
 
-    prev_location_state = get_frame_location_state_model(graph, prev_frame.frame_id)
+    prev_location_state = get_frame_location_state(graph, prev_frame.frame_id)
     if prev_frame.location_id != frame.location_id and frame.location_id:
         deltas.append(f"Location shifts to {frame.location_id}")
     if location_state and (
@@ -88978,11 +88984,11 @@ def _build_continuity_deltas(
     return deltas
 
 
-def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[CastFrameState]) -> list[str]:
+def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[FrameCastVisible]) -> list[str]:
     """Return identity-only cast anchors for frame/video prompt packets.
 
     Appearance and wardrobe are locked by reference images. Frame-specific
-    direction is supplied by FrameNode.cast_visible and CastFrameState blocking
+    direction is supplied by FrameNode.cast_visible and FrameCastVisible blocking
     lines. Keeping cast_invariants identity-only prevents base character prose
     from leaking into generated frame prompts.
     """
@@ -88994,7 +89000,7 @@ def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[CastFrameSta
     return invariants
 
 
-def _build_prop_invariants(graph: NarrativeGraph, prop_states: list[PropFrameState]) -> list[str]:
+def _build_prop_invariants(graph: NarrativeGraph, prop_states: list[FramePropVisible]) -> list[str]:
     invariants: list[str] = []
     for state in prop_states:
         prop = graph.props.get(state.prop_id)
@@ -89012,7 +89018,7 @@ def _build_location_invariants(
     graph: NarrativeGraph,
     frame: FrameNode,
     ctx: dict,
-    location_state: Optional[LocationFrameState],
+    location_state: Optional[dict[str, Any]],
 ) -> list[str]:
     invariants: list[str] = []
     location = None
@@ -89105,8 +89111,8 @@ def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
 def _build_blocking_lines(
     graph: NarrativeGraph,
     ctx: dict,
-    cast_states: list[CastFrameState],
-    prop_states: Optional[list["PropFrameState"]] = None,
+    cast_states: list[FrameCastVisible],
+    prop_states: Optional[list["FramePropVisible"]] = None,
 ) -> list[str]:
     blocking: list[str] = []
     cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
@@ -89115,7 +89121,7 @@ def _build_blocking_lines(
     # Collect every (cast_id, prop_id, verb) already emitted from the
     # cast-side blocking line so the reciprocal prop-side line does not
     # re-state the same fact. The graph deliberately mirrors
-    # CastFrameState.prop_relations <-> PropFrameState.interacting_cast so
+    # FrameCastVisible.prop_relations <-> FramePropVisible.interacting_cast so
     # the prompt builder could read from either direction, but historically
     # we emitted BOTH, giving every action two prompt lines (e.g. "Kael |
     # examining needle" followed by "needle | examined by Kael"). That
@@ -89211,7 +89217,7 @@ def _build_blocking_lines(
         ctx_frame = ctx.get("frame", {}) if isinstance(ctx, dict) else {}
         frame_id = ctx_frame.get("frame_id") or ""
         prop_states = (
-            get_frame_prop_state_models(graph, frame_id) if frame_id else []
+            get_frame_prop_records(graph, frame_id) if frame_id else []
         )
     for ps in prop_states:
         name = prop_lookup.get(ps.prop_id, ps.prop_id)
@@ -89509,62 +89515,105 @@ def upsert_node(
     return node_id
 
 
-def upsert_frame_state(
+def _record_index_by_id(records: list[Any], id_attr: str, entity_id: str) -> int:
+    for index, record in enumerate(records):
+        if getattr(record, id_attr, None) == entity_id:
+            return index
+    return -1
+
+
+def upsert_frame_cast_record(
     graph: NarrativeGraph,
-    state_type: str,
+    frame_id: str,
+    cast_id: str,
     data: dict,
-    provenance: dict,
-) -> str:
-    """Insert or update a per-frame state snapshot.
-
-    state_type: "cast_frame_state", "prop_frame_state", "location_frame_state"
-
-    Key format: "{entity_id}@{frame_id}"
-    """
+) -> FrameCastVisible:
+    """Insert or update a frame-owned cast record."""
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        raise KeyError(f"Frame {frame_id} not found in graph")
+    records = list(getattr(frame, "cast_visible", []) or [])
+    index = _record_index_by_id(records, "cast_id", cast_id)
+    existing = records[index].model_dump() if index >= 0 else {"cast_id": cast_id}
+    existing.update({k: v for k, v in data.items() if k not in {"frame_id", "provenance", "delta_fields"}})
+    existing["cast_id"] = cast_id
+    existing["frame_id"] = frame_id
     try:
-        prov = Provenance.model_validate(provenance)
+        record = FrameCastVisible.model_validate(existing)
     except ValidationError as exc:
         raise _raise_schema_drift(
-            exc, schema_class="Provenance", context="upsert_frame_state"
+            exc, schema_class="FrameCastVisible", context="upsert_frame_cast_record"
         ) from exc
-    if not prov.source_prose_chunk.strip():
-        raise ValueError("REJECTED: frame state upsert requires provenance.source_prose_chunk.")
-
-    data["provenance"] = prov.model_dump()
-
-    if state_type == "cast_frame_state":
-        model_cls = CastFrameState
-        registry = graph.cast_frame_states
-        key = f"{data['cast_id']}@{data['frame_id']}"
-    elif state_type == "prop_frame_state":
-        model_cls = PropFrameState
-        registry = graph.prop_frame_states
-        key = f"{data['prop_id']}@{data['frame_id']}"
-    elif state_type == "location_frame_state":
-        model_cls = LocationFrameState
-        registry = graph.location_frame_states
-        key = f"{data['location_id']}@{data['frame_id']}"
+    if index >= 0:
+        records[index] = record
     else:
-        raise ValueError(f"Unknown state_type: {state_type}")
+        records.append(record)
+    frame.cast_visible = records
+    if cast_id not in frame.cast_ids:
+        frame.cast_ids.append(cast_id)
+    return record
 
-    if key in registry:
-        existing_dict = registry[key].model_dump()
-        existing_dict.update(data)
-        try:
-            registry[key] = model_cls.model_validate(existing_dict)
-        except ValidationError as exc:
-            raise _raise_schema_drift(
-                exc, schema_class=model_cls.__name__, context=f"upsert_frame_state({state_type}) update"
-            ) from exc
+
+def upsert_frame_prop_record(
+    graph: NarrativeGraph,
+    frame_id: str,
+    prop_id: str,
+    data: dict,
+) -> FramePropVisible:
+    """Insert or update a frame-owned prop record."""
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        raise KeyError(f"Frame {frame_id} not found in graph")
+    records = list(getattr(frame, "prop_visible", []) or [])
+    index = _record_index_by_id(records, "prop_id", prop_id)
+    existing = records[index].model_dump() if index >= 0 else {"prop_id": prop_id}
+    existing.update({k: v for k, v in data.items() if k not in {"frame_id", "provenance", "delta_fields"}})
+    existing["prop_id"] = prop_id
+    existing["frame_id"] = frame_id
+    try:
+        record = FramePropVisible.model_validate(existing)
+    except ValidationError as exc:
+        raise _raise_schema_drift(
+            exc, schema_class="FramePropVisible", context="upsert_frame_prop_record"
+        ) from exc
+    if index >= 0:
+        records[index] = record
     else:
-        try:
-            registry[key] = model_cls.model_validate(data)
-        except ValidationError as exc:
-            raise _raise_schema_drift(
-                exc, schema_class=model_cls.__name__, context=f"upsert_frame_state({state_type}) insert"
-            ) from exc
+        records.append(record)
+    frame.prop_visible = records
+    if prop_id not in frame.prop_ids:
+        frame.prop_ids.append(prop_id)
+    return record
 
-    return key
+
+def upsert_frame_location_state(
+    graph: NarrativeGraph,
+    frame_id: str,
+    location_id: str,
+    data: dict,
+) -> dict[str, Any]:
+    """Insert or update frame-owned location mutation fields."""
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        raise KeyError(f"Frame {frame_id} not found in graph")
+    if location_id:
+        frame.location_id = location_id
+    if "condition_modifiers" in data:
+        frame.location_condition_modifiers = list(data.get("condition_modifiers") or [])
+    if "atmosphere_override" in data:
+        frame.location_atmosphere_override = str(data.get("atmosphere_override") or "")
+    if "lighting_override" in data:
+        frame.location_lighting_override = str(data.get("lighting_override") or "")
+    if "damage_level" in data:
+        frame.location_damage_level = str(data.get("damage_level") or "none")
+    return get_frame_location_state(graph, frame_id, location_id) or {
+        "location_id": location_id,
+        "frame_id": frame_id,
+        "condition_modifiers": [],
+        "atmosphere_override": "",
+        "lighting_override": "",
+        "damage_level": "none",
+    }
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -89705,9 +89754,9 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
 
     scene = graph.scenes.get(frame.scene_id)
     prev_frame = graph.frames.get(frame.previous_frame_id) if frame.previous_frame_id else None
-    frame_cast_states = get_frame_cast_state_models(graph, frame_id)
+    frame_cast_states = get_frame_cast_records(graph, frame_id)
     prev_cast_states = (
-        get_frame_cast_state_models(graph, prev_frame.frame_id)
+        get_frame_cast_records(graph, prev_frame.frame_id)
         if prev_frame else []
     )
 
@@ -89723,8 +89772,10 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                         break
                 if prev_holder and prev_holder != cs.cast_id:
                     # Prop changed hands — check if there's a TRANSFERRED state
-                    prop_state_key = f"{prop_id}@{frame_id}"
-                    ps = graph.prop_frame_states.get(prop_state_key)
+                    ps = next(
+                        (record for record in get_frame_prop_records(graph, frame_id) if record.prop_id == prop_id),
+                        None,
+                    )
                     if not ps or ps.frame_role != "transferred":
                         conflicts.append(ContinuityConflict(
                             conflict_type="prop_possession",
@@ -90183,7 +90234,7 @@ def check_dialogue_ordering(graph: NarrativeGraph) -> list[ContinuityConflict]:
 
 
 def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
-    """Trace the provenance of any node or state snapshot.
+    """Trace the provenance of any graph node.
 
     Returns the Provenance dict including source_prose_chunk,
     generated_by agent, confidence, and timestamps.
@@ -90197,9 +90248,6 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
         ("frame", graph.frames),
         ("dialogue", graph.dialogue),
         ("storyboard_grid", graph.storyboard_grids),
-        ("cast_frame_state", graph.cast_frame_states),
-        ("prop_frame_state", graph.prop_frame_states),
-        ("location_frame_state", graph.location_frame_states),
     ]:
         if node_id in registry:
             node = registry[node_id]
@@ -90263,19 +90311,31 @@ def prune_and_revert(
                     [f"edge (cascade from {node_id})"] * (before - len(graph.edges))
                 )
 
-                # Remove frame states referencing this node
-                for state_registry_name, state_registry in [
-                    ("cast_frame_state", graph.cast_frame_states),
-                    ("prop_frame_state", graph.prop_frame_states),
-                    ("location_frame_state", graph.location_frame_states),
-                ]:
-                    keys_to_remove = [
-                        k for k in state_registry
-                        if k.startswith(f"{node_id}@") or k.endswith(f"@{node_id}")
+                # Remove frame-owned references to the deleted node.
+                for frame in graph.frames.values():
+                    before_cast = len(frame.cast_visible)
+                    frame.cast_visible = [
+                        record for record in frame.cast_visible
+                        if record.cast_id != node_id
                     ]
-                    for k in keys_to_remove:
-                        del state_registry[k]
-                        removed["states"].append(f"{state_registry_name}:{k}")
+                    if len(frame.cast_visible) != before_cast:
+                        removed["states"].append(f"frame_cast_record:{node_id}@{frame.frame_id}")
+                    before_prop = len(frame.prop_visible)
+                    frame.prop_visible = [
+                        record for record in frame.prop_visible
+                        if record.prop_id != node_id and record.holder_cast_id != node_id
+                    ]
+                    if len(frame.prop_visible) != before_prop:
+                        removed["states"].append(f"frame_prop_record:{node_id}@{frame.frame_id}")
+                    frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
+                    frame.prop_ids = [prop_id for prop_id in frame.prop_ids if prop_id != node_id]
+                    if frame.location_id == node_id:
+                        frame.location_id = None
+                        frame.location_condition_modifiers = []
+                        frame.location_atmosphere_override = ""
+                        frame.location_lighting_override = ""
+                        frame.location_damage_level = "none"
+                        removed["states"].append(f"frame_location_state:{node_id}@{frame.frame_id}")
 
             # Remove from ordered lists
             if node_id in graph.frame_order:
@@ -90287,15 +90347,26 @@ def prune_and_revert(
 
             break
 
-    # Also try removing state snapshots directly
-    for state_registry_name, state_registry in [
-        ("cast_frame_state", graph.cast_frame_states),
-        ("prop_frame_state", graph.prop_frame_states),
-        ("location_frame_state", graph.location_frame_states),
-    ]:
-        if node_id in state_registry:
-            del state_registry[node_id]
-            removed["states"].append(f"{state_registry_name}:{node_id}")
+    # Also try removing a direct frame-owned record id in the form
+    # "{entity_id}@{frame_id}".
+    if "@" in node_id:
+        entity_id, _, frame_id = node_id.partition("@")
+        frame = graph.frames.get(frame_id)
+        if frame:
+            before_cast = len(frame.cast_visible)
+            frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != entity_id]
+            if len(frame.cast_visible) != before_cast:
+                removed["states"].append(f"frame_cast_record:{node_id}")
+            before_prop = len(frame.prop_visible)
+            frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != entity_id]
+            if len(frame.prop_visible) != before_prop:
+                removed["states"].append(f"frame_prop_record:{node_id}")
+            if frame.location_id == entity_id:
+                frame.location_condition_modifiers = []
+                frame.location_atmosphere_override = ""
+                frame.location_lighting_override = ""
+                frame.location_damage_level = "none"
+                removed["states"].append(f"frame_location_state:{node_id}")
 
     # Try removing edges by edge_id
     before = len(graph.edges)
@@ -90307,7 +90378,7 @@ def prune_and_revert(
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# SNAPSHOT PROPAGATION — Copy-and-mutate for absolute state snapshots
+# FRAME RECORD PROPAGATION — Copy-and-mutate frame-owned state records
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
@@ -90318,47 +90389,23 @@ def propagate_cast_state(
     to_frame_id: str,
     mutations: Optional[dict] = None,
     provenance: Optional[dict] = None,
-) -> CastFrameState:
-    """Copy a cast member's state from one frame to the next, apply mutations.
-
-    This is the core of the absolute-snapshot pattern:
-    1. Read the snapshot at from_frame_id
-    2. Copy all fields
-    3. Apply mutations (only the fields that changed)
-    4. Save as the snapshot at to_frame_id
-    5. Record which fields were mutated in delta_fields
-
-    If no previous state exists (first frame), creates a fresh state
-    with mutations applied.
-    """
-    prev_key = f"{cast_id}@{from_frame_id}"
-    new_key = f"{cast_id}@{to_frame_id}"
-
-    prev_state = graph.cast_frame_states.get(prev_key)
+) -> FrameCastVisible:
+    """Copy a cast member's frame-owned record and apply mutations."""
+    prev_state = next(
+        (record for record in get_frame_cast_records(graph, from_frame_id) if record.cast_id == cast_id),
+        None,
+    )
     if prev_state:
         new_data = prev_state.model_dump()
     else:
-        new_data = CastFrameState(cast_id=cast_id, frame_id=to_frame_id).model_dump()
+        new_data = FrameCastVisible(cast_id=cast_id).model_dump()
 
-    # Update frame_id
-    new_data["frame_id"] = to_frame_id
-
-    # Apply mutations and track deltas
-    delta_fields = []
     if mutations:
         for field, value in mutations.items():
-            if field in ("cast_id", "frame_id", "delta_fields", "provenance"):
+            if field in ("cast_id", "frame_id", "provenance"):
                 continue
-            if new_data.get(field) != value:
-                delta_fields.append(field)
             new_data[field] = value
-    new_data["delta_fields"] = delta_fields
-    provenance = provenance or {
-        "source_prose_chunk": f"(propagate_cast_state {cast_id} {from_frame_id} -> {to_frame_id})",
-        "generated_by": "propagate_cast_state",
-    }
-    upsert_frame_state(graph, "cast_frame_state", new_data, provenance)
-    return graph.cast_frame_states[new_key]
+    return upsert_frame_cast_record(graph, to_frame_id, cast_id, new_data)
 
 
 def propagate_prop_state(
@@ -90368,33 +90415,23 @@ def propagate_prop_state(
     to_frame_id: str,
     mutations: Optional[dict] = None,
     provenance: Optional[dict] = None,
-) -> PropFrameState:
-    """Copy a prop's state from one frame to the next, apply mutations."""
-    prev_key = f"{prop_id}@{from_frame_id}"
-    new_key = f"{prop_id}@{to_frame_id}"
-
-    prev_state = graph.prop_frame_states.get(prev_key)
+) -> FramePropVisible:
+    """Copy a prop's frame-owned record and apply mutations."""
+    prev_state = next(
+        (record for record in get_frame_prop_records(graph, from_frame_id) if record.prop_id == prop_id),
+        None,
+    )
     if prev_state:
         new_data = prev_state.model_dump()
     else:
-        new_data = PropFrameState(prop_id=prop_id, frame_id=to_frame_id).model_dump()
+        new_data = FramePropVisible(prop_id=prop_id).model_dump()
 
-    new_data["frame_id"] = to_frame_id
-    delta_fields = []
     if mutations:
         for field, value in mutations.items():
-            if field in ("prop_id", "frame_id", "delta_fields", "provenance"):
+            if field in ("prop_id", "frame_id", "provenance"):
                 continue
-            if new_data.get(field) != value:
-                delta_fields.append(field)
             new_data[field] = value
-    new_data["delta_fields"] = delta_fields
-    provenance = provenance or {
-        "source_prose_chunk": f"(propagate_prop_state {prop_id} {from_frame_id} -> {to_frame_id})",
-        "generated_by": "propagate_prop_state",
-    }
-    upsert_frame_state(graph, "prop_frame_state", new_data, provenance)
-    return graph.prop_frame_states[new_key]
+    return upsert_frame_prop_record(graph, to_frame_id, prop_id, new_data)
 
 
 def propagate_location_state(
@@ -90404,35 +90441,16 @@ def propagate_location_state(
     to_frame_id: str,
     mutations: Optional[dict] = None,
     provenance: Optional[dict] = None,
-) -> LocationFrameState:
-    """Copy a location's state from one frame to the next, apply mutations."""
-    prev_key = f"{location_id}@{from_frame_id}"
-    new_key = f"{location_id}@{to_frame_id}"
-
-    prev_state = graph.location_frame_states.get(prev_key)
-    if prev_state:
-        new_data = prev_state.model_dump()
-    else:
-        new_data = LocationFrameState(
-            location_id=location_id, frame_id=to_frame_id
-        ).model_dump()
-
-    new_data["frame_id"] = to_frame_id
-    delta_fields = []
+) -> dict[str, Any]:
+    """Copy a location's frame-owned mutation fields and apply changes."""
+    prev_state = get_frame_location_state(graph, from_frame_id, location_id)
+    new_data = dict(prev_state or {})
     if mutations:
         for field, value in mutations.items():
-            if field in ("location_id", "frame_id", "delta_fields", "provenance"):
+            if field in ("location_id", "frame_id", "provenance"):
                 continue
-            if new_data.get(field) != value:
-                delta_fields.append(field)
             new_data[field] = value
-    new_data["delta_fields"] = delta_fields
-    provenance = provenance or {
-        "source_prose_chunk": f"(propagate_location_state {location_id} {from_frame_id} -> {to_frame_id})",
-        "generated_by": "propagate_location_state",
-    }
-    upsert_frame_state(graph, "location_frame_state", new_data, provenance)
-    return graph.location_frame_states[new_key]
+    return upsert_frame_location_state(graph, to_frame_id, location_id, new_data)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -90485,13 +90503,13 @@ def _grid_layout(n: int) -> tuple[int, int]:
 
 def _visible_cast_signature(graph: NarrativeGraph, frame_id: str) -> tuple[str, ...]:
     return tuple(sorted(
-        state.cast_id for state in get_frame_cast_state_models(graph, frame_id)
+        state.cast_id for state in get_frame_cast_records(graph, frame_id)
         if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
     ))
 
 
 def _prop_signature(graph: NarrativeGraph, frame_id: str) -> tuple[str, ...]:
-    states = get_frame_prop_state_models(graph, frame_id)
+    states = get_frame_prop_records(graph, frame_id)
     return tuple(sorted(
         f"{state.prop_id}:{state.condition}:{state.holder_cast_id or ''}:{state.visibility}"
         for state in states
@@ -90611,10 +90629,10 @@ def build_storyboard_grids(graph: NarrativeGraph) -> list[StoryboardGrid]:
             frame = graph.frames.get(fid)
             if frame:
                 scene_ids.add(frame.scene_id)
-                for cs in get_frame_cast_state_models(graph, fid):
+                for cs in get_frame_cast_records(graph, fid):
                     if cs.frame_role != "referenced":
                         all_cast.add(cs.cast_id)
-                for ps in get_frame_prop_state_models(graph, fid):
+                for ps in get_frame_prop_records(graph, fid):
                     all_props.add(ps.prop_id)
 
         cell_map = {i: fid for i, fid in enumerate(current_batch)}
@@ -90710,7 +90728,7 @@ def match_shots_in_grid(graph: NarrativeGraph, grid: StoryboardGrid) -> list[Sho
             continue
 
         ct_tag = frame.cinematic_tag.tag or ""
-        cast_states = get_frame_cast_state_models(graph, fid)
+        cast_states = get_frame_cast_records(graph, fid)
         visible_cast = tuple(sorted(
             cs.cast_id for cs in cast_states if cs.frame_role != "referenced"
         ))
@@ -90950,7 +90968,7 @@ from typing import Any, Optional
 
 from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
-from .api import get_frame_cast_state_models
+from .api import get_frame_cast_records
 try:
     from .manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
 except Exception:  # pragma: no cover
@@ -90964,12 +90982,9 @@ from .schema import (
     CastNode,
     CastIdentity,
     CastStateVariant,
-    CastFrameState,
     CastFrameRole,
     PropStateVariant,
-    PropFrameState,
     PropFrameRole,
-    LocationFrameState,
     LocationNode,
     SubLocationNode,
     PropNode,
@@ -93921,7 +93936,7 @@ def extract_frame_markers(
     scenes: dict[str, SceneNode],
     name_map: dict[str, str],
     warnings: list[str],
-) -> tuple[list[FrameNode], list[CastFrameState]]:
+) -> tuple[list[FrameNode], list[FrameCastVisible]]:
     """Walk creative_output.md line by line, extracting /// frame markers.
 
     Tracks current scene context (updated on ///SCENE lines).
@@ -93929,14 +93944,14 @@ def extract_frame_markers(
       1. Parse marker fields (cast, cam, dlg, cast_states).
       2. Capture paragraph text until next /// or EOF.
       3. Build FrameNode with incremented sequence_index.
-      4. Build base CastFrameState per cast member.
+      4. Build base FrameCastVisible per cast member.
       5. Link previous_frame_id / next_frame_id.
 
-    Returns (list[FrameNode], list[CastFrameState]).
+    Returns (list[FrameNode], list[FrameCastVisible]).
     """
     lines = creative_text.splitlines()
     frames: list[FrameNode]           = []
-    all_cast_states: list[CastFrameState] = []
+    all_cast_states: list[FrameCastVisible] = []
 
     frame_counter   = 0
     current_scene_id   = ''
@@ -94117,8 +94132,8 @@ def extract_frame_markers(
                         f"({', '.join(missing_eyes)}) — Phase 2 should provide rendered gaze guidance"
                     )
 
-            # Build base CastFrameState per cast member
-            frame_cast_states: list[CastFrameState] = []
+            # Build base FrameCastVisible per cast member
+            frame_cast_states: list[FrameCastVisible] = []
             prov_text = (marker_content + " " + source_text[:150]).strip() or "(cc_parser)"
             for c_id in cast_ids:
                 active_tag = (
@@ -94153,23 +94168,27 @@ def extract_frame_markers(
                         warnings.append(
                             f"WARN: frame {frame_id}: invalid emotion_intensity '{frame_emotion_intensity[c_id]}' for {c_id}"
                         )
-                cs = CastFrameState(
+                cs = FrameCastVisible(
                     cast_id=c_id,
                     frame_id=frame_id,
                     frame_role=frame_role,
+                    state=active_tag,
                     active_state_tag=active_tag,
-                    action=frame_actions.get(c_id),
-                    movement=frame_movements.get(c_id),
-                    acting_cue=frame_acting_cues.get(c_id),
-                    voice_quality=frame_voice_quality.get(c_id),
+                    action=frame_actions.get(c_id) or "",
+                    movement=frame_movements.get(c_id) or "",
+                    acting_cue=frame_acting_cues.get(c_id) or "",
+                    voice_quality=frame_voice_quality.get(c_id) or "",
                     posture=posture_value,
-                    screen_position=frame_screen_position.get(c_id),
-                    looking_at=frame_looking_at.get(c_id),
-                    facing_direction=frame_facing.get(c_id),
-                    eye_direction=frame_eye_direction.get(c_id),
-                    emotion=frame_emotions.get(c_id),
+                    position=frame_screen_position.get(c_id) or "",
+                    depth=frame_screen_position.get(c_id) or "",
+                    screen_position=frame_screen_position.get(c_id) or "",
+                    looking_at=frame_looking_at.get(c_id) or "",
+                    body_facing=frame_facing.get(c_id) or "",
+                    facing_direction=frame_facing.get(c_id) or "",
+                    head_facing=frame_eye_direction.get(c_id) or "",
+                    eye_direction=frame_eye_direction.get(c_id) or "",
+                    emotion=frame_emotions.get(c_id) or "",
                     emotion_intensity=intensity_value,
-                    provenance=_make_provenance(prov_text),
                 )
                 frame_cast_states.append(cs)
                 all_cast_states.append(cs)
@@ -94184,7 +94203,8 @@ def extract_frame_markers(
                 is_dialogue=is_dialogue,
                 location_id=frame_location_id or None,
                 time_of_day=current_time_of_day,
-                cast_states=frame_cast_states,
+                cast_visible=frame_cast_states,
+                cast_ids=list(cast_ids),
                 background=FrameBackground(
                     camera_facing=cam,
                     background_sound=marker_fields.get('background_sound', '').strip() or None,
@@ -94243,8 +94263,8 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
 
     Closes deterministic compatibility gaps:
 
-    F1 — Cross-reference relations (graph.cast_frame_states[*].prop_relations
-         and graph.prop_frame_states[*].interacting_cast and the legacy
+    F1 — Cross-reference relations (FrameNode.cast_visible[*].prop_relations
+         and FrameNode.prop_visible[*].interacting_cast and the legacy
          convenience lists props_held / props_interacted). The prose's
          FRAME_CONTRACT bundle gives us cast.<id>.looking_at: prop_<id>
          and prop.<id>.holder_cast_id: cast_<id>; we materialize the
@@ -94256,36 +94276,46 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
          - frame_completeness {frame_id: bool} — has all required
            bundles populated
 
-         All pure walks of frame_order × cast/prop/location_frame_states.
+         All pure walks of frame_order × frame-owned cast/prop/location data.
          No LLM ask, no Replicate cost.
     """
-    cfs = graph.cast_frame_states or {}
-    pfs = graph.prop_frame_states or {}
     frame_order = list(graph.frame_order or [])
     frames = graph.frames or {}
+    cast_records = [
+        record
+        for frame in frames.values()
+        for record in (getattr(frame, "cast_visible", []) or [])
+    ]
+    prop_records = [
+        record
+        for frame in frames.values()
+        for record in (getattr(frame, "prop_visible", []) or [])
+    ]
+    cast_by_key = {f"{record.cast_id}@{record.frame_id}": record for record in cast_records}
+    prop_by_key = {f"{record.prop_id}@{record.frame_id}": record for record in prop_records}
 
     # ── F1 — derive cross-reference relations ────────────────────────────
-    # Walk every CastFrameState; if `looking_at` points at a prop_id (i.e.
+    # Walk every FrameCastVisible; if `looking_at` points at a prop_id (i.e.
     # value starts with "prop_") add a "looking_at" entry to prop_relations
     # AND mark the legacy props_interacted list. If the matching
-    # PropFrameState's holder_cast_id is the cast_id, also tag the
+    # FramePropVisible's holder_cast_id is the cast_id, also tag the
     # relation as "holding" (more specific) and add to props_held.
-    for cast_state in cfs.values():
+    for cast_state in cast_records:
         if not isinstance(cast_state.prop_relations, dict):
             cast_state.prop_relations = {}
         looking = (cast_state.looking_at or "").strip()
         if looking.startswith("prop_"):
-            prop_state = pfs.get(f"{looking}@{cast_state.frame_id}")
+            prop_state = prop_by_key.get(f"{looking}@{cast_state.frame_id}")
             holder = (prop_state.holder_cast_id if prop_state else None) or ""
             relation = "holding" if holder == cast_state.cast_id else "looking_at"
             cast_state.prop_relations.setdefault(looking, relation)
         # If the cast bundle declared its own holder via prop.holder_cast_id,
         # the prop_state would already know. Materialize the reciprocal:
-    for prop_state in pfs.values():
+    for prop_state in prop_records:
         holder = (prop_state.holder_cast_id or "").strip()
         if holder:
             # Update the matching cast_state to record "holding".
-            cast_state = cfs.get(f"{holder}@{prop_state.frame_id}")
+            cast_state = cast_by_key.get(f"{holder}@{prop_state.frame_id}")
             if cast_state is not None:
                 if not isinstance(cast_state.prop_relations, dict):
                     cast_state.prop_relations = {}
@@ -94299,7 +94329,7 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
     # the now-canonical prop_relations. Schema doc says prop_relations is
     # authoritative; we still maintain the lists so older prompt builders
     # that haven't migrated keep working.
-    for cast_state in cfs.values():
+    for cast_state in cast_records:
         relations = cast_state.prop_relations or {}
         if not relations:
             continue
@@ -94319,10 +94349,8 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
         if frame is None:
             continue
         scene_id = frame.scene_id
-        for key in cfs:
-            if not key.endswith(f"@{fid}"):
-                continue
-            cid = key.split("@", 1)[0]
+        for record in getattr(frame, "cast_visible", []) or []:
+            cid = record.cast_id
             cast_first.setdefault(cid, fid)
             seen = cast_scenes.setdefault(cid, [])
             if scene_id and scene_id not in seen:
@@ -94340,22 +94368,20 @@ def _derive_post_parse_fields(graph: "NarrativeGraph", warnings: list[str]) -> N
     # single bool per frame, which mismatched the schema's
     # dict[str, dict[str, bool]] shape and triggered Pydantic
     # serialization warnings on every graph dump.
-    lfs = graph.location_frame_states or {}
     completeness: dict[str, dict[str, bool]] = {}
     for fid in frame_order:
         frame = frames.get(fid)
         if frame is None:
             continue
-        cast_wired = any(k.endswith(f"@{fid}") for k in cfs)
+        frame_cast_records = list(getattr(frame, "cast_visible", []) or [])
+        frame_prop_records = list(getattr(frame, "prop_visible", []) or [])
+        cast_wired = bool(frame_cast_records)
         prop_required = any(
             (cs.looking_at or "").startswith("prop_")
-            for cs in cfs.values()
-            if cs.frame_id == fid
+            for cs in frame_cast_records
         )
-        props_tracked = (not prop_required) or any(k.endswith(f"@{fid}") for k in pfs)
-        location_resolved = bool(getattr(frame, "location_id", None)) and any(
-            k.endswith(f"@{fid}") for k in lfs
-        )
+        props_tracked = (not prop_required) or bool(frame_prop_records)
+        location_resolved = bool(getattr(frame, "location_id", None))
         env = getattr(frame, "environment", None)
         environment = bool(env and env.model_dump(exclude_defaults=True))
         comp = getattr(frame, "composition", None)
@@ -94614,12 +94640,6 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         graph.beats[beat.beat_id] = beat
         graph.beat_order.append(beat.beat_id)
 
-    cast_states_by_frame: dict[str, list[CastFrameState]] = {}
-    for state in (graph.cast_frame_states or {}).values():
-        cast_states_by_frame.setdefault(state.frame_id, []).append(state)
-    prop_states_by_frame: dict[str, list[PropFrameState]] = {}
-    for state in (graph.prop_frame_states or {}).values():
-        prop_states_by_frame.setdefault(state.frame_id, []).append(state)
     dialogue_by_frame: dict[str, list[DialogueNode]] = {}
     for node in (graph.dialogue or {}).values():
         for frame_id in dict.fromkeys(
@@ -94638,34 +94658,66 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             continue
         frame.parent_beat_id = frame.parent_beat_id or frame.scene_id
         cast_visible: list[FrameCastVisible] = []
-        for state in cast_states_by_frame.get(frame_id, []):
+        for state in getattr(frame, "cast_visible", []) or []:
             cast_node = (graph.cast or {}).get(state.cast_id)
-            position = _scalar_text(state.screen_position or state.spatial_position)
-            interaction = _join_prompt_parts(state.action, state.movement, state.acting_cue)
+            position = _scalar_text(state.position or state.screen_position or state.spatial_position)
+            depth = _scalar_text(state.depth or state.spatial_position or position)
+            interaction = state.interaction_document or _join_prompt_parts(state.action, state.movement, state.acting_cue)
             cast_visible.append(
                 FrameCastVisible(
                     cast_id=state.cast_id,
+                    frame_id=frame_id,
                     position=position,
-                    depth=_manifest_depth(_scalar_text(state.spatial_position or position)),
-                    head_facing=_scalar_text(state.eye_direction),
-                    body_facing=_scalar_text(state.facing_direction),
+                    depth=_manifest_depth(depth),
+                    head_facing=_scalar_text(state.head_facing or state.eye_direction),
+                    body_facing=_scalar_text(state.body_facing or state.facing_direction),
                     state=state.active_state_tag or "base",
                     interaction_document=interaction,
                     media_path=_cast_media_path(cast_node, state.active_state_tag),
+                    frame_role=state.frame_role,
+                    action=state.action,
+                    movement=state.movement,
+                    acting_cue=state.acting_cue,
+                    voice_quality=state.voice_quality,
+                    posture=state.posture,
+                    facing_direction=state.facing_direction,
+                    spatial_position=state.spatial_position,
+                    eye_direction=state.eye_direction,
+                    screen_position=state.screen_position,
+                    looking_at=state.looking_at,
+                    emotion=state.emotion,
+                    emotion_intensity=state.emotion_intensity,
+                    clothing_state=state.clothing_state,
+                    clothing_current=list(state.clothing_current or []),
+                    injury=state.injury,
+                    hair_state=state.hair_state,
+                    active_state_tag=state.active_state_tag,
+                    props_held=list(state.props_held or []),
+                    props_interacted=list(state.props_interacted or []),
+                    prop_relations=dict(state.prop_relations or {}),
                 )
             )
         frame.cast_visible = cast_visible
         frame.cast_ids = list(dict.fromkeys([item.cast_id for item in cast_visible] or getattr(frame, "cast_ids", []) or []))
 
         prop_visible: list[FramePropVisible] = []
-        for state in prop_states_by_frame.get(frame_id, []):
+        for state in getattr(frame, "prop_visible", []) or []:
             prop_node = (graph.props or {}).get(state.prop_id)
             prop_visible.append(
                 FramePropVisible(
                     prop_id=state.prop_id,
+                    frame_id=frame_id,
                     holder_cast_id=state.holder_cast_id,
                     condition_or_action=_join_prompt_parts(state.condition_detail, state.condition, state.spatial_position),
                     media_path=_prop_media_path(prop_node, state.condition),
+                    condition=state.condition,
+                    condition_detail=state.condition_detail,
+                    spatial_position=state.spatial_position,
+                    screen_position=state.screen_position,
+                    visibility=state.visibility,
+                    size_hint=state.size_hint,
+                    frame_role=state.frame_role,
+                    interacting_cast=dict(state.interacting_cast or {}),
                 )
             )
         frame.prop_visible = prop_visible
@@ -94722,10 +94774,9 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             getattr(frame.composition, "blocking", ""),
             getattr(frame, "action_summary", ""),
         )
-        loc_state = (graph.location_frame_states or {}).get(f"{frame.location_id}@{frame.frame_id}") if frame.location_id else None
         lighting = getattr(frame.environment, "lighting", None)
         frame.lighting = frame.lighting or _join_prompt_parts(
-            getattr(loc_state, "lighting_override", "") if loc_state else "",
+            getattr(frame, "location_lighting_override", ""),
             getattr(lighting, "motivated_source", "") if lighting else "",
             getattr(lighting, "direction", "") if lighting else "",
             getattr(lighting, "quality", "") if lighting else "",
@@ -94733,7 +94784,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             getattr(lighting, "shadow_behavior", "") if lighting else "",
         )
         if not frame.emotion:
-            for state in cast_states_by_frame.get(frame_id, []):
+            for state in getattr(frame, "cast_visible", []) or []:
                 if state.emotion:
                     frame.emotion = state.emotion
                     break
@@ -94962,10 +95013,10 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
 def _apply_frame_contracts(
     creative_text: str,
     frames: list[FrameNode],
-    cast_states: list[CastFrameState],
+    cast_states: list[FrameCastVisible],
     name_map: dict[str, str],
     warnings: list[str],
-) -> tuple[list[PropFrameState], list[LocationFrameState]]:
+) -> tuple[list[FramePropVisible], list[dict[str, Any]]]:
     """Apply Phase 2 authored ///FRAME_CONTRACT blocks to parsed frames.
 
     This is the no-LLM replacement for Phase 3 frame enrichment. Writers emit
@@ -94980,8 +95031,8 @@ def _apply_frame_contracts(
         scene_local_lookup[(frame.scene_id, scene_counts[frame.scene_id])] = frame.frame_id
 
     cast_state_by_key = {f"{state.cast_id}@{state.frame_id}": state for state in cast_states}
-    prop_states: dict[str, PropFrameState] = {}
-    location_states: dict[str, LocationFrameState] = {}
+    prop_states: dict[str, FramePropVisible] = {}
+    location_states: dict[str, dict[str, Any]] = {}
 
     lines = creative_text.splitlines()
     idx = 0
@@ -95131,13 +95182,10 @@ def _apply_frame_contracts(
                 state_key = f"{cast_id}@{frame.frame_id}"
                 state = cast_state_by_key.get(state_key)
                 if state is None:
-                    state = CastFrameState(
-                        cast_id=cast_id,
-                        frame_id=frame.frame_id,
-                        provenance=_make_provenance(provenance_text),
-                    )
+                    state = FrameCastVisible(cast_id=cast_id, frame_id=frame.frame_id)
                     cast_state_by_key[state_key] = state
                     cast_states.append(state)
+                    frame.cast_visible.append(state)
                 if field == "posture":
                     _set_enum(state, "posture", Posture, value)
                 elif field == "frame_role":
@@ -95147,7 +95195,7 @@ def _apply_frame_contracts(
                         state.emotion_intensity = float(value)
                     except ValueError:
                         warnings.append(f"WARN: frame {frame.frame_id}: invalid emotion_intensity '{value}'")
-                elif field in {"props_held", "props_interacted", "clothing_current", "delta_fields"}:
+                elif field in {"props_held", "props_interacted", "clothing_current"}:
                     setattr(state, field, _parse_contract_value_list(value))
                 elif field == "prop_relations":
                     relations: dict[str, str] = {}
@@ -95169,12 +95217,9 @@ def _apply_frame_contracts(
                 state_key = f"{prop_id}@{frame.frame_id}"
                 state = prop_states.get(state_key)
                 if state is None:
-                    state = PropFrameState(
-                        prop_id=prop_id,
-                        frame_id=frame.frame_id,
-                        provenance=_make_provenance(provenance_text),
-                    )
+                    state = FramePropVisible(prop_id=prop_id, frame_id=frame.frame_id)
                     prop_states[state_key] = state
+                    frame.prop_visible.append(state)
                 if field == "frame_role":
                     _set_enum(state, "frame_role", PropFrameRole, value)
                 elif field == "interacting_cast":
@@ -95184,8 +95229,6 @@ def _apply_frame_contracts(
                             cast_id, _, relation = item.partition("=")
                             relations[_resolve_contract_cast_id(cast_id)] = relation.strip()
                     state.interacting_cast = relations
-                elif field == "delta_fields":
-                    state.delta_fields = _parse_contract_value_list(value)
                 elif hasattr(state, field):
                     setattr(state, field, value)
                 continue
@@ -95199,16 +95242,21 @@ def _apply_frame_contracts(
                 state_key = f"{location_id}@{frame.frame_id}"
                 state = location_states.get(state_key)
                 if state is None:
-                    state = LocationFrameState(
-                        location_id=location_id,
-                        frame_id=frame.frame_id,
-                        provenance=_make_provenance(provenance_text),
-                    )
+                    state = {"location_id": location_id, "frame_id": frame.frame_id}
                     location_states[state_key] = state
-                if field in {"condition_modifiers", "delta_fields"}:
-                    setattr(state, field, _parse_contract_value_list(value))
-                elif hasattr(state, field):
-                    setattr(state, field, value)
+                if field == "condition_modifiers":
+                    values = _parse_contract_value_list(value)
+                    state[field] = values
+                    frame.location_condition_modifiers = values
+                elif field == "atmosphere_override":
+                    state[field] = value
+                    frame.location_atmosphere_override = value
+                elif field == "lighting_override":
+                    state[field] = value
+                    frame.location_lighting_override = value
+                elif field == "damage_level":
+                    state[field] = value or "none"
+                    frame.location_damage_level = value or "none"
                 continue
 
     return list(prop_states.values()), list(location_states.values())
@@ -96105,7 +96153,7 @@ def _reconcile_cast_entities_and_scene_presence(
     cast_nodes: list[CastNode],
     scenes: dict[str, SceneNode],
     frames: list[FrameNode],
-    cast_states: list[CastFrameState],
+    cast_states: list[FrameCastVisible],
     dialogue_nodes: list[DialogueNode],
     warnings: list[str],
 ) -> None:
@@ -96137,7 +96185,7 @@ def _reconcile_cast_entities_and_scene_presence(
         known_cast_ids.add(cast_id)
         warnings.append(f"WARN: auto-created cast node '{cast_id}' from creative output")
 
-    states_by_frame: dict[str, list[CastFrameState]] = {}
+    states_by_frame: dict[str, list[FrameCastVisible]] = {}
     for state in cast_states:
         states_by_frame.setdefault(state.frame_id, []).append(state)
 
@@ -96222,7 +96270,7 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
     Edge types:
       FOLLOWS          — frame[N] → frame[N+1] (global sequence)
       BELONGS_TO_SCENE — frame → scene
-      APPEARS_IN       — cast_id → frame_id (per CastFrameState + dialogue derivation)
+      APPEARS_IN       — cast_id → frame_id (per FrameCastVisible + dialogue derivation)
       AT_LOCATION      — frame_id → location_id
       DIALOGUE_SPANS   — dialogue_id → frame_id (temporal span)
       SPOKEN_BY        — dialogue_id → cast_id
@@ -96231,14 +96279,14 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
 
     APPEARS_IN derivation runs on two signals so the validator's
     MISSING_APPEARS_IN check doesn't drown projects in re-enrichment debt
-    whenever Haiku skips emitting a CastFrameState for a speaker:
-      1. CastFrameState entries (authoritative for blocking/staging).
+    whenever Haiku skips emitting a FrameCastVisible for a speaker:
+      1. FrameCastVisible entries (authoritative for blocking/staging).
       2. dialogue.spoken_by × dialogue.primary_visual_frame — a speaker
          is on-camera in their primary_visual_frame by definition, so
          APPEARS_IN is derivable without an LLM round-trip. Dana's Apr-23
          audit showed 84% of cast×frame pairs on Inter_Knotted were
          missing APPEARS_IN purely because enrichment hadn't emitted the
-         CastFrameState yet; deterministic dialogue-derivation closes
+         FrameCastVisible yet; deterministic dialogue-derivation closes
          that gap for the speaking cast at zero cost.
     """
     edges: list[GraphEdge] = []
@@ -96272,7 +96320,7 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
             add_edge(_make_edge(fid, EdgeType.AT_LOCATION, frame.location_id))
 
         # APPEARS_IN (cast_id → frame_id)
-        for cs in get_frame_cast_state_models(graph, fid):
+        for cs in get_frame_cast_records(graph, fid):
             add_edge(_make_edge(cs.cast_id, EdgeType.APPEARS_IN, fid))
 
         # USES_PROP (scene-level — all props in the scene appear in every frame of that scene)
@@ -96382,7 +96430,7 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
             issues.append(f"ERROR: frame {fid} missing background.camera_facing")
 
         # Orphan cast
-        for cs in get_frame_cast_state_models(graph, fid):
+        for cs in get_frame_cast_records(graph, fid):
             if cs.cast_id not in cast_ids:
                 issues.append(f"ERROR: frame {fid}: cast_id '{cs.cast_id}' not in graph.cast")
 
@@ -96517,9 +96565,9 @@ def parse_cc_output(
     scenes:         dict[str, SceneNode]     = co_data['scenes']
     scene_order:    list[str]                = co_data['scene_order']
     frames:         list[FrameNode]          = co_data['frames']
-    cast_states:    list[CastFrameState]     = co_data['cast_states']
-    prop_states:    list[PropFrameState]     = co_data.get('prop_states', [])
-    location_states: list[LocationFrameState] = co_data.get('location_states', [])
+    cast_states:    list[FrameCastVisible]     = co_data['cast_states']
+    prop_states:    list[FramePropVisible]     = co_data.get('prop_states', [])
+    location_states: list[dict[str, Any]]      = co_data.get('location_states', [])
     dialogue_nodes: list[DialogueNode]       = co_data['dialogue']
 
     _reconcile_cast_entities_and_scene_presence(
@@ -96558,6 +96606,10 @@ def parse_cc_output(
         cast_ids = getattr(frame, "cast_ids", None)
         if cast_ids:
             frame.cast_ids = [cast_id for cast_id in cast_ids if cast_id in known_cast_ids]
+        frame.cast_visible = [
+            record for record in (getattr(frame, "cast_visible", []) or [])
+            if record.cast_id in known_cast_ids
+        ]
 
     # ── Refine scene headings now that we have real location names ────────────
     loc_name_map = {n.location_id: n.name for n in [*location_nodes, *sublocation_nodes]}
@@ -96587,20 +96639,6 @@ def parse_cc_output(
     frame_order    = [f.frame_id for f in frames]
     dialogue_order = [d.dialogue_id for d in dialogue_nodes]
 
-    # ── Cast frame states dict (keyed by {cast_id}@{frame_id}) ───────────────
-    cast_frame_states_dict: dict[str, CastFrameState] = {
-        f"{cs.cast_id}@{cs.frame_id}": cs
-        for cs in cast_states
-    }
-    prop_frame_states_dict: dict[str, PropFrameState] = {
-        f"{ps.prop_id}@{ps.frame_id}": ps
-        for ps in prop_states
-    }
-    location_frame_states_dict: dict[str, LocationFrameState] = {
-        f"{ls.location_id}@{ls.frame_id}": ls
-        for ls in location_states
-    }
-
     # ── Assemble graph ────────────────────────────────────────────────────────
     graph = NarrativeGraph(
         project=project_node,
@@ -96611,9 +96649,6 @@ def parse_cc_output(
         scenes=scenes,
         frames={f.frame_id: f for f in frames},
         dialogue={d.dialogue_id: d for d in dialogue_nodes},
-        cast_frame_states=cast_frame_states_dict,
-        prop_frame_states=prop_frame_states_dict,
-        location_frame_states=location_frame_states_dict,
         world=world,
         visual=visual_direction,
         frame_order=frame_order,
@@ -96643,9 +96678,6 @@ def parse_cc_output(
         'scenes':           bool(scenes),
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),
-        'cast_frame_states': bool(cast_states),
-        'prop_frame_states': bool(prop_states),
-        'location_frame_states': bool(location_states),
     })
 
 
@@ -96734,11 +96766,11 @@ from typing import Any, Optional
 # ─── Import resolution (package vs. direct execution) ─────────────────────────
 
 if __package__:
-    from .api import get_frame_cast_state_models
+    from .api import get_frame_cast_records
     from .reference_collector import pose_state_from_cast_state
     from .schema import (
         NarrativeGraph,
-        CastFrameState,
+        FrameCastVisible,
         CastFrameRole,
         EdgeType,
         FrameNode,
@@ -96751,11 +96783,11 @@ if __package__:
 else:
     # Direct CLI execution: add repo root to path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from graph.api import get_frame_cast_state_models
+    from graph.api import get_frame_cast_records
     from graph.reference_collector import pose_state_from_cast_state
     from graph.schema import (
         NarrativeGraph,
-        CastFrameState,
+        FrameCastVisible,
         CastFrameRole,
         EdgeType,
         FrameNode,
@@ -96829,9 +96861,12 @@ def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNod
 
 def _get_cast_state(
     graph: NarrativeGraph, cast_id: str, frame_id: str
-) -> Optional[CastFrameState]:
-    """Retrieve CastFrameState for cast_id at frame_id from the canonical registry."""
-    return graph.cast_frame_states.get(f"{cast_id}@{frame_id}")
+) -> Optional[FrameCastVisible]:
+    """Retrieve a frame-owned cast record for cast_id at frame_id."""
+    return next(
+        (record for record in get_frame_cast_records(graph, frame_id) if record.cast_id == cast_id),
+        None,
+    )
 
 
 def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
@@ -96864,14 +96899,14 @@ _MOTION_ACTION_WORDS = {"cross", "walk", "run", "move", "approach", "retreat", "
                         "lunge", "sprint", "stride", "dart", "rush"}
 
 
-def _is_motivated_move(cs: CastFrameState) -> bool:
+def _is_motivated_move(cs: FrameCastVisible) -> bool:
     """Return True if the cast state's action or posture implies purposeful movement."""
     if cs.posture and cs.posture.value in _MOVEMENT_POSTURES:
         return True
     action = (cs.action or "").lower()
     if any(word in action for word in _MOTION_ACTION_WORDS):
         return True
-    if _MOTION_DELTA_FIELDS & set(cs.delta_fields):
+    if cs.movement:
         return True
     return False
 
@@ -96888,7 +96923,7 @@ def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
         if fn.scene_id != fn1.scene_id:
             continue  # scene cuts are exempt
 
-        for cs_n in get_frame_cast_state_models(graph, fn.frame_id):
+        for cs_n in get_frame_cast_records(graph, fn.frame_id):
             if cs_n.frame_role == CastFrameRole.REFERENCED:
                 continue
             cast_id = cs_n.cast_id
@@ -96939,7 +96974,7 @@ _STATE_TAG_TRIGGERS: dict[str, set[str]] = {
 }
 
 
-def _action_text(cs: CastFrameState, frame: Optional[FrameNode] = None) -> str:
+def _action_text(cs: FrameCastVisible, frame: Optional[FrameNode] = None) -> str:
     parts = [cs.action or ""]
     if frame:
         parts.append(frame.narrative_beat or "")
@@ -96956,7 +96991,7 @@ def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
         fn = ordered[i]
         fn1 = ordered[i + 1]
 
-        for cs_n1 in get_frame_cast_state_models(graph, fn1.frame_id):
+        for cs_n1 in get_frame_cast_records(graph, fn1.frame_id):
             if cs_n1.frame_role == CastFrameRole.REFERENCED:
                 continue
             cast_id = cs_n1.cast_id
@@ -97137,7 +97172,7 @@ def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
             ))
 
         # APPEARS_IN for each physically-present cast member
-        for cs in get_frame_cast_state_models(graph, frame_id):
+        for cs in get_frame_cast_records(graph, frame_id):
             if cs.frame_role == CastFrameRole.REFERENCED:
                 continue
             appears_in_frames = _fwd(idx, cs.cast_id, EdgeType.APPEARS_IN)
@@ -97222,7 +97257,7 @@ def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
                     f"Frame {frame_id} missing required field: {field_name}",
                 ))
 
-        for cs in get_frame_cast_state_models(graph, frame_id):
+        for cs in get_frame_cast_records(graph, frame_id):
             if cs.frame_role == CastFrameRole.REFERENCED:
                 continue
             label = _cast_label(graph, cs.cast_id)
@@ -97232,7 +97267,7 @@ def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
                         "ERROR",
                         frame_id,
                         "INCOMPLETE_CAST_STATE",
-                        f"CastFrameState for {label} in {frame_id} "
+                        f"FrameCastVisible for {label} in {frame_id} "
                         f"missing required field: {field_name}",
                     ))
 
@@ -97330,7 +97365,7 @@ def _staging_cone_for_frame(
 
 
 def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
-    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
+    """f. Flag STAGING_VIOLATION when a FrameCastVisible drifts outside the
     cone between the frame's current beat and its destination beat without
     a motivated-move exemption.
 
@@ -97367,7 +97402,7 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
             if now_beat is None:
                 continue
 
-            for cs in get_frame_cast_state_models(graph, frame.frame_id):
+            for cs in get_frame_cast_records(graph, frame.frame_id):
                 if cs.frame_role == CastFrameRole.REFERENCED:
                     continue
                 if _is_motivated_move(cs):
@@ -97535,7 +97570,7 @@ def _check_cast_bible_alignment(
 
     issues: list[dict] = []
     for frame in ordered:
-        for cast_state in get_frame_cast_state_models(graph, frame.frame_id):
+        for cast_state in get_frame_cast_records(graph, frame.frame_id):
             if cast_state.frame_role == CastFrameRole.REFERENCED:
                 continue
 
@@ -100781,6 +100816,87 @@ def _frame_response_schema(
 # ─── runner ─────────────────────────────────────────────────────────────────
 
 
+def _frame_record_views(graph_dict: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    frames = graph_dict.get("frames") or {}
+    cast_records: dict[str, dict[str, Any]] = {}
+    prop_records: dict[str, dict[str, Any]] = {}
+    location_records: dict[str, dict[str, Any]] = {}
+    if not isinstance(frames, dict):
+        return cast_records, prop_records, location_records
+    for frame_id, frame in frames.items():
+        if not isinstance(frame, dict):
+            continue
+        for record in frame.get("cast_visible") or []:
+            if isinstance(record, dict) and record.get("cast_id"):
+                record.setdefault("frame_id", frame_id)
+                cast_records[f"{record['cast_id']}@{frame_id}"] = record
+        for record in frame.get("prop_visible") or []:
+            if isinstance(record, dict) and record.get("prop_id"):
+                record.setdefault("frame_id", frame_id)
+                prop_records[f"{record['prop_id']}@{frame_id}"] = record
+        if frame.get("location_id"):
+            location_records[f"{frame['location_id']}@{frame_id}"] = {
+                "location_id": frame.get("location_id"),
+                "frame_id": frame_id,
+                "condition_modifiers": frame.get("location_condition_modifiers") or [],
+                "atmosphere_override": frame.get("location_atmosphere_override") or "",
+                "lighting_override": frame.get("location_lighting_override") or "",
+                "damage_level": frame.get("location_damage_level") or "none",
+            }
+    return cast_records, prop_records, location_records
+
+
+def _sync_frame_record_views(
+    graph_dict: dict[str, Any],
+    cast_records: dict[str, dict[str, Any]],
+    prop_records: dict[str, dict[str, Any]],
+    location_records: dict[str, dict[str, Any]],
+) -> None:
+    frames = graph_dict.get("frames") or {}
+    if not isinstance(frames, dict):
+        return
+    for key, record in cast_records.items():
+        cast_id, _, frame_id = key.partition("@")
+        frame = frames.get(frame_id)
+        if not isinstance(frame, dict):
+            continue
+        records = frame.setdefault("cast_visible", [])
+        existing = next((item for item in records if isinstance(item, dict) and item.get("cast_id") == cast_id), None)
+        if existing is None:
+            records.append(record)
+        else:
+            existing.update(record)
+        cast_ids = frame.setdefault("cast_ids", [])
+        if cast_id and cast_id not in cast_ids:
+            cast_ids.append(cast_id)
+    for key, record in prop_records.items():
+        prop_id, _, frame_id = key.partition("@")
+        frame = frames.get(frame_id)
+        if not isinstance(frame, dict):
+            continue
+        records = frame.setdefault("prop_visible", [])
+        existing = next((item for item in records if isinstance(item, dict) and item.get("prop_id") == prop_id), None)
+        if existing is None:
+            records.append(record)
+        else:
+            existing.update(record)
+        prop_ids = frame.setdefault("prop_ids", [])
+        if prop_id and prop_id not in prop_ids:
+            prop_ids.append(prop_id)
+    for record in location_records.values():
+        frame = frames.get(str(record.get("frame_id") or ""))
+        if not isinstance(frame, dict):
+            continue
+        frame["location_id"] = record.get("location_id") or frame.get("location_id")
+        frame["location_condition_modifiers"] = record.get("condition_modifiers") or []
+        frame["location_atmosphere_override"] = record.get("atmosphere_override") or ""
+        frame["location_lighting_override"] = record.get("lighting_override") or ""
+        frame["location_damage_level"] = record.get("damage_level") or "none"
+    graph_dict.pop("cast_frame_states", None)
+    graph_dict.pop("prop_frame_states", None)
+    graph_dict.pop("location_frame_states", None)
+
+
 async def run_frame_position_rep(
     project_dir: Path,
     *,
@@ -100811,9 +100927,7 @@ async def run_frame_position_rep(
     scenes = graph_dict.get("scenes") or {}
     cast = graph_dict.get("cast") or {}
     props = graph_dict.get("props") or {}
-    cast_frame_states = graph_dict.setdefault("cast_frame_states", {})
-    prop_frame_states = graph_dict.setdefault("prop_frame_states", {})
-    loc_frame_states = graph_dict.setdefault("location_frame_states", {})
+    cast_frame_states, prop_frame_states, loc_frame_states = _frame_record_views(graph_dict)
     frame_order = graph_dict.get("frame_order") or sorted(frames.keys())
 
     cov_before = coverage_report(cast_frame_states, prop_frame_states, loc_frame_states)
@@ -101039,6 +101153,7 @@ async def run_frame_position_rep(
         prev_id = fid
 
     cov_after = coverage_report(cast_frame_states, prop_frame_states, loc_frame_states)
+    _sync_frame_record_views(graph_dict, cast_frame_states, prop_frame_states, loc_frame_states)
     frames_filled = sum(
         1 for k in cov_before["cast"]["missing"] if k not in cov_after["cast"]["missing"]
     )
@@ -102488,7 +102603,6 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
     by a known cast member when `holder_cast_id` is set, retired when
     the story says (`scenes_used` from seed).
     """
-    pfs = graph.get("prop_frame_states") or {}
     frames = graph.get("frames") or {}
     scene_frame_ids = [
         fid for fid, f in frames.items() if (f.get("scene_id") == scene_id)
@@ -102498,17 +102612,24 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
     issues: list[str] = []
     for prop_id in (graph.get("props") or {}):
         seen_in_scene = [
-            k for k in pfs
-            if k.startswith(f"{prop_id}@") and k.split("@", 1)[1] in scene_frame_ids
+            (fid, state)
+            for fid in scene_frame_ids
+            for state in ((frames.get(fid) or {}).get("prop_visible") or [])
+            if isinstance(state, dict) and state.get("prop_id") == prop_id
         ]
         # introduction: first scene the prop appears
         all_scenes_for_prop = sorted({
-            (frames.get(k.split("@", 1)[1]) or {}).get("scene_id")
-            for k in pfs if k.startswith(f"{prop_id}@")
+            frame.get("scene_id")
+            for frame in frames.values()
+            if isinstance(frame, dict)
+            and any(
+                isinstance(state, dict) and state.get("prop_id") == prop_id
+                for state in (frame.get("prop_visible") or [])
+            )
         } - {None, ""})
         if seen_in_scene and all_scenes_for_prop and scene_id == all_scenes_for_prop[0]:
             roles = {
-                pfs[k].get("frame_role") for k in seen_in_scene
+                state.get("frame_role") for _fid, state in seen_in_scene
             }
             if "introduced" not in roles:
                 issues.append(
@@ -102516,11 +102637,11 @@ def _emit_prop_lifecycle(seed: dict, graph: dict, scene_id: str) -> str | None:
                     f"frame contract sets prop.{prop_id}.frame_role=introduced"
                 )
         # holder coherence
-        for k in seen_in_scene:
-            holder = (pfs[k] or {}).get("holder_cast_id")
+        for fid, state in seen_in_scene:
+            holder = (state or {}).get("holder_cast_id")
             if holder and holder not in (graph.get("cast") or {}):
                 issues.append(
-                    f"  - prop {prop_id} in {k.split('@',1)[1]} declares "
+                    f"  - prop {prop_id} in {fid} declares "
                     f"holder_cast_id={holder!r}, which is not a known cast id"
                 )
     if not issues:
@@ -102541,7 +102662,6 @@ def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None
     movement_path presence; this agent enforces semantic coherence with
     the actual cast deltas.
     """
-    cfs = graph.get("cast_frame_states") or {}
     frames = graph.get("frames") or {}
     scene_frame_ids = [
         fid for fid in (graph.get("frame_order") or [])
@@ -102556,8 +102676,20 @@ def _emit_continuity_drift(seed: dict, graph: dict, scene_id: str) -> str | None
         movement = ((curr_frame.get("directing") or {}).get("movement_path") or "").lower()
         is_static = movement.startswith("static") or "static" in movement.split("—")[0]
         for cast_id in (graph.get("cast") or {}):
-            prev = cfs.get(f"{cast_id}@{prev_fid}")
-            curr = cfs.get(f"{cast_id}@{curr_fid}")
+            prev = next(
+                (
+                    state for state in (prev_frame.get("cast_visible") or [])
+                    if isinstance(state, dict) and state.get("cast_id") == cast_id
+                ),
+                None,
+            )
+            curr = next(
+                (
+                    state for state in (curr_frame.get("cast_visible") or [])
+                    if isinstance(state, dict) and state.get("cast_id") == cast_id
+                ),
+                None,
+            )
             if not prev or not curr:
                 continue
             for field in ("screen_position", "facing_direction", "posture"):
@@ -103157,7 +103289,7 @@ import json
 import logging
 from pathlib import Path
 
-from .api import build_shot_packet, get_frame_cast_state_models, get_frame_prop_state_models
+from .api import build_shot_packet, get_frame_cast_records, get_frame_prop_records
 
 _logger = logging.getLogger("graph.materializer")
 from .schema import NarrativeGraph
@@ -103582,8 +103714,8 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         if not frame:
             continue
 
-        cast_states = get_frame_cast_state_models(graph, fid)
-        prop_states = get_frame_prop_state_models(graph, fid)
+        cast_states = get_frame_cast_records(graph, fid)
+        prop_states = get_frame_prop_records(graph, fid)
 
         cast_ids = [cs.cast_id for cs in cast_states
                     if cs.frame_role not in ("referenced",)]
@@ -107877,9 +108009,9 @@ from pathlib import Path
 from typing import Optional
 
 from .schema import (
-    NarrativeGraph, FrameNode, CastFrameState, CastNode,
-    LocationNode, SceneNode, DialogueNode, PropFrameState,
-    LocationFrameState, LightingDirection, LightingQuality,
+    NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
+    LocationNode, SceneNode, DialogueNode, FramePropVisible,
+    LightingDirection, LightingQuality,
     Posture, EmotionalArc, FrameComposition, FrameEnvironment,
     FramePromptNode,
 )
@@ -107891,8 +108023,8 @@ from .reference_collector import (
 from .store import GraphStore
 from .api import (
     get_frame_context,
-    get_frame_cast_state_models,
-    get_frame_prop_state_models,
+    get_frame_cast_records,
+    get_frame_prop_records,
     get_frame_cell_image,
     build_shot_packet,
 )
@@ -108748,7 +108880,7 @@ def _image_cast_lines(packet, *, mode: str) -> list[str]:
 # Prop blocking lines use spatial_position values that are distinct from
 # cast screen_position / spatial_position. Prop state rows may use values
 # like "on_table" or "in_hand" (see
-# graph/schema.py::PropFrameState.spatial_position). Matching against these
+# graph/schema.py::FramePropVisible.spatial_position). Matching against these
 # prefixes lets us exclude pure-prop rows from _blocking_names without relying on the presence of a
 # "frame_" substring, which legitimately-positioned cast rows ("at
 # center_frame", "at foreground_left") do not contain.
@@ -109594,24 +109726,8 @@ def _pose_lock_lines(snapshot: dict | None, *, include_history: bool = True) -> 
 
 
 def _position_block_lines(graph: NarrativeGraph, frame_id: str) -> list[str]:
-    """Return deterministic position block tokens for prompt anchoring."""
-    lines: list[str] = []
-    for state in get_frame_cast_state_models(graph, frame_id):
-        token = _compact_text(getattr(state, "position_block_token", "") or "")
-        if token:
-            lines.append(token)
-    for state in get_frame_prop_state_models(graph, frame_id):
-        token = _compact_text(getattr(state, "position_block_token", "") or "")
-        if token:
-            lines.append(token)
-    frame = graph.frames.get(frame_id)
-    location_id = getattr(frame, "location_id", "") if frame is not None else ""
-    if location_id:
-        state = graph.location_frame_states.get(f"{location_id}@{frame_id}")
-        token = _compact_text(getattr(state, "position_block_token", "") or "") if state else ""
-        if token:
-            lines.append(token)
-    return lines
+    """Position-block sidecars were removed; frame records carry blocking directly."""
+    return []
 
 
 def _build_core_sections(
@@ -111299,7 +111415,7 @@ def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str
         ct = getattr(frame, "cinematic_tag", None)
         family = (ct.family if ct else "") or ""
         priority = 2 if family in _KEY_FAMILIES else 1
-        cast_states = get_frame_cast_state_models(graph, fid)
+        cast_states = get_frame_cast_records(graph, fid)
         if len(cast_states) >= 2:
             priority += 1
         scored.append((fid, priority))
@@ -111406,7 +111522,7 @@ def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
             if loc and loc.primary_image_path and loc.primary_image_path not in seen_refs:
                 seen_refs.add(loc.primary_image_path)
                 refs.append(loc.primary_image_path)
-        for prop_state in get_frame_prop_state_models(graph, fid)[:2]:
+        for prop_state in get_frame_prop_records(graph, fid)[:2]:
             prop = graph.props.get(prop_state.prop_id)
             if prop and prop.image_path and prop.image_path not in seen_refs:
                 seen_refs.add(prop.image_path)
@@ -115547,10 +115663,13 @@ def _summarize_frame(graph: NarrativeGraph, frame_id: str) -> dict[str, Any]:
     frame = graph.frames.get(frame_id)
     if frame is None:
         return {"frame_id": frame_id}
-    cast_ids: list[str] = []
-    for key, state in graph.cast_frame_states.items():
-        if key.endswith(f"@{frame_id}"):
-            cast_ids.append(key.split("@")[0])
+    cast_ids = list(getattr(frame, "cast_ids", []) or [])
+    if not cast_ids:
+        cast_ids = [
+            record.cast_id
+            for record in getattr(frame, "cast_visible", []) or []
+            if getattr(record, "cast_id", "")
+        ]
     return {
         "frame_id": frame.id,
         "scene_id": frame.scene_id,
@@ -115908,11 +116027,11 @@ from PIL import Image, ImageOps
 
 from .api import (
     build_shot_packet,
-    get_frame_cast_state_models,
+    get_frame_cast_records,
     get_frame_cell_image,
-    get_frame_prop_state_models,
+    get_frame_prop_records,
 )
-from .schema import CastFrameRole, CastFrameState, NarrativeGraph, Provenance
+from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
 from .store import GraphStore
 from telemetry import current_run_id
 
@@ -116035,7 +116154,7 @@ def _pose_for_frame(sheet: dict[str, Any], frame_id: str) -> dict[str, Any] | No
 
 
 def pose_state_from_cast_state(
-    cast_state: CastFrameState,
+    cast_state: FrameCastVisible,
     *,
     frame_id: str = "",
     sequence_index: Optional[int] = None,
@@ -116137,7 +116256,7 @@ def cast_bible_snapshot_for_frame(
 
     visible_cast_ids = cast_ids or [
         state.cast_id
-        for state in get_frame_cast_state_models(graph, frame_id)
+        for state in get_frame_cast_records(graph, frame_id)
         if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
     ]
 
@@ -116500,7 +116619,7 @@ class ReferenceImageCollector:
             }
 
         characters = working.setdefault("characters", {})
-        for cast_state in get_frame_cast_state_models(self.graph, frame_id):
+        for cast_state in get_frame_cast_records(self.graph, frame_id):
             role = getattr(getattr(cast_state, "frame_role", None), "value", getattr(cast_state, "frame_role", None))
             if role == "referenced":
                 continue
@@ -116653,8 +116772,8 @@ class ReferenceImageCollector:
 
         return None
 
-    def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[CastFrameState, Path]]:
-        """Resolve visible cast states paired with their reference images.
+    def _resolve_cast_reference_entries(self, frame_id: str) -> list[tuple[FrameCastVisible, Path]]:
+        """Resolve visible cast records paired with their reference images.
 
         Respects active_state_tag — a non-base state tag uses the variant image
         (e.g. wounded, formal) if available. Falls back to base composite, then
@@ -116663,7 +116782,7 @@ class ReferenceImageCollector:
         Excludes cast with frame_role "referenced" (off-screen/mentioned only).
         Cap: _CAST_MAX (5).
         """
-        cast_states = get_frame_cast_state_models(self.graph, frame_id)
+        cast_states = get_frame_cast_records(self.graph, frame_id)
         visible = [cs for cs in cast_states if cs.frame_role != "referenced"]
         if not visible:
             try:
@@ -116672,20 +116791,16 @@ class ReferenceImageCollector:
                 packet = None
             inferred_cast_ids = list(getattr(packet, "visible_cast_ids", []) or [])
             visible = [
-                CastFrameState(
+                FrameCastVisible(
                     cast_id=cast_id,
                     frame_id=frame_id,
                     frame_role=CastFrameRole.SUBJECT,
                     active_state_tag="base",
-                    provenance=Provenance(
-                        source_prose_chunk=f"(reference_collector inferred {cast_id}@{frame_id})",
-                        generated_by="reference_collector",
-                    ),
                 )
                 for cast_id in inferred_cast_ids[:_CAST_MAX]
             ]
 
-        entries: list[tuple[CastFrameState, Path]] = []
+        entries: list[tuple[FrameCastVisible, Path]] = []
         for cs in visible[:_CAST_MAX]:
             cast = self.graph.cast.get(cs.cast_id)
             if not cast:
@@ -116837,10 +116952,10 @@ class ReferenceImageCollector:
     def _resolve_props(self, frame_id: str) -> list[Path]:
         """Resolve prop reference images for props active in this frame.
 
-        Uses PropFrameState to identify which props appear here.
+        Uses FrameNode.prop_visible to identify which props appear here.
         Cap: _PROP_MAX (3).
         """
-        prop_states = get_frame_prop_state_models(self.graph, frame_id)
+        prop_states = get_frame_prop_records(self.graph, frame_id)
         paths: list[Path] = []
 
         for ps in prop_states[:_PROP_MAX]:
@@ -117304,9 +117419,6 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         graph.frames,
         graph.dialogue,
         graph.storyboard_grids,
-        graph.cast_frame_states,
-        graph.prop_frame_states,
-        graph.location_frame_states,
     ):
         for node in registry.values():
             if hasattr(node, "provenance"):
@@ -118511,10 +118623,10 @@ class CastStateVariant(BaseModel):
 class PropStateVariant(BaseModel):
     """A named static visual state for a prop.
 
-    Frame-level PropFrameState still handles normal movement, holding, and
-    visibility. These variants are for operator or Stage 1 declarations where
-    the prop has a distinct renderable state such as open, broken, powered,
-    bloodied, or transformed.
+    FrameNode.prop_visible handles normal movement, holding, and visibility.
+    These variants are for operator or Stage 1 declarations where the prop
+    has a distinct renderable state such as open, broken, powered, bloodied,
+    or transformed.
     """
 
     parent_node_id: str = ""
@@ -118799,194 +118911,13 @@ class CastNode(BaseModel):
         return self
 
 
-# ─── Cast State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────────
-
-class CastFrameState(BaseModel):
-    """ABSOLUTE SNAPSHOT of a cast member at a specific frame.
-
-    NOT a delta. Morpheus copies the previous frame's state for this
-    cast member, mutates only the fields that changed in the new prose
-    chunk, and saves the complete snapshot. This means querying the
-    state at any frame is a single read — no backward traversal.
-
-    Storage cost: ~200 bytes per cast member per frame. For a 300-frame
-    project with 5 cast members = ~300KB. Trivial."""
-
-    cast_id: str
-    frame_id: str
-
-    # Role in this frame
-    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
-
-    # Physical state at this moment
-    action: Optional[str] = None            # "crosses_to_window", "grips_door_frame"
-    movement: Optional[str] = None          # "steps closer", "holds still", "turns toward window"
-    acting_cue: Optional[str] = None        # "hide the fear until the last beat"
-    voice_quality: Optional[str] = None     # "silent", "low and controlled", "breathless"
-    posture: Optional[Posture] = None
-    facing_direction: Optional[str] = None  # "toward_camera", "away", "profile_left"
-    spatial_position: Optional[str] = None  # "center_frame", "foreground_left", "background"
-    eye_direction: Optional[str] = None     # "forward", "glancing_left", "glancing_right", "downward", "upward", "closed"
-    screen_position: Optional[str] = None       # "frame_left", "frame_center", "frame_right", "frame_left_third", "frame_right_third"
-    looking_at: Optional[str] = None            # cast_id, prop_id, location feature, "camera", or "distance"
-    position_block_token: str = ""
-
-    # Emotional state at this moment
-    emotion: Optional[str] = None           # "contemplative", "fearful", "controlled_fury"
-    emotion_intensity: Optional[float] = None  # 0.0 - 1.0
-
-    # Clothing/wardrobe state (absolute — what they're wearing NOW)
-    clothing_state: str = "base"            # "base", "damaged", "wet", "changed", "removed"
-    clothing_current: list[str] = Field(default_factory=list)  # What they're actually wearing
-    # If "base", clothing_current can be empty (inherit from CastIdentity).
-    # If anything else, clothing_current is the authoritative wardrobe.
-    injury: Optional[str] = None            # "wounded_left_arm", "bruised_face", None = uninjured
-    hair_state: Optional[str] = None        # "disheveled", "wet", "tied_back" — if changed from identity
-
-    # Active state tag — determines which reference image variant to use
-    active_state_tag: str = "base"
-
-    # Props (absolute — what they hold RIGHT NOW)
-    props_held: list[str] = Field(default_factory=list)         # prop_ids currently in hand
-    props_interacted: list[str] = Field(default_factory=list)   # prop_ids touched/used this frame
-
-    # Structured cast↔prop relations for this frame.
-    # Keyed prop_id -> PropRelation value (see enum). Example:
-    #   {"prop_needle": "holding", "prop_workbench": "leaning_on"}
-    # This is the authoritative per-frame blocking field. props_held /
-    # props_interacted remain as flat convenience lists; the prompt
-    # assembler prefers prop_relations when present and falls back to
-    # the lists when older graphs lack the structured data.
-    # Kept in sync with the reciprocal PropFrameState.interacting_cast
-    # so reads from either side give the same answer.
-    prop_relations: dict[str, str] = Field(default_factory=dict)
-
-    # What changed from previous frame (for Morpheus's diff log — NOT for querying state)
-    delta_fields: list[str] = Field(default_factory=list)
-    # e.g. ["emotion", "props_held"] — which fields Morpheus mutated from previous snapshot
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
-# ─── Prop State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────────
-
-class PropFrameState(BaseModel):
-    """ABSOLUTE SNAPSHOT of a prop at a specific frame.
-
-    Tracks prop mutations: a sword that shatters in F_020 shows
-    condition='shattered' from F_020 onward. The prompt builder for
-    F_021 pulls 'shattered sword', not 'sword'.
-
-    Only created for frames where the prop is present or referenced.
-    If a prop doesn't appear in a frame, no PropFrameState exists
-    for it at that frame — query the most recent one."""
-
-    prop_id: str
-    frame_id: str
-
-    # Current physical state
-    condition: str = "intact"               # "intact", "damaged", "broken", "shattered",
-                                            # "burning", "bloodied", "wet", "opened", "empty"
-    condition_detail: Optional[str] = None  # Freeform: "blade snapped at hilt, only handle remains"
-
-    # Spatial
-    holder_cast_id: Optional[str] = None    # Who's holding it (None = on surface/ground)
-    spatial_position: Optional[str] = None  # "on_table", "in_hand", "on_ground", "mounted_on_wall"
-    screen_position: Optional[str] = None   # 16:9 frame slot — shared vocab with CastFrameState.screen_position
-                                            # ("frame_left", "frame_center_left", "frame_center",
-                                            # "frame_center_right", "frame_right", "frame_left_third",
-                                            # "frame_right_third", "foreground", "midground", "background")
-                                            # Without this, the image model has no positional
-                                            # anchor for the prop and can place it anywhere on
-                                            # re-draw, breaking continuity.
-    position_block_token: str = ""
-    visibility: str = "visible"             # "visible", "partially_hidden", "concealed", "off_frame"
-    size_hint: Optional[str] = None         # "small" / "medium" / "large" — rough screen footprint
-
-    # Role in this frame
-    frame_role: PropFrameRole = PropFrameRole.PASSIVE_PRESENT
-
-    # Structured prop↔cast relations active in this frame.
-    # Keyed cast_id -> PropRelation value (see enum). Example:
-    #   {"cast_001_lyra": "holding", "cast_002_kael": "looking_at"}
-    # Multiple characters can share a relation to one prop (e.g., two
-    # cast leaning on the same railing). This is the mirror of
-    # CastFrameState.prop_relations — Morpheus keeps both in sync so a
-    # prompt builder reading from either direction gets the same truth.
-    interacting_cast: dict[str, str] = Field(default_factory=dict)
-
-    # What changed
-    delta_fields: list[str] = Field(default_factory=list)
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
-# ─── Location State (per-frame ABSOLUTE SNAPSHOT) ────────────────────────────
-
-class LocationFrameState(BaseModel):
-    """ABSOLUTE SNAPSHOT of a location at a specific frame.
-
-    Tracks location mutations: a room that catches fire in F_030,
-    a window that shatters in F_015, blood on the floor from F_022.
-    The prompt builder pulls the current state, not the pristine
-    description from LocationNode.
-
-    Only created when the location state diverges from its base
-    description. If no LocationFrameState exists for a frame,
-    the location is in its default state per LocationNode."""
-
-    location_id: str
-    frame_id: str
-
-    # Condition overrides (layered on top of LocationNode.description)
-    condition_modifiers: list[str] = Field(default_factory=list)
-    # e.g. ["fire_spreading_east_wall", "broken_window_north", "blood_on_floor"]
-    # These are ADDITIVE — the base description still applies, plus these modifiers.
-
-    # Atmosphere overrides (replaces LocationNode atmosphere for this frame onward)
-    atmosphere_override: Optional[str] = None  # "smoke-filled, visibility dropping, orange glow"
-
-    # Lighting shift (if the location's lighting changed — fire, power outage, dawn breaking)
-    lighting_override: Optional[str] = None
-
-    # Destruction/damage level
-    damage_level: str = "none"              # "none", "minor", "moderate", "severe", "destroyed"
-    position_block_token: str = ""
-
-    # What changed
-    delta_fields: list[str] = Field(default_factory=list)
-
-    provenance: Provenance = Field(default_factory=Provenance)
-
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
-
-
 # ─── Location ───────────────────────────────────────────────────────────────
 
 
 class LocationNode(BaseModel):
     """A root location in the story. Child areas live in SubLocationNode.
-    This is the BASE description — pristine, as first established.
-    Per-frame mutations are tracked in LocationFrameState."""
+    This is the BASE description as first established. Per-frame location
+    mutations live on FrameNode background/location fields."""
 
     location_id: str
     name: str
@@ -119082,7 +119013,7 @@ class SubLocationNode(BaseModel):
 
 class PropNode(BaseModel):
     """A narratively significant object. BASE description — pristine state.
-    Per-frame mutations tracked in PropFrameState."""
+    Per-frame prop placement and active variant references live on FrameNode."""
 
     prop_id: str
     name: str
@@ -119148,7 +119079,7 @@ class StagingBeat(BaseModel):
     # frame_center_right in the opening beat and a spool at frame_left,
     # then shift them over the scene. Missing entries inherit from the
     # previous beat. Downstream enrichers use these as seed hints when
-    # populating PropFrameState.screen_position.
+    # populating FrameNode.prop_visible screen_position.
     prop_positions: dict[str, str] = {}     # prop_id -> screen_position
     # Cast↔prop relations, keyed by prop_id → {cast_id → relation verb}.
     # The parser writes this out of any ///PROP_RELATION directives so
@@ -119308,6 +119239,7 @@ class FrameCastVisible(BaseModel):
     """One visible cast member as authored on a `/:cast_visible` line."""
 
     cast_id: str
+    frame_id: str = ""
     position: str = ""
     depth: str = ""
     head_facing: str = ""
@@ -119316,14 +119248,84 @@ class FrameCastVisible(BaseModel):
     interaction_document: str = ""
     media_path: Optional[str] = None
 
+    # Per-frame cast facts live on the frame-owned visible record. These
+    # fields replace the former per-entity sidecar snapshot.
+    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
+    action: str = ""
+    movement: str = ""
+    acting_cue: str = ""
+    voice_quality: str = ""
+    posture: Optional[Posture] = None
+    facing_direction: str = ""
+    spatial_position: str = ""
+    eye_direction: str = ""
+    screen_position: str = ""
+    looking_at: str = ""
+    emotion: str = ""
+    emotion_intensity: Optional[float] = None
+    clothing_state: str = "base"
+    clothing_current: list[str] = Field(default_factory=list)
+    injury: str = ""
+    hair_state: str = ""
+    active_state_tag: str = "base"
+    props_held: list[str] = Field(default_factory=list)
+    props_interacted: list[str] = Field(default_factory=list)
+    prop_relations: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
+        if not self.active_state_tag:
+            self.active_state_tag = self.state or "base"
+        if not self.state:
+            self.state = self.active_state_tag or "base"
+        if not self.screen_position:
+            self.screen_position = self.position
+        if not self.spatial_position:
+            self.spatial_position = self.depth or self.position
+        if not self.position:
+            self.position = self.screen_position or self.spatial_position
+        if not self.depth:
+            self.depth = self.spatial_position
+        if not self.eye_direction:
+            self.eye_direction = self.head_facing
+        if not self.facing_direction:
+            self.facing_direction = self.body_facing
+        if not self.head_facing:
+            self.head_facing = self.eye_direction
+        if not self.body_facing:
+            self.body_facing = self.facing_direction
+        return self
+
 
 class FramePropVisible(BaseModel):
     """One prop reference as authored on a `/:props` line."""
 
     prop_id: str
+    frame_id: str = ""
     holder_cast_id: Optional[str] = None
     condition_or_action: str = ""
     media_path: Optional[str] = None
+
+    # Per-frame prop facts live on the frame-owned visible record. These
+    # fields replace the former per-entity sidecar snapshot.
+    condition: str = "intact"
+    condition_detail: str = ""
+    spatial_position: str = ""
+    screen_position: str = ""
+    visibility: str = "visible"
+    size_hint: str = ""
+    frame_role: PropFrameRole = PropFrameRole.PASSIVE_PRESENT
+    interacting_cast: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sync_frame_prop_aliases(self) -> "FramePropVisible":
+        if not self.condition_or_action:
+            self.condition_or_action = " ".join(
+                part
+                for part in (self.condition_detail, self.condition, self.spatial_position)
+                if part
+            )
+        return self
 
 
 class FrameDialogueTurn(BaseModel):
@@ -119379,6 +119381,10 @@ class FrameNode(BaseModel):
     shot_description: str = ""
     lighting: str = ""
     emotion: str = ""
+    location_condition_modifiers: list[str] = Field(default_factory=list)
+    location_atmosphere_override: str = ""
+    location_lighting_override: str = ""
+    location_damage_level: str = "none"
 
     # Prose origin (preserved from decomposition)
     narrative_beat: str = ""                 # Environment-first visual description
@@ -119845,6 +119851,176 @@ class GraphEdge(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+def _legacy_model_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return dict(value)
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    try:
+        return dict(value)
+    except Exception:
+        return {}
+
+
+def _legacy_state_items(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        raw_items = value.values()
+    elif isinstance(value, list):
+        raw_items = value
+    else:
+        raw_items = []
+    return [_legacy_model_dict(item) for item in raw_items]
+
+
+def _ensure_frame_payload(frames: dict[str, Any], frame_id: str) -> dict[str, Any] | None:
+    frame = frames.get(frame_id)
+    if frame is None:
+        return None
+    if isinstance(frame, dict):
+        return frame
+    if hasattr(frame, "model_dump"):
+        payload = frame.model_dump(mode="json")
+        frames[frame_id] = payload
+        return payload
+    return None
+
+
+def _upsert_frame_cast_payload(frame: dict[str, Any], state: dict[str, Any]) -> None:
+    cast_id = str(state.get("cast_id") or "").strip()
+    if not cast_id:
+        return
+    records = frame.setdefault("cast_visible", [])
+    if not isinstance(records, list):
+        records = []
+        frame["cast_visible"] = records
+    existing = next(
+        (item for item in records if isinstance(item, dict) and item.get("cast_id") == cast_id),
+        None,
+    )
+    if existing is None:
+        existing = {"cast_id": cast_id}
+        records.append(existing)
+    existing["frame_id"] = str(state.get("frame_id") or "")
+    field_map = {
+        "frame_role": "frame_role",
+        "action": "action",
+        "movement": "movement",
+        "acting_cue": "acting_cue",
+        "voice_quality": "voice_quality",
+        "posture": "posture",
+        "facing_direction": "facing_direction",
+        "spatial_position": "spatial_position",
+        "eye_direction": "eye_direction",
+        "screen_position": "screen_position",
+        "looking_at": "looking_at",
+        "emotion": "emotion",
+        "emotion_intensity": "emotion_intensity",
+        "clothing_state": "clothing_state",
+        "clothing_current": "clothing_current",
+        "injury": "injury",
+        "hair_state": "hair_state",
+        "active_state_tag": "active_state_tag",
+        "props_held": "props_held",
+        "props_interacted": "props_interacted",
+        "prop_relations": "prop_relations",
+    }
+    for source_key, target_key in field_map.items():
+        value = state.get(source_key)
+        if value not in (None, "", []):
+            existing[target_key] = value
+    active_state = str(existing.get("active_state_tag") or existing.get("state") or "base")
+    existing["state"] = active_state
+    existing["active_state_tag"] = active_state
+    if state.get("screen_position") and not existing.get("position"):
+        existing["position"] = state["screen_position"]
+    if state.get("spatial_position") and not existing.get("depth"):
+        existing["depth"] = state["spatial_position"]
+    if state.get("eye_direction") and not existing.get("head_facing"):
+        existing["head_facing"] = state["eye_direction"]
+    if state.get("facing_direction") and not existing.get("body_facing"):
+        existing["body_facing"] = state["facing_direction"]
+    interaction_parts = [
+        state.get("action"),
+        state.get("movement"),
+        state.get("acting_cue"),
+    ]
+    if not existing.get("interaction_document"):
+        existing["interaction_document"] = "; ".join(
+            str(part).strip() for part in interaction_parts if str(part or "").strip()
+        )
+    cast_ids = frame.setdefault("cast_ids", [])
+    if isinstance(cast_ids, list) and cast_id not in cast_ids:
+        cast_ids.append(cast_id)
+    if state.get("emotion") and not frame.get("emotion"):
+        frame["emotion"] = state["emotion"]
+
+
+def _upsert_frame_prop_payload(frame: dict[str, Any], state: dict[str, Any]) -> None:
+    prop_id = str(state.get("prop_id") or "").strip()
+    if not prop_id:
+        return
+    records = frame.setdefault("prop_visible", [])
+    if not isinstance(records, list):
+        records = []
+        frame["prop_visible"] = records
+    existing = next(
+        (item for item in records if isinstance(item, dict) and item.get("prop_id") == prop_id),
+        None,
+    )
+    if existing is None:
+        existing = {"prop_id": prop_id}
+        records.append(existing)
+    existing["frame_id"] = str(state.get("frame_id") or "")
+    for key in (
+        "holder_cast_id",
+        "condition",
+        "condition_detail",
+        "spatial_position",
+        "screen_position",
+        "visibility",
+        "size_hint",
+        "frame_role",
+        "interacting_cast",
+    ):
+        value = state.get(key)
+        if value not in (None, "", []):
+            existing[key] = value
+    if not existing.get("condition_or_action"):
+        existing["condition_or_action"] = " ".join(
+            str(part).strip()
+            for part in (
+                state.get("condition_detail"),
+                state.get("condition"),
+                state.get("spatial_position"),
+            )
+            if str(part or "").strip()
+        )
+    prop_ids = frame.setdefault("prop_ids", [])
+    if isinstance(prop_ids, list) and prop_id not in prop_ids:
+        prop_ids.append(prop_id)
+
+
+def _apply_frame_location_payload(frame: dict[str, Any], state: dict[str, Any]) -> None:
+    if state.get("condition_modifiers"):
+        frame["location_condition_modifiers"] = list(state.get("condition_modifiers") or [])
+    if state.get("atmosphere_override"):
+        frame["location_atmosphere_override"] = state["atmosphere_override"]
+    if state.get("lighting_override"):
+        frame["location_lighting_override"] = state["lighting_override"]
+    if state.get("damage_level"):
+        frame["location_damage_level"] = state["damage_level"]
+    background_parts = [
+        frame.get("background_visual_description"),
+        "; ".join(frame.get("location_condition_modifiers") or []),
+        frame.get("location_atmosphere_override"),
+        frame.get("location_lighting_override"),
+        "" if frame.get("location_damage_level") in (None, "", "none") else f"damage={frame.get('location_damage_level')}",
+    ]
+    frame["background_visual_description"] = "; ".join(
+        str(part).strip() for part in background_parts if str(part or "").strip()
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # THE GRAPH — Top-level container
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -119886,11 +120062,6 @@ class NarrativeGraph(BaseModel):
     # Storyboard grids (guidance-only sequential batches of up to 6 frames)
     storyboard_grids: dict[str, StoryboardGrid] = Field(default_factory=dict)
 
-    # Per-frame state snapshots (keyed by "{entity_id}@{frame_id}")
-    cast_frame_states: dict[str, CastFrameState] = Field(default_factory=dict)
-    prop_frame_states: dict[str, PropFrameState] = Field(default_factory=dict)
-    location_frame_states: dict[str, LocationFrameState] = Field(default_factory=dict)
-
     # Relationships
     edges: list[GraphEdge] = Field(default_factory=list)
 
@@ -119914,9 +120085,6 @@ class NarrativeGraph(BaseModel):
         "frames": False,
         "dialogue": False,
         "storyboard_grids": False,
-        "cast_frame_states": False,
-        "prop_frame_states": False,
-        "location_frame_states": False,
         "frame_environments": False,
         "frame_compositions": False,
         "edges_relationships": False,
@@ -119984,6 +120152,42 @@ class NarrativeGraph(BaseModel):
                 sd["storyboard_grids"] = sd.pop("chained_frame_groups")
         return data
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_frame_sidecars(cls, data: Any) -> Any:
+        """Fold legacy per-entity frame state payloads into FrameNode records."""
+        if not isinstance(data, dict):
+            return data
+        frames = data.get("frames")
+        if not isinstance(frames, dict):
+            return data
+
+        for state in _legacy_state_items(data.get("cast_frame_states")):
+            frame_id = str(state.get("frame_id") or "").strip()
+            frame = _ensure_frame_payload(frames, frame_id)
+            if frame is not None:
+                _upsert_frame_cast_payload(frame, state)
+        for state in _legacy_state_items(data.get("prop_frame_states")):
+            frame_id = str(state.get("frame_id") or "").strip()
+            frame = _ensure_frame_payload(frames, frame_id)
+            if frame is not None:
+                _upsert_frame_prop_payload(frame, state)
+        for state in _legacy_state_items(data.get("location_frame_states")):
+            frame_id = str(state.get("frame_id") or "").strip()
+            frame = _ensure_frame_payload(frames, frame_id)
+            if frame is not None:
+                _apply_frame_location_payload(frame, state)
+
+        data.pop("cast_frame_states", None)
+        data.pop("prop_frame_states", None)
+        data.pop("location_frame_states", None)
+        seeded = data.get("seeded_domains")
+        if isinstance(seeded, dict):
+            seeded.pop("cast_frame_states", None)
+            seeded.pop("prop_frame_states", None)
+            seeded.pop("location_frame_states", None)
+        return data
+
     @model_validator(mode="after")
     def _validate_contracts(self) -> "NarrativeGraph":
         """Enforce canonical graph contracts on persisted data."""
@@ -119997,9 +120201,6 @@ class NarrativeGraph(BaseModel):
             ("frame", self.frames),
             ("dialogue", self.dialogue),
             ("storyboard_grid", self.storyboard_grids),
-            ("cast_frame_state", self.cast_frame_states),
-            ("prop_frame_state", self.prop_frame_states),
-            ("location_frame_state", self.location_frame_states),
         ]
         for registry_name, registry in node_registries:
             for node_id, node in registry.items():
@@ -120007,19 +120208,6 @@ class NarrativeGraph(BaseModel):
                 source_prose_chunk = getattr(provenance, "source_prose_chunk", "")
                 if not source_prose_chunk or not source_prose_chunk.strip():
                     errors.append(f"{registry_name}:{node_id} missing provenance.source_prose_chunk")
-
-        for key, state in self.cast_frame_states.items():
-            expected_key = f"{state.cast_id}@{state.frame_id}"
-            if key != expected_key:
-                errors.append(f"cast_frame_state key mismatch: expected {expected_key}, found {key}")
-        for key, state in self.prop_frame_states.items():
-            expected_key = f"{state.prop_id}@{state.frame_id}"
-            if key != expected_key:
-                errors.append(f"prop_frame_state key mismatch: expected {expected_key}, found {key}")
-        for key, state in self.location_frame_states.items():
-            expected_key = f"{state.location_id}@{state.frame_id}"
-            if key != expected_key:
-                errors.append(f"location_frame_state key mismatch: expected {expected_key}, found {key}")
 
         seen_edge_ids: set[str] = set()
         for edge in self.edges:
@@ -120888,11 +121076,10 @@ def _backfill_provenance(node_dict: dict, fallback_source: str) -> None:
     """Ensure a serialized node dict carries non-empty provenance.source_prose_chunk.
 
     Defensive fix for the graph_state_persistence 2026-04-23 M3 category:
-    frame-enricher and continuity-validator paths occasionally create
-    cast_frame_state / prop_frame_state / location_frame_state entries
-    with a default Provenance(source_prose_chunk="").  Rather than hunting
-    every creation site, we backfill at the load boundary so old or
-    partially-enriched graphs never fail validation on save.
+    older generation paths occasionally created nodes with a default
+    Provenance(source_prose_chunk=""). Rather than hunting every creation
+    site, we backfill at the load boundary so old or partially-enriched
+    graphs never fail validation on save.
     """
     if not isinstance(node_dict, dict):
         return
@@ -121072,7 +121259,6 @@ class GraphStore:
         for registry_name in (
             "cast", "locations", "props", "scenes", "frames",
             "dialogue", "storyboard_grids",
-            "cast_frame_states", "prop_frame_states", "location_frame_states",
         ):
             registry = raw.get(registry_name)
             if not isinstance(registry, dict):
@@ -121490,11 +121676,6 @@ class GraphStore:
         _merge_dict(base.dialogue, overlay.dialogue)
         _merge_dict(base.storyboard_grids, overlay.storyboard_grids)
 
-        # Per-frame state snapshots (dict[str, StateNode])
-        _merge_dict(base.cast_frame_states, overlay.cast_frame_states)
-        _merge_dict(base.prop_frame_states, overlay.prop_frame_states)
-        _merge_dict(base.location_frame_states, overlay.location_frame_states)
-
         # Edges — list, keyed by canonical (source, target, edge_type)
         existing_edge_keys = {
             (e.source_id, e.target_id, e.edge_type) for e in base.edges
@@ -121555,7 +121736,7 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from graph.api import get_frame_cast_state_models
+from graph.api import get_frame_cast_records
 from graph.reference_collector import ReferenceImageCollector
 from graph.schema import DialogueNode, FrameNode, NarrativeGraph
 from graph.video_prompt_node import dump_video_prompt_node
@@ -121743,7 +121924,7 @@ def _visible_cast_payload(graph: NarrativeGraph, frame_id: str) -> list[dict[str
     authored_by_cast = {item.cast_id: item for item in getattr(frame, "cast_visible", []) or []}
     state_by_cast = {
         state.cast_id: state
-        for state in get_frame_cast_state_models(graph, frame_id)
+        for state in get_frame_cast_records(graph, frame_id)
     }
     cast_ids = list(dict.fromkeys(
         list(authored_by_cast.keys())
@@ -138084,23 +138265,18 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
 
     frame_sets: dict[tuple[str, str], set[str]] = {}
 
-    for state in (graph.get("cast_frame_states") or {}).values():
-        if not isinstance(state, dict):
-            continue
-        cast_id = str(state.get("cast_id") or "").strip()
-        frame_id = str(state.get("frame_id") or "").strip()
-        if cast_id and frame_id:
-            frame_sets.setdefault(("cast", cast_id), set()).add(frame_id)
-
-    for state in (graph.get("prop_frame_states") or {}).values():
-        if not isinstance(state, dict):
-            continue
-        prop_id = str(state.get("prop_id") or "").strip()
-        frame_id = str(state.get("frame_id") or "").strip()
-        if prop_id and frame_id:
-            frame_sets.setdefault(("prop", prop_id), set()).add(frame_id)
-
     for frame_id, frame in (graph.get("frames") or {}).items():
+        if isinstance(frame, dict):
+            for state in frame.get("cast_visible") or []:
+                if isinstance(state, dict):
+                    cast_id = str(state.get("cast_id") or "").strip()
+                    if cast_id:
+                        frame_sets.setdefault(("cast", cast_id), set()).add(str(frame_id))
+            for state in frame.get("prop_visible") or []:
+                if isinstance(state, dict):
+                    prop_id = str(state.get("prop_id") or "").strip()
+                    if prop_id:
+                        frame_sets.setdefault(("prop", prop_id), set()).add(str(frame_id))
         if not isinstance(frame, dict):
             continue
         location_id = str(frame.get("location_id") or "").strip()
@@ -140041,7 +140217,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
     try:
         from graph.store import GraphStore
-        from graph.api import build_shot_packet, get_frame_cast_state_models
+        from graph.api import build_shot_packet, get_frame_cast_records
 
         def _dialogue_requires_visible_primary_speaker(frame, dialogue_node, visible_cast_ids) -> bool:
             cast_id = (getattr(dialogue_node, "cast_id", "") or "").lower()
@@ -140105,7 +140281,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
             raw_visible_cast_ids = sorted({
                 cs.cast_id
-                for cs in get_frame_cast_state_models(graph, frame_id)
+                for cs in get_frame_cast_records(graph, frame_id)
                 if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
             })
             try:
@@ -140851,10 +141027,9 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
       - cc_parser's collect_phase2_schema_counter_signals tells us
         which entities are referenced
 
-    Shape mirrors the canonical narrative_graph.json: keys cast,
-    locations, props, frames, frame_order, cast_frame_states,
-    prop_frame_states. Fields that aren't yet computable (per-frame
-    states) are populated best-effort from the prose contracts.
+    Shape mirrors the canonical narrative_graph.json: keys cast, locations,
+    props, frames, and frame_order. Per-frame cast/prop facts are populated
+    directly on each frame from the prose contracts.
     """
     import json as _json
     import re as _re
@@ -140865,8 +141040,6 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
         "props": {},
         "frames": {},
         "frame_order": [],
-        "cast_frame_states": {},
-        "prop_frame_states": {},
     }
 
     bible_dir = project_dir / "bible"
@@ -140886,9 +141059,8 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             if ident:
                 snapshot[key][ident] = item
 
-    # Walk creative_output.md for FRAME_CONTRACT blocks; build
-    # frames + cast_frame_states + prop_frame_states keyed by
-    # `<id>@<frame_id>`.
+    # Walk creative_output.md for FRAME_CONTRACT blocks; build frames plus
+    # frame-owned cast_visible / prop_visible records.
     creative_path = project_dir / "creative_output" / "creative_output.md"
     if not creative_path.exists():
         return snapshot
@@ -140910,6 +141082,10 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             "frame_id": fid,
             "scene_id": scene_id,
             "directing": {},
+            "cast_visible": [],
+            "cast_ids": [],
+            "prop_visible": [],
+            "prop_ids": [],
         }
         snapshot["frame_order"].append(fid)
         # movement_path lookup so the continuity-drift agent can read it
@@ -140920,14 +141096,28 @@ def _build_round_graph_snapshot(project_dir: Path) -> dict:
             cast_id = cm.group(1).strip()
             field = cm.group(2).strip()
             value = cm.group(3).strip()
-            key = f"{cast_id}@{fid}"
-            snapshot["cast_frame_states"].setdefault(key, {"cast_id": cast_id, "frame_id": fid})[field] = value
+            frame = snapshot["frames"][fid]
+            records = frame.setdefault("cast_visible", [])
+            record = next((item for item in records if item.get("cast_id") == cast_id), None)
+            if record is None:
+                record = {"cast_id": cast_id, "frame_id": fid}
+                records.append(record)
+            record[field] = value
+            if cast_id not in frame["cast_ids"]:
+                frame["cast_ids"].append(cast_id)
         for pm in prop_field_re.finditer(block):
             prop_id = pm.group(1).strip()
             field = pm.group(2).strip()
             value = pm.group(3).strip()
-            key = f"{prop_id}@{fid}"
-            snapshot["prop_frame_states"].setdefault(key, {"prop_id": prop_id, "frame_id": fid})[field] = value
+            frame = snapshot["frames"][fid]
+            records = frame.setdefault("prop_visible", [])
+            record = next((item for item in records if item.get("prop_id") == prop_id), None)
+            if record is None:
+                record = {"prop_id": prop_id, "frame_id": fid}
+                records.append(record)
+            record[field] = value
+            if prop_id not in frame["prop_ids"]:
+                frame["prop_ids"].append(prop_id)
     return snapshot
 
 
@@ -147659,10 +147849,9 @@ def _phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str
         if count:
             gaps.append(f"{count}/{len(frames)} frame(s) missing {field}")
 
-    has_cast_state_source = bool(getattr(graph, "cast_frame_states", {}) or {})
     cast_visible_count = sum(1 for frame in frames if getattr(frame, "cast_visible", None) or getattr(frame, "cast_ids", None))
-    if has_cast_state_source and cast_visible_count == 0:
-        gaps.append("all frames have empty simplified cast_visible/cast_ids despite cast_frame_states")
+    if frames and cast_visible_count == 0:
+        gaps.append("all frames have empty cast_visible/cast_ids")
 
     return gaps
 
@@ -149059,15 +149248,14 @@ def _frame_primary_location_id(graph: Any, frame_id: str) -> str:
 
 def _frame_visible_cast_ids(graph: Any, frame_id: str) -> set[str]:
     visible: set[str] = set()
-    for key, state in getattr(graph, "cast_frame_states", {}).items():
-        if str(getattr(state, "frame_id", "") or "") == frame_id:
+    frame = graph.frames.get(frame_id)
+    if frame is not None:
+        for state in getattr(frame, "cast_visible", []) or []:
             cast_id = str(getattr(state, "cast_id", "") or "").strip()
             if cast_id:
                 visible.add(cast_id)
-    frame = graph.frames.get(frame_id)
-    if frame is not None:
-        for state in getattr(frame, "cast_states", []) or []:
-            cast_id = str(getattr(state, "cast_id", "") or "").strip()
+        for cast_id in getattr(frame, "cast_ids", []) or []:
+            cast_id = str(cast_id or "").strip()
             if cast_id:
                 visible.add(cast_id)
     if not visible and frame is not None:
@@ -161711,17 +161899,23 @@ def _review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) ->
         if not node_type or not node_id:
             continue
         if node_type == "cast":
-            for state in graph.cast_frame_states.values():
-                if state.cast_id == node_id:
-                    frame_ids.add(state.frame_id)
+            for frame in graph.frames.values():
+                if node_id in (getattr(frame, "cast_ids", []) or []):
+                    frame_ids.add(frame.frame_id)
+                    continue
+                if any(record.cast_id == node_id for record in getattr(frame, "cast_visible", []) or []):
+                    frame_ids.add(frame.frame_id)
         elif node_type == "location":
             for frame in graph.frames.values():
                 if frame.location_id == node_id:
                     frame_ids.add(frame.frame_id)
         elif node_type == "prop":
-            for state in graph.prop_frame_states.values():
-                if state.prop_id == node_id:
-                    frame_ids.add(state.frame_id)
+            for frame in graph.frames.values():
+                if node_id in (getattr(frame, "prop_ids", []) or []):
+                    frame_ids.add(frame.frame_id)
+                    continue
+                if any(record.prop_id == node_id for record in getattr(frame, "prop_visible", []) or []):
+                    frame_ids.add(frame.frame_id)
     return sorted(frame_ids)
 
 
@@ -167916,13 +168110,14 @@ def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str =
 
 def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
     tags: dict[str, str] = {}
-    for state in graph.cast_frame_states.values():
-        if state.cast_id != cast_id:
-            continue
-        tag = str(state.active_state_tag or "").strip()
-        if not tag or tag == "base":
-            continue
-        tags.setdefault(tag, state.frame_id)
+    for frame in graph.frames.values():
+        for state in getattr(frame, "cast_visible", []) or []:
+            if state.cast_id != cast_id:
+                continue
+            tag = str(state.active_state_tag or state.state or "").strip()
+            if not tag or tag == "base":
+                continue
+            tags.setdefault(tag, frame.frame_id)
     return tags
 
 
@@ -168683,9 +168878,10 @@ def main():
           f"{len(graph.props)} props, {len(graph.scenes)} scenes, "
           f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, "
           f"{len(graph.edges)} edges")
-    print(f"  States: {len(graph.cast_frame_states)} cast, "
-          f"{len(graph.prop_frame_states)} prop, "
-          f"{len(graph.location_frame_states)} location")
+    cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
+    prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
+    location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
+    print(f"  Frame records: {cast_records} cast, {prop_records} prop, {location_records} location")
 
 
 if __name__ == "__main__":
@@ -168740,9 +168936,12 @@ def main():
         print(f"  scenes: {len(graph.scenes)}")
         print(f"  frames: {len(graph.frames)}")
         print(f"  dialogue: {len(graph.dialogue)}")
-        print(f"  cast_frame_states: {len(graph.cast_frame_states)}")
-        print(f"  prop_frame_states: {len(graph.prop_frame_states)}")
-        print(f"  location_frame_states: {len(graph.location_frame_states)}")
+        cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
+        prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
+        location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
+        print(f"  frame_cast_records: {cast_records}")
+        print(f"  frame_prop_records: {prop_records}")
+        print(f"  frame_location_records: {location_records}")
         print(f"  edges: {len(graph.edges)}")
         print(f"  frame_order: {len(graph.frame_order)} frames in sequence")
         print(f"  seeded_domains: {json.dumps(graph.seeded_domains, indent=2)}")
@@ -169195,7 +169394,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.api import get_frame_cast_state_models, get_frame_context
+from graph.api import get_frame_cast_records, get_frame_context
 from graph.prompt_assembler import (
     DURATION_BY_CINEMATIC_FAMILY,
     _estimate_dialogue_timing,
@@ -169282,7 +169481,7 @@ def _is_repeated_high_tension_pose_error(
 
 def _primary_pose_signature(graph, frame) -> str:
     visible_cast = [
-        cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
+        cs for cs in get_frame_cast_records(graph, frame.frame_id)
         if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
     ]
     subject_states = [
@@ -169313,7 +169512,7 @@ def _frame_role_value(state) -> str:
 
 def _primary_visible_cast_state(graph, frame_id: str):
     visible_cast = [
-        cs for cs in get_frame_cast_state_models(graph, frame_id)
+        cs for cs in get_frame_cast_records(graph, frame_id)
         if _frame_role_value(cs) != "referenced"
     ]
     subject_states = [cs for cs in visible_cast if _frame_role_value(cs) == "subject"]
@@ -169833,7 +170032,7 @@ def main():
                 errors.append(f"{frame_id}: directing.{field_name} is missing")
 
         visible_cast = [
-            cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
+            cs for cs in get_frame_cast_records(graph, frame.frame_id)
             if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
         ]
         if visible_cast and not getattr(directing, "pov_owner", None):
@@ -192260,7 +192459,7 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert "dry cleaning" in frame.directing.viewer_knowledge_delta
     assert frame.dialogue_ids
 
-    sarah_state = graph.cast_frame_states["cast_sarah@f_001"]
+    sarah_state = next(item for item in frame.cast_visible if item.cast_id == "cast_sarah")
     assert sarah_state.active_state_tag == "footlocker_uniform"
     assert sarah_state.screen_position == "frame_left"
     assert sarah_state.eye_direction == "head_facing_right"
@@ -192878,12 +193077,12 @@ def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="manifest-test", title="Manifest Test"))
 
-    state = graph.cast_frame_states["cast_gregory@f_001"]
+    frame = graph.frames["f_001"]
+    state = next(item for item in frame.cast_visible if item.cast_id == "cast_gregory")
     assert state.active_state_tag == "solstice_ranger"
     assert state.action == "standing over fallen marvin"
     assert "=" not in state.action
     assert state.emotion == "grief"
-    frame = graph.frames["f_001"]
     assert frame.composition.angle == "low"
     assert frame.composition.movement == "slow_push"
     assert frame.environment.lighting.quality == "flickering"
@@ -195931,11 +196130,13 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     assert graph.frames["f_002"].is_dialogue is True
     assert graph.dialogue["dlg_001"].raw_line == "Hold the wire."
     assert graph.dialogue["dlg_001"].primary_visual_frame == "f_002"
-    assert graph.cast_frame_states["cast_lyra@f_002"].frame_role == CastFrameRole.SUBJECT
-    assert graph.cast_frame_states["cast_lyra@f_002"].movement == "keeps the wire steady"
-    assert graph.cast_frame_states["cast_lyra@f_002"].acting_cue == "hold fear under control"
-    assert graph.cast_frame_states["cast_lyra@f_002"].voice_quality == "low and certain"
-    assert graph.prop_frame_states["prop_coin@f_001"].frame_role == PropFrameRole.PASSIVE_PRESENT
+    lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
+    prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
+    assert lyra_state.frame_role == CastFrameRole.SUBJECT
+    assert lyra_state.movement == "keeps the wire steady"
+    assert lyra_state.acting_cue == "hold fear under control"
+    assert lyra_state.voice_quality == "low and certain"
+    assert prop_state.frame_role == PropFrameRole.PASSIVE_PRESENT
     assert _write_scene_drafts(tmp_path, text) == 1
     assert (tmp_path / "creative_output" / "scenes" / "scene_01_draft.md").exists()
 
@@ -196663,7 +196864,6 @@ def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> No
         beats={},
         frame_prompt_nodes={},
         beat_prompt_nodes={},
-        cast_frame_states={"cast_a@f_001": object()},
     )
 
     gaps = run_pipeline._phase_3_simplified_contract_gaps(tmp_path, legacy_graph)
@@ -196671,7 +196871,7 @@ def test_phase_3_simplified_contract_detects_legacy_shaped_graph(tmp_path) -> No
     assert "manifest.md declares 2 //:Frames block(s) but graph has 1 frame(s)" in gaps
     assert "graph.beats is empty" in gaps
     assert "graph.frame_prompt_nodes is empty" in gaps
-    assert "all frames have empty simplified cast_visible/cast_ids despite cast_frame_states" in gaps
+    assert "all frames have empty cast_visible/cast_ids" in gaps
 
 
 def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
@@ -196692,7 +196892,6 @@ def test_phase_3_simplified_contract_accepts_populated_graph(tmp_path) -> None:
         beats={"scene_01": object()},
         frame_prompt_nodes={"f_001": object()},
         beat_prompt_nodes={"scene_01": object()},
-        cast_frame_states={"cast_a@f_001": object()},
     )
 
     assert run_pipeline._phase_3_simplified_contract_gaps(tmp_path, graph) == []
@@ -196862,7 +197061,6 @@ from graph.materializer import materialize_all
 from graph.prompt_assembler import assemble_all_prompts
 from graph.schema import (
     CastFrameRole,
-    CastFrameState,
     CastIdentity,
     CastNode,
     CastVoice,
@@ -196876,18 +197074,18 @@ from graph.schema import (
     FrameNode,
     LightingDirection,
     LightingQuality,
-    LocationFrameState,
     LocationNode,
     NarrativeGraph,
     NarrativeRole,
     Posture,
     ProjectNode,
     PropFrameRole,
-    PropFrameState,
     PropNode,
     Provenance,
     SceneNode,
     TimeOfDay,
+    FrameCastVisible,
+    FramePropVisible,
 )
 from graph.store import GraphStore
 
@@ -197199,43 +197397,40 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     graph.dialogue_order.append("dlg_001")
 
-    graph.cast_frame_states["cast_nova@f_001"] = CastFrameState(
+    frame_1.cast_visible.append(FrameCastVisible(
         cast_id=cast.cast_id,
         frame_id="f_001",
         frame_role=CastFrameRole.SUBJECT,
         posture=Posture.STANDING,
         emotion="wary",
+        position="frame_left",
         screen_position="frame_left",
         looking_at="distance",
-        provenance=_prov("Nova watches the district from frame left."),
-    )
-    graph.cast_frame_states["cast_nova@f_002"] = CastFrameState(
+    ))
+    frame_1.cast_ids.append(cast.cast_id)
+    frame_2.cast_visible.append(FrameCastVisible(
         cast_id=cast.cast_id,
         frame_id="f_002",
         frame_role=CastFrameRole.SUBJECT,
         posture=Posture.STANDING,
         action="reading the vibrating pager",
         emotion="determined",
+        position="frame_center",
         screen_position="frame_center",
         props_held=[prop.prop_id],
-        provenance=_prov("Nova reads the vibrating pager at center frame."),
-    )
-    graph.prop_frame_states["prop_signal_pager@f_002"] = PropFrameState(
+    ))
+    frame_2.cast_ids.append(cast.cast_id)
+    frame_2.prop_visible.append(FramePropVisible(
         prop_id=prop.prop_id,
         frame_id="f_002",
         holder_cast_id=cast.cast_id,
         spatial_position="in_hand",
         frame_role=PropFrameRole.ACTIVE_HELD,
-        provenance=_prov("The pager stays in Nova's hand."),
-    )
-    graph.location_frame_states["loc_rooftop@f_002"] = LocationFrameState(
-        location_id=location.location_id,
-        frame_id="f_002",
-        atmosphere_override="colder and more compressed as the pager lights her face",
-        condition_modifiers=["fresh rain beads on the ledge"],
-        lighting_override="the pager glow adds a sharp green accent to the roofline",
-        provenance=_prov("The pager changes how the rooftop reads on Nova's face."),
-    )
+    ))
+    frame_2.prop_ids.append(prop.prop_id)
+    frame_2.location_atmosphere_override = "colder and more compressed as the pager lights her face"
+    frame_2.location_condition_modifiers = ["fresh rain beads on the ledge"]
+    frame_2.location_lighting_override = "the pager glow adds a sharp green accent to the roofline"
 
     return graph
 
@@ -197789,9 +197984,14 @@ def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Pa
     (project_dir / "graph" / "narrative_graph.json").write_text(
         json.dumps(
             {
-                "frames": {"f_001": {"cinematic_tag": {"tag": "wide"}}},
+                "frames": {
+                    "f_001": {
+                        "cinematic_tag": {"tag": "wide"},
+                        "cast_visible": [{"cast_id": "cast_mei", "frame_id": "f_001"}],
+                        "cast_ids": ["cast_mei"],
+                    }
+                },
                 "cast": {"cast_mei": {"display_name": "Mei", "description": "poised lead"}},
-                "cast_frame_states": {"cast_mei@f_001": {"cast_id": "cast_mei", "frame_id": "f_001"}},
             }
         ),
         encoding="utf-8",
@@ -198880,12 +199080,12 @@ def test_slash_outline_patterns_reach_graph(tmp_path):
     assert frame.location_id == "loc_command_center_viewing_alcove"
     assert frame.environment.atmosphere.ambient_motion == "red light sweeps"
 
-    cast_state = graph.cast_frame_states["cast_zane@f_001"]
+    cast_state = next(item for item in frame.cast_visible if item.cast_id == "cast_zane")
     assert cast_state.active_state_tag == "transformed"
     assert cast_state.screen_position == "frame_center"
     assert cast_state.facing_direction == "profile_left"
 
-    prop_state = graph.prop_frame_states["prop_morpher@f_001"]
+    prop_state = next(item for item in frame.prop_visible if item.prop_id == "prop_morpher")
     assert prop_state.screen_position == "frame_center"
     assert prop_state.condition == "lit"
 ```
@@ -199377,10 +199577,10 @@ from PIL import Image
 
 from graph.schema import (
     CastFrameRole,
-    CastFrameState,
     CastIdentity,
     CastNode,
     CastVoice,
+    FrameCastVisible,
     FrameNode,
     NarrativeRole,
     Posture,
@@ -199441,26 +199641,29 @@ def _add_continuity_frames(graph) -> None:
             next_frame_id="f_004" if frame_id == "f_003" else "",
             provenance=_prov("Nova and Ion continue the rooftop movement."),
         )
-        graph.cast_frame_states[f"cast_nova@{frame_id}"] = CastFrameState(
+        graph.frames[frame_id].cast_visible.append(FrameCastVisible(
             cast_id="cast_nova",
             frame_id=frame_id,
             frame_role=CastFrameRole.SUBJECT,
             posture=Posture.WALKING,
+            position="frame_left",
             screen_position="frame_left",
+            body_facing="profile_right",
             facing_direction="profile_right",
             emotion="focused",
-            provenance=_prov("Nova walks through frame left."),
-        )
-        graph.cast_frame_states[f"cast_ion@{frame_id}"] = CastFrameState(
+        ))
+        graph.frames[frame_id].cast_visible.append(FrameCastVisible(
             cast_id="cast_ion",
             frame_id=frame_id,
             frame_role=CastFrameRole.SUBJECT,
             posture=Posture.WALKING,
+            position="frame_right",
             screen_position="frame_right",
+            body_facing="profile_right",
             facing_direction="profile_right",
             emotion="alert",
-            provenance=_prov("Ion walks through frame right."),
-        )
+        ))
+        graph.frames[frame_id].cast_ids.extend(["cast_nova", "cast_ion"])
     graph.frame_order.extend(["f_003", "f_004"])
 
 
@@ -212845,12 +213048,6 @@ _GRAPH_COLLECTIONS = {
     "frame": "frames",
     "frames": "frames",
     "dialogue": "dialogue",
-    "cast_frame_state": "cast_frame_states",
-    "cast_frame_states": "cast_frame_states",
-    "prop_frame_state": "prop_frame_states",
-    "prop_frame_states": "prop_frame_states",
-    "location_frame_state": "location_frame_states",
-    "location_frame_states": "location_frame_states",
 }
 
 
@@ -212955,7 +213152,7 @@ def patch_graph_node(
             )
     elif (
         not suppress_invalidation
-        and collection_name in {"scenes", "frames", "dialogue", "cast_frame_states", "prop_frame_states", "location_frame_states"}
+        and collection_name in {"scenes", "frames", "dialogue"}
     ):
         mark_pipeline_invalidation(
             project_dir,
@@ -213301,20 +213498,27 @@ def delete_graph_node(
             raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
         for scene in graph.scenes.values():
             scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
-        for state_id in [state_id for state_id, state in graph.cast_frame_states.items() if state.cast_id == node_id]:
-            graph.cast_frame_states.pop(state_id, None)
+        for frame in graph.frames.values():
+            frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != node_id]
+            frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
     elif normalized_type == "location":
         if any(scene.location_id == node_id for scene in graph.scenes.values()) or any(
             frame.location_id == node_id for frame in graph.frames.values()
         ):
             raise ValueError(f"Cannot delete location '{node_id}' while scenes or frames still reference it")
-        for state_id in [state_id for state_id, state in graph.location_frame_states.items() if state.location_id == node_id]:
-            graph.location_frame_states.pop(state_id, None)
+        for frame in graph.frames.values():
+            if frame.location_id == node_id:
+                frame.location_id = None
+                frame.location_condition_modifiers = []
+                frame.location_atmosphere_override = ""
+                frame.location_lighting_override = ""
+                frame.location_damage_level = "none"
     elif normalized_type == "prop":
         for scene in graph.scenes.values():
             scene.props_present = [prop_id for prop_id in scene.props_present if prop_id != node_id]
-        for state_id in [state_id for state_id, state in graph.prop_frame_states.items() if state.prop_id == node_id]:
-            graph.prop_frame_states.pop(state_id, None)
+        for frame in graph.frames.values():
+            frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != node_id]
+            frame.prop_ids = [prop_id for prop_id in frame.prop_ids if prop_id != node_id]
 
     graph.edges = [
         edge for edge in graph.edges
@@ -213488,9 +213692,6 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
 
     scenes = graph.get("scenes") or {}
     dialogue = graph.get("dialogue") or {}
-    cast_states = graph.get("cast_frame_states") or {}
-    prop_states = graph.get("prop_frame_states") or {}
-    location_states = graph.get("location_frame_states") or {}
 
     frame_scene = scenes.get(frame.get("scene_id")) if isinstance(scenes, dict) else None
     frame_dialogue = []
@@ -213500,31 +213701,28 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
             if isinstance(item, dict):
                 frame_dialogue.append(item)
 
-    frame_cast_states = []
-    if isinstance(cast_states, dict):
-        frame_cast_states = [
-            state
-            for state in cast_states.values()
-            if isinstance(state, dict) and state.get("frame_id") == frame_id
-        ]
-        frame_cast_states.sort(key=lambda item: str(item.get("cast_id") or ""))
+    frame_cast_states = [
+        state for state in (frame.get("cast_visible") or [])
+        if isinstance(state, dict)
+    ]
+    frame_cast_states.sort(key=lambda item: str(item.get("cast_id") or ""))
 
-    frame_prop_states = []
-    if isinstance(prop_states, dict):
-        frame_prop_states = [
-            state
-            for state in prop_states.values()
-            if isinstance(state, dict) and state.get("frame_id") == frame_id
-        ]
-        frame_prop_states.sort(key=lambda item: str(item.get("prop_id") or ""))
+    frame_prop_states = [
+        state for state in (frame.get("prop_visible") or [])
+        if isinstance(state, dict)
+    ]
+    frame_prop_states.sort(key=lambda item: str(item.get("prop_id") or ""))
 
     frame_location_states = []
-    if isinstance(location_states, dict):
-        frame_location_states = [
-            state
-            for state in location_states.values()
-            if isinstance(state, dict) and state.get("frame_id") == frame_id
-        ]
+    if frame.get("location_id"):
+        frame_location_states.append({
+            "location_id": frame.get("location_id"),
+            "frame_id": frame_id,
+            "condition_modifiers": frame.get("location_condition_modifiers") or [],
+            "atmosphere_override": frame.get("location_atmosphere_override") or "",
+            "lighting_override": frame.get("location_lighting_override") or "",
+            "damage_level": frame.get("location_damage_level") or "none",
+        })
 
     return {
         "frame": frame,
@@ -217561,14 +217759,15 @@ def _prompt_path(project_dir: Path, frame_id: str, kind: str) -> Path:
 
 
 def _visible_cast_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
-    cast_states = graph.get("cast_frame_states") or {}
-    if not isinstance(cast_states, dict):
+    frames = graph.get("frames") or {}
+    if not isinstance(frames, dict):
+        return []
+    frame = frames.get(frame_id) or {}
+    if not isinstance(frame, dict):
         return []
     ids: list[str] = []
-    for state in cast_states.values():
+    for state in frame.get("cast_visible") or []:
         if not isinstance(state, dict):
-            continue
-        if state.get("frame_id") != frame_id:
             continue
         cast_id = str(state.get("cast_id") or "").strip()
         frame_role = str(state.get("frame_role") or "").strip().lower()
@@ -217578,14 +217777,15 @@ def _visible_cast_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[st
 
 
 def _prop_ids_for_frame(graph: dict[str, Any], frame_id: str) -> list[str]:
-    prop_states = graph.get("prop_frame_states") or {}
-    if not isinstance(prop_states, dict):
+    frames = graph.get("frames") or {}
+    if not isinstance(frames, dict):
+        return []
+    frame = frames.get(frame_id) or {}
+    if not isinstance(frame, dict):
         return []
     ids: list[str] = []
-    for state in prop_states.values():
+    for state in frame.get("prop_visible") or []:
         if not isinstance(state, dict):
-            continue
-        if state.get("frame_id") != frame_id:
             continue
         prop_id = str(state.get("prop_id") or "").strip()
         if prop_id:
