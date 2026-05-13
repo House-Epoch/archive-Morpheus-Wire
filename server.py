@@ -147,6 +147,7 @@ from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
+from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
 from pipeline.handlers import (
@@ -1282,30 +1283,6 @@ class UIConversationCreateRequest(BaseModel):
 
 class UIConversationRenameRequest(BaseModel):
     title: str
-
-
-class TimelineFrameUpdateRequest(BaseModel):
-    duration: Optional[float] = None
-    prompt: Optional[str] = None
-    dialogueId: Optional[str] = None
-    trimStart: Optional[float] = None
-    trimEnd: Optional[float] = None
-
-
-class TimelineExpandRequest(BaseModel):
-    direction: str = "after"
-
-
-class TimelineDialogueUpdateRequest(BaseModel):
-    text: Optional[str] = None
-    character: Optional[str] = None
-    startFrame: Optional[int] = None
-    endFrame: Optional[int] = None
-    duration: Optional[float] = None
-
-
-class TimelineFrameEditRequest(BaseModel):
-    prompt: str
 
 
 # ---------------------------------------------------------------------------
@@ -6632,280 +6609,37 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/timeline")
-async def get_project_timeline(project_id: str):
-    return _workspace_snapshot(project_id)["timelineFrames"]
-
-
-@app.get("/api/projects/{project_id}/timeline/dialogue")
-async def get_project_timeline_dialogue(project_id: str):
-    return _workspace_snapshot(project_id)["dialogueBlocks"]
-
-
-@app.post("/api/projects/{project_id}/timeline/generate")
-async def generate_project_timeline(project_id: str):
-    snapshot = await _continue_workflow_gate(project_id, "references")
-    return snapshot["timelineFrames"]
-
-
-@app.post("/api/projects/{project_id}/timeline/approve")
-async def approve_project_timeline(project_id: str):
-    snapshot = await _continue_workflow_gate(project_id, "timeline")
-    return snapshot["timelineFrames"]
-
-
-@app.put("/api/projects/{project_id}/timeline/{frame_id}")
-async def update_project_timeline_frame(project_id: str, frame_id: str, req: TimelineFrameUpdateRequest):
-    _assert_project(project_id)
-    overrides = _timeline_overrides()
-    snapshot_before = _workspace_snapshot(project_id)
-    current_frame = next((item for item in snapshot_before["timelineFrames"] if item["id"] == frame_id), None)
-    if not current_frame:
-        raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-
-    previous_dialogue_id = current_frame.get("dialogueId")
-    if req.prompt is not None:
-        _set_timeline_frame_prompt(frame_id, req.prompt, overrides)
-
-    if req.dialogueId is not None:
-        new_dialogue_id = req.dialogueId or None
-        if previous_dialogue_id and previous_dialogue_id != new_dialogue_id:
-            previous_dialogue = next((item for item in snapshot_before["dialogueBlocks"] if item["id"] == previous_dialogue_id), None)
-            if previous_dialogue and len(previous_dialogue.get("linkedFrameIds") or []) <= 1:
-                raise HTTPException(status_code=400, detail="A dialogue block must keep at least one linked frame")
-        _set_timeline_frame_dialogue(frame_id, new_dialogue_id, overrides)
-        if previous_dialogue_id and previous_dialogue_id != new_dialogue_id:
-            _redistribute_dialogue_frames(project_id, previous_dialogue_id, overrides)
-        if new_dialogue_id:
-            _redistribute_dialogue_frames(project_id, new_dialogue_id, overrides)
-
-    if req.duration is not None:
-        if previous_dialogue_id and req.dialogueId is None:
-          _redistribute_dialogue_frames(
-              project_id,
-              previous_dialogue_id,
-              overrides,
-              pinned_frame_id=frame_id,
-              pinned_duration=req.duration,
-          )
-        elif req.dialogueId:
-            new_dialogue_id = req.dialogueId or None
-            if new_dialogue_id:
-                _redistribute_dialogue_frames(
-                    project_id,
-                    new_dialogue_id,
-                    overrides,
-                    pinned_frame_id=frame_id,
-                    pinned_duration=req.duration,
-                )
-            else:
-                _set_timeline_frame_duration(frame_id, req.duration, overrides)
-        else:
-            _set_timeline_frame_duration(frame_id, req.duration, overrides)
-
-    if req.trimStart is not None or req.trimEnd is not None:
-        _set_timeline_frame_trim(
-            frame_id,
-            overrides,
-            trim_start=req.trimStart,
-            trim_end=req.trimEnd,
+app.include_router(
+    create_timeline_router(
+        TimelineRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+            continue_workflow_gate=_continue_workflow_gate,
+            timeline_overrides=_timeline_overrides,
+            save_timeline_overrides=_save_timeline_overrides,
+            set_timeline_frame_prompt=_set_timeline_frame_prompt,
+            set_timeline_frame_dialogue=_set_timeline_frame_dialogue,
+            redistribute_dialogue_frames=_redistribute_dialogue_frames,
+            set_timeline_frame_duration=_set_timeline_frame_duration,
+            set_timeline_frame_trim=_set_timeline_frame_trim,
+            timeline_prompt_path=_timeline_prompt_path,
+            load_json=load_json,
+            frame_image_path=frame_image_path,
+            generate_frame_request=lambda **kwargs: GenerateFrameRequest(**kwargs),
+            generate_frame=lambda req: generate_frame(req),
+            mark_timeline_video_dirty=_mark_timeline_video_dirty,
+            timeline_image_rel_from_url=_timeline_image_rel_from_url,
+            set_timeline_dialogue_override=_set_timeline_dialogue_override,
+            edit_image_request=lambda **kwargs: EditImageRequest(**kwargs),
+            edit_image=lambda req: edit_image(req),
+            set_timeline_frame_image=_set_timeline_frame_image,
+            frame_upload_path=frame_upload_path,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            project_file_url=_project_file_url,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
         )
-
-    _save_timeline_overrides(overrides)
-    await _ensure_pipeline_catchup(project_id)
-
-    timeline = _workspace_snapshot(project_id)["timelineFrames"]
-    frame = next((item for item in timeline if item["id"] == frame_id), None)
-    if not frame:
-        raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-    return frame
-
-
-@app.post("/api/projects/{project_id}/timeline/{frame_id}/regenerate")
-async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
-    _assert_project(project_id)
-    overrides = _timeline_overrides()
-    expanded = next((item for item in overrides.get("expandedFrames") or [] if item.get("id") == frame_id), None)
-    source_frame_id = expanded.get("sourceFrameId") if expanded else frame_id
-
-    image_prompt_path = _timeline_prompt_path(source_frame_id, "image")
-    prompt_data = load_json(image_prompt_path, {})
-    if not prompt_data:
-        raise HTTPException(status_code=404, detail=f"Prompt data for frame '{frame_id}' not found")
-
-    prompt_text = expanded.get("prompt") if expanded else prompt_data.get("prompt")
-    output_rel = frame_image_path(frame_id)
-    request = GenerateFrameRequest(
-        prompt=prompt_text or prompt_data.get("prompt") or "",
-        size=prompt_data.get("size") or "landscape_16_9",
-        output_path=output_rel,
-        output_format="png",
-        reference_images=list(prompt_data.get("reference_images") or prompt_data.get("ref_images") or []),
-        frame_id=frame_id,
-        phase="ui_regenerate_frame",
     )
-    result = await generate_frame(request)
-
-    if expanded is not None:
-        expanded["imageRel"] = output_rel
-        _save_timeline_overrides(overrides)
-
-    await _mark_timeline_video_dirty("timeline_frame_regenerated", source="ui_timeline_regenerate", subject_id=frame_id)
-    await _ensure_pipeline_catchup(project_id)
-
-    timeline = _workspace_snapshot(project_id)["timelineFrames"]
-    frame = next((item for item in timeline if item["id"] == frame_id), None)
-    return frame or result
-
-
-@app.delete("/api/projects/{project_id}/timeline/{frame_id}")
-async def remove_project_timeline_frame(project_id: str, frame_id: str):
-    _assert_project(project_id)
-    overrides = _timeline_overrides()
-    snapshot = _workspace_snapshot(project_id)
-    current_frame = next((item for item in snapshot["timelineFrames"] if item["id"] == frame_id), None)
-    if not current_frame:
-        raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-    dialogue_id = current_frame.get("dialogueId")
-    if dialogue_id:
-        dialogue = next((item for item in snapshot["dialogueBlocks"] if item["id"] == dialogue_id), None)
-        if dialogue and len(dialogue.get("linkedFrameIds") or []) <= 1:
-            raise HTTPException(status_code=400, detail="A dialogue block must keep at least one linked frame")
-
-    expanded_frames = overrides.get("expandedFrames") or []
-    existing_len = len(expanded_frames)
-    overrides["expandedFrames"] = [item for item in expanded_frames if item.get("id") != frame_id]
-    if len(overrides["expandedFrames"]) == existing_len:
-        hidden = set(overrides.get("hiddenFrameIds") or [])
-        hidden.add(frame_id)
-        overrides["hiddenFrameIds"] = sorted(hidden)
-    if dialogue_id:
-        _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
-    _save_timeline_overrides(overrides)
-    await _ensure_pipeline_catchup(project_id)
-    return {"ok": True}
-
-
-@app.post("/api/projects/{project_id}/timeline/{frame_id}/expand")
-async def expand_project_timeline_frame(project_id: str, frame_id: str, req: TimelineExpandRequest):
-    _assert_project(project_id)
-    direction = "before" if str(req.direction).lower() == "before" else "after"
-    timeline = _workspace_snapshot(project_id)["timelineFrames"]
-    source_frame = next((item for item in timeline if item["id"] == frame_id), None)
-    if not source_frame:
-        raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-
-    overrides = _timeline_overrides()
-    expanded_frames = overrides.get("expandedFrames") or []
-    suffix = len(expanded_frames) + 1
-    new_id = f"{frame_id}_{direction}_{suffix:02d}"
-    image_rel = _timeline_image_rel_from_url(source_frame.get("imageUrl"))
-
-    expanded_frames.append(
-        {
-            "id": new_id,
-            "sourceFrameId": source_frame.get("sourceFrameId") or frame_id,
-            "storyboardId": source_frame.get("storyboardId"),
-            "direction": direction,
-            "prompt": source_frame.get("prompt") or "",
-            "duration": source_frame.get("duration") or 5,
-            "dialogueId": source_frame.get("dialogueId"),
-            "imageRel": image_rel,
-        }
-    )
-    overrides["expandedFrames"] = expanded_frames
-    _save_timeline_overrides(overrides)
-    await _ensure_pipeline_catchup(project_id)
-
-    refreshed = _workspace_snapshot(project_id)["timelineFrames"]
-    return [item for item in refreshed if item["id"] == new_id]
-
-
-@app.put("/api/projects/{project_id}/timeline/dialogue/{dialogue_id}")
-async def update_project_timeline_dialogue(project_id: str, dialogue_id: str, req: TimelineDialogueUpdateRequest):
-    _assert_project(project_id)
-    overrides = _timeline_overrides()
-    if req.text is not None:
-        _set_timeline_dialogue_override(dialogue_id, "text", req.text, overrides)
-    if req.character is not None:
-        _set_timeline_dialogue_override(dialogue_id, "character", req.character, overrides)
-    if req.startFrame is not None:
-        _set_timeline_dialogue_override(dialogue_id, "startFrame", req.startFrame, overrides)
-    if req.endFrame is not None:
-        _set_timeline_dialogue_override(dialogue_id, "endFrame", req.endFrame, overrides)
-    if req.duration is not None:
-        _set_timeline_dialogue_override(dialogue_id, "duration", max(0.5, float(req.duration)), overrides)
-        _redistribute_dialogue_frames(project_id, dialogue_id, overrides)
-    _save_timeline_overrides(overrides)
-    await _ensure_pipeline_catchup(project_id)
-    dialogue = _workspace_snapshot(project_id)["dialogueBlocks"]
-    block = next((item for item in dialogue if item["id"] == dialogue_id), None)
-    if not block:
-        raise HTTPException(status_code=404, detail=f"Dialogue '{dialogue_id}' not found")
-    return block
-
-
-@app.post("/api/projects/{project_id}/timeline/{frame_id}/edit")
-async def edit_project_timeline_frame(project_id: str, frame_id: str, req: TimelineFrameEditRequest):
-    _assert_project(project_id)
-    if not req.prompt.strip():
-        raise HTTPException(status_code=400, detail="Edit prompt is required")
-
-    timeline = _workspace_snapshot(project_id)["timelineFrames"]
-    frame = next((item for item in timeline if item["id"] == frame_id), None)
-    if not frame:
-        raise HTTPException(status_code=404, detail=f"Frame '{frame_id}' not found")
-    image_rel = _timeline_image_rel_from_url(frame.get("imageUrl"))
-    if not image_rel:
-        raise HTTPException(status_code=400, detail="Frame has no image to edit")
-
-    source_frame_id = frame.get("sourceFrameId") or frame_id
-    image_prompt = load_json(_timeline_prompt_path(source_frame_id, "image"), {})
-    base_prompt = str(image_prompt.get("prompt") or frame.get("prompt") or "").strip()
-    edit_prompt = req.prompt.strip()
-    if base_prompt:
-        edit_prompt = (
-            f"{edit_prompt}\n\n"
-            f"Preserve continuity with the existing frame. Original frame intent:\n{base_prompt[:2000]}"
-        )
-
-    output_rel = frame_image_path(frame_id)
-    request = EditImageRequest(
-        input_path=image_rel,
-        prompt=edit_prompt,
-        size=image_prompt.get("size") or "landscape_16_9",
-        output_path=output_rel,
-        output_format="png",
-        phase="ui_edit_frame",
-    )
-    result = await edit_image(request)
-
-    overrides = _timeline_overrides()
-    _set_timeline_frame_image(frame_id, output_rel, overrides)
-    _save_timeline_overrides(overrides)
-    await _ensure_pipeline_catchup(project_id)
-
-    refreshed = _workspace_snapshot(project_id)["timelineFrames"]
-    updated = next((item for item in refreshed if item["id"] == frame_id), None)
-    return updated or result
-
-
-@app.post("/api/projects/{project_id}/timeline/{frame_id}/upload")
-async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFile = File(...)):
-    _assert_project(project_id)
-    target = frame_upload_path(PROJECT_DIR, frame_id, image.filename or ".png")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(await image.read())
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    overrides = _timeline_overrides()
-    for item in overrides.get("expandedFrames") or []:
-        if item.get("id") == frame_id:
-            item["imageRel"] = target.relative_to(PROJECT_DIR).as_posix()
-            _save_timeline_overrides(overrides)
-            break
-    await _mark_timeline_video_dirty("timeline_frame_uploaded", source="ui_timeline_upload", subject_id=frame_id)
-    await _ensure_pipeline_catchup(project_id)
-    return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
+)
 
 
 @app.get("/api/projects/{project_id}/workers")
