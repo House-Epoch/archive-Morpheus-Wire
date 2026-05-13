@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _load_validator():
-    script_path = Path(__file__).resolve().parents[1] / "skills" / "graph_validate_video_direction"
+    script_path = Path(__file__).resolve().parents[1] / "pipeline" / "agent" / "skills" / "graph_validate_video_direction"
     loader = SourceFileLoader("graph_validate_video_direction_skill", str(script_path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec and spec.loader

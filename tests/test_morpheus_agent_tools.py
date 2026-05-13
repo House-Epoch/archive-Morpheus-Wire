@@ -89,7 +89,7 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
 
@@ -110,7 +110,7 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
     history = [
@@ -145,7 +145,7 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=client,  # type: ignore[arg-type]
     )
 
@@ -172,7 +172,7 @@ def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path)
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
 
@@ -221,7 +221,7 @@ def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, mo
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -260,7 +260,7 @@ def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeyp
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -291,7 +291,7 @@ def test_update_graph_nodes_batches_range_edits(tmp_path: Path, monkeypatch) -> 
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -331,7 +331,7 @@ def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, mon
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     report = json.loads(
@@ -410,7 +410,7 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     report = json.loads(

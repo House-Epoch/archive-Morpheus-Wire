@@ -37,7 +37,7 @@ def _write_min_valid_asset(path: Path) -> None:
 
 
 def _load_graph_generate_assets_module():
-    path = Path(__file__).resolve().parents[1] / "skills" / "graph_generate_assets"
+    path = Path(__file__).resolve().parents[1] / "pipeline" / "agent" / "skills" / "graph_generate_assets"
     loader = importlib.machinery.SourceFileLoader("graph_generate_assets_under_test", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None

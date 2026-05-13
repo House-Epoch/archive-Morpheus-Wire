@@ -265,7 +265,8 @@
   - Moved the media generation handler package into `pipeline.handlers`, updated runtime/test imports and handler logger names, and refreshed instruction docs that referenced the old package path.
 - [x] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
   - Moved shared LLM clients/tools into `pipeline.llm`, moved the process entrypoint to `pipeline.agent.runner`, updated `python -m` call sites, and fixed the runner repo-root calculation for its deeper package path.
-- [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
+- [x] **5.4** Move `skills/` → `pipeline/agent/skills/`
+  - Moved the runtime skill scripts under `pipeline/agent/skills`, updated `SKILLS_DIR` defaults and direct script launch paths in the server, pipeline runner, agent runner, training helper, tests, and instruction docs.
 - [ ] **5.5** Graph internal subdivision:
   - [ ] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)
   - [ ] Create `pipeline/graph/validators/` (3 validator files)

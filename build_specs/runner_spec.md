@@ -40,7 +40,7 @@ The runner is a sequential Python script that:
 APP_DIR = "$APP_DIR"
 PROJECT_DIR = f"{APP_DIR}/test_project/sw_test001_greenhouse-letter"
 PROMPTS_DIR = f"{APP_DIR}/agent_prompts"
-SKILLS_DIR = f"{APP_DIR}/skills"
+SKILLS_DIR = f"{APP_DIR}/pipeline/agent/skills"
 SERVER_URL = "http://localhost:8000"
 ```
 

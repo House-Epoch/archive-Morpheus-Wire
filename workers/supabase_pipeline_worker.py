@@ -2674,7 +2674,7 @@ async def _run_claimed_job_body(
     if template_root.exists():
         env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
     # The pipeline subprocess (run_pipeline.py) and the skills it spawns
-    # (skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
+    # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
     # URL must point at the server.py sidecar that bin/start-service.sh launched
     # on SW_PORT, otherwise every Replicate call fails with connection refused

@@ -86,7 +86,9 @@ def _run_print_mode(args: argparse.Namespace) -> int:
 
     if use_project_tools:
         project_root = Path(project_dir_raw).resolve()
-        skills_dir = Path(os.environ.get("SKILLS_DIR", str(repo_root / "skills"))).resolve()
+        skills_dir = Path(
+            os.environ.get("SKILLS_DIR", str(repo_root / "pipeline" / "agent" / "skills"))
+        ).resolve()
         tool_executor = make_project_tool_executor(
             project_root=project_root,
             repo_root=repo_root,

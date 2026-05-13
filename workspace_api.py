@@ -4699,7 +4699,7 @@ def _build_cast_state_variants(
     `tag`, `status`, and (if generated) `imageUrl` lets the UI render
     deterministic placeholder cards before generation, "ready" cards
     after, and a clear "skipped" badge when the base composite never
-    landed (skips emitted by `skills/graph_generate_assets` carry the
+    landed (skips emitted by `pipeline/agent/skills/graph_generate_assets` carry the
     same semantic).
 
     Status mapping:
@@ -4723,7 +4723,7 @@ def _build_cast_state_variants(
     # writes `media_path` (and the base `composite_path`) AFTER a
     # successful Replicate response + Supabase Storage upload — see
     # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
-    # generation `mark_cast_variant_asset` calls in skills/graph_generate_assets.
+    # generation `mark_cast_variant_asset` calls in pipeline/agent/skills/graph_generate_assets.
     # The only place a stale path can leak in is a local disk wipe between
     # runs, which never happens in production. Previously this branch
     # called `_asset_available` which checked local-disk-OR-storage_object

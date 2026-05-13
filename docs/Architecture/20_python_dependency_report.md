@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T11:21:31.274611+00:00`
+- Generated at: `2026-05-13T11:29:59.821148+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `183`
 - Internal dependency edges: `455`
@@ -16,21 +16,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `40` internal imports
 - `server` -> `23` internal imports
 - `web_gateway` -> `22` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `11` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `graph.prompt_assembler` -> `8` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `graph.continuity_validator` -> `7` internal imports
+- `graph.prompt_assembler` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `7` internal imports
+- `graph.continuity_validator` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
-- `workspace_api` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
+- `workspace_api` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
 - `tests.test_frame_owned_dialogue` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
 
@@ -48,14 +48,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
-- `graph.cc_parser` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
+- `graph.cc_parser` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
 - `persistence.projects` <- `7` internal dependents
-- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
+- `pipeline.handlers.models` <- `7` internal dependents
+- `graph.reference_collector` <- `6` internal dependents
 
 ## Standard Library Modules
 
@@ -205,6 +205,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` -> `pipeline/__init__.py`
 - `pipeline.agent` -> `pipeline/agent/__init__.py`
 - `pipeline.agent.runner` -> `pipeline/agent/runner.py`
+- `pipeline.agent.skills` -> `pipeline/agent/skills/__init__.py`
 - `pipeline.handlers` -> `pipeline/handlers/__init__.py`
 - `pipeline.handlers._placeholders` -> `pipeline/handlers/_placeholders.py`
 - `pipeline.handlers.base` -> `pipeline/handlers/base.py`
@@ -239,7 +240,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.test_harness` -> `scripts/test_harness.py`
 - `security_headers` -> `security_headers.py`
 - `server` -> `server.py`
-- `skills` -> `skills/__init__.py`
 - `supabase_cache` -> `supabase_cache.py`
 - `team_console_api` -> `team_console_api.py`
 - `telemetry` -> `telemetry.py`

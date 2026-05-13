@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:21:31.238905+00:00`
+- Generated at: `2026-05-13T11:29:59.784147+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `605`
 - Text files embedded: `571`
 - Binary files summarized: `34`
-- Total bytes scanned: `12417212`
+- Total bytes scanned: `12418380`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6481,17 +6481,17 @@ Let me know if you need a specific language SDK example, OpenAPI JSON export, or
 
 | File | Status | Notes |
 |------|--------|-------|
-| `skills/graph_generate_assets` | **CHANGED** | Cap enforced — see below |
+| `pipeline/agent/skills/graph_generate_assets` | **CHANGED** | Cap enforced — see below |
 | `run_pipeline.py` Phase 5 | ✓ Already correct | `VIDEO_CONCURRENCY = 10` with thread-pool worker queue |
 | `run_pipeline.py` Phase 3 assets | ✓ Already correct | Hardcodes `--batch-size 10` when calling `graph_generate_assets` |
 | `run_pipeline.py` Phase 4 frames | ✓ Sequential by design | Each frame guides the next — comment says so |
 | `graph/grid_generate.py` | Historical only | The former run-pipeline storyboard loop was removed during the no-storyboard smoke-contract correction. |
-| `skills/sw_generate_video` | ✓ No loop | Single-video CLI per invocation |
-| `skills/sw_generate_frame` | ✓ No loop | Single-frame CLI per invocation |
-| `skills/sw_generate_image` | ✓ No loop | Single-image CLI per invocation |
-| `skills/sw_fresh_generation` | ✓ No loop | Single-image CLI per invocation |
+| `pipeline/agent/skills/sw_generate_video` | ✓ No loop | Single-video CLI per invocation |
+| `pipeline/agent/skills/sw_generate_frame` | ✓ No loop | Single-frame CLI per invocation |
+| `pipeline/agent/skills/sw_generate_image` | ✓ No loop | Single-image CLI per invocation |
+| `pipeline/agent/skills/sw_fresh_generation` | ✓ No loop | Single-image CLI per invocation |
 
-### Change applied: `skills/graph_generate_assets`
+### Change applied: `pipeline/agent/skills/graph_generate_assets`
 
 **Problem**: The batch logic was structurally correct (slice → `asyncio.gather` per
 slice, results printed OK/FAIL per item) and the default was already 10. However there
@@ -6849,7 +6849,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved the media generation handler package into `pipeline.handlers`, updated runtime/test imports and handler logger names, and refreshed instruction docs that referenced the old package path.
 - [x] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
   - Moved shared LLM clients/tools into `pipeline.llm`, moved the process entrypoint to `pipeline.agent.runner`, updated `python -m` call sites, and fixed the runner repo-root calculation for its deeper package path.
-- [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
+- [x] **5.4** Move `skills/` → `pipeline/agent/skills/`
+  - Moved the runtime skill scripts under `pipeline/agent/skills`, updated `SKILLS_DIR` defaults and direct script launch paths in the server, pipeline runner, agent runner, training helper, tests, and instruction docs.
 - [ ] **5.5** Graph internal subdivision:
   - [ ] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)
   - [ ] Create `pipeline/graph/validators/` (3 validator files)
@@ -82496,7 +82497,7 @@ if [[ "${ROLE}" == "worker" ]]; then
   start_boot_watchdog
 
   # Worker mode must still expose server.py's /internal/generate-* endpoints
-  # so the pipeline subprocess chain (run_pipeline.py -> skills/graph_generate_assets
+  # so the pipeline subprocess chain (run_pipeline.py -> pipeline/agent/skills/graph_generate_assets
   # -> POST /internal/generate-image) can reach Replicate. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
   export SW_PORT="${SW_PORT:-8000}"
@@ -85454,7 +85455,7 @@ The runner is a sequential Python script that:
 APP_DIR = "$APP_DIR"
 PROJECT_DIR = f"{APP_DIR}/test_project/sw_test001_greenhouse-letter"
 PROMPTS_DIR = f"{APP_DIR}/agent_prompts"
-SKILLS_DIR = f"{APP_DIR}/skills"
+SKILLS_DIR = f"{APP_DIR}/pipeline/agent/skills"
 SERVER_URL = "http://localhost:8000"
 ```
 
@@ -85762,9 +85763,9 @@ That skill surface is retired.
 
 Current canonical sources are:
 
-- `skills/README.md`
+- `pipeline/agent/skills/README.md`
 - `API_REFERENCE.md`
-- the actual scripts present under `skills/`
+- the actual scripts present under `pipeline/agent/skills/`
 
 Use the current runtime implementation, not historical skill-planning notes, as
 the source of truth.
@@ -131363,7 +131364,9 @@ def _run_print_mode(args: argparse.Namespace) -> int:
 
     if use_project_tools:
         project_root = Path(project_dir_raw).resolve()
-        skills_dir = Path(os.environ.get("SKILLS_DIR", str(repo_root / "skills"))).resolve()
+        skills_dir = Path(
+            os.environ.get("SKILLS_DIR", str(repo_root / "pipeline" / "agent" / "skills"))
+        ).resolve()
         tool_executor = make_project_tool_executor(
             project_root=project_root,
             repo_root=repo_root,
@@ -131486,6 +131489,5031 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+```
+
+## `pipeline/agent/skills/README.md`
+
+```md
+# Morpheus Wire — Web Runtime Skills
+
+This file documents the supported top-level skill surface for Morpheus Wire agents.
+Skills execute inside the project runtime and use project-relative artifact paths.
+In web deployment, generated outputs are synced to Supabase-backed project storage
+and served through the deployed gateway; do not treat the runtime filesystem as canonical.
+
+The active pipeline uses a single native-audio video path: dialogue and ambience
+are delivered inside the structured `AUDIO:` section of each Grok video prompt.
+
+---
+
+## `sw_read_manifest`
+
+Reads `/api/project/current` from the active runtime and prints a condensed project summary.
+
+```
+./sw_read_manifest
+```
+
+---
+
+## `sw_queue_update`
+
+Queues a manifest micro-update JSON for the active project runtime. The queue file
+is a project-relative artifact mirror that the deployed pipeline consumes and
+syncs through the normal storage path.
+
+```
+./sw_queue_update --payload '{"key": "value"}'
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--payload` | yes | JSON string; markdown fences are stripped automatically |
+
+---
+
+## `sw_update_state`
+
+Reads `logs/{agent}/state.json`, merges new fields, and writes it back as a
+project-relative runtime artifact.
+
+```
+./sw_update_state --agent director --status done --sub-phase review
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--agent` | yes | Agent ID |
+| `--status` | yes | New status value |
+| `--sub-phase` | no | Optional sub-phase string |
+| `--file` | no | Override output path |
+
+---
+
+## `sw_generate_image`
+
+POSTs to `/internal/fresh-generation` using the Nano Banana generation chain.
+
+```
+./sw_generate_image --prompt "A greenhouse at golden hour" --out assets/frame_01.png
+```
+
+| Arg | Required | Default | Description |
+|---|---|---|---|
+| `--prompt` | yes | — | Generation prompt |
+| `--out` | yes | — | Project-relative output artifact path |
+| `--size` | no | `landscape_16_9` | Image size preset |
+| `--reference-image` | no | — | Optional project artifact reference image path (repeatable) |
+| `--image-search` | no | `false` | Enable image grounding |
+| `--google-search` | no | `false` | Enable web grounding |
+
+---
+
+## `sw_edit_image`
+
+POSTs to `/internal/edit-image` using the Nano Banana edit chain.
+
+```
+./sw_edit_image --input assets/frame_01.png --prompt "make the coat red" --out assets/frame_01_edit.png
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--input` | yes | Source image artifact path |
+| `--prompt` | yes | Edit instruction |
+| `--out` | yes | Project-relative output artifact path |
+
+---
+
+## `sw_query_graph_database`
+
+Friendly wrapper around `graph_query` for database-style graph lookups.
+
+```
+./sw_query_graph_database --type frame --filter '{"beat_id":"beat_04"}'
+./sw_query_graph_database --frame-context f_014
+```
+
+---
+
+## `sw_grep_research`
+
+Searches project and support text files for matches.
+
+```
+./sw_grep_research --pattern "dialogue density" --path reports
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--pattern` | yes | Regex pattern |
+| `--path` | no | Relative search root inside the project artifact tree |
+| `--max-results` | no | Max matches to print |
+
+---
+
+## `sw_generate_video`
+
+POSTs to `/internal/generate-video` using the single active path: Grok
+native-audio video. Spoken dialogue and ambience belong in the prompt's
+structured `AUDIO:` section.
+
+```
+./sw_generate_video --image assets/frame_01.png --prompt "slow push with native dialogue" --out render/clip_01.mp4
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--image` | no | Input image artifact path |
+| `--prompt` | yes | Structured motion + native-audio prompt |
+| `--out` | yes | Project-relative output artifact path |
+| `--duration` | no | Optional duration in seconds |
+
+---
+
+## `sw_extend_video`
+
+POSTs to `/internal/extend-video` using Grok video extension on Replicate.
+
+```
+./sw_extend_video --video render/clip_01.mp4 --prompt "continue the slow dolly and keep the same mood" --out render/clip_01_ext.mp4
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--video` | yes | Source video artifact path |
+| `--out` | yes | Project-relative output video artifact path |
+| `--prompt` | no | Optional extension instruction |
+| `--duration` | no | Extension duration in seconds |
+
+---
+
+## `skill_extract_last_frame`
+
+Extracts the last frame of a video using `ffmpeg`.
+
+```
+./skill_extract_last_frame --video render/clip_01.mp4 --out assets/last_frame.png
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--video` | yes | Input video artifact path |
+| `--out` | yes | Project-relative output image artifact path |
+
+---
+
+## `skill_verify_media`
+
+Runs `ffprobe` on a media file and prints formatted metadata.
+
+```
+./skill_verify_media --file render/clip_01.mp4
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--file` | yes | Project media artifact to inspect |
+
+---
+
+## `sw_migrate_prompt_size_keys`
+
+Audits prompt JSON artifacts and normalizes legacy `image_size` keys to the
+current `size` schema. Default mode is audit-only; add `--apply` to rewrite.
+
+```
+./sw_migrate_prompt_size_keys --roots projects --report logs/prompt_size_audit.json
+./sw_migrate_prompt_size_keys --roots projects --apply
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--roots` | no | One or more directories to scan recursively |
+| `--apply` | no | Rewrite legacy prompt JSONs in place |
+| `--report` | no | Optional JSON summary output path |
+
+---
+
+## Graph Utility Skills
+
+The web runtime also depends on the graph-oriented utility scripts such as
+`graph_materialize`, `graph_assemble_prompts`, `graph_generate_assets`,
+`graph_sync_assets`, and related validation helpers.
+These operate on the canonical graph and prompt pipeline, then hand artifacts
+back to the same cloud-syncable project storage contract.
+```
+
+## `pipeline/agent/skills/__init__.py`
+
+```python
+
+```
+
+## `pipeline/agent/skills/graph_assemble_prompts`
+
+```
+#!/usr/bin/env python3
+"""graph_assemble_prompts — Build all image + video prompts from graph data."""
+
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from graph.prompt_assembler import assemble_all_prompts
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project-dir", default=os.getcwd())
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    graph = store.load()
+
+    counts = assemble_all_prompts(graph, args.project_dir)
+    # Prompt assembly mutates graph-backed prompt metadata.
+    # Persist those updates so later phases and manifest refreshes can see them.
+    store.save(graph)
+
+    print(f"SUCCESS: Prompts assembled")
+    for k, v in counts.items():
+        print(f"  {k}: {v}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_continuity`
+
+```
+#!/usr/bin/env python3
+"""graph_continuity — Check continuity and trace provenance.
+
+Usage:
+    python3 graph_continuity --check f_014
+    python3 graph_continuity --check-all
+    python3 graph_continuity --trace cast_001_mei
+    python3 graph_continuity --trace "cast_001_mei@f_014"
+    python3 graph_continuity --prune cast_001_mei --cascade
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from graph.api import check_continuity, trace_provenance, prune_and_revert
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Continuity checks and provenance tracing")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    parser.add_argument("--check", help="Check continuity for a specific frame ID")
+    parser.add_argument("--check-all", action="store_true", help="Check all frames in order")
+    parser.add_argument("--trace", help="Trace provenance for a node ID")
+    parser.add_argument("--prune", help="Remove a node and optionally cascade")
+    parser.add_argument("--cascade", action="store_true", help="Cascade removal of dependents")
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    graph = store.load()
+
+    if args.check:
+        conflicts = check_continuity(graph, args.check)
+        if conflicts:
+            print(f"CONFLICTS at {args.check}: {len(conflicts)} found")
+            for c in conflicts:
+                d = c.to_dict()
+                print(f"  [{d['severity'].upper()}] {d['conflict_type']}: {d['reason']}")
+        else:
+            print(f"OK: No continuity conflicts at {args.check}")
+
+    elif args.check_all:
+        total_conflicts = 0
+        for frame_id in graph.frame_order:
+            conflicts = check_continuity(graph, frame_id)
+            if conflicts:
+                total_conflicts += len(conflicts)
+                for c in conflicts:
+                    d = c.to_dict()
+                    print(f"  [{d['severity'].upper()}] {frame_id} — {d['conflict_type']}: {d['reason']}")
+        if total_conflicts == 0:
+            print(f"OK: All {len(graph.frame_order)} frames pass continuity checks")
+        else:
+            print(f"\nTOTAL: {total_conflicts} conflicts across {len(graph.frame_order)} frames")
+
+    elif args.trace:
+        result = trace_provenance(graph, args.trace)
+        if result:
+            print(json.dumps(result, indent=2, default=str))
+        else:
+            print(f"NOT FOUND: No node with ID '{args.trace}' in any registry")
+
+    elif args.prune:
+        removed = prune_and_revert(graph, args.prune, cascade=args.cascade)
+        print(f"PRUNED: {args.prune}")
+        print(f"  Nodes removed: {removed['nodes']}")
+        print(f"  Edges removed: {len(removed['edges'])}")
+        print(f"  States removed: {removed['states']}")
+        store.save(graph)
+
+    else:
+        parser.print_help()
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_generate_assets`
+
+```
+#!/usr/bin/env python3
+"""graph_generate_assets — Generate canonical asset images directly from the graph.
+
+Builds cast/location/prop prompts from the NarrativeGraph in memory and sends
+them to the internal generation server. Prompt JSON files remain audit
+projections only; they are no longer used as the active transport layer.
+
+Usage:
+    python3 graph_generate_assets --project-dir . [--batch-size 10] [--skip-existing]
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import httpx
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+
+from graph.prompt_assembler import (
+    assemble_composite_prompt,
+    assemble_location_prompt,
+    assemble_prop_prompt,
+)
+from graph.runtime_state import (
+    mark_cast_asset,
+    mark_cast_variant_asset,
+    mark_location_asset,
+    mark_prop_asset,
+    project_relative_path,
+    save_graph_projection,
+)
+from graph.schema import CastStateVariant
+from graph.store import GraphStore
+from media_paths import cast_composite_path, cast_variant_path, entity_image_candidates
+from telemetry import current_phase, current_run_id
+
+
+SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+MIN_VALID_SIZE = 10240
+ENTITY_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    """Print a structured marker the worker scrapes off stdout/stderr.
+
+    Format: [MARKER_TYPE] key=value key="value with spaces"
+    Quote any value that might contain spaces. The worker accumulates these
+    into the screenwire_pipeline_jobs.payload JSONB so the UI can show
+    \"currently calling Replicate for cast_lyron\" instead of a static
+    \"Generating entity references (3/15 complete)\" while the count is
+    waiting for a flushed file write.
+
+    The positional parameter is `marker_type` (not `kind`) because callers
+    pass kind="frame"/"cast"/"clip" as a payload field — keeping the old
+    `kind` name collided with those callers and blew up Phase 4 with
+    TypeError: _emit_marker() got multiple values for argument 'kind'.
+    """
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+_SUBSTAGE_LABELS = {
+    "cast": ("3a", "Cast composites"),
+    "locations": ("3a", "Location grids"),
+    "props": ("3a", "Prop references"),
+}
+
+_CAST_STATE_EDIT_INSTRUCTIONS = {
+    "wet": "make the character look soaking wet, with damp hair, wet clothing, and water sheen while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "sweating": "add visible sweat, flushed exertion, and light dampness from physical strain while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "wounded": "add believable visible injuries and distress appropriate to the story state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "bloodied": "add controlled blood marks and aftermath of injury without changing the character identity, wardrobe silhouette, face, body proportions, or art style",
+    "dirty": "add grime, dust, scuffs, and environmental dirt while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "torn_clothing": "make the clothing visibly torn and damaged while preserving the base outfit, character identity, face, body proportions, and art style",
+    "formal": "adapt the wardrobe into a formal version consistent with the character while preserving identity, face, body proportions, and art style",
+    "casual": "adapt the wardrobe into a casual version consistent with the character while preserving identity, face, body proportions, and art style",
+    "disguised": "add a plausible disguise layer while preserving enough facial structure and body identity for continuity, without changing art style",
+    "night": "adapt the character reference for night-scene continuity with darker lighting cues while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    "exhausted": "make the character visibly exhausted, with tired posture, facial fatigue, and worn clothing details while preserving identity, face, body proportions, and art style",
+}
+
+
+def _build_prompt_data(graph, category: str, entity_id: str) -> dict:
+    if category == "cast":
+        return assemble_composite_prompt(graph, entity_id)
+    if category == "locations":
+        return assemble_location_prompt(graph, entity_id)
+    if category == "props":
+        return assemble_prop_prompt(graph, entity_id)
+    raise ValueError(f"Unsupported category: {category}")
+
+
+def _iter_entity_ids(graph, category: str) -> list[str]:
+    if category == "cast":
+        return sorted(graph.cast.keys())
+    if category == "locations":
+        return sorted(graph.locations.keys())
+    if category == "props":
+        return sorted(graph.props.keys())
+    return []
+
+
+def _build_work_item(graph, project_dir: Path, category: str, entity_id: str) -> dict:
+    prompt_data = _build_prompt_data(graph, category, entity_id)
+    out_rel = prompt_data["out_path"]
+    out_abs = project_dir / out_rel
+    return {
+        "project_dir": project_dir,
+        "category": category,
+        "entity_id": entity_id,
+        "prompt_data": prompt_data,
+        "out_rel": out_rel,
+        "out_abs": out_abs,
+    }
+
+
+def _dedupe_generation_work_items(items: list[dict], *, include_variant: bool = False) -> list[dict]:
+    deduped: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in items:
+        key = (
+            str(item.get("category") or ""),
+            str(item.get("entity_id") or ""),
+            str(item.get("variant_tag") or "") if include_variant else "",
+        )
+        if key in seen:
+            print(
+                "  SKIP: duplicate generation work item "
+                f"{key[0]}:{key[1]}{':' + key[2] if key[2] else ''}"
+            )
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
+
+
+def _entity_type_for_category(category: str) -> str:
+    if category == "locations":
+        return "location"
+    if category == "props":
+        return "prop"
+    return "cast"
+
+
+def _is_decodable_entity_asset(path: Path) -> bool:
+    if not path.exists() or not path.is_file() or path.stat().st_size <= 0:
+        return False
+    if path.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
+        return False
+    try:
+        with Image.open(path) as image_file:
+            image_file.verify()
+        return True
+    except (UnidentifiedImageError, OSError, ValueError):
+        return False
+
+
+def _entity_status(graph, category: str, entity_id: str) -> str:
+    if category == "cast":
+        node = graph.cast.get(entity_id)
+        return str(getattr(node, "composite_status", "") or "").strip() if node else ""
+    if category == "locations":
+        node = graph.locations.get(entity_id)
+        return str(getattr(node, "image_status", "") or "").strip() if node else ""
+    if category == "props":
+        node = graph.props.get(entity_id)
+        return str(getattr(node, "image_status", "") or "").strip() if node else ""
+    return ""
+
+
+def _set_entity_status(graph, category: str, entity_id: str, status: str) -> None:
+    if not status:
+        return
+    if category == "cast":
+        node = graph.cast.get(entity_id)
+        if node:
+            node.composite_status = status
+    elif category == "locations":
+        node = graph.locations.get(entity_id)
+        if node:
+            node.image_status = status
+    elif category == "props":
+        node = graph.props.get(entity_id)
+        if node:
+            node.image_status = status
+
+
+def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, entity_id: str) -> bool:
+    try:
+        from graph.store import GraphStore
+
+        current_graph = GraphStore(project_dir).load()
+    except Exception:
+        current_graph = None
+
+    if category == "cast":
+        current_node = current_graph.cast.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "composite_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.cast.get(entity_id)
+        if not node:
+            return False
+        node.composite_status = status
+        node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
+    elif category == "locations":
+        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "image_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.locations.get(entity_id)
+        if not node:
+            return False
+        node.image_status = status
+        node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
+    elif category == "props":
+        current_node = current_graph.props.get(entity_id) if current_graph is not None else None
+        status = str(getattr(current_node, "image_status", "") or "").strip()
+        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
+            return False
+        node = graph.props.get(entity_id)
+        if not node:
+            return False
+        node.image_status = status
+        node.image_path = str(getattr(current_node, "image_path", "") or node.image_path or "")
+    else:
+        return False
+
+    for field in ("storage_object_path", "storage_bucket"):
+        value = str(getattr(current_node, field, "") or "").strip()
+        if value:
+            setattr(node, field, value)
+    return True
+
+
+def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
+    if category == "cast":
+        node = graph.cast.get(entity_id)
+        return str(getattr(node, "composite_path", "") or "").strip() if node else ""
+    if category == "locations":
+        node = graph.locations.get(entity_id)
+        return str(getattr(node, "primary_image_path", "") or "").strip() if node else ""
+    if category == "props":
+        node = graph.props.get(entity_id)
+        return str(getattr(node, "image_path", "") or "").strip() if node else ""
+    return ""
+
+
+def _expanded_entity_candidate_rels(
+    category: str,
+    entity_id: str,
+    *,
+    declared_rel: str,
+    out_rel: str,
+) -> list[str]:
+    rels: list[str] = []
+    seen: set[str] = set()
+
+    def add(rel: str) -> None:
+        normalized = Path(str(rel or "")).as_posix().lstrip("./")
+        if normalized and normalized not in seen:
+            rels.append(normalized)
+            seen.add(normalized)
+
+    add(declared_rel)
+    add(out_rel)
+    for candidate in entity_image_candidates(_entity_type_for_category(category), entity_id):
+        normalized = Path(candidate).as_posix().lstrip("./")
+        if not normalized:
+            continue
+        if any(token in normalized for token in ("*", "?", "[")):
+            if normalized.endswith(".*"):
+                for suffix in ENTITY_IMAGE_SUFFIXES:
+                    add(f"{normalized[:-2]}{suffix}")
+            continue
+        add(normalized)
+    return rels
+
+
+def _iter_existing_entity_asset_paths(
+    project_dir: Path,
+    category: str,
+    entity_id: str,
+    *,
+    declared_rel: str,
+    out_rel: str,
+) -> list[Path]:
+    paths: list[Path] = []
+    seen: set[Path] = set()
+    for rel in _expanded_entity_candidate_rels(
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+    ):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
+            continue
+        if not _is_decodable_entity_asset(candidate):
+            continue
+        resolved = candidate.resolve()
+        if resolved in seen:
+            continue
+        paths.append(candidate)
+        seen.add(resolved)
+    return paths
+
+
+def _save_image_as_png(source: Path, target: Path) -> bool:
+    try:
+        with Image.open(source) as image_file:
+            if getattr(image_file, "is_animated", False):
+                image_file.seek(0)
+            image = ImageOps.exif_transpose(image_file)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            image.save(target, format="PNG", optimize=True)
+        return _is_decodable_entity_asset(target)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        print(f"  WARN: unable to canonicalize {source.name} as PNG — {exc}")
+        return False
+
+
+def _remove_stale_entity_asset_files(
+    project_dir: Path,
+    category: str,
+    entity_id: str,
+    *,
+    declared_rel: str,
+    out_rel: str,
+    keep: Path,
+) -> None:
+    keep_resolved = keep.resolve()
+    for rel in _expanded_entity_candidate_rels(
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+    ):
+        candidate = project_dir / rel
+        if candidate.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
+            continue
+        try:
+            if candidate.resolve() == keep_resolved:
+                continue
+            if candidate.exists() and candidate.is_file():
+                candidate.unlink()
+        except OSError as exc:
+            print(f"  WARN: unable to remove stale {candidate.name} — {exc}")
+
+
+def _canonicalize_existing_entity_asset(
+    project_dir: Path,
+    graph,
+    category: str,
+    entity_id: str,
+    item: dict,
+) -> Path | None:
+    declared_rel = _declared_entity_asset_rel(graph, category, entity_id)
+    out_rel = str(item["out_rel"])
+    out_abs: Path = item["out_abs"]
+    existing = _iter_existing_entity_asset_paths(
+        project_dir,
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+    )
+    if not existing:
+        return None
+
+    latest = max(existing, key=lambda path: (path.stat().st_mtime_ns, path.name))
+    keep = latest
+    if latest.resolve() != out_abs.resolve() or latest.suffix.lower() != ".png":
+        if not _save_image_as_png(latest, out_abs):
+            return None
+        keep = out_abs
+
+    _remove_stale_entity_asset_files(
+        project_dir,
+        category,
+        entity_id,
+        declared_rel=declared_rel,
+        out_rel=out_rel,
+        keep=keep,
+    )
+    return keep if _is_decodable_entity_asset(keep) else None
+
+
+async def generate_one(
+    client: httpx.AsyncClient,
+    item: dict,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict:
+    """Generate a single asset image directly from graph-assembled prompt data."""
+    prompt_data = item["prompt_data"]
+    category = item["category"]
+    entity_id = item["entity_id"]
+    out_abs: Path = item["out_abs"]
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+
+    prompt = prompt_data["prompt"]
+    size = prompt_data.get("size", "landscape_16_9")
+
+    if category == "locations":
+        endpoint = "/internal/generate-location-grid"
+        body: dict = {
+            "prompt": prompt,
+            "location_id": entity_id,
+            "output_path": str(out_abs),
+            "output_format": "png",
+            "template_type": prompt_data.get("template_type", "exterior"),
+            "run_id": run_id or None,
+            "phase": phase,
+        }
+        seed = prompt_data.get("seed")
+        if seed is not None:
+            body["seed"] = seed
+    else:
+        endpoint = "/internal/generate-image"
+        body = {
+            "prompt": prompt,
+            "size": size,
+            "output_path": str(out_abs),
+            "output_format": "png",
+            "cast_id": entity_id,
+            "run_id": run_id or None,
+            "phase": phase,
+        }
+        if category == "cast":
+            media_style = prompt_data.get("media_style")
+            if media_style:
+                body["media_style"] = media_style
+
+    import time as _time
+
+    started = _time.monotonic()
+    _emit_marker(
+        "ACTIVITY",
+        kind=category,
+        id=entity_id,
+        action="generate",
+        endpoint=endpoint.rsplit("/", 1)[-1],
+    )
+    try:
+        resp = await client.post(f"{SERVER_URL}{endpoint}", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        if resp.status_code == 502:
+            detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
+            try:
+                payload = resp.json()
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
+            except Exception:
+                if resp.text:
+                    detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind=category,
+                id=entity_id,
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
+            return {
+                "success": False,
+                "category": category,
+                "entity_id": entity_id,
+                "path": str(out_abs),
+                "error": detail,
+            }
+        resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        rel_path = ""
+        try:
+            rel_path = str(out_abs.relative_to(item.get("project_dir") or out_abs.parents[2]))
+        except Exception:
+            rel_path = out_abs.name
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=entity_id,
+            status="succeeded",
+            path=rel_path,
+            model=model_used,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": True,
+            "category": category,
+            "entity_id": entity_id,
+            "path": str(out_abs),
+            "locked_reference": bool(response_payload.get("locked_reference")),
+        }
+    except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=entity_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "path": str(out_abs),
+            "error": str(exc),
+        }
+
+
+async def generate_batch(
+    items: list[dict],
+    *,
+    batch_size: int,
+    run_id: str = "",
+    phase: str = "",
+) -> tuple[int, int, list[dict]]:
+    """Generate assets in parallel batches with a hard cap of 10 concurrent calls."""
+    batch_size = min(batch_size, 10)
+    success = 0
+    failed = 0
+    results: list[dict] = []
+
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(items), batch_size):
+            batch = items[i:i + batch_size]
+            batch_num = (i // batch_size) + 1
+            total_batches = (len(items) + batch_size - 1) // batch_size
+            print(f"  Batch {batch_num}/{total_batches} — dispatching {len(batch)} item(s)")
+            tasks = [
+                asyncio.create_task(generate_one(client, item, run_id=run_id, phase=phase))
+                for item in batch
+            ]
+            batch_success = 0
+            batch_failed = 0
+            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
+                result = await task
+                if isinstance(result, Exception):
+                    failed += 1
+                    batch_failed += 1
+                    print(f"  ERROR: {result}")
+                    continue
+                results.append(result)
+                if result.get("success"):
+                    success += 1
+                    batch_success += 1
+                    print(
+                        f"  OK: {Path(result['path']).name} "
+                        f"({completed_idx}/{len(batch)} in batch)"
+                    )
+                else:
+                    failed += 1
+                    batch_failed += 1
+                    print(
+                        f"  FAIL: {Path(result['path']).name} — "
+                        f"{result.get('error', 'unknown')}"
+                    )
+            print(
+                f"  Batch {batch_num}/{total_batches} complete — "
+                f"{batch_success} OK, {batch_failed} failed"
+            )
+
+    return success, failed, results
+
+
+def _is_valid_asset(path: Path) -> bool:
+    return path.exists() and path.stat().st_size >= MIN_VALID_SIZE
+
+
+def _humanize_tag(tag: str) -> str:
+    return tag.replace("_", " ").strip().lower()
+
+
+def _cast_display_name(cast) -> str:
+    return str(getattr(cast, "display_name", "") or getattr(cast, "name", "") or getattr(cast, "cast_id", "")).strip()
+
+
+def _world_prompt_for_cast_reference(graph) -> str:
+    world = getattr(graph, "world", None)
+    if world is None:
+        return ""
+    return str(getattr(world, "era", "") or "").strip()
+
+
+def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
+    tag = str(variant.state_tag or "").strip() or "base"
+    description = str(variant.description or "").strip()
+    instruction = description or _CAST_STATE_EDIT_INSTRUCTIONS.get(
+        tag,
+        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
+    )
+    name = _cast_display_name(cast) or "this character"
+    world_line = (
+        "World and period lock: "
+        + world_prompt
+        + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not add shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless explicitly required by this state variant.\n"
+        if world_prompt
+        else ""
+    )
+    return (
+        f"Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
+        f"Edit instruction: {instruction}.\n"
+        + world_line
+        + "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
+        "core wardrobe design, pose readability, background simplicity, and visual style. Only change the "
+        "appearance details required by this state variant. Output exactly one person, one centered character only, one body, one pose, "
+        "plain background, no contact-sheet layout. No companions, duplicate bodies, alternate versions, team lineup, "
+        "front-back turnarounds, split panels, poster layout, nameplate, caption, typography, logo, watermark, UI, "
+        "annotation panel, or readable text anywhere in the image."
+    )
+
+
+def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
+    tags: dict[str, str] = {}
+    for frame in graph.frames.values():
+        for state in getattr(frame, "cast_visible", []) or []:
+            if state.cast_id != cast_id:
+                continue
+            tag = str(state.active_state_tag or state.state or "").strip()
+            if not tag or tag == "base":
+                continue
+            tags.setdefault(tag, frame.frame_id)
+    return tags
+
+
+def _ensure_cast_state_variants_from_frames(graph) -> int:
+    created = 0
+    for cast_id, cast in graph.cast.items():
+        for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
+            if tag in cast.state_variants:
+                variant = cast.state_variants[tag]
+                if not variant.trigger_frame:
+                    variant.trigger_frame = frame_id
+                continue
+            cast.state_variants[tag] = CastStateVariant(
+                state_tag=tag,
+                description="",
+                derived_from="base",
+                trigger_frame=frame_id,
+            )
+            created += 1
+    return created
+
+
+def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
+    rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
+    return project_dir / rel
+
+
+def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
+    work_items: list[dict] = []
+    projected_results: list[dict] = []
+    world_prompt = _world_prompt_for_cast_reference(graph)
+
+    for cast_id, cast in sorted(graph.cast.items()):
+        base_path = _cast_base_reference_path(project_dir, cast_id, cast)
+        if not base_path.exists():
+            # Variants depend on the base composite as the image-edit
+            # input. If the base never landed (Replicate 502, model
+            # rejection, prompt error, etc.), every variant for this
+            # cast member is silently dropped — which is the live
+            # symptom we surfaced 2026-04-28: a project's graph
+            # has `cast_X.state_variants = {wonderstruck, contemplative}`
+            # but `screenwire_project_assets` has neither the base
+            # `_ref.png` nor any `<tag>_ref.png` rows. The user sees
+            # "no variants exist" with no telemetry to explain why.
+            #
+            # Emit a CHECKPOINT marker per skipped variant so the UI's
+            # Recent Failures strip + the events table both surface
+            # the cause. Use status="skipped" so circuit-breaker /
+            # retry logic doesn't treat this as a generation failure
+            # — the variant didn't fail, it never ran.
+            skipped_tags = sorted(
+                tag for tag, variant in cast.state_variants.items()
+                if str(tag or variant.state_tag or "").strip() not in ("", "base")
+            )
+            if skipped_tags:
+                print(
+                    f"  SKIP: {len(skipped_tags)} cast variant(s) for {cast_id} — "
+                    f"missing base composite {base_path}. Tags: {skipped_tags}"
+                )
+                for tag in skipped_tags:
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="cast_variant",
+                        id=f"{cast_id}:{tag}",
+                        status="skipped",
+                        reason="base_composite_missing",
+                        base_path=str(base_path),
+                        duration_ms=0,
+                    )
+            else:
+                # No variants requested for this cast member — nothing
+                # to skip and no need to clutter logs.
+                pass
+            continue
+
+        for tag, variant in sorted(cast.state_variants.items()):
+            tag = str(tag or variant.state_tag or "").strip()
+            if not tag or tag == "base":
+                continue
+            variant.state_tag = tag
+            out_rel = cast_variant_path(cast_id, tag)
+            out_abs = project_dir / out_rel
+
+            existing_media_path = (variant.media_path or variant.image_path or "").strip()
+            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
+            if skip_existing and _is_valid_asset(existing_path):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": "cast_variant",
+                        "entity_id": cast_id,
+                        "variant_tag": tag,
+                        "path": str(existing_path),
+                    }
+                )
+                continue
+
+            work_items.append(
+                {
+                    "project_dir": project_dir,
+                    "category": "cast_variant",
+                    "entity_id": cast_id,
+                    "variant_tag": tag,
+                    "base_abs": base_path,
+                    "out_rel": out_rel,
+                    "out_abs": out_abs,
+                    "prompt": _variant_edit_prompt(cast, variant, world_prompt=world_prompt),
+                }
+            )
+
+    return work_items, projected_results
+
+
+async def generate_cast_variant_one(
+    client: httpx.AsyncClient,
+    item: dict,
+    *,
+    run_id: str = "",
+    phase: str = "",
+) -> dict:
+    import time as _time
+
+    cast_id = item["entity_id"]
+    tag = item["variant_tag"]
+    out_abs: Path = item["out_abs"]
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    started = _time.monotonic()
+
+    _emit_marker(
+        "ACTIVITY",
+        kind="cast_variant",
+        id=f"{cast_id}:{tag}",
+        action="edit",
+        endpoint="edit-image",
+    )
+
+    body = {
+        "input_path": str(item["base_abs"]),
+        "prompt": item["prompt"],
+        "size": "portrait_9_16",
+        "output_path": str(out_abs),
+        "output_format": "png",
+        "run_id": run_id or None,
+        "phase": phase,
+    }
+
+    try:
+        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        if resp.status_code == 502:
+            detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
+            try:
+                payload = resp.json()
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
+            except Exception:
+                if resp.text:
+                    detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind="cast_variant",
+                id=f"{cast_id}:{tag}",
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
+            return {
+                "success": False,
+                "category": "cast_variant",
+                "entity_id": cast_id,
+                "variant_tag": tag,
+                "path": str(out_abs),
+                "error": detail,
+            }
+        resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        _emit_marker(
+            "CHECKPOINT",
+            kind="cast_variant",
+            id=f"{cast_id}:{tag}",
+            status="succeeded",
+            path=item["out_rel"],
+            model=model_used,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": True,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "variant_tag": tag,
+            "path": str(out_abs),
+        }
+    except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="cast_variant",
+            id=f"{cast_id}:{tag}",
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "variant_tag": tag,
+            "path": str(out_abs),
+            "error": str(exc),
+        }
+
+
+async def generate_cast_variant_batch(
+    items: list[dict],
+    *,
+    batch_size: int,
+    run_id: str = "",
+    phase: str = "",
+) -> tuple[int, int, list[dict]]:
+    batch_size = min(batch_size, 10)
+    success = 0
+    failed = 0
+    results: list[dict] = []
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        grouped[str(item.get("entity_id") or "")].append(item)
+    cast_groups = list(grouped.items())
+
+    async def generate_variant_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
+        # A cast may have several state variants, but identity-lock edits
+        # should not race each other for the same source composite. Running
+        # one prompt at a time per cast keeps logs, output paths, and model
+        # context deterministic while still allowing different cast members
+        # to render in parallel.
+        group_results: list[dict] = []
+        for group_item in group_items:
+            group_results.append(await generate_cast_variant_one(client, group_item, run_id=run_id, phase=phase))
+        return group_results
+
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(cast_groups), batch_size):
+            batch = cast_groups[i:i + batch_size]
+            batch_num = (i // batch_size) + 1
+            total_batches = (len(cast_groups) + batch_size - 1) // batch_size
+            prompt_count = sum(len(group_items) for _, group_items in batch)
+            print(
+                f"  Variant batch {batch_num}/{total_batches} — dispatching "
+                f"{prompt_count} item(s) across {len(batch)} cast member(s)"
+            )
+            tasks = [
+                asyncio.create_task(generate_variant_group(client, group_items))
+                for _, group_items in batch
+            ]
+            batch_success = 0
+            batch_failed = 0
+            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
+                group_results = await task
+                for result in group_results:
+                    results.append(result)
+                    if result.get("success"):
+                        success += 1
+                        batch_success += 1
+                        print(
+                            f"  OK: {Path(result['path']).name} "
+                            f"({completed_idx}/{len(batch)} cast group in variant batch)"
+                        )
+                    else:
+                        failed += 1
+                        batch_failed += 1
+                        print(
+                            f"  FAIL: {Path(result['path']).name} — "
+                            f"{result.get('error', 'unknown')}"
+                        )
+            print(
+                f"  Variant batch {batch_num}/{total_batches} complete — "
+                f"{batch_success} OK, {batch_failed} failed"
+            )
+
+    return success, failed, results
+
+
+def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, run_id: str, phase: str) -> None:
+    previous_status = _entity_status(graph, category, entity_id)
+    if category == "cast":
+        mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
+    elif category == "locations":
+        mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
+    elif category == "props":
+        mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
+    if previous_status in LOCKED_ENTITY_IMAGE_STATUSES:
+        _set_entity_status(graph, category, entity_id, previous_status)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate all asset images from the canonical graph.")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    parser.add_argument("--batch-size", type=int, default=10, help="Max concurrent generation requests per batch (hard cap: 10)")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip server generation if output file already exists")
+    parser.add_argument("--types", default="all", help="Comma-separated asset types to generate: cast,locations,props (default: all)")
+    args = parser.parse_args()
+
+    if args.batch_size > 10:
+        print(f"WARNING: --batch-size {args.batch_size} exceeds hard cap of 10 — capping to 10")
+        args.batch_size = 10
+
+    project_dir = Path(args.project_dir)
+    run_id = current_run_id()
+    phase = current_phase()
+    requested_types = (
+        {"cast", "locations", "props"}
+        if args.types == "all"
+        else {part.strip() for part in args.types.split(",") if part.strip()}
+    )
+    category_order = [c for c in ("cast", "locations", "props") if c in requested_types]
+
+    store = GraphStore(project_dir)
+    graph = store.load()
+    frame_variant_count = _ensure_cast_state_variants_from_frames(graph)
+    if frame_variant_count:
+        print(f"Discovered {frame_variant_count} cast state variant(s) from frame active_state_tag values")
+
+    total = 0
+    all_success = 0
+    all_failed = 0
+    graph_updates = frame_variant_count
+
+    for category in category_order:
+        work_items: list[dict] = []
+        projected_results: list[dict] = []
+
+        for entity_id in _iter_entity_ids(graph, category):
+            item = _build_work_item(graph, project_dir, category, entity_id)
+            out_abs: Path = item["out_abs"]
+            total += 1
+
+            if args.skip_existing:
+                existing_abs = _canonicalize_existing_entity_asset(
+                    project_dir,
+                    graph,
+                    category,
+                    entity_id,
+                    item,
+                )
+                if existing_abs is not None:
+                    projected_results.append(
+                        {
+                            "success": True,
+                            "existing": True,
+                            "category": category,
+                            "entity_id": entity_id,
+                            "path": str(existing_abs),
+                        }
+                    )
+                    continue
+
+            # Honour user/agent locked references — never regenerate over them.
+            # `attach_entity_image` (workspace_api.py) marks composites
+            # as composite_status="user_uploaded" / image_status=
+            # "user_uploaded" when an operator drops their own
+            # reference; Morpheus apply-mode writes "agent_locked" when
+            # the agent intentionally replaces that reference. Without
+            # this gate, Phase 4 reference_build can roll in seconds
+            # later and overwrite the selected image.
+            entity_obj = None
+            if category == "cast":
+                entity_obj = graph.cast.get(entity_id)
+                if entity_obj and getattr(entity_obj, "composite_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
+                    if _is_decodable_entity_asset(out_abs):
+                        projected_results.append(
+                            {"success": True, "existing": True, "locked_reference": True,
+                             "category": category, "entity_id": entity_id,
+                             "path": str(out_abs)},
+                        )
+                        continue
+            elif category == "locations":
+                entity_obj = graph.locations.get(entity_id)
+                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
+                    if _is_decodable_entity_asset(out_abs):
+                        projected_results.append(
+                            {"success": True, "existing": True, "locked_reference": True,
+                             "category": category, "entity_id": entity_id,
+                             "path": str(out_abs)},
+                        )
+                        continue
+            elif category == "props":
+                entity_obj = graph.props.get(entity_id)
+                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
+                    if _is_decodable_entity_asset(out_abs):
+                        projected_results.append(
+                            {"success": True, "existing": True, "locked_reference": True,
+                             "category": category, "entity_id": entity_id,
+                             "path": str(out_abs)},
+                        )
+                        continue
+
+            if args.skip_existing and _is_valid_asset(out_abs):
+                projected_results.append(
+                    {
+                        "success": True,
+                        "existing": True,
+                        "category": category,
+                        "entity_id": entity_id,
+                        "path": str(out_abs),
+                    }
+                )
+                continue
+
+            work_items.append(item)
+
+        label = {
+            "cast": "Cast Composites",
+            "locations": "Locations — Primary",
+            "props": "Props",
+        }[category]
+        substage_id, substage_label = _SUBSTAGE_LABELS.get(category, ("3a", label))
+        work_items = _dedupe_generation_work_items(work_items)
+        # Tell the worker we've moved into a new sub-step so the UI label
+        # changes from "Generating entity references" to e.g. "Cast composites".
+        _emit_marker(
+            "SUBSTAGE",
+            phase=3,
+            stage=substage_id,
+            label=label,
+            total=len(work_items) + len(projected_results),
+            existing=len(projected_results),
+            pending=len(work_items),
+        )
+        print(f"\n--- {label} ({len(work_items) + len(projected_results)}) ---")
+
+        for result in projected_results:
+            print(f"  OK: {Path(result['path']).name} (existing)")
+            # Even pre-existing assets need a CHECKPOINT so the UI's
+            # completedItems list reflects the full run, not just freshly
+            # generated work. Skipping these would make a resumed run look
+            # like it had done very little.
+            _emit_marker(
+                "CHECKPOINT",
+                kind=result.get("category", category),
+                id=result.get("entity_id", ""),
+                status="succeeded",
+                path=Path(result["path"]).name,
+                existing="true",
+                duration_ms=0,
+            )
+
+        success = len(projected_results)
+        failed = 0
+        generated_results: list[dict] = []
+        if work_items:
+            batch_success, batch_failed, generated_results = asyncio.run(
+                generate_batch(
+                    work_items,
+                    batch_size=args.batch_size,
+                    run_id=run_id,
+                    phase=phase,
+                )
+            )
+            success += batch_success
+            failed += batch_failed
+
+        category_results = projected_results + generated_results
+        for result in category_results:
+            if not result.get("success"):
+                continue
+            if _preserve_locked_entity_from_disk(
+                project_dir,
+                graph,
+                result["category"],
+                result["entity_id"],
+            ):
+                graph_updates += 1
+                continue
+            rel_path = project_relative_path(project_dir, result["path"])
+            if not rel_path:
+                continue
+            _mark_graph_asset(
+                graph,
+                result["category"],
+                result["entity_id"],
+                rel_path,
+                run_id=run_id,
+                phase=phase,
+            )
+            graph_updates += 1
+
+        if category == "cast":
+            variant_work_items, variant_projected_results = _build_cast_variant_work_items(
+                graph,
+                project_dir,
+                skip_existing=args.skip_existing,
+            )
+            variant_work_items = _dedupe_generation_work_items(variant_work_items, include_variant=True)
+            variant_total = len(variant_work_items) + len(variant_projected_results)
+            if variant_total:
+                _emit_marker(
+                    "SUBSTAGE",
+                    phase=3,
+                    stage="3a",
+                    label="Cast state variants",
+                    total=variant_total,
+                    existing=len(variant_projected_results),
+                    pending=len(variant_work_items),
+                )
+                print(f"\n--- Cast State Variants ({variant_total}) ---")
+
+                for result in variant_projected_results:
+                    print(f"  OK: {Path(result['path']).name} (existing)")
+                    _emit_marker(
+                        "CHECKPOINT",
+                        kind="cast_variant",
+                        id=f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}",
+                        status="succeeded",
+                        path=Path(result["path"]).name,
+                        existing="true",
+                        duration_ms=0,
+                    )
+
+                variant_success = len(variant_projected_results)
+                variant_failed = 0
+                generated_variant_results: list[dict] = []
+                if variant_work_items:
+                    batch_success, batch_failed, generated_variant_results = asyncio.run(
+                        generate_cast_variant_batch(
+                            variant_work_items,
+                            batch_size=args.batch_size,
+                            run_id=run_id,
+                            phase=phase,
+                        )
+                    )
+                    variant_success += batch_success
+                    variant_failed += batch_failed
+
+                for result in variant_projected_results + generated_variant_results:
+                    if not result.get("success"):
+                        continue
+                    rel_path = project_relative_path(project_dir, result["path"])
+                    if not rel_path:
+                        continue
+                    if mark_cast_variant_asset(
+                        graph,
+                        str(result.get("entity_id") or ""),
+                        str(result.get("variant_tag") or ""),
+                        rel_path,
+                        run_id=run_id,
+                        actor="graph_generate_assets",
+                        phase=phase,
+                    ):
+                        graph_updates += 1
+
+                total += variant_total
+                success += variant_success
+                failed += variant_failed
+
+        all_success += success
+        all_failed += failed
+
+    if graph_updates:
+        save_graph_projection(graph, project_dir, store=store)
+
+    print(f"\nSUCCESS: Generated or projected {all_success}/{total} assets ({all_failed} failed)")
+    if all_failed > 0:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_init`
+
+```
+#!/usr/bin/env python3
+"""graph_init — Initialize a new narrative graph for the project.
+
+Seeds the ProjectNode from onboarding_config.json so media_style,
+media_style_prefix, and all onboarding fields are set PROGRAMMATICALLY
+at graph creation — never left for the LLM to populate.
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+# Add project root to path for graph imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from screenwire_contracts import (
+    derive_frame_range_from_budget,
+    derive_output_size_from_frame_budget,
+    derive_output_size_label_from_frame_budget,
+    normalize_frame_budget,
+)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Initialize narrative graph")
+    parser.add_argument("--project-id", required=True)
+    parser.add_argument("--title", default="")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    args = parser.parse_args()
+
+    project_dir = Path(args.project_dir)
+    store = GraphStore(project_dir)
+
+    if store.exists():
+        print(f"Graph already exists at {store.graph_path}")
+        print("Use graph_query to inspect it.")
+        sys.exit(0)
+
+    # Seed from onboarding config if available
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    project_kwargs = {"title": args.title}
+
+    if onboarding_path.exists():
+        cfg = json.loads(onboarding_path.read_text(encoding="utf-8"))
+        frame_budget = normalize_frame_budget(
+            cfg.get("frameBudget", cfg.get("frame_budget"))
+        )
+        project_kwargs.update({
+            "title": cfg.get("projectName", args.title),
+            "pipeline": cfg.get("pipeline", "story_upload"),
+            "creative_freedom": cfg.get("creativeFreedom", "balanced"),
+            "creative_freedom_permission": cfg.get("creativeFreedomPermission", ""),
+            "creative_freedom_failure_modes": cfg.get("creativeFreedomFailureModes", ""),
+            "dialogue_policy": cfg.get("dialoguePolicy", ""),
+            "frame_budget": frame_budget,
+            "output_size": derive_output_size_from_frame_budget(
+                cfg.get("frameBudget", cfg.get("outputSize", "auto"))
+            ),
+            "output_size_label": derive_output_size_label_from_frame_budget(
+                cfg.get("frameBudget", cfg.get("outputSizeLabel", "auto"))
+            ),
+            "frame_range": derive_frame_range_from_budget(
+                cfg.get("frameBudget", cfg.get("frameRange"))
+            ),
+            "media_style": cfg.get("mediaStyle", "live_clear"),
+            "media_style_prefix": cfg.get("mediaStylePrefix", ""),
+            "aspect_ratio": cfg.get("aspectRatio", "16:9"),
+            "style": cfg.get("style", []),
+            "genre": cfg.get("genre", []),
+            "mood": cfg.get("mood", []),
+            "extra_details": cfg.get("extraDetails", ""),
+            "source_files": cfg.get("sourceFiles", []),
+        })
+        print(f"  Seeded from onboarding_config.json:")
+        print(f"    media_style: {project_kwargs['media_style']}")
+        print(f"    media_style_prefix: {project_kwargs['media_style_prefix'][:60]}...")
+        print(f"    frame_budget: {project_kwargs['frame_budget'] if project_kwargs['frame_budget'] is not None else 'auto'}")
+        print(f"    output_size: {project_kwargs['output_size']}")
+        print(f"    creative_freedom: {project_kwargs['creative_freedom']}")
+    else:
+        print(f"  WARNING: No onboarding_config.json at {onboarding_path}")
+        print(f"  Graph initialized with defaults — media_style will need manual setting")
+
+    graph = store.initialize(args.project_id, **project_kwargs)
+    print(f"SUCCESS: Graph initialized -> {store.graph_path}")
+    print(f"  project_id: {args.project_id}")
+    print(f"  nodes: 0 cast, 0 locations, 0 props, 0 scenes, 0 frames")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_materialize`
+
+```
+#!/usr/bin/env python3
+"""graph_materialize — Export graph to flat files for downstream skills."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from graph.materializer import materialize_all
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project-dir", default=os.getcwd())
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    graph = store.load()
+
+    counts = materialize_all(graph, args.project_dir)
+
+    print(f"SUCCESS: Graph materialized")
+    for k, v in counts.items():
+        print(f"  {k}: {v}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_merge_overlays`
+
+```
+#!/usr/bin/env python3
+"""graph_merge_overlays — Merge parallel overlay files into the base graph.
+
+Swarm agents 3 (Dialogue Wirer) and 4 (Compositor) write to separate
+overlay files to avoid clobbering the base graph while running in parallel.
+This skill merges all overlay_*.json files back into narrative_graph.json,
+then deletes the overlay files.
+
+Usage:
+    python3 $SKILLS_DIR/graph_merge_overlays --project-dir .
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Merge graph overlay files into base graph")
+    parser.add_argument("--project-dir", default=os.getcwd(),
+                        help="Project directory (default: cwd)")
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+
+    if not store.exists():
+        print("ERROR: No base graph found. Run graph_init first.")
+        sys.exit(1)
+
+    overlays = store.list_overlays()
+    if not overlays:
+        print("SUCCESS: No overlay files found — nothing to merge.")
+        return
+
+    overlay_names = [p.stem.replace("overlay_", "") for p in overlays]
+    print(f"Found {len(overlays)} overlay(s): {', '.join(overlay_names)}")
+
+    graph = store.load_and_merge_overlays()
+
+    print(f"SUCCESS: Merged {len(overlays)} overlay(s) into base graph.")
+    print(f"  Graph: {len(graph.cast)} cast, {len(graph.locations)} locations, "
+          f"{len(graph.props)} props, {len(graph.beats)} beats, "
+          f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, "
+          f"{len(graph.edges)} edges")
+    cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
+    prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
+    location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
+    print(f"  Frame records: {cast_records} cast, {prop_records} prop, {location_records} location")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_query`
+
+```
+#!/usr/bin/env python3
+"""graph_query — Query the narrative graph.
+
+Usage:
+    python3 graph_query --type cast
+    python3 graph_query --type cast --filter '{"name": "Mei"}'
+    python3 graph_query --type cast_frame_state --filter '{"cast_id": "cast_001_mei", "frame_id": "f_014"}'
+    python3 graph_query --frame-context f_014
+    python3 graph_query --stats
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from graph.api import query_graph, get_frame_context
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Query the narrative graph")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    parser.add_argument("--type", help="Node type to query")
+    parser.add_argument("--filter", help="JSON filter dict", default=None)
+    parser.add_argument("--frame-context", help="Get full context packet for a frame ID")
+    parser.add_argument("--stats", action="store_true", help="Print graph stats")
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    if not store.exists():
+        print("ERROR: No graph found. Run graph_init first.")
+        sys.exit(1)
+
+    graph = store.load()
+
+    if args.stats:
+        print(f"Graph Stats:")
+        print(f"  cast: {len(graph.cast)}")
+        print(f"  locations: {len(graph.locations)}")
+        print(f"  props: {len(graph.props)}")
+        print(f"  beats: {len(graph.beats)}")
+        print(f"  frames: {len(graph.frames)}")
+        print(f"  dialogue: {len(graph.dialogue)}")
+        cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
+        prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
+        location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
+        print(f"  frame_cast_records: {cast_records}")
+        print(f"  frame_prop_records: {prop_records}")
+        print(f"  frame_location_records: {location_records}")
+        print(f"  edges: {len(graph.edges)}")
+        print(f"  frame_order: {len(graph.frame_order)} frames in sequence")
+        print(f"  seeded_domains: {json.dumps(graph.seeded_domains, indent=2)}")
+        return
+
+    if args.frame_context:
+        try:
+            ctx = get_frame_context(graph, args.frame_context)
+            print(json.dumps(ctx, indent=2, default=str))
+        except KeyError as e:
+            print(f"ERROR: {e}")
+            sys.exit(1)
+        return
+
+    if args.type:
+        filters = json.loads(args.filter) if args.filter else None
+        results = query_graph(graph, args.type, filters)
+        print(json.dumps(results, indent=2, default=str))
+        print(f"\n({len(results)} results)")
+        return
+
+    parser.print_help()
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_sync_assets`
+
+```
+#!/usr/bin/env python3
+"""graph_sync_assets — Sync generated asset paths into the graph and manifest.
+
+After asset generation (Phase 3), image artifacts may exist in the runtime
+artifact mirror before their project-relative paths are recorded in the graph
+or manifest.  This script scans the standard asset directories, matches files
+to graph entities by ID, and updates both the graph AND the manifest so that:
+  - prompt assembly can resolve ref_images (reads graph)
+  - quality gates can verify assets (reads manifest)
+
+Scanning strategy: artifact mirror first.  The manifest is a secondary source
+for paths that don't follow the standard naming convention.
+
+Usage:
+    python3 $SKILLS_DIR/graph_sync_assets --project-dir .
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from media_paths import (
+    cast_composite_path,
+    frame_image_path,
+    location_primary_path,
+    prop_image_path,
+)
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project-dir", default=os.getcwd())
+    args = parser.parse_args()
+
+    project_dir = Path(args.project_dir)
+    manifest_path = project_dir / "project_manifest.json"
+
+    if not manifest_path.exists():
+        print("ERROR: project_manifest.json not found")
+        sys.exit(1)
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    store = GraphStore(project_dir)
+    graph = store.load()
+
+    synced = 0
+
+    # ── Cast composites: scan artifact mirror first, then manifest fallback ─────────
+    composites_dir = (project_dir / cast_composite_path("_")).parent
+    if composites_dir.is_dir():
+        for cast_id, cast_node in graph.cast.items():
+            # Standard naming: {cast_id}_ref.png
+            rel_path = cast_composite_path(cast_id)
+            expected = project_dir / rel_path
+            if expected.exists():
+                if cast_node.composite_path != rel_path:
+                    cast_node.composite_path = rel_path
+                    cast_node.composite_status = "generated"
+                    synced += 1
+                    print(f"  Synced cast composite (artifact): {cast_id} -> {rel_path}")
+                # Also update manifest
+                _upsert_manifest_entry(manifest, "cast", "castId", cast_id,
+                                       {"compositePath": rel_path})
+
+    # Manifest fallback for non-standard paths
+    for mc in manifest.get("cast", []):
+        cast_id = mc.get("castId")
+        comp_path = mc.get("compositePath")
+        if cast_id and comp_path and cast_id in graph.cast:
+            if not graph.cast[cast_id].composite_path and (project_dir / comp_path).exists():
+                graph.cast[cast_id].composite_path = comp_path
+                graph.cast[cast_id].composite_status = "generated"
+                synced += 1
+                print(f"  Synced cast composite (manifest): {cast_id} -> {comp_path}")
+
+    # ── Location primary images: scan artifact mirror first ─────────────────────────
+    loc_primary_dir = (project_dir / location_primary_path("_")).parent
+    if loc_primary_dir.is_dir():
+        for loc_id, loc_node in graph.locations.items():
+            rel_path = location_primary_path(loc_id)
+            expected = project_dir / rel_path
+            if expected.exists():
+                if loc_node.primary_image_path != rel_path:
+                    loc_node.primary_image_path = rel_path
+                    loc_node.image_status = "generated"
+                    synced += 1
+                    print(f"  Synced location image (artifact): {loc_id} -> {rel_path}")
+                _upsert_manifest_entry(manifest, "locations", "locationId", loc_id,
+                                       {"primaryImagePath": rel_path})
+
+    # Manifest fallback
+    for ml in manifest.get("locations", []):
+        loc_id = ml.get("locationId")
+        img_path = ml.get("primaryImagePath")
+        if loc_id and img_path and loc_id in graph.locations:
+            if not graph.locations[loc_id].primary_image_path and (project_dir / img_path).exists():
+                graph.locations[loc_id].primary_image_path = img_path
+                graph.locations[loc_id].image_status = "generated"
+                synced += 1
+                print(f"  Synced location image (manifest): {loc_id} -> {img_path}")
+
+    # ── Prop images: scan artifact mirror first ─────────────────────────────────────
+    props_dir = (project_dir / prop_image_path("_")).parent
+    if props_dir.is_dir():
+        for prop_id, prop_node in graph.props.items():
+            rel_path = prop_image_path(prop_id)
+            expected = project_dir / rel_path
+            if expected.exists():
+                if prop_node.image_path != rel_path:
+                    prop_node.image_path = rel_path
+                    synced += 1
+                    print(f"  Synced prop image (artifact): {prop_id} -> {rel_path}")
+                _upsert_manifest_entry(manifest, "props", "propId", prop_id,
+                                       {"imagePath": rel_path})
+
+    # Manifest fallback
+    for mp in manifest.get("props", []):
+        prop_id = mp.get("propId")
+        img_path = mp.get("imagePath")
+        if prop_id and img_path and prop_id in graph.props:
+            if not graph.props[prop_id].image_path and (project_dir / img_path).exists():
+                graph.props[prop_id].image_path = img_path
+                synced += 1
+                print(f"  Synced prop image (manifest): {prop_id} -> {img_path}")
+
+    # ── Frame composed images: scan artifact mirror first ───────────────────────────
+    composed_dir = (project_dir / frame_image_path("_")).parent
+    if composed_dir.is_dir():
+        for frame_id, frame_node in graph.frames.items():
+            rel_path = frame_image_path(frame_id)
+            expected = project_dir / rel_path
+            if expected.exists():
+                if frame_node.composed_image_path != rel_path:
+                    frame_node.composed_image_path = rel_path
+                    synced += 1
+                _upsert_manifest_entry(manifest, "frames", "frameId", frame_id,
+                                       {"generatedImagePath": rel_path})
+
+    # Manifest fallback
+    for mf in manifest.get("frames", []):
+        frame_id = mf.get("frameId")
+        img_path = mf.get("generatedImagePath")
+        if frame_id and img_path and frame_id in graph.frames:
+            if not graph.frames[frame_id].composed_image_path and (project_dir / img_path).exists():
+                graph.frames[frame_id].composed_image_path = img_path
+                synced += 1
+
+    manifest.pop("storyboardGrids", None)
+
+    # ── Persist ──────────────────────────────────────────────────────────
+    store.save(graph)
+
+    # Save updated manifest
+    manifest["version"] = manifest.get("version", 0) + 1
+    tmp_path = manifest_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    tmp_path.replace(manifest_path)
+
+    print(f"SUCCESS: Synced {synced} asset paths (artifact scan + manifest) into graph and manifest")
+
+
+def _upsert_manifest_entry(manifest: dict, collection: str, key_field: str,
+                           key_value: str, updates: dict) -> None:
+    """Ensure a manifest collection entry exists and merge updates into it."""
+    items = manifest.setdefault(collection, [])
+    for item in items:
+        if item.get(key_field) == key_value:
+            item.update(updates)
+            return
+    new_item = {key_field: key_value}
+    new_item.update(updates)
+    items.append(new_item)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_upsert`
+
+```
+#!/usr/bin/env python3
+"""graph_upsert — Insert or update nodes in the narrative graph.
+
+Usage:
+    python3 graph_upsert --type cast --payload '{...}'
+    python3 graph_upsert --type frame --payload '{...}'
+    python3 graph_upsert --state cast_frame_state --payload '{...}'
+    python3 graph_upsert --type cast --payload-file cast_001_mei.json
+
+Provenance is REQUIRED in every payload. Payloads without
+source_prose_chunk will be rejected.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from graph.api import upsert_node, upsert_frame_state
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Upsert graph nodes")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    parser.add_argument("--type", help="Node type: cast, location, prop, scene, frame, dialogue")
+    parser.add_argument("--state", help="State type: cast_frame_state, prop_frame_state, location_frame_state")
+    parser.add_argument("--payload", help="JSON payload string")
+    parser.add_argument("--payload-file", help="Path to JSON payload file")
+    args = parser.parse_args()
+
+    if not args.type and not args.state:
+        print("ERROR: Must specify --type or --state")
+        sys.exit(1)
+
+    # Load payload
+    if args.payload_file:
+        with open(args.payload_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    elif args.payload:
+        data = json.loads(args.payload)
+    else:
+        print("ERROR: Must specify --payload or --payload-file")
+        sys.exit(1)
+
+    # Extract provenance from payload
+    provenance = data.pop("provenance", None)
+    if provenance is None:
+        print("ERROR: Payload must include 'provenance' with source_prose_chunk.")
+        print("REJECTED: All graph mutations must be traceable to source text.")
+        sys.exit(1)
+
+    store = GraphStore(args.project_dir)
+    graph = store.load()
+
+    try:
+        if args.type:
+            node_id = upsert_node(graph, args.type, data, provenance)
+            print(f"SUCCESS: Upserted {args.type} -> {node_id}")
+        elif args.state:
+            state_key = upsert_frame_state(graph, args.state, data, provenance)
+            print(f"SUCCESS: Upserted {args.state} -> {state_key}")
+    except ValueError as e:
+        print(f"REJECTED: {e}")
+        sys.exit(1)
+
+    store.save(graph)
+    print(f"  Graph saved -> {store.graph_path}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_validate_contracts`
+
+```
+#!/usr/bin/env python3
+"""graph_validate_contracts — Validate canonical graph contracts.
+
+Checks that persisted graph data obeys the single-source contract:
+  - Every node, state snapshot, and edge has provenance.source_prose_chunk
+  - State registry keys match their canonical entity@frame key
+  - Every edge has a canonical edge_id
+  - Edge IDs are unique
+
+Exits 0 if the graph is contract-valid, 1 otherwise.
+
+Usage:
+    python3 graph_validate_contracts --project-dir .
+"""
+
+import argparse
+import json
+import os
+import sys
+
+from pydantic import ValidationError
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.store import GraphStore
+from graph.schema import NarrativeGraph
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Validate canonical graph contracts")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    if not store.graph_path.exists():
+        print(f"ERROR: Graph not found at {store.graph_path}")
+        sys.exit(1)
+
+    raw = json.loads(store.graph_path.read_text(encoding="utf-8"))
+    try:
+        graph = NarrativeGraph.model_validate(raw)
+    except ValidationError as exc:
+        print("FAILED: Graph contract validation failed")
+        for err in exc.errors():
+            location = ".".join(str(part) for part in err.get("loc", []))
+            message = err.get("msg", "validation error")
+            if location:
+                print(f"  - {location}: {message}")
+            else:
+                print(f"  - {message}")
+        sys.exit(1)
+
+    print(
+        "SUCCESS: Graph contract valid — "
+        f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, {len(graph.edges)} edges"
+    )
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_validate_dialogue`
+
+```
+#!/usr/bin/env python3
+"""graph_validate_dialogue — Validate dialogue mapping and tier compliance."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.dialogue_validator import main
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/graph_validate_video_direction`
+
+```
+#!/usr/bin/env python3
+"""graph_validate_video_direction — Validate that all frames have video direction data.
+
+Checks every FrameNode for:
+  - suggested_duration is set (minimum 2)
+  - action_summary is non-empty
+  - Dialogue frames have dialogue_ids linked
+  - Duration stays within the video model range (dialogue frames may use the cap)
+  - Flat frame direction fields are populated
+  - Repetitive shot coverage is flagged at scene level
+
+Prints a structured report. Exits 0 if all pass, 1 if any fail.
+
+Usage:
+    python3 graph_validate_video_direction --project-dir .
+    python3 graph_validate_video_direction --project-dir . --fix  # auto-fix missing durations with heuristics
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from graph.api import get_frame_cast_records, get_frame_context
+from graph.prompt_assembler import (
+    _estimate_dialogue_timing,
+    MAX_VIDEO_DURATION_SECONDS,
+    MIN_VIDEO_DURATION_SECONDS,
+)
+from graph.store import GraphStore
+
+
+REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "lighting", "background_visual_description")
+OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
+HIGH_TENSION_MAX_POSE_RATIO = 0.40
+_SHOT_SCALE_KEYWORDS = [REDACTED]
+    "wide",
+    "full shot",
+    "medium",
+    "close",
+    "close-up",
+    "close up",
+    "insert",
+    "detail",
+    "over-the-shoulder",
+    "over the shoulder",
+)
+_SHOT_ANGLE_KEYWORDS = [REDACTED]
+    "low angle": "low",
+    "low-angle": "low",
+    "high angle": "high",
+    "high-angle": "high",
+    "dutch": "dutch",
+    "overhead": "overhead",
+    "top-down": "overhead",
+    "eye level": "eye_level",
+    "eye-level": "eye_level",
+}
+_SHOT_MOVEMENT_KEYWORDS = [REDACTED]
+    "tracking": "tracking",
+    "track": "tracking",
+    "slow push": "slow_push",
+    "push in": "slow_push",
+    "push-in": "slow_push",
+    "dolly": "dolly",
+    "drift": "subtle_drift",
+    "handheld": "handheld",
+    "pan": "pan",
+    "tilt": "tilt",
+    "locked": "static",
+    "static": "static",
+    "hold": "static",
+}
+
+
+def _is_high_tension_scene(scene) -> bool:
+    title = (getattr(scene, "title", None) or "").lower()
+    arc = (getattr(scene, "emotional_arc", None) or "").lower()
+    pacing = (getattr(scene, "pacing", None) or "").lower()
+    mood = " ".join(getattr(scene, "mood_keywords", []) or []).lower()
+    tension_score = getattr(scene, "tension_score", None) or 0.0
+    if tension_score >= 0.65:
+        return True
+    combined = " ".join(part for part in (title, arc, pacing, mood) if part)
+    return any(
+        token in combined
+        for token in ("climax", "reveal", "ritual", "panic", "fight", "confront", "upgrade", "tense")
+    )
+
+
+def _is_repeated_high_tension_pose_error(
+    *,
+    high_tension: bool,
+    total_frames: int,
+    dominant_pose: str,
+    dominant_pose_count: int,
+) -> bool:
+    if not high_tension or total_frames < 3:
+        return False
+    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
+        return False
+    if dominant_pose_count <= 1:
+        return False
+    return dominant_pose_count / total_frames > HIGH_TENSION_MAX_POSE_RATIO
+
+
+def _primary_pose_signature(graph, frame) -> str:
+    visible_cast = [
+        cs for cs in get_frame_cast_records(graph, frame.frame_id)
+        if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
+    ]
+    subject_states = [
+        cs for cs in visible_cast
+        if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) == "subject"
+    ]
+    primary = subject_states[0] if subject_states else (visible_cast[0] if visible_cast else None)
+    if primary is None:
+        return "no_subject"
+    posture = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None)) or "unset_posture"
+    facing = getattr(primary, "facing_direction", None) or "unset_facing"
+    cast_id = getattr(primary, "cast_id", None) or "unknown_cast"
+    if posture == "unset_posture" and facing == "unset_facing":
+        return "unset_posture|unset_facing"
+    return f"{cast_id}|{posture}|{facing}"
+
+
+def _display_cast_name(graph, cast_id: str) -> str:
+    node = graph.cast.get(cast_id)
+    if node and getattr(node, "name", None):
+        return str(node.name)
+    return cast_id.replace("cast_", "").replace("_", " ").title()
+
+
+def _frame_role_value(state) -> str:
+    return getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) or ""
+
+
+def _primary_visible_cast_state(graph, frame_id: str):
+    visible_cast = [
+        cs for cs in get_frame_cast_records(graph, frame_id)
+        if _frame_role_value(cs) != "referenced"
+    ]
+    subject_states = [cs for cs in visible_cast if _frame_role_value(cs) == "subject"]
+    return subject_states[0] if subject_states else (visible_cast[0] if visible_cast else None)
+
+
+def _infer_power_dynamic(graph, visible_cast: list) -> str:
+    subject_states = []
+    non_subject_states = []
+    for cs in visible_cast:
+        role = getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None))
+        if role == "subject":
+            subject_states.append(cs)
+        else:
+            non_subject_states.append(cs)
+
+    subject_names = [_display_cast_name(graph, cs.cast_id) for cs in subject_states]
+    other_names = [_display_cast_name(graph, cs.cast_id) for cs in non_subject_states]
+
+    if len(subject_names) == 1 and other_names:
+        others = ", ".join(other_names)
+        return f"{subject_names[0]} holds the frame while {others} respond within the exchange."
+
+    if len(subject_names) >= 2:
+        if len(subject_names) == 2:
+            return f"{subject_names[0]} and {subject_names[1]} share a balanced exchange with no clear dominance."
+        leads = ", ".join(subject_names[:3])
+        return f"Power is distributed across the group as attention shifts among {leads}."
+
+    names = [_display_cast_name(graph, cs.cast_id) for cs in visible_cast]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]} occupy the frame as equals, holding a balanced dynamic."
+    leads = ", ".join(names[:3])
+    return f"The ensemble moment is shared across {leads}, with no single character dominating."
+
+
+def _ordered_unique(values: list[str]) -> list[str]:
+    seen = set()
+    result = []
+    for value in values:
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _facing_alternatives(primary_state, occurrence_index: int) -> list[str]:
+    current = getattr(primary_state, "facing_direction", None) or "toward_camera"
+    screen_position = getattr(primary_state, "screen_position", None) or ""
+    position_hint: list[str]
+    if "left" in screen_position:
+        position_hint = ["profile_right", "three_quarter", "toward_camera", "away"]
+    elif "right" in screen_position:
+        position_hint = ["profile_left", "three_quarter", "toward_camera", "away"]
+    else:
+        position_hint = ["three_quarter", "profile_left", "profile_right", "toward_camera", "away"]
+
+    current_hint = {
+        "toward_camera": ["three_quarter", "profile_left", "profile_right", "away"],
+        "three_quarter": ["profile_left", "profile_right", "toward_camera", "away"],
+        "profile_left": ["three_quarter", "toward_camera", "away"],
+        "profile_right": ["three_quarter", "toward_camera", "away"],
+        "away": ["three_quarter", "profile_left", "profile_right", "toward_camera"],
+    }.get(current, ["three_quarter", "profile_left", "profile_right", "toward_camera", "away"])
+
+    ordered = _ordered_unique(position_hint + current_hint)
+    if not ordered:
+        return ["three_quarter"]
+    rotate = occurrence_index % len(ordered)
+    return ordered[rotate:] + ordered[:rotate]
+
+
+def _angle_alternative(current_angle: str | None, occurrence_index: int) -> str:
+    current = (current_angle or "eye_level").strip()
+    sequence = {
+        "eye_level": ["low", "high"],
+        "low": ["eye_level", "high"],
+        "high": ["eye_level", "low"],
+        "dutch": ["eye_level", "low"],
+    }.get(current, ["low", "high", "eye_level"])
+    return sequence[occurrence_index % len(sequence)]
+
+
+def _shot_description_text(frame) -> str:
+    return (getattr(frame, "shot_description", None) or "").strip()
+
+
+def _shot_scale_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword in _SHOT_SCALE_KEYWORDS:
+        if keyword in text:
+            return keyword.replace(" ", "_").replace("-", "_")
+    return "unset"
+
+
+def _shot_angle_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword, signature in _SHOT_ANGLE_KEYWORDS.items():
+        if keyword in text:
+            return signature
+    return "unset"
+
+
+def _shot_movement_signature(frame) -> str:
+    text = _shot_description_text(frame).lower()
+    for keyword, signature in _SHOT_MOVEMENT_KEYWORDS.items():
+        if keyword in text:
+            return signature
+    return "unset"
+
+
+def _frame_facing_signature(graph, frame) -> str:
+    primary = _primary_visible_cast_state(graph, frame.frame_id)
+    if not primary:
+        return "unset"
+    return (getattr(primary, "facing_direction", None) or "unset").strip() or "unset"
+
+
+def _append_shot_note(frame, note: str) -> bool:
+    note = (note or "").strip()
+    if not note:
+        return False
+    existing = _shot_description_text(frame)
+    if note.lower() in existing.lower():
+        return False
+    frame.shot_description = f"{existing}; {note}" if existing else note
+    return True
+
+
+def _movement_alternative(frame, occurrence_index: int) -> str:
+    current = _shot_movement_signature(frame)
+    if current in {"tracking", "lateral_track"}:
+        return "tracking"
+    if current in {"subtle_drift", "slow_push"}:
+        return "slow_push" if current == "subtle_drift" else "subtle_drift"
+    if _shot_scale_signature(frame) in {"close_up", "close", "medium"}:
+        return "slow_push" if occurrence_index % 2 else "subtle_drift"
+    return "subtle_drift"
+
+
+def _infer_reaction_target(graph, frame) -> str | None:
+    prev_id = getattr(frame, "previous_frame_id", None)
+    if not prev_id:
+        return None
+    prev = graph.frames.get(prev_id)
+    if not prev:
+        return None
+    for did in reversed(prev.dialogue_ids or []):
+        dnode = graph.dialogue.get(did)
+        if not dnode:
+            continue
+        line = (getattr(dnode, "raw_line", None) or getattr(dnode, "line", None) or "").strip()
+        if line:
+            speaker = (getattr(dnode, "speaker", None) or "").strip()
+            return f"{speaker}: {line}" if speaker else line
+    if prev.action_summary:
+        return prev.action_summary.strip()
+    return None
+
+
+def _infer_movement_path(graph, frame, primary_state) -> str | None:
+    movement = _shot_movement_signature(frame)
+    actor = _display_cast_name(graph, primary_state.cast_id) if primary_state else "subject"
+    screen_position = (getattr(primary_state, "screen_position", None) or "frame_center").replace("_", " ")
+    if movement == "tracking":
+        return f"camera tracks {actor} as they carry momentum through {screen_position}"
+    if movement in {"subtle_drift", "slow_push"}:
+        return f"camera eases toward {actor} from the room into {screen_position}"
+    return None
+
+
+def _frame_story_text(frame) -> str:
+    for candidate in (
+        getattr(frame, "action_summary", None),
+        getattr(frame, "narrative_beat", None),
+        getattr(frame, "source_text", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 4:
+            return text[:160]
+    return "scene beat continues"
+
+
+def _infer_shot_description(graph, frame) -> str:
+    primary = _primary_visible_cast_state(graph, frame.frame_id)
+    subject = _display_cast_name(graph, primary.cast_id) if primary else "the scene"
+    return f"Medium eye-level static shot holds on {subject}; {_frame_story_text(frame)}"
+
+
+def _infer_lighting(frame) -> str:
+    for candidate in (
+        getattr(frame, "lighting", None),
+        getattr(frame, "location_lighting_override", None),
+        getattr(frame, "location_atmosphere_override", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 4:
+            return text[:180]
+    return "motivated scene lighting from the established location"
+
+
+def _infer_background_visual_description(frame) -> str:
+    for candidate in (
+        getattr(frame, "background_visual_description", None),
+        getattr(frame, "location_atmosphere_override", None),
+        getattr(frame, "narrative_beat", None),
+        getattr(frame, "source_text", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 10:
+            return text[:220]
+    return "established location background remains visually present behind the action"
+
+
+def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
+    pose_counts: dict[str, int] = {}
+    frame_signatures: list[tuple] = []
+    for frame in frames:
+        primary = _primary_visible_cast_state(graph, frame.frame_id)
+        pose_signature = _primary_pose_signature(graph, frame)
+        pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
+        frame_signatures.append((frame, primary, pose_signature))
+
+    if not pose_counts:
+        return 0
+
+    dominant_pose, dominant_pose_count = max(pose_counts.items(), key=lambda item: item[1])
+    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
+        return 0
+
+    total_frames = len(frames)
+    if total_frames <= 0:
+        return 0
+    if dominant_pose_count <= 1:
+        return 0
+    if dominant_pose_count / total_frames <= HIGH_TENSION_MAX_POSE_RATIO:
+        return 0
+
+    allowed_occurrences = max(1, int(total_frames * HIGH_TENSION_MAX_POSE_RATIO))
+    dominant_occurrence = 0
+    fixes = 0
+
+    for frame, primary, pose_signature in frame_signatures:
+        if primary is None or pose_signature != dominant_pose:
+            continue
+        dominant_occurrence += 1
+        if dominant_occurrence <= allowed_occurrences:
+            continue
+
+        changed = False
+
+        for candidate in _facing_alternatives(primary, dominant_occurrence - allowed_occurrences - 1):
+            if candidate != getattr(primary, "facing_direction", None):
+                primary.facing_direction = candidate
+                changed = True
+                break
+
+        posture_value = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None))
+        if posture_value == "sitting":
+            if frame.visual_flow_element == "reaction":
+                primary.posture = "hunched" if dominant_occurrence % 2 else "leaning"
+                changed = True
+
+        angle_signature = _shot_angle_signature(frame)
+        if angle_signature in {"", "unset", "eye_level"}:
+            alternate_angle = _angle_alternative(angle_signature, dominant_occurrence).replace("_", " ")
+            changed = _append_shot_note(frame, f"{alternate_angle} angle variation") or changed
+
+        if _shot_movement_signature(frame) in {"", "unset", "static"}:
+            alternate_movement = _movement_alternative(frame, dominant_occurrence).replace("_", " ")
+            changed = _append_shot_note(frame, f"{alternate_movement} camera movement") or changed
+
+        if frame.visual_flow_element == "reaction":
+            inferred_target = _infer_reaction_target(graph, frame)
+            if inferred_target:
+                changed = _append_shot_note(frame, f"reaction target: {inferred_target}") or changed
+
+        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
+            inferred_path = _infer_movement_path(graph, frame, primary)
+            if inferred_path:
+                changed = _append_shot_note(frame, inferred_path) or changed
+
+        if changed:
+            fixes += 1
+
+    return fixes
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Validate video direction data on all frames.")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    parser.add_argument("--fix", action="store_true",
+                        help="Auto-fix missing or undersized durations with dialogue/video heuristics")
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    graph = store.load()
+
+    errors = []
+    warnings = []
+    fixed = 0
+    duration_fixes = 0
+    shot_description_fixes = 0
+    splits = 0
+    scene_diversity_fixes = 0
+    total = len(graph.frame_order)
+    scene_sequences = {}
+    overlong_dialogue_ids = set()
+
+    for frame_id in graph.frame_order:
+        frame = graph.frames.get(frame_id)
+        if not frame:
+            errors.append(f"{frame_id}: FrameNode not found in graph")
+            continue
+
+        scene_sequences.setdefault(frame.beat_id, []).append(frame)
+        ctx = get_frame_context(graph, frame_id)
+        dialogue_nodes = ctx.get("dialogue", [])
+        dialogue_lines = [d.get("raw_line", "").strip() for d in dialogue_nodes if d.get("raw_line", "").strip()]
+        dialogue_timing = None
+        minimum_dialogue_duration = None
+        if dialogue_lines:
+            dialogue_timing = _estimate_dialogue_timing(
+                dialogue_lines,
+                tempo=dialogue_nodes[0].get("performance_direction", ""),
+                env_intensity=dialogue_nodes[0].get("env_intensity", ""),
+            )
+            minimum_dialogue_duration = min(
+                int(dialogue_timing["recommended_duration"]),
+                MAX_VIDEO_DURATION_SECONDS,
+            )
+
+        # Check suggested_duration
+        if frame.suggested_duration is None:
+            if args.fix:
+                frame.suggested_duration = minimum_dialogue_duration or 5
+                fixed += 1
+                duration_fixes += 1
+            else:
+                errors.append(f"{frame_id}: suggested_duration is missing")
+        elif frame.suggested_duration < MIN_VIDEO_DURATION_SECONDS:
+            errors.append(
+                f"{frame_id}: suggested_duration={frame.suggested_duration} below minimum {MIN_VIDEO_DURATION_SECONDS}"
+            )
+        elif minimum_dialogue_duration and frame.suggested_duration < minimum_dialogue_duration:
+            if args.fix:
+                frame.suggested_duration = minimum_dialogue_duration
+                fixed += 1
+                duration_fixes += 1
+            else:
+                errors.append(
+                    f"{frame_id}: suggested_duration={frame.suggested_duration} too short for dialogue "
+                    f"(needs at least {minimum_dialogue_duration}s)"
+                )
+        else:
+            is_dialogue = frame.is_dialogue or bool(frame.dialogue_ids)
+            if frame.suggested_duration > MAX_VIDEO_DURATION_SECONDS and not is_dialogue:
+                warnings.append(
+                    f"{frame_id}: suggested_duration={frame.suggested_duration} "
+                    f"above model maximum {MAX_VIDEO_DURATION_SECONDS}"
+                )
+
+        # Check each dialogue node individually for overlong duration.
+        # Use per-node timing (not a combined batch) so each line is evaluated
+        # against the R2V clip limit on its own. Skip continuation nodes
+        # (start_frame != frame_id) — those were already checked at their
+        # origin frame and are handled by the span mechanism.
+        for dnode_dict in dialogue_nodes:
+            dnode_start = dnode_dict.get("start_frame")
+            if dnode_start and dnode_start != frame_id:
+                continue  # continuation of an already-processed span
+
+            raw_line = (dnode_dict.get("raw_line") or "").strip()
+            if not raw_line:
+                continue
+
+            # Architectural shortcut (REMEMBER.md "Dialogue Is a Single
+            # Speaker Frame", 2026-04-26): when the CC parser has tagged
+            # the dialogue node with `video_extension_required=True`, the
+            # primary clip is intentionally short and Phase 5's
+            # `xai/grok-imagine-video-extension` path stitches the
+            # continuation. The "exceeds Grok model maximum" check is for
+            # the OLD multi-frame-spread model and is a false positive
+            # under the new one — the extension mechanism is already on
+            # the hook for the duration. Skip the check entirely so the
+            # validator doesn't spend pipeline time trying to auto-split
+            # (or hard-halt) a node that the runtime is already designed
+            # to handle. Legacy snapshots without this flag still flow
+            # into the auto-split / soft-warn / hard-halt branches below.
+            if dnode_dict.get("video_extension_required"):
+                continue
+
+            node_timing = _estimate_dialogue_timing(
+                [raw_line],
+                tempo=dnode_dict.get("performance_direction", ""),
+                env_intensity=dnode_dict.get("env_intensity", ""),
+            )
+            if not node_timing["exceeds_model_max"]:
+                continue
+
+            did = dnode_dict.get("dialogue_id", "")
+            if not did:
+                continue
+            if did in overlong_dialogue_ids:
+                continue
+            overlong_dialogue_ids.add(did)
+
+            rec_dur = int(node_timing["recommended_duration"])
+            overage = rec_dur - MAX_VIDEO_DURATION_SECONDS
+
+            if args.fix:
+                frames_needed = (rec_dur + MAX_VIDEO_DURATION_SECONDS - 1) // MAX_VIDEO_DURATION_SECONDS
+
+                # Walk next_frame_id chain within the same scene
+                chain = [frame_id]
+                cursor = frame
+                for _ in range(frames_needed - 1):
+                    nfid = cursor.next_frame_id
+                    if not nfid:
+                        break
+                    nframe = graph.frames.get(nfid)
+                    if not nframe or nframe.beat_id != frame.beat_id:
+                        break
+                    chain.append(nfid)
+                    cursor = nframe
+
+                if len(chain) >= frames_needed:
+                    span_end = chain[frames_needed - 1]
+                    dobj = graph.dialogue.get(did)
+                    if dobj:
+                        dobj.start_frame = frame_id
+                        dobj.end_frame = span_end
+                    for sfid in chain[:frames_needed]:
+                        sframe = graph.frames.get(sfid)
+                        if sframe:
+                            if did not in sframe.dialogue_ids:
+                                sframe.dialogue_ids.append(did)
+                            sframe.is_dialogue = True
+                    splits += 1
+                    warnings.append(
+                        f"[AUTO-SPLIT] {did} — {rec_dur}s dialogue "
+                        f"auto-spanned across {frames_needed} frames "
+                        f"({frame_id} → {span_end})"
+                    )
+                else:
+                    # Auto-split failed (not enough adjacent frames in this
+                    # scene to absorb the overage). Previously this hard-
+                    # halted the pipeline, forcing an operator rewrite —
+                    # but `graph/prompt_assembler.py::_resolve_video_duration`
+                    # ALREADY caps overlong dialogue at
+                    # MAX_VIDEO_DURATION_SECONDS and tags the frame with
+                    # `dialogue_fit_status = "capped_to_model_max"` so
+                    # Phase 5 generates a clip whose AUDIO (not the visual)
+                    # may be truncated. The user reviews the result in the
+                    # timeline-review gate and can request changes if the
+                    # truncation matters. Hard-halting here only blocks
+                    # the user from REACHING that review surface — which
+                    # is the correct place for a human judgment call about
+                    # whether 17s of script needs to be split, shortened,
+                    # or accepted as a 10s cap.
+                    warnings.append(
+                        f"[OVERLONG-DIALOGUE-CAPPED] {did} — Calculated "
+                        f"duration {rec_dur}s exceeds Grok model maximum "
+                        f"of {MAX_VIDEO_DURATION_SECONDS}s by {overage}s. "
+                        f"Only {len(chain)} of {frames_needed} required "
+                        f"frames available in scene; Phase 5 will generate "
+                        f"a {MAX_VIDEO_DURATION_SECONDS}s clip with audio "
+                        "potentially truncated. Review the resulting clip "
+                        "in the timeline gate; if the truncation is wrong, "
+                        "request changes to split the dialogue line."
+                    )
+            else:
+                # Non-fix mode (validation dry-run, used by tests + ad-hoc
+                # operator runs). Surface as an ERROR so the operator
+                # explicitly sees the issue without the pipeline auto-
+                # advancing past it. The pipeline runtime always passes
+                # `--fix` so production users get the soft-warn path above.
+                errors.append(
+                    "[PIPELINE HALT] "
+                    f"Node ID: {did} — Calculated duration "
+                    f"{rec_dur}s exceeds Grok model maximum of "
+                    f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Re-run "
+                    "with --fix to allow Phase 5 to cap the clip, or "
+                    "split the dialogue line manually."
+                )
+
+        # Check action_summary. When --fix is set and we have a
+        # narrative_beat or source_text to fall back to, heal the
+        # missing summary rather than hard-fail the pipeline. Short
+        # summaries (< 10 chars) still count as broken; fill them in
+        # from the same fallbacks when available.
+        if not frame.action_summary or len(frame.action_summary.strip()) < 10:
+            if args.fix:
+                fallback = (
+                    (getattr(frame, "narrative_beat", None) or "").strip()
+                    or (getattr(frame, "source_text", None) or "").strip()
+                )
+                if fallback and len(fallback) >= 10:
+                    frame.action_summary = fallback[:240]
+                    fixed += 1
+                    warnings.append(
+                        f"{frame_id}: action_summary auto-filled from narrative_beat/source_text"
+                    )
+                else:
+                    errors.append(f"{frame_id}: action_summary is missing")
+            elif frame.action_summary:
+                errors.append(f"{frame_id}: action_summary too short ({len(frame.action_summary)} chars): '{frame.action_summary}'")
+            else:
+                errors.append(f"{frame_id}: action_summary is missing")
+
+        # Check dialogue linkage
+        if frame.is_dialogue and not frame.dialogue_ids:
+            errors.append(f"{frame_id}: is_dialogue=True but no dialogue_ids linked")
+
+        # Check flattened frame direction fields. Older nested composition,
+        # directing, environment, and background wrappers now migrate into
+        # these strings at schema-load time, so this preflight validates the
+        # canonical surface used by prompt assembly and video generation.
+        _direction_inferers = {
+            "shot_description": lambda: _infer_shot_description(graph, frame),
+            "lighting": lambda: _infer_lighting(frame),
+            "background_visual_description": lambda: _infer_background_visual_description(frame),
+        }
+        for field_name in REQUIRED_FRAME_DIRECTION_FIELDS:
+            value = getattr(frame, field_name, None)
+            min_len = 10 if field_name != "lighting" else 4
+            if not value or len(str(value).strip()) < min_len:
+                if args.fix:
+                    healed = _direction_inferers[field_name]()
+                    if healed and len(str(healed).strip()) >= min_len:
+                        setattr(frame, field_name, healed)
+                        fixed += 1
+                        warnings.append(
+                            f"{frame_id}: {field_name} auto-filled from graph context"
+                        )
+                        continue
+                errors.append(f"{frame_id}: {field_name} is missing")
+
+        visible_cast = [
+            cs for cs in get_frame_cast_records(graph, frame.frame_id)
+            if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
+        ]
+        shot_text_lower = _shot_description_text(frame).lower()
+        if visible_cast:
+            primary_state = next(
+                (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
+                visible_cast[0],
+            )
+            primary_name = _display_cast_name(graph, primary_state.cast_id)
+            if primary_name and primary_name.lower() not in shot_text_lower:
+                if args.fix:
+                    if _append_shot_note(frame, f"primary POV holds on {primary_name}"):
+                        fixed += 1
+                        shot_description_fixes += 1
+                        warnings.append(
+                            f"{frame_id}: shot_description auto-filled with primary POV"
+                        )
+                else:
+                    warnings.append(f"{frame_id}: shot_description does not name the primary visible subject")
+
+        if len(visible_cast) >= 2:
+            dynamic = _infer_power_dynamic(graph, visible_cast)
+            if dynamic and dynamic.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, dynamic):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: shot_description does not describe multi-character power dynamic")
+
+        if frame.visual_flow_element == "reaction":
+            inferred_target = _infer_reaction_target(graph, frame)
+            if inferred_target and inferred_target.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, f"reaction target: {inferred_target}"):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: reaction frame missing target in shot_description")
+
+        if _shot_scale_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "medium shot"):
+                fixed += 1
+                shot_description_fixes += 1
+        if _shot_angle_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "eye-level angle"):
+                fixed += 1
+                shot_description_fixes += 1
+        if _shot_movement_signature(frame) == "unset" and args.fix:
+            if _append_shot_note(frame, "static camera hold"):
+                fixed += 1
+                shot_description_fixes += 1
+
+        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
+            inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
+            if inferred_path and inferred_path.lower() not in _shot_description_text(frame).lower():
+                if args.fix:
+                    if _append_shot_note(frame, inferred_path):
+                        fixed += 1
+                        shot_description_fixes += 1
+                else:
+                    warnings.append(f"{frame_id}: moving shot missing movement path in shot_description")
+
+        for field_name in OPTIONAL_SOUND_FIELDS:
+            value = (getattr(frame, field_name, None) or "").strip()
+            if not value and frame.visual_flow_element in {"establishment", "establishing", "transition", "environment"}:
+                warnings.append(f"{frame_id}: {field_name} is empty on environment/transition frame")
+
+    # Scene-level monotony checks
+    for scene_id, frames in scene_sequences.items():
+        scene = graph.beats.get(scene_id)
+        high_tension = _is_high_tension_scene(scene) if scene else False
+        if args.fix and high_tension:
+            scene_diversity_fixes += _auto_diversify_high_tension_scene(graph, scene_id, frames)
+        movement_streak = 1
+        angle_streak = 1
+        facing_streak = 1
+        prev_movement = None
+        prev_angle = None
+        prev_facing = None
+        pose_counts = {}
+        facing_counts = {}
+        angle_counts = {}
+        location_counts = {}
+
+        for frame in frames:
+            movement = _shot_movement_signature(frame)
+            angle = _shot_angle_signature(frame)
+            facing = _frame_facing_signature(graph, frame)
+            pose_signature = _primary_pose_signature(graph, frame)
+            location_id = (frame.location_id or "unset").strip()
+            pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
+            facing_counts[facing] = facing_counts.get(facing, 0) + 1
+            angle_counts[angle] = angle_counts.get(angle, 0) + 1
+            location_counts[location_id] = location_counts.get(location_id, 0) + 1
+
+            if prev_movement == movement:
+                movement_streak += 1
+            else:
+                movement_streak = 1
+                prev_movement = movement
+
+            if prev_angle == angle:
+                angle_streak += 1
+            else:
+                angle_streak = 1
+                prev_angle = angle
+
+            if prev_facing == facing:
+                facing_streak += 1
+            else:
+                facing_streak = 1
+                prev_facing = facing
+
+            if movement_streak >= 4 and movement not in ("unset", ""):
+                warnings.append(
+                    f"{scene_id}: {movement_streak} consecutive frames share movement='{movement}' ending at {frame.frame_id}"
+                )
+            if angle_streak >= 4 and angle not in ("unset", ""):
+                warnings.append(
+                    f"{scene_id}: {angle_streak} consecutive frames share angle='{angle}' ending at {frame.frame_id}"
+                )
+            if facing_streak >= 4 and facing not in ("unset", ""):
+                warnings.append(
+                    f"{scene_id}: {facing_streak} consecutive frames share primary_facing='{facing}' ending at {frame.frame_id}"
+                )
+
+        if frames:
+            total_frames = len(frames)
+            dominant_pose, dominant_pose_count = max(pose_counts.items(), key=lambda item: item[1])
+            dominant_facing, dominant_facing_count = max(facing_counts.items(), key=lambda item: item[1])
+            dominant_angle, dominant_angle_count = max(angle_counts.items(), key=lambda item: item[1])
+            dominant_location, dominant_location_count = max(location_counts.items(), key=lambda item: item[1])
+
+            if _is_repeated_high_tension_pose_error(
+                high_tension=high_tension,
+                total_frames=total_frames,
+                dominant_pose=dominant_pose,
+                dominant_pose_count=dominant_pose_count,
+            ):
+                pose_ratio = dominant_pose_count / total_frames
+                warnings.append(
+                    f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
+                    f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
+                )
+
+            if high_tension and total_frames >= 10:
+                location_ratio = dominant_location_count / total_frames
+                if location_ratio > 0.85 and len(location_counts) < 2 and len(facing_counts) < 2:
+                    warnings.append(
+                        f"{scene_id}: {dominant_location_count}/{total_frames} frames stay in location "
+                        f"'{dominant_location}' with no variant location relief"
+                    )
+
+                if len(facing_counts) < 2 or len(angle_counts) < 2:
+                    warnings.append(
+                        f"{scene_id}: visual rhythm is thin across {total_frames} frames "
+                        f"(primary facings={len(facing_counts)}, shot angles={len(angle_counts)})"
+                    )
+
+                facing_ratio = dominant_facing_count / total_frames
+                angle_ratio = dominant_angle_count / total_frames
+                if facing_ratio > 0.70:
+                    warnings.append(
+                        f"{scene_id}: primary_facing '{dominant_facing}' dominates "
+                        f"{dominant_facing_count}/{total_frames} frames ({facing_ratio:.0%})"
+                    )
+                if angle_ratio > 0.70:
+                    warnings.append(
+                        f"{scene_id}: shot angle '{dominant_angle}' dominates "
+                        f"{dominant_angle_count}/{total_frames} frames ({angle_ratio:.0%})"
+                    )
+
+    # Save fixes if any
+    total_fix_count = fixed + scene_diversity_fixes
+    if args.fix and (total_fix_count > 0 or splits > 0):
+        store.save(graph)
+        if duration_fixes > 0:
+            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using dialogue/video heuristics")
+        if shot_description_fixes > 0:
+            print(f"FIXED: Auto-filled shot_description notes on {shot_description_fixes} frame(s)")
+        if scene_diversity_fixes > 0:
+            print(f"FIXED: Auto-diversified {scene_diversity_fixes} high-tension frame(s) to break pose repetition")
+        if splits > 0:
+            print(f"FIXED: Auto-spanned {splits} overlong dialogue node(s) across multiple frames")
+
+    # Report
+    print(f"VIDEO DIRECTION VALIDATION: {total} frames checked")
+    print(f"  errors: {len(errors)}")
+    print(f"  warnings: {len(warnings)}")
+
+    if errors:
+        print(f"\nERRORS:")
+        for e in errors:
+            print(f"  - {e}")
+
+    if warnings:
+        print(f"\nWARNINGS:")
+        for w in warnings:
+            print(f"  - {w}")
+
+    if not errors:
+        print(f"\nSUCCESS: All frames have valid video direction data")
+        sys.exit(0)
+    else:
+        print(f"\nFAILED: {len(errors)} frame(s) missing required video direction data")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/skill_extract_last_frame`
+
+```
+#!/usr/bin/env python3
+"""skill_extract_last_frame — Extract the last frame from a video file using ffmpeg."""
+
+import argparse
+import subprocess
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Extract the last frame from a video as an image using ffmpeg.")
+    parser.add_argument("--video", required=True, help="Input video file path")
+    parser.add_argument("--out", required=True, help="Output image file path")
+    args = parser.parse_args()
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-sseof", "-0.04",
+        "-i", args.video,
+        "-frames:v", "1",
+        args.out,
+    ]
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        print("ERROR: ffmpeg not found. Please install ffmpeg.")
+        sys.exit(1)
+
+    if result.returncode != 0:
+        print(f"ERROR: ffmpeg failed: {result.stderr.strip()}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Last frame extracted -> {args.out}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/skill_verify_media`
+
+```
+#!/usr/bin/env python3
+"""skill_verify_media — Run ffprobe on a media file and print formatted results."""
+
+import argparse
+import json
+import subprocess
+import sys
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify a media file using ffprobe and print formatted metadata.")
+    parser.add_argument("--file", required=True, help="Media file path to inspect")
+    args = parser.parse_args()
+
+    cmd = [
+        "ffprobe",
+        "-v", "error",
+        "-show_entries", "format=duration,size,bit_rate",
+        "-show_entries", "stream=codec_name,width,height,r_frame_rate",
+        "-of", "json",
+        args.file,
+    ]
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        print("ERROR: ffprobe not found. Please install ffmpeg/ffprobe.")
+        sys.exit(1)
+
+    if result.returncode != 0:
+        print(f"ERROR: ffprobe failed: {result.stderr.strip()}")
+        sys.exit(1)
+
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError as e:
+        print(f"ERROR: Could not parse ffprobe output: {e}")
+        sys.exit(1)
+
+    fmt = data.get("format", {})
+    streams = data.get("streams", [])
+
+    print(f"SUCCESS: Media verified -> {args.file}")
+    print("  Format:")
+    print(f"    duration:  {fmt.get('duration', 'N/A')}s")
+    print(f"    size:      {fmt.get('size', 'N/A')} bytes")
+    print(f"    bit_rate:  {fmt.get('bit_rate', 'N/A')} bps")
+
+    for i, stream in enumerate(streams):
+        print(f"  Stream {i}:")
+        print(f"    codec:     {stream.get('codec_name', 'N/A')}")
+        if stream.get("width"):
+            print(f"    width:     {stream.get('width')}")
+        if stream.get("height"):
+            print(f"    height:    {stream.get('height')}")
+        if stream.get("r_frame_rate"):
+            print(f"    framerate: {stream.get('r_frame_rate')}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_archive_cast`
+
+```
+#!/usr/bin/env python3
+"""sw_archive_cast — Archive current cast composites before regeneration.
+
+Copies all cast composite images and state variants into a timestamped
+archive directory. This preserves the previous generation so it can be
+compared, debugged, or rolled back if the new generation is worse.
+
+Archive structure:
+    cast/composites/archive/v{version}_{timestamp}/
+        cast_001_mei_ref.png
+        cast_001_mei/hair_released_ref.png
+        cast_001_mei/hair_wild_barefoot_ref.png
+        cast_002_lin_ref.png
+        ...
+
+The version number is auto-incremented by scanning existing archives.
+
+Usage:
+    python3 sw_archive_cast
+    python3 sw_archive_cast --project-dir /path/to/project
+    python3 sw_archive_cast --reason "pre-regen: fixing period accuracy"
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+from media_paths import cast_composites_dir, cast_variants_dir
+
+PROJECT_DIR_DEFAULT = os.environ.get(
+    "PROJECT_DIR",
+    os.getcwd()
+)
+
+
+def get_next_version(archive_dir: Path) -> int:
+    """Scan existing archive folders and return next version number."""
+    if not archive_dir.exists():
+        return 1
+    existing = []
+    for d in archive_dir.iterdir():
+        if d.is_dir() and d.name.startswith("v"):
+            try:
+                # Parse "v3_2026-04-03T..." -> 3
+                version_str = d.name.split("_")[0][1:]
+                existing.append(int(version_str))
+            except (ValueError, IndexError):
+                continue
+    return max(existing, default=0) + 1
+
+
+def archive_cast(project_dir: Path, reason: str = "") -> dict:
+    """Archive all current cast composites and state variants.
+
+    Returns a summary dict with archive path, file count, and details.
+    """
+    composites_dir = project_dir / cast_composites_dir()
+    variants_dir = project_dir / cast_variants_dir()
+    archive_base = composites_dir / "archive"
+
+    if not composites_dir.exists():
+        print("ERROR: cast/composites/ directory not found")
+        sys.exit(1)
+
+    # Collect all files to archive (excluding archive dir itself)
+    files_to_archive = []
+
+    # Base composites: cast/composites/*_ref.png
+    for f in sorted(composites_dir.glob("*_ref.png")):
+        files_to_archive.append(f)
+
+    # State variants: cast/variants/*.png
+    if variants_dir.is_dir():
+        for f in sorted(variants_dir.glob("*.png")):
+            files_to_archive.append(f)
+
+    if not files_to_archive:
+        print("WARNING: No cast composite images found to archive")
+        return {"archived": 0, "path": None}
+
+    # Create archive directory
+    version = get_next_version(archive_base)
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+    archive_name = f"v{version}_{timestamp}"
+    archive_path = archive_base / archive_name
+    archive_path.mkdir(parents=True, exist_ok=True)
+
+    # Copy files preserving relative structure
+    archived_files = []
+    for src in files_to_archive:
+        # Keep project-relative paths so composites and variants cannot collide.
+        rel = src.relative_to(project_dir)
+        dst = archive_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        archived_files.append(str(rel))
+
+    # Write archive manifest
+    archive_manifest = {
+        "version": version,
+        "timestamp": timestamp,
+        "reason": reason,
+        "file_count": len(archived_files),
+        "files": archived_files,
+        "source_dir": str(composites_dir),
+    }
+    manifest_path = archive_path / "_archive_manifest.json"
+    manifest_path.write_text(json.dumps(archive_manifest, indent=2))
+
+    return {
+        "archived": len(archived_files),
+        "version": version,
+        "path": str(archive_path),
+        "files": archived_files,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Archive cast composites before regeneration.")
+    parser.add_argument("--project-dir", default=None, help="Path to project directory")
+    parser.add_argument("--reason", default="", help="Reason for archiving (logged in archive manifest)")
+    args = parser.parse_args()
+
+    project_dir = Path(args.project_dir) if args.project_dir else Path(
+        os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    )
+
+    result = archive_cast(project_dir, args.reason)
+
+    if result["archived"] == 0:
+        print("WARNING: No files archived")
+        sys.exit(0)
+
+    print(f"SUCCESS: Archived {result['archived']} files -> {result['path']}")
+    print(f"  version: v{result['version']}")
+    for f in result["files"]:
+        print(f"    {f}")
+    print()
+    print("Previous composites preserved. Safe to regenerate.")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_edit_image`
+
+```
+#!/usr/bin/env python3
+"""sw_edit_image — POST to /internal/edit-image (google/nano-banana-2) for image editing.
+
+Takes an existing image as input and applies edits described in the prompt.
+Uses nano-banana-2's image_input to pass the source image, then generates
+a modified version based on the prompt instructions.
+
+On safety filter failure, prints structured error with rephrase hints.
+"""
+
+import argparse
+import json
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Edit an existing image via nano-banana-2.")
+    parser.add_argument("--input", required=True, help="Source image path to edit (relative or absolute)")
+    parser.add_argument("--prompt", required=True, help="Edit instruction prompt (describe the changes)")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding for visual context")
+    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding for real-time info")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    input_abs = args.input if os.path.isabs(args.input) else os.path.join(project_dir, args.input)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    if not os.path.exists(input_abs):
+        print(f"ERROR: Source image not found: {input_abs}")
+        sys.exit(1)
+
+    body = {
+        "input_path": input_abs,
+        "prompt": args.prompt,
+        "size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "image_search": args.image_search,
+        "google_search": args.google_search,
+    }
+    if args.seed is not None:
+        body["seed"] = args.seed
+
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(f"{server_url}/internal/edit-image", json=body, timeout=180)
+        if resp.status_code == 502:
+            _handle_prediction_failure(resp, args.prompt, out_abs, input_abs)
+            return
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Image edited -> {out_abs}")
+    print(f"  source: {input_abs}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k not in ("output_path", "path", "source"):
+                print(f"  {k}: {v}")
+
+
+def _handle_prediction_failure(resp, prompt, out_path, input_path):
+    """Parse structured error from server and print actionable info for the agent."""
+    try:
+        error_data = resp.json().get("detail", {})
+        if isinstance(error_data, str):
+            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
+    except Exception:
+        error_data = {"error": resp.text}
+
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Image edit failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  source: {input_path}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_edit_image again with the new prompt and same --input.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this edit and log the failure.")
+
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_extend_video`
+
+```
+#!/usr/bin/env python3
+"""sw_extend_video — POST to /internal/extend-video via Grok video extension on Replicate."""
+
+import argparse
+import os
+import sys
+
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Extend an existing Grok video clip.")
+    parser.add_argument("--video", required=True, help="Input video path (relative or absolute)")
+    parser.add_argument("--out", required=True, help="Extended output video path (relative or absolute)")
+    parser.add_argument("--prompt", default="", help="Optional extension instruction prompt")
+    parser.add_argument("--duration", type=int, default=5, help="Extension duration in seconds (2-10)")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    def resolve(path: str) -> str:
+        return path if os.path.isabs(path) else os.path.join(project_dir, path)
+
+    input_abs = resolve(args.video)
+    out_abs = resolve(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    if not os.path.exists(input_abs):
+        print(f"ERROR: Source video not found: {input_abs}")
+        sys.exit(1)
+
+    body = {
+        "video_path": input_abs,
+        "output_path": out_abs,
+        "prompt": args.prompt,
+        "duration": min(max(args.duration, 2), 10),
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+    }
+
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(
+            f"{server_url}/internal/extend-video",
+            json=body,
+            timeout=HTTP_TIMEOUT_S,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as exc:
+        print(f"ERROR: HTTP request failed: {exc}")
+        response = getattr(exc, "response", None)
+        if response is not None:
+            try:
+                print(response.text)
+            except Exception:
+                pass
+        sys.exit(1)
+    except Exception as exc:
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Video extended -> {out_abs}")
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key != "output_path":
+                print(f"  {key}: {value}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_fresh_generation`
+
+```
+#!/usr/bin/env python3
+"""sw_fresh_generation — POST to /internal/fresh-generation (google/nano-banana-2) for high-quality image gen.
+
+Generates new images from scratch using nano-banana-2 (Gemini 3.1 Flash Image).
+Higher quality than sw_generate_image (p-image) — use for hero assets,
+detailed props, and images that need precise prompt adherence.
+
+Optionally accepts reference images for style/subject guidance.
+
+On safety filter failure, prints structured error with rephrase hints.
+"""
+
+import argparse
+import json
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a new image via nano-banana-2 (high quality).")
+    parser.add_argument("--prompt", required=True, help="Image generation prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images for style/subject guidance")
+    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding — finds web images as visual context")
+    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding — uses real-time web info")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    # Resolve reference image paths
+    ref_images = []
+    if args.ref_images:
+        for ref in args.ref_images.split(","):
+            ref = ref.strip()
+            if not ref:
+                continue
+            ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+            if os.path.exists(ref_abs):
+                ref_images.append(ref_abs)
+            else:
+                print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
+
+    body = {
+        "prompt": args.prompt,
+        "size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "reference_images": ref_images,
+        "image_search": args.image_search,
+        "google_search": args.google_search,
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+    }
+    if args.seed is not None:
+        body["seed"] = args.seed
+
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=900)
+        if resp.status_code == 502:
+            _handle_prediction_failure(resp, args.prompt, out_abs)
+            return
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Image generated -> {out_abs}")
+    if ref_images:
+        print(f"  reference_images: {len(ref_images)}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k not in ("output_path", "path"):
+                print(f"  {k}: {v}")
+
+
+def _handle_prediction_failure(resp, prompt, out_path):
+    """Parse structured error from server and print actionable info for the agent."""
+    try:
+        error_data = resp.json().get("detail", {})
+        if isinstance(error_data, str):
+            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
+    except Exception:
+        error_data = {"error": resp.text}
+
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Image generation failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_fresh_generation again with the new prompt.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this asset and log the failure.")
+
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_generate_frame`
+
+```
+#!/usr/bin/env python3
+"""sw_generate_frame — POST to /internal/generate-frame (google/nano-banana-2) for composed scene frames.
+
+Supports --ref-images for character/location consistency via nano-banana-2's image_input (up to 14 refs).
+On safety filter failure, prints structured error with rephrase hints.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    # Callers pass kind="frame" / kind="cast" / ... as a payload field, which
+    # collided with the old positional parameter name and blew up Phase 4
+    # with TypeError: _emit_marker() got multiple values for argument 'kind'.
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a high-quality frame via nano-banana-2.")
+    parser.add_argument("--prompt", required=True, help="Frame composition prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images")
+    parser.add_argument("--prompt-sheet-nodes-text", default="", help="Structured entity-state text rendered as prompt_sheet_nodes.png")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    parser.add_argument("--sensitive-context", action="store_true", help="Allow last-resort Seedream rescue with safety disabled")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    # Resolve reference image paths
+    ref_images = []
+    if args.ref_images:
+        for ref in args.ref_images.split(","):
+            ref = ref.strip()
+            if not ref:
+                continue
+            ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+            if os.path.exists(ref_abs):
+                ref_images.append(ref_abs)
+            else:
+                print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
+
+    body = {
+        "prompt": args.prompt,
+        "prompt_sheet_nodes_text": args.prompt_sheet_nodes_text,
+        "size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "reference_images": ref_images,
+        "frame_id": args.frame_id or None,
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+        "sensitive_context": args.sensitive_context,
+    }
+    if args.seed is not None:
+        body["seed"] = args.seed
+
+    frame_marker_id = args.frame_id or os.path.basename(out_abs)
+    _emit_marker(
+        "ACTIVITY",
+        kind="frame",
+        id=frame_marker_id,
+        action="generate",
+        endpoint="generate-frame",
+    )
+    started = time.monotonic()
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(
+            f"{server_url}/internal/generate-frame",
+            json=body,
+            timeout=httpx.Timeout(900.0, connect=30.0),
+        )
+        if resp.status_code == 502:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            _emit_marker(
+                "CHECKPOINT",
+                kind="frame",
+                id=frame_marker_id,
+                status="failed",
+                error_type="MODEL_ERROR",
+                duration_ms=duration_ms,
+            )
+            _handle_prediction_failure(resp, args.prompt, out_abs)
+            return
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="frame",
+            id=frame_marker_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="frame",
+            id=frame_marker_id,
+            status="failed",
+            error_type=type(e).__name__,
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = ""
+    if isinstance(data, dict):
+        model_used = str(data.get("model") or "")
+    _emit_marker(
+        "CHECKPOINT",
+        kind="frame",
+        id=frame_marker_id,
+        status="succeeded",
+        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
+    print(f"SUCCESS: Frame generated -> {out_abs}")
+    if ref_images:
+        print(f"  reference_images: {len(ref_images)}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k != "output_path":
+                print(f"  {k}: {v}")
+
+
+def _handle_prediction_failure(resp, prompt, out_path):
+    """Parse structured error from server and print actionable info for the agent."""
+    try:
+        error_data = resp.json().get("detail", {})
+        if isinstance(error_data, str):
+            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
+    except Exception:
+        error_data = {"error": resp.text}
+
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Frame generation failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_frame again with the new prompt.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this frame and log the failure.")
+
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_generate_image`
+
+```
+#!/usr/bin/env python3
+"""sw_generate_image — POST to /internal/fresh-generation via Nano Banana for new images.
+
+On safety filter failure, prints structured error with rephrase hints so the
+calling agent can modify the prompt and retry.
+"""
+
+import argparse
+import json
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a new image via Nano Banana.")
+    parser.add_argument("--prompt", required=True, help="Image generation prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument("--reference-image", action="append", default=[], help="Optional reference image path (repeatable)")
+    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding")
+    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    body = {
+        "prompt": args.prompt,
+        "size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "reference_images": [
+            ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+            for ref in args.reference_image
+        ],
+        "image_search": args.image_search,
+        "google_search": args.google_search,
+    }
+    if args.seed is not None:
+        body["seed"] = args.seed
+
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=180)
+        if resp.status_code == 502:
+            _handle_prediction_failure(resp, args.prompt, out_abs)
+            return
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Image generated -> {out_abs}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k != "output_path":
+                print(f"  {k}: {v}")
+
+
+def _handle_prediction_failure(resp, prompt, out_path):
+    """Parse structured error from server and print actionable info for the agent."""
+    try:
+        error_data = resp.json().get("detail", {})
+        if isinstance(error_data, str):
+            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
+    except Exception:
+        error_data = {"error": resp.text}
+
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Image generation failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_image again with the new prompt.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this asset and log the failure.")
+
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_generate_video`
+
+```
+#!/usr/bin/env python3
+"""sw_generate_video — POST to /internal/generate-video via Grok native-audio video."""
+
+import argparse
+import os
+import sys
+import time
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    # See sw_generate_frame for context — callers pass kind="clip"/"frame"
+    # as a field, so the positional parameter must be renamed.
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a video via the Morpheus Wire runtime API.")
+    parser.add_argument("--image", default=None, help="Input image artifact path (relative or absolute)")
+    parser.add_argument("--prompt", required=True, help="Video generation prompt")
+    parser.add_argument("--dialogue-text", default="", help="Optional dialogue prefix for lip-sync")
+    parser.add_argument("--ref-images", default="", help="Comma-separated cast reference image paths for R2V")
+    parser.add_argument("--prompt-sheet-video-text", default="", help="Structured video state text rendered as prompt_sheet_video.png")
+    parser.add_argument("--out", required=True, help="Output video artifact path (relative or absolute)")
+    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
+    parser.add_argument("--duration", type=int, default=5, help="Duration in seconds (2-10, default: 5)")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    def resolve(p):
+        return p if os.path.isabs(p) else os.path.join(project_dir, p)
+
+    out_abs = resolve(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    body = {
+        "prompt": args.prompt,
+        "dialogue_text": args.dialogue_text or None,
+        "output_path": out_abs,
+        "duration": min(max(args.duration, 2), 10),
+        "reference_images": [
+            resolve(ref.strip())
+            for ref in args.ref_images.split(",")
+            if ref.strip()
+        ],
+        "prompt_sheet_video_text": args.prompt_sheet_video_text,
+        "frame_id": args.frame_id or None,
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+    }
+
+    if args.image is not None:
+        body["image_path"] = resolve(args.image)
+
+    video_marker_id = args.frame_id or os.path.basename(out_abs)
+    _emit_marker(
+        "ACTIVITY",
+        kind="video",
+        id=video_marker_id,
+        action="generate",
+        endpoint="generate-video",
+        duration=args.duration,
+    )
+    started = time.monotonic()
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(
+            f"{server_url}/internal/generate-video",
+            json=body,
+            timeout=HTTP_TIMEOUT_S,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video",
+            id=video_marker_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: HTTP request failed: {e}")
+        response = getattr(e, "response", None)
+        if response is not None:
+            try:
+                print(response.text)
+            except Exception:
+                pass
+        sys.exit(1)
+    except Exception as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video",
+            id=video_marker_id,
+            status="failed",
+            error_type=type(e).__name__,
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = ""
+    if isinstance(data, dict):
+        model_used = str(data.get("model") or "")
+    _emit_marker(
+        "CHECKPOINT",
+        kind="video",
+        id=video_marker_id,
+        status="succeeded",
+        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
+    print(f"SUCCESS: Video generated -> {out_abs}")
+    print(f"  duration: {args.duration}s")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k != "output_path":
+                print(f"  {k}: {v}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_grep_research`
+
+```
+#!/usr/bin/env python3
+"""sw_grep_research — search project and support files for text matches."""
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+
+TEXT_EXTENSIONS = {
+    ".md",
+    ".txt",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".csv",
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sh",
+    ".log",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Search project files for a text pattern.")
+    parser.add_argument("--pattern", required=True, help="Regex pattern to search for")
+    parser.add_argument("--path", default=".", help="Relative search root inside the project")
+    parser.add_argument("--max-results", type=int, default=50, help="Maximum number of matches to print")
+    parser.add_argument("--case-sensitive", action="store_true", default=False, help="Use case-sensitive matching")
+    args = parser.parse_args()
+
+    project_dir = Path(os.environ.get("PROJECT_DIR", os.getcwd())).resolve()
+    search_root = (project_dir / args.path).resolve()
+    if not str(search_root).startswith(str(project_dir)):
+        print("ERROR: search path escapes project root")
+        sys.exit(1)
+    if not search_root.exists():
+        print("ERROR: search path not found")
+        sys.exit(1)
+
+    flags = 0 if args.case_sensitive else re.IGNORECASE
+    regex = re.compile(args.pattern, flags)
+    matches = 0
+    for file_path in sorted(search_root.rglob("*")):
+        if not file_path.is_file() or file_path.suffix.lower() not in TEXT_EXTENSIONS:
+            continue
+        try:
+            text = file_path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            if regex.search(line):
+                rel = file_path.relative_to(project_dir).as_posix()
+                print(f"{rel}:{line_no}: {line.strip()}")
+                matches += 1
+                if matches >= args.max_results:
+                    return
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_migrate_prompt_size_keys`
+
+```
+#!/usr/bin/env python3
+"""sw_migrate_prompt_size_keys — audit and normalize prompt JSON size keys.
+
+Scans one or more roots for prompt-like JSON artifacts, preferring the
+current `size` key and treating `image_size` as legacy.
+
+Default mode is audit-only. Use `--apply` to rewrite files in place.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+
+PROMPT_HINT_KEYS = [REDACTED]
+    "prompt",
+    "cell_prompts",
+    "out_path",
+    "output_dir",
+    "input_image_path",
+    "ref_images",
+    "target_api",
+}
+
+
+def _looks_like_prompt_json(data: object) -> bool:
+    if not isinstance(data, dict):
+        return False
+    keys = set(data.keys())
+    return bool(keys & PROMPT_HINT_KEYS or "size" in keys or "image_size" in keys)
+
+
+def _scan_file(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        return {"path": str(path), "status": "error", "error": str(exc)}
+
+    if not _looks_like_prompt_json(data):
+        return {"path": str(path), "status": "skip"}
+
+    size = data.get("size")
+    legacy = data.get("image_size")
+
+    if size is not None and legacy is not None:
+        if size == legacy:
+            return {
+                "path": str(path),
+                "status": "duplicate_equal",
+                "data": data,
+                "size": size,
+            }
+        return {
+            "path": str(path),
+            "status": "conflict",
+            "size": size,
+            "image_size": legacy,
+        }
+
+    if size is not None:
+        return {"path": str(path), "status": "canonical", "size": size}
+
+    if legacy is not None:
+        return {
+            "path": str(path),
+            "status": "legacy_only",
+            "data": data,
+            "image_size": legacy,
+        }
+
+    return {"path": str(path), "status": "prompt_no_size"}
+
+
+def _normalize_file(path: Path, data: dict, *, from_legacy_only: bool) -> None:
+    normalized = dict(data)
+    if from_legacy_only:
+        normalized["size"] = normalized.pop("image_size")
+    else:
+        normalized.pop("image_size", None)
+    path.write_text(json.dumps(normalized, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _build_summary(results: list[dict]) -> dict:
+    summary = {
+        "scanned_files": len(results),
+        "prompt_files": 0,
+        "size_scoped_prompt_files": 0,
+        "non_size_prompt_files": 0,
+        "canonical": 0,
+        "legacy_only": 0,
+        "duplicate_equal": 0,
+        "conflicts": 0,
+        "errors": 0,
+        "migrated": 0,
+        "cleaned_duplicates": 0,
+        "conflict_paths": [],
+        "error_paths": [],
+        "migrated_paths": [],
+        "cleaned_duplicate_paths": [],
+    }
+
+    for result in results:
+        status = result["status"]
+        if status != "skip":
+            summary["prompt_files"] += 1
+        if status == "canonical":
+            summary["size_scoped_prompt_files"] += 1
+            summary["canonical"] += 1
+        elif status == "legacy_only":
+            summary["size_scoped_prompt_files"] += 1
+            summary["legacy_only"] += 1
+        elif status == "duplicate_equal":
+            summary["size_scoped_prompt_files"] += 1
+            summary["duplicate_equal"] += 1
+        elif status == "conflict":
+            summary["size_scoped_prompt_files"] += 1
+            summary["conflicts"] += 1
+            summary["conflict_paths"].append(result["path"])
+        elif status == "prompt_no_size":
+            summary["non_size_prompt_files"] += 1
+        elif status == "error":
+            summary["errors"] += 1
+            summary["error_paths"].append(result["path"])
+
+    return summary
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audit and normalize prompt JSON size keys.")
+    parser.add_argument(
+        "--roots",
+        nargs="+",
+        default=["projects"],
+        help="Directories to scan recursively (default: projects)",
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Rewrite files in place: image_size -> size, or remove duplicate legacy keys.",
+    )
+    parser.add_argument(
+        "--report",
+        default="",
+        help="Optional JSON report output path.",
+    )
+    args = parser.parse_args()
+
+    all_results: list[dict] = []
+    for root_str in args.roots:
+        root = Path(root_str)
+        if not root.exists():
+            all_results.append({"path": str(root), "status": "error", "error": "root does not exist"})
+            continue
+        for path in sorted(root.rglob("*.json")):
+            all_results.append(_scan_file(path))
+
+    summary = _build_summary(all_results)
+
+    if args.apply:
+        for result in all_results:
+            status = result["status"]
+            if status == "legacy_only":
+                path = Path(result["path"])
+                _normalize_file(path, result["data"], from_legacy_only=True)
+                summary["migrated"] += 1
+                summary["migrated_paths"].append(result["path"])
+            elif status == "duplicate_equal":
+                path = Path(result["path"])
+                _normalize_file(path, result["data"], from_legacy_only=False)
+                summary["cleaned_duplicates"] += 1
+                summary["cleaned_duplicate_paths"].append(result["path"])
+
+    print("Prompt size-key audit")
+    print(f"  scanned_files: {summary['scanned_files']}")
+    print(f"  prompt_files: {summary['prompt_files']}")
+    print(f"  size_scoped_prompt_files: {summary['size_scoped_prompt_files']}")
+    print(f"  non_size_prompt_files: {summary['non_size_prompt_files']}")
+    print(f"  canonical: {summary['canonical']}")
+    print(f"  legacy_only: {summary['legacy_only']}")
+    print(f"  duplicate_equal: {summary['duplicate_equal']}")
+    print(f"  conflicts: {summary['conflicts']}")
+    print(f"  errors: {summary['errors']}")
+    if args.apply:
+        print(f"  migrated: {summary['migrated']}")
+        print(f"  cleaned_duplicates: {summary['cleaned_duplicates']}")
+
+    if summary["conflict_paths"]:
+        print("  conflict_paths:")
+        for path in summary["conflict_paths"][:20]:
+            print(f"    - {path}")
+    if summary["error_paths"]:
+        print("  error_paths:")
+        for path in summary["error_paths"][:20]:
+            print(f"    - {path}")
+
+    if args.report:
+        report_path = Path(args.report)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    return 1 if summary["conflicts"] or summary["errors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+## `pipeline/agent/skills/sw_query_graph_database`
+
+```
+#!/usr/bin/env python3
+"""sw_query_graph_database — friendly wrapper around graph_query for graph/database lookups."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main():
+    script_dir = Path(__file__).resolve().parent
+    graph_query = script_dir / "graph_query"
+    cmd = [sys.executable, str(graph_query), *sys.argv[1:]]
+    env = dict(os.environ)
+    raise SystemExit(subprocess.call(cmd, env=env))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_queue_update`
+
+```
+#!/usr/bin/env python3
+"""sw_queue_update — Write a manifest micro-update JSON to the dispatch queue (no HTTP call)."""
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def strip_fences(text: str) -> str:
+    return re.sub(r'^```\w*\n|\n```$', '', text.strip())
+
+
+# Entity key -> target name + ID field for auto-wrapping
+_ENTITY_MAP = {
+    "cast": ("cast", "castId"),
+    "locations": ("location", "locationId"),
+    "props": ("prop", "propId"),
+    "frames": ("frame", "frameId"),
+}
+
+
+def _auto_wrap_updates(payload: dict) -> dict:
+    """Auto-detect and fix payloads that don't use the {"updates": [...]} format.
+
+    The manifest reconciler ONLY processes {"updates": [{"target": ..., "set": {...}}]}.
+    Agents sometimes send raw arrays like {"cast": [...], "frames": [...]}.
+    This function detects that pattern and auto-wraps into the correct format.
+    """
+    # Already correct format
+    if "updates" in payload and isinstance(payload["updates"], list):
+        return payload
+
+    updates = []
+    converted = False
+
+    for key, (target, id_field) in _ENTITY_MAP.items():
+        if key in payload and isinstance(payload[key], list):
+            for item in payload[key]:
+                if isinstance(item, dict):
+                    entity_id = item.pop(id_field, None)
+                    if entity_id:
+                        updates.append({
+                            "target": target,
+                            id_field: entity_id,
+                            "set": item,
+                        })
+                    else:
+                        print(f"WARNING: {key} item missing {id_field}, skipping",
+                              file=sys.stderr)
+            converted = True
+
+    # Handle dialoguePath at project level
+    if "dialoguePath" in payload:
+        updates.append({
+            "target": "project",
+            "set": {"dialoguePath": payload["dialoguePath"]},
+        })
+        converted = True
+
+    if converted and updates:
+        print(f"AUTO-FIX: Converted raw entity payload to updates[] format "
+              f"({len(updates)} updates)", file=sys.stderr)
+        return {"updates": updates}
+
+    # If we couldn't convert, return as-is (may be a different valid format)
+    return payload
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Queue a manifest micro-update JSON file.")
+    parser.add_argument("--payload", required=True, help="JSON string payload (markdown fences will be stripped)")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    raw = strip_fences(args.payload)
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as e:
+        print(f"ERROR: Invalid JSON payload: {e}")
+        sys.exit(1)
+
+    # Auto-fix: convert raw entity arrays to proper {"updates": [...]} format
+    # The reconciler ONLY processes {"updates": [...]} — anything else is silently dropped
+    payload = _auto_wrap_updates(payload)
+
+    queue_dir = os.path.join(project_dir, "dispatch", "manifest_queue")
+    os.makedirs(queue_dir, exist_ok=True)
+
+    timestamp = int(time.time() * 1000)
+    filename = f"micro-update_{timestamp}.json"
+    out_path = os.path.join(queue_dir, filename)
+
+    try:
+        with open(out_path, "w") as f:
+            json.dump(payload, f, indent=2)
+    except OSError as e:
+        print(f"ERROR: Could not write file: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Queued update -> {out_path}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_read_manifest`
+
+```
+#!/usr/bin/env python3
+"""sw_read_manifest — GET current project manifest and print condensed summary."""
+
+import argparse
+import os
+import sys
+import httpx
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Read the current project manifest from the Morpheus Wire runtime API.")
+    parser.parse_args()
+
+    server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000")
+
+    try:
+        resp = httpx.get(f"{server_url}/api/project/current", timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    project = data.get("project", data)
+    name = project.get("name", project.get("project_name", "unknown"))
+    status = project.get("status", "unknown")
+
+    print(f"SUCCESS: Project: {name} | Status: {status}")
+
+    # Phase statuses
+    phases = project.get("phases", {})
+    if phases:
+        print("  Phases:")
+        for phase_name, phase_data in phases.items():
+            if isinstance(phase_data, dict):
+                p_status = phase_data.get("status", "unknown")
+            else:
+                p_status = str(phase_data)
+            print(f"    {phase_name}: {p_status}")
+
+    # Cast / location / prop / frame counts
+    cast = project.get("cast", [])
+    locations = project.get("locations", [])
+    props = project.get("props", [])
+    frames = project.get("frames", [])
+
+    print(f"  Cast: {len(cast)} | Locations: {len(locations)} | Props: {len(props)} | Frames: {len(frames)}")
+
+    # Frame status breakdown
+    if frames:
+        status_counts = {}
+        for frame in frames:
+            if isinstance(frame, dict):
+                fs = frame.get("status", "unknown")
+            else:
+                fs = "unknown"
+            status_counts[fs] = status_counts.get(fs, 0) + 1
+        print("  Frame status breakdown:")
+        for fs, count in status_counts.items():
+            print(f"    {fs}: {count}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_update_state`
+
+```
+#!/usr/bin/env python3
+"""sw_update_state — Read/merge/write agent state.json at logs/{agent}/state.json."""
+
+import argparse
+import json
+import os
+import sys
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Update agent state in logs/{agent}/state.json.")
+    parser.add_argument("--agent", required=True, help="Agent ID")
+    parser.add_argument("--status", required=True, help="New status value")
+    parser.add_argument("--sub-phase", default=None, help="Optional sub-phase value")
+    parser.add_argument("--file", default=None, help="Optional output path (overrides default location)")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    if args.file:
+        state_path = args.file if os.path.isabs(args.file) else os.path.join(project_dir, args.file)
+    else:
+        state_path = os.path.join(project_dir, "logs", args.agent, "state.json")
+
+    os.makedirs(os.path.dirname(state_path), exist_ok=True)
+
+    # Read existing state
+    state = {}
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, "r") as f:
+                state = json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"ERROR: Could not read existing state: {e}")
+            sys.exit(1)
+
+    # Merge new fields
+    state["agent"] = args.agent
+    state["status"] = args.status
+    if args.sub_phase is not None:
+        state["sub_phase"] = args.sub_phase
+
+    try:
+        with open(state_path, "w") as f:
+            json.dump(state, f, indent=2)
+    except OSError as e:
+        print(f"ERROR: Could not write state file: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: State updated -> {state_path} | agent={args.agent} status={args.status}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## `pipeline/agent/skills/sw_verify_cast`
+
+```
+#!/usr/bin/env python3
+"""sw_verify_cast — Programmatic quality gate for cast composite images.
+
+Runs automated checks on all cast composites and state variants before
+the agent performs visual review. Catches objective failures (wrong format,
+missing files, baked-in text) so the agent only needs to verify subjective
+quality (wardrobe accuracy, period correctness, likeness).
+
+Checks performed:
+  1. COVERAGE   — Every castId in manifest has a composite runtime artifact
+  2. FILE_SIZE  — Image is > minimum threshold (not 0-byte or corrupt)
+  3. DIMENSIONS — Image is 9:16 portrait orientation (height > width)
+  4. OCR_TEXT   — No baked-in text detected outside the tagger overlay zone
+                  (requires tesseract; skipped gracefully if unavailable)
+  5. STATE_VARS — State variant artifacts referenced in manifest exist
+
+Usage:
+    python3 sw_verify_cast
+    python3 sw_verify_cast --project-dir /path/to/project
+    python3 sw_verify_cast --cast-id cast_001_mei   # check single cast member
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+try:
+    from PIL import Image
+except ImportError:
+    print("ERROR: Pillow (PIL) is required. Install with: pip install Pillow")
+    sys.exit(1)
+
+# Try to import OCR — optional
+OCR_AVAILABLE = False
+try:
+    import pytesseract
+    # Test that the binary is actually reachable
+    pytesseract.get_tesseract_version()
+    OCR_AVAILABLE = True
+except Exception:
+    pass
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+MIN_FILE_SIZE_KB = 10          # Minimum file size in KB (anything below is suspect)
+EXPECTED_PORTRAIT_RATIO = 0.6  # width/height ratio must be below this for portrait
+TAGGER_ZONE_FRACTION = 0.15   # Upper-right 15% of image is the tagger overlay zone
+
+# The image_tagger puts a yellow label in the upper-right corner.
+# We exclude that zone from OCR text detection.
+TAGGER_CORNER_X_START = 0.70   # Right 30% of image width
+TAGGER_CORNER_Y_END = 0.15    # Top 15% of image height
+
+PROJECT_DIR_DEFAULT = os.environ.get(
+    "PROJECT_DIR",
+    os.getcwd()
+)
+
+
+# ---------------------------------------------------------------------------
+# Check functions
+# ---------------------------------------------------------------------------
+
+def check_file_exists(path: Path) -> tuple[bool, str]:
+    """Check if the runtime artifact mirror contains the file."""
+    if path.exists() and path.is_file():
+        return True, f"exists ({path.stat().st_size // 1024}KB)"
+    return False, f"MISSING: {path}"
+
+
+def check_file_size(path: Path) -> tuple[bool, str]:
+    """Check file is above minimum size threshold."""
+    if not path.exists():
+        return False, "file missing"
+    size_kb = path.stat().st_size / 1024
+    if size_kb < MIN_FILE_SIZE_KB:
+        return False, f"TOO_SMALL: {size_kb:.1f}KB (min {MIN_FILE_SIZE_KB}KB)"
+    return True, f"{size_kb:.0f}KB"
+
+
+def check_portrait_orientation(path: Path) -> tuple[bool, str]:
+    """Check image is portrait (height > width)."""
+    if not path.exists():
+        return False, "file missing"
+    try:
+        img = Image.open(path)
+        w, h = img.size
+        ratio = w / h
+        if h > w:
+            return True, f"{w}x{h} portrait (ratio {ratio:.2f})"
+        else:
+            return False, f"LANDSCAPE: {w}x{h} (ratio {ratio:.2f}) — expected portrait (h > w)"
+    except Exception as e:
+        return False, f"OPEN_ERROR: {e}"
+
+
+def check_ocr_text(path: Path) -> tuple[bool, str]:
+    """Check for baked-in text outside the tagger overlay zone."""
+    if not OCR_AVAILABLE:
+        return True, "SKIPPED (tesseract not available)"
+    if not path.exists():
+        return False, "file missing"
+
+    try:
+        img = Image.open(path).convert("RGB")
+        w, h = img.size
+
+        # Define the tagger exclusion zone (upper-right corner)
+        tagger_x_start = int(w * TAGGER_CORNER_X_START)
+        tagger_y_end = int(h * TAGGER_CORNER_Y_END)
+
+        # Mask out the tagger zone by painting it neutral gray
+        masked = img.copy()
+        for x in range(tagger_x_start, w):
+            for y in range(0, tagger_y_end):
+                masked.putpixel((x, y), (128, 128, 128))
+
+        # Run OCR on the masked image
+        text = pytesseract.image_to_string(masked, config="--psm 11").strip()
+
+        # Filter out very short results (noise)
+        # Only flag if we detect actual readable words (3+ chars)
+        words = [word for word in text.split() if len(word) >= 3 and word.isalpha()]
+
+        if words:
+            detected = ", ".join(words[:5])
+            return False, f"TEXT_DETECTED: '{detected}' (may be hallucinated text baked into image)"
+        return True, "clean (no text detected)"
+
+    except Exception as e:
+        return True, f"OCR_ERROR (non-blocking): {e}"
+
+
+# ---------------------------------------------------------------------------
+# Main verification logic
+# ---------------------------------------------------------------------------
+
+def verify_cast_member(cast_entry: dict, project_dir: Path) -> dict:
+    """Run all checks on a single cast member. Returns results dict."""
+    cast_id = cast_entry["castId"]
+    name = cast_entry.get("name", cast_id)
+    composite_path = project_dir / cast_entry.get("compositePath", "")
+
+    results = {
+        "castId": cast_id,
+        "name": name,
+        "compositePath": str(composite_path),
+        "checks": {},
+        "passed": True,
+        "failures": [],
+    }
+
+    # Run checks on base composite
+    checks = [
+        ("file_exists", check_file_exists(composite_path)),
+        ("file_size", check_file_size(composite_path)),
+        ("portrait_orientation", check_portrait_orientation(composite_path)),
+        ("ocr_text", check_ocr_text(composite_path)),
+    ]
+
+    for check_name, (passed, detail) in checks:
+        results["checks"][check_name] = {"passed": passed, "detail": detail}
+        if not passed:
+            results["passed"] = False
+            results["failures"].append(f"{check_name}: {detail}")
+
+    # Check state variants if present
+    state_images = cast_entry.get("stateImages", {})
+    if state_images:
+        results["stateVariants"] = {}
+        for state_name, state_info in state_images.items():
+            state_path = project_dir / state_info.get("imagePath", "")
+            sv_checks = {
+                "file_exists": check_file_exists(state_path),
+                "file_size": check_file_size(state_path),
+                "portrait_orientation": check_portrait_orientation(state_path),
+            }
+            sv_passed = True
+            sv_failures = []
+            sv_results = {}
+            for ck_name, (ck_pass, ck_detail) in sv_checks.items():
+                sv_results[ck_name] = {"passed": ck_pass, "detail": ck_detail}
+                if not ck_pass:
+                    sv_passed = False
+                    sv_failures.append(f"{ck_name}: {ck_detail}")
+                    results["passed"] = False
+                    results["failures"].append(f"state_variant[{state_name}].{ck_name}: {ck_detail}")
+
+            results["stateVariants"][state_name] = {
+                "imagePath": str(state_path),
+                "checks": sv_results,
+                "passed": sv_passed,
+                "failures": sv_failures,
+            }
+
+    return results
+
+
+def verify_all(project_dir: Path, single_cast_id: str = None) -> list[dict]:
+    """Verify all cast members (or a single one). Returns list of result dicts."""
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        print(f"ERROR: Manifest not found: {manifest_path}")
+        sys.exit(1)
+
+    manifest = json.loads(manifest_path.read_text())
+    cast_list = manifest.get("cast", [])
+
+    if not cast_list:
+        print("ERROR: No cast entries in manifest")
+        sys.exit(1)
+
+    if single_cast_id:
+        cast_list = [c for c in cast_list if c["castId"] == single_cast_id]
+        if not cast_list:
+            print(f"ERROR: castId '{single_cast_id}' not found in manifest")
+            sys.exit(1)
+
+    results = []
+    for cast_entry in cast_list:
+        result = verify_cast_member(cast_entry, project_dir)
+        results.append(result)
+
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Output formatting
+# ---------------------------------------------------------------------------
+
+def print_results(results: list[dict]) -> int:
+    """Print results in agent-parseable format. Returns count of failures."""
+    total_pass = 0
+    total_fail = 0
+    failure_details = []
+
+    print("=" * 70)
+    print("CAST COMPOSITE VERIFICATION REPORT")
+    print("=" * 70)
+    if not OCR_AVAILABLE:
+        print("NOTE: OCR check skipped (tesseract not installed)")
+    print()
+
+    for r in results:
+        status = "PASS" if r["passed"] else "FAIL"
+        icon = "✓" if r["passed"] else "✗"
+
+        if r["passed"]:
+            total_pass += 1
+        else:
+            total_fail += 1
+
+        print(f"  {icon} {r['castId']} ({r['name']}) — {status}")
+
+        # Print check details
+        for check_name, check_result in r["checks"].items():
+            ck_icon = "  ✓" if check_result["passed"] else "  ✗"
+            print(f"    {ck_icon} {check_name}: {check_result['detail']}")
+
+        # Print state variant details
+        for sv_name, sv_result in r.get("stateVariants", {}).items():
+            sv_status = "PASS" if sv_result["passed"] else "FAIL"
+            sv_icon = "  ✓" if sv_result["passed"] else "  ✗"
+            print(f"    {sv_icon} state_variant[{sv_name}] — {sv_status}")
+            if not sv_result["passed"]:
+                for f in sv_result["failures"]:
+                    print(f"      ✗ {f}")
+
+        if not r["passed"]:
+            for f in r["failures"]:
+                failure_details.append(f"{r['castId']}: {f}")
+
+        print()
+
+    # Summary
+    print("-" * 70)
+    total = total_pass + total_fail
+    print(f"RESULT: {total_pass}/{total} passed, {total_fail}/{total} failed")
+    print()
+
+    if total_fail > 0:
+        print("FAILURES REQUIRING ACTION:")
+        for fd in failure_details:
+            print(f"  ✗ {fd}")
+        print()
+        print("ACTION_REQUIRED: Regenerate failed images, then re-run sw_verify_cast to confirm fixes.")
+    else:
+        print("ALL CHECKS PASSED — proceed to visual review for wardrobe/period accuracy.")
+        print("(Programmatic checks cannot verify wardrobe correctness — agent must visually inspect)")
+
+    return total_fail
+
+
+# ---------------------------------------------------------------------------
+# CLI entry point
+# ---------------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify cast composite images (programmatic quality gate).")
+    parser.add_argument("--project-dir", default=None, help="Path to project directory")
+    parser.add_argument("--cast-id", default=None, help="Verify a single cast member by ID")
+    args = parser.parse_args()
+
+    project_dir = Path(args.project_dir) if args.project_dir else Path(os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT))
+
+    results = verify_all(project_dir, args.cast_id)
+    fail_count = print_results(results)
+
+    sys.exit(1 if fail_count > 0 else 0)
+
+
+if __name__ == "__main__":
+    main()
 ```
 
 ## `pipeline/handlers/__init__.py`
@@ -141302,7 +146330,7 @@ signal.signal(signal.SIGTERM, _shutdown_handler)
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
-SKILLS_DIR = APP_DIR / "skills"
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 SERVER_URL = os.getenv("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 SERVER_SCRIPT = APP_DIR / "server.py"
 SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
@@ -155137,7 +160165,7 @@ def main() -> None:
     pipeline_timer = Timer()
     phase_timers: dict[str, Timer] = {}
 
-    # Start and verify server (needed even for single-phase runs -- skills call it)
+    # Start and verify server (needed even for single-phase runs -- pipeline skills call it)
     start_server(dry_run)
     wait_for_server(dry_run)
 
@@ -160119,6 +165147,7 @@ from pipeline.handlers import (
 # ---------------------------------------------------------------------------
 
 APP_DIR = Path(__file__).resolve().parent
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 # Only load .env(.local) when the parent process hasn't already done it.
 # The gateway spawns this sidecar with a fully-populated env (including
 # per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
@@ -164289,7 +169318,7 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
 
 
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_validate_video_direction"),
+        str(SKILLS_DIR / "graph_validate_video_direction"),
         "--project-dir",
         str(PROJECT_DIR),
         "--fix",
@@ -164302,14 +169331,14 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
         job["message"] = "Rebuilding prompts and materialized timeline output..."
 
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_assemble_prompts"),
+        str(SKILLS_DIR / "graph_assemble_prompts"),
         "--project-dir",
         str(PROJECT_DIR),
         label="video_preflight_graph_assemble_prompts",
         job=job,
     )
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_validate_dialogue"),
+        str(SKILLS_DIR / "graph_validate_dialogue"),
         "--project-dir",
         str(PROJECT_DIR),
         label="video_preflight_graph_validate_dialogue",
@@ -164323,7 +169352,7 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
         job=job,
     )
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_materialize"),
+        str(SKILLS_DIR / "graph_materialize"),
         "--project-dir",
         str(PROJECT_DIR),
         label="video_preflight_graph_materialize",
@@ -165365,11 +170394,11 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         job["progress"] = max(int(job.get("progress") or 0), 36)
         job["message"] = "Rebuilding prompts and materialized review data..."
 
-    await _run_project_script(str(APP_DIR / "skills" / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="review_graph_assemble_prompts", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_dialogue"), "--project-dir", str(PROJECT_DIR), label="review_graph_validate_dialogue", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="review_graph_assemble_prompts", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_validate_dialogue"), "--project-dir", str(PROJECT_DIR), label="review_graph_validate_dialogue", job=job)
     await _run_project_script(str(APP_DIR / "graph" / "prompt_pair_validator.py"), "--project-dir", str(PROJECT_DIR), label="review_prompt_pair_validator", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="review_graph_materialize", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="review_graph_validate_video_direction", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="review_graph_materialize", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="review_graph_validate_video_direction", job=job)
     if changes:
         clear_review_entity_changes(PROJECT_DIR)
 
@@ -165399,9 +170428,9 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
         job["progress"] = max(int(job.get("progress") or 0), 20)
         job["message"] = "Rebuilding video prompts after reviewed entity edits..."
 
-    await _run_project_script(str(APP_DIR / "skills" / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
     clear_review_entity_changes(PROJECT_DIR)
 
 
@@ -165797,7 +170826,7 @@ def _run_morpheus_chat(
         api_key=XAI_API_KEY,
         project_root=PROJECT_DIR,
         repo_root=APP_DIR,
-        skills_dir=APP_DIR / "skills",
+        skills_dir=SKILLS_DIR,
     )
     return agent.run(
         content,
@@ -170265,5031 +175294,6 @@ Every image generation call MUST include the media style prefix from `onboarding
 | `black_ink_anime` | Black Ink Anime | gritty 2D cel-shaded, thick black ink outlines, desaturated palette, retro grain |
 | `live_soft_light` | Live Soft Light | 35mm nostalgic, soft diffused naturalistic lighting, muted pastel palette, gentle grain |
 | `live_clear` | Live Clear | modern digital, dramatic overhead spotlighting, minimalist palette, ultra-sharp clarity |
-```
-
-## `skills/README.md`
-
-```md
-# Morpheus Wire — Web Runtime Skills
-
-This file documents the supported top-level skill surface for Morpheus Wire agents.
-Skills execute inside the project runtime and use project-relative artifact paths.
-In web deployment, generated outputs are synced to Supabase-backed project storage
-and served through the deployed gateway; do not treat the runtime filesystem as canonical.
-
-The active pipeline uses a single native-audio video path: dialogue and ambience
-are delivered inside the structured `AUDIO:` section of each Grok video prompt.
-
----
-
-## `sw_read_manifest`
-
-Reads `/api/project/current` from the active runtime and prints a condensed project summary.
-
-```
-./sw_read_manifest
-```
-
----
-
-## `sw_queue_update`
-
-Queues a manifest micro-update JSON for the active project runtime. The queue file
-is a project-relative artifact mirror that the deployed pipeline consumes and
-syncs through the normal storage path.
-
-```
-./sw_queue_update --payload '{"key": "value"}'
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--payload` | yes | JSON string; markdown fences are stripped automatically |
-
----
-
-## `sw_update_state`
-
-Reads `logs/{agent}/state.json`, merges new fields, and writes it back as a
-project-relative runtime artifact.
-
-```
-./sw_update_state --agent director --status done --sub-phase review
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--agent` | yes | Agent ID |
-| `--status` | yes | New status value |
-| `--sub-phase` | no | Optional sub-phase string |
-| `--file` | no | Override output path |
-
----
-
-## `sw_generate_image`
-
-POSTs to `/internal/fresh-generation` using the Nano Banana generation chain.
-
-```
-./sw_generate_image --prompt "A greenhouse at golden hour" --out assets/frame_01.png
-```
-
-| Arg | Required | Default | Description |
-|---|---|---|---|
-| `--prompt` | yes | — | Generation prompt |
-| `--out` | yes | — | Project-relative output artifact path |
-| `--size` | no | `landscape_16_9` | Image size preset |
-| `--reference-image` | no | — | Optional project artifact reference image path (repeatable) |
-| `--image-search` | no | `false` | Enable image grounding |
-| `--google-search` | no | `false` | Enable web grounding |
-
----
-
-## `sw_edit_image`
-
-POSTs to `/internal/edit-image` using the Nano Banana edit chain.
-
-```
-./sw_edit_image --input assets/frame_01.png --prompt "make the coat red" --out assets/frame_01_edit.png
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--input` | yes | Source image artifact path |
-| `--prompt` | yes | Edit instruction |
-| `--out` | yes | Project-relative output artifact path |
-
----
-
-## `sw_query_graph_database`
-
-Friendly wrapper around `graph_query` for database-style graph lookups.
-
-```
-./sw_query_graph_database --type frame --filter '{"beat_id":"beat_04"}'
-./sw_query_graph_database --frame-context f_014
-```
-
----
-
-## `sw_grep_research`
-
-Searches project and support text files for matches.
-
-```
-./sw_grep_research --pattern "dialogue density" --path reports
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--pattern` | yes | Regex pattern |
-| `--path` | no | Relative search root inside the project artifact tree |
-| `--max-results` | no | Max matches to print |
-
----
-
-## `sw_generate_video`
-
-POSTs to `/internal/generate-video` using the single active path: Grok
-native-audio video. Spoken dialogue and ambience belong in the prompt's
-structured `AUDIO:` section.
-
-```
-./sw_generate_video --image assets/frame_01.png --prompt "slow push with native dialogue" --out render/clip_01.mp4
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--image` | no | Input image artifact path |
-| `--prompt` | yes | Structured motion + native-audio prompt |
-| `--out` | yes | Project-relative output artifact path |
-| `--duration` | no | Optional duration in seconds |
-
----
-
-## `sw_extend_video`
-
-POSTs to `/internal/extend-video` using Grok video extension on Replicate.
-
-```
-./sw_extend_video --video render/clip_01.mp4 --prompt "continue the slow dolly and keep the same mood" --out render/clip_01_ext.mp4
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--video` | yes | Source video artifact path |
-| `--out` | yes | Project-relative output video artifact path |
-| `--prompt` | no | Optional extension instruction |
-| `--duration` | no | Extension duration in seconds |
-
----
-
-## `skill_extract_last_frame`
-
-Extracts the last frame of a video using `ffmpeg`.
-
-```
-./skill_extract_last_frame --video render/clip_01.mp4 --out assets/last_frame.png
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--video` | yes | Input video artifact path |
-| `--out` | yes | Project-relative output image artifact path |
-
----
-
-## `skill_verify_media`
-
-Runs `ffprobe` on a media file and prints formatted metadata.
-
-```
-./skill_verify_media --file render/clip_01.mp4
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--file` | yes | Project media artifact to inspect |
-
----
-
-## `sw_migrate_prompt_size_keys`
-
-Audits prompt JSON artifacts and normalizes legacy `image_size` keys to the
-current `size` schema. Default mode is audit-only; add `--apply` to rewrite.
-
-```
-./sw_migrate_prompt_size_keys --roots projects --report logs/prompt_size_audit.json
-./sw_migrate_prompt_size_keys --roots projects --apply
-```
-
-| Arg | Required | Description |
-|---|---|---|
-| `--roots` | no | One or more directories to scan recursively |
-| `--apply` | no | Rewrite legacy prompt JSONs in place |
-| `--report` | no | Optional JSON summary output path |
-
----
-
-## Graph Utility Skills
-
-The web runtime also depends on the graph-oriented utility scripts such as
-`graph_materialize`, `graph_assemble_prompts`, `graph_generate_assets`,
-`graph_sync_assets`, and related validation helpers.
-These operate on the canonical graph and prompt pipeline, then hand artifacts
-back to the same cloud-syncable project storage contract.
-```
-
-## `skills/__init__.py`
-
-```python
-
-```
-
-## `skills/graph_assemble_prompts`
-
-```
-#!/usr/bin/env python3
-"""graph_assemble_prompts — Build all image + video prompts from graph data."""
-
-import json
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from graph.prompt_assembler import assemble_all_prompts
-
-
-def main():
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--project-dir", default=os.getcwd())
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    graph = store.load()
-
-    counts = assemble_all_prompts(graph, args.project_dir)
-    # Prompt assembly mutates graph-backed prompt metadata.
-    # Persist those updates so later phases and manifest refreshes can see them.
-    store.save(graph)
-
-    print(f"SUCCESS: Prompts assembled")
-    for k, v in counts.items():
-        print(f"  {k}: {v}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_continuity`
-
-```
-#!/usr/bin/env python3
-"""graph_continuity — Check continuity and trace provenance.
-
-Usage:
-    python3 graph_continuity --check f_014
-    python3 graph_continuity --check-all
-    python3 graph_continuity --trace cast_001_mei
-    python3 graph_continuity --trace "cast_001_mei@f_014"
-    python3 graph_continuity --prune cast_001_mei --cascade
-"""
-
-import argparse
-import json
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from graph.api import check_continuity, trace_provenance, prune_and_revert
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Continuity checks and provenance tracing")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    parser.add_argument("--check", help="Check continuity for a specific frame ID")
-    parser.add_argument("--check-all", action="store_true", help="Check all frames in order")
-    parser.add_argument("--trace", help="Trace provenance for a node ID")
-    parser.add_argument("--prune", help="Remove a node and optionally cascade")
-    parser.add_argument("--cascade", action="store_true", help="Cascade removal of dependents")
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    graph = store.load()
-
-    if args.check:
-        conflicts = check_continuity(graph, args.check)
-        if conflicts:
-            print(f"CONFLICTS at {args.check}: {len(conflicts)} found")
-            for c in conflicts:
-                d = c.to_dict()
-                print(f"  [{d['severity'].upper()}] {d['conflict_type']}: {d['reason']}")
-        else:
-            print(f"OK: No continuity conflicts at {args.check}")
-
-    elif args.check_all:
-        total_conflicts = 0
-        for frame_id in graph.frame_order:
-            conflicts = check_continuity(graph, frame_id)
-            if conflicts:
-                total_conflicts += len(conflicts)
-                for c in conflicts:
-                    d = c.to_dict()
-                    print(f"  [{d['severity'].upper()}] {frame_id} — {d['conflict_type']}: {d['reason']}")
-        if total_conflicts == 0:
-            print(f"OK: All {len(graph.frame_order)} frames pass continuity checks")
-        else:
-            print(f"\nTOTAL: {total_conflicts} conflicts across {len(graph.frame_order)} frames")
-
-    elif args.trace:
-        result = trace_provenance(graph, args.trace)
-        if result:
-            print(json.dumps(result, indent=2, default=str))
-        else:
-            print(f"NOT FOUND: No node with ID '{args.trace}' in any registry")
-
-    elif args.prune:
-        removed = prune_and_revert(graph, args.prune, cascade=args.cascade)
-        print(f"PRUNED: {args.prune}")
-        print(f"  Nodes removed: {removed['nodes']}")
-        print(f"  Edges removed: {len(removed['edges'])}")
-        print(f"  States removed: {removed['states']}")
-        store.save(graph)
-
-    else:
-        parser.print_help()
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_generate_assets`
-
-```
-#!/usr/bin/env python3
-"""graph_generate_assets — Generate canonical asset images directly from the graph.
-
-Builds cast/location/prop prompts from the NarrativeGraph in memory and sends
-them to the internal generation server. Prompt JSON files remain audit
-projections only; they are no longer used as the active transport layer.
-
-Usage:
-    python3 graph_generate_assets --project-dir . [--batch-size 10] [--skip-existing]
-"""
-
-from __future__ import annotations
-
-import argparse
-import asyncio
-import os
-import sys
-from collections import defaultdict
-from pathlib import Path
-
-import httpx
-from PIL import Image, ImageOps, UnidentifiedImageError
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from graph.prompt_assembler import (
-    assemble_composite_prompt,
-    assemble_location_prompt,
-    assemble_prop_prompt,
-)
-from graph.runtime_state import (
-    mark_cast_asset,
-    mark_cast_variant_asset,
-    mark_location_asset,
-    mark_prop_asset,
-    project_relative_path,
-    save_graph_projection,
-)
-from graph.schema import CastStateVariant
-from graph.store import GraphStore
-from media_paths import cast_composite_path, cast_variant_path, entity_image_candidates
-from telemetry import current_phase, current_run_id
-
-
-SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-MIN_VALID_SIZE = 10240
-ENTITY_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
-LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
-
-
-def _emit_marker(marker_type: str, **fields: object) -> None:
-    """Print a structured marker the worker scrapes off stdout/stderr.
-
-    Format: [MARKER_TYPE] key=value key="value with spaces"
-    Quote any value that might contain spaces. The worker accumulates these
-    into the screenwire_pipeline_jobs.payload JSONB so the UI can show
-    \"currently calling Replicate for cast_lyron\" instead of a static
-    \"Generating entity references (3/15 complete)\" while the count is
-    waiting for a flushed file write.
-
-    The positional parameter is `marker_type` (not `kind`) because callers
-    pass kind="frame"/"cast"/"clip" as a payload field — keeping the old
-    `kind` name collided with those callers and blew up Phase 4 with
-    TypeError: _emit_marker() got multiple values for argument 'kind'.
-    """
-    parts = [f"[{marker_type}]"]
-    for key, value in fields.items():
-        if value is None:
-            continue
-        text = str(value)
-        if any(ch.isspace() for ch in text) or "=" in text:
-            text = '"' + text.replace('"', "'") + '"'
-        parts.append(f"{key}={text}")
-    print(" ".join(parts), flush=True)
-
-
-_SUBSTAGE_LABELS = {
-    "cast": ("3a", "Cast composites"),
-    "locations": ("3a", "Location grids"),
-    "props": ("3a", "Prop references"),
-}
-
-_CAST_STATE_EDIT_INSTRUCTIONS = {
-    "wet": "make the character look soaking wet, with damp hair, wet clothing, and water sheen while preserving identity, wardrobe silhouette, face, body proportions, and art style",
-    "sweating": "add visible sweat, flushed exertion, and light dampness from physical strain while preserving identity, wardrobe silhouette, face, body proportions, and art style",
-    "wounded": "add believable visible injuries and distress appropriate to the story state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
-    "bloodied": "add controlled blood marks and aftermath of injury without changing the character identity, wardrobe silhouette, face, body proportions, or art style",
-    "dirty": "add grime, dust, scuffs, and environmental dirt while preserving identity, wardrobe silhouette, face, body proportions, and art style",
-    "torn_clothing": "make the clothing visibly torn and damaged while preserving the base outfit, character identity, face, body proportions, and art style",
-    "formal": "adapt the wardrobe into a formal version consistent with the character while preserving identity, face, body proportions, and art style",
-    "casual": "adapt the wardrobe into a casual version consistent with the character while preserving identity, face, body proportions, and art style",
-    "disguised": "add a plausible disguise layer while preserving enough facial structure and body identity for continuity, without changing art style",
-    "night": "adapt the character reference for night-scene continuity with darker lighting cues while preserving identity, wardrobe silhouette, face, body proportions, and art style",
-    "exhausted": "make the character visibly exhausted, with tired posture, facial fatigue, and worn clothing details while preserving identity, face, body proportions, and art style",
-}
-
-
-def _build_prompt_data(graph, category: str, entity_id: str) -> dict:
-    if category == "cast":
-        return assemble_composite_prompt(graph, entity_id)
-    if category == "locations":
-        return assemble_location_prompt(graph, entity_id)
-    if category == "props":
-        return assemble_prop_prompt(graph, entity_id)
-    raise ValueError(f"Unsupported category: {category}")
-
-
-def _iter_entity_ids(graph, category: str) -> list[str]:
-    if category == "cast":
-        return sorted(graph.cast.keys())
-    if category == "locations":
-        return sorted(graph.locations.keys())
-    if category == "props":
-        return sorted(graph.props.keys())
-    return []
-
-
-def _build_work_item(graph, project_dir: Path, category: str, entity_id: str) -> dict:
-    prompt_data = _build_prompt_data(graph, category, entity_id)
-    out_rel = prompt_data["out_path"]
-    out_abs = project_dir / out_rel
-    return {
-        "project_dir": project_dir,
-        "category": category,
-        "entity_id": entity_id,
-        "prompt_data": prompt_data,
-        "out_rel": out_rel,
-        "out_abs": out_abs,
-    }
-
-
-def _dedupe_generation_work_items(items: list[dict], *, include_variant: bool = False) -> list[dict]:
-    deduped: list[dict] = []
-    seen: set[tuple[str, str, str]] = set()
-    for item in items:
-        key = (
-            str(item.get("category") or ""),
-            str(item.get("entity_id") or ""),
-            str(item.get("variant_tag") or "") if include_variant else "",
-        )
-        if key in seen:
-            print(
-                "  SKIP: duplicate generation work item "
-                f"{key[0]}:{key[1]}{':' + key[2] if key[2] else ''}"
-            )
-            continue
-        seen.add(key)
-        deduped.append(item)
-    return deduped
-
-
-def _entity_type_for_category(category: str) -> str:
-    if category == "locations":
-        return "location"
-    if category == "props":
-        return "prop"
-    return "cast"
-
-
-def _is_decodable_entity_asset(path: Path) -> bool:
-    if not path.exists() or not path.is_file() or path.stat().st_size <= 0:
-        return False
-    if path.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
-        return False
-    try:
-        with Image.open(path) as image_file:
-            image_file.verify()
-        return True
-    except (UnidentifiedImageError, OSError, ValueError):
-        return False
-
-
-def _entity_status(graph, category: str, entity_id: str) -> str:
-    if category == "cast":
-        node = graph.cast.get(entity_id)
-        return str(getattr(node, "composite_status", "") or "").strip() if node else ""
-    if category == "locations":
-        node = graph.locations.get(entity_id)
-        return str(getattr(node, "image_status", "") or "").strip() if node else ""
-    if category == "props":
-        node = graph.props.get(entity_id)
-        return str(getattr(node, "image_status", "") or "").strip() if node else ""
-    return ""
-
-
-def _set_entity_status(graph, category: str, entity_id: str, status: str) -> None:
-    if not status:
-        return
-    if category == "cast":
-        node = graph.cast.get(entity_id)
-        if node:
-            node.composite_status = status
-    elif category == "locations":
-        node = graph.locations.get(entity_id)
-        if node:
-            node.image_status = status
-    elif category == "props":
-        node = graph.props.get(entity_id)
-        if node:
-            node.image_status = status
-
-
-def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, entity_id: str) -> bool:
-    try:
-        from graph.store import GraphStore
-
-        current_graph = GraphStore(project_dir).load()
-    except Exception:
-        current_graph = None
-
-    if category == "cast":
-        current_node = current_graph.cast.get(entity_id) if current_graph is not None else None
-        status = str(getattr(current_node, "composite_status", "") or "").strip()
-        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
-            return False
-        node = graph.cast.get(entity_id)
-        if not node:
-            return False
-        node.composite_status = status
-        node.composite_path = str(getattr(current_node, "composite_path", "") or node.composite_path or "")
-    elif category == "locations":
-        current_node = current_graph.locations.get(entity_id) if current_graph is not None else None
-        status = str(getattr(current_node, "image_status", "") or "").strip()
-        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
-            return False
-        node = graph.locations.get(entity_id)
-        if not node:
-            return False
-        node.image_status = status
-        node.primary_image_path = str(getattr(current_node, "primary_image_path", "") or node.primary_image_path or "")
-    elif category == "props":
-        current_node = current_graph.props.get(entity_id) if current_graph is not None else None
-        status = str(getattr(current_node, "image_status", "") or "").strip()
-        if status not in LOCKED_ENTITY_IMAGE_STATUSES:
-            return False
-        node = graph.props.get(entity_id)
-        if not node:
-            return False
-        node.image_status = status
-        node.image_path = str(getattr(current_node, "image_path", "") or node.image_path or "")
-    else:
-        return False
-
-    for field in ("storage_object_path", "storage_bucket"):
-        value = str(getattr(current_node, field, "") or "").strip()
-        if value:
-            setattr(node, field, value)
-    return True
-
-
-def _declared_entity_asset_rel(graph, category: str, entity_id: str) -> str:
-    if category == "cast":
-        node = graph.cast.get(entity_id)
-        return str(getattr(node, "composite_path", "") or "").strip() if node else ""
-    if category == "locations":
-        node = graph.locations.get(entity_id)
-        return str(getattr(node, "primary_image_path", "") or "").strip() if node else ""
-    if category == "props":
-        node = graph.props.get(entity_id)
-        return str(getattr(node, "image_path", "") or "").strip() if node else ""
-    return ""
-
-
-def _expanded_entity_candidate_rels(
-    category: str,
-    entity_id: str,
-    *,
-    declared_rel: str,
-    out_rel: str,
-) -> list[str]:
-    rels: list[str] = []
-    seen: set[str] = set()
-
-    def add(rel: str) -> None:
-        normalized = Path(str(rel or "")).as_posix().lstrip("./")
-        if normalized and normalized not in seen:
-            rels.append(normalized)
-            seen.add(normalized)
-
-    add(declared_rel)
-    add(out_rel)
-    for candidate in entity_image_candidates(_entity_type_for_category(category), entity_id):
-        normalized = Path(candidate).as_posix().lstrip("./")
-        if not normalized:
-            continue
-        if any(token in normalized for token in ("*", "?", "[")):
-            if normalized.endswith(".*"):
-                for suffix in ENTITY_IMAGE_SUFFIXES:
-                    add(f"{normalized[:-2]}{suffix}")
-            continue
-        add(normalized)
-    return rels
-
-
-def _iter_existing_entity_asset_paths(
-    project_dir: Path,
-    category: str,
-    entity_id: str,
-    *,
-    declared_rel: str,
-    out_rel: str,
-) -> list[Path]:
-    paths: list[Path] = []
-    seen: set[Path] = set()
-    for rel in _expanded_entity_candidate_rels(
-        category,
-        entity_id,
-        declared_rel=declared_rel,
-        out_rel=out_rel,
-    ):
-        candidate = project_dir / rel
-        if candidate.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
-            continue
-        if not _is_decodable_entity_asset(candidate):
-            continue
-        resolved = candidate.resolve()
-        if resolved in seen:
-            continue
-        paths.append(candidate)
-        seen.add(resolved)
-    return paths
-
-
-def _save_image_as_png(source: Path, target: Path) -> bool:
-    try:
-        with Image.open(source) as image_file:
-            if getattr(image_file, "is_animated", False):
-                image_file.seek(0)
-            image = ImageOps.exif_transpose(image_file)
-            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
-            if image.mode not in {"RGB", "RGBA"}:
-                image = image.convert("RGBA" if has_alpha else "RGB")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            image.save(target, format="PNG", optimize=True)
-        return _is_decodable_entity_asset(target)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        print(f"  WARN: unable to canonicalize {source.name} as PNG — {exc}")
-        return False
-
-
-def _remove_stale_entity_asset_files(
-    project_dir: Path,
-    category: str,
-    entity_id: str,
-    *,
-    declared_rel: str,
-    out_rel: str,
-    keep: Path,
-) -> None:
-    keep_resolved = keep.resolve()
-    for rel in _expanded_entity_candidate_rels(
-        category,
-        entity_id,
-        declared_rel=declared_rel,
-        out_rel=out_rel,
-    ):
-        candidate = project_dir / rel
-        if candidate.suffix.lower() not in ENTITY_IMAGE_SUFFIXES:
-            continue
-        try:
-            if candidate.resolve() == keep_resolved:
-                continue
-            if candidate.exists() and candidate.is_file():
-                candidate.unlink()
-        except OSError as exc:
-            print(f"  WARN: unable to remove stale {candidate.name} — {exc}")
-
-
-def _canonicalize_existing_entity_asset(
-    project_dir: Path,
-    graph,
-    category: str,
-    entity_id: str,
-    item: dict,
-) -> Path | None:
-    declared_rel = _declared_entity_asset_rel(graph, category, entity_id)
-    out_rel = str(item["out_rel"])
-    out_abs: Path = item["out_abs"]
-    existing = _iter_existing_entity_asset_paths(
-        project_dir,
-        category,
-        entity_id,
-        declared_rel=declared_rel,
-        out_rel=out_rel,
-    )
-    if not existing:
-        return None
-
-    latest = max(existing, key=lambda path: (path.stat().st_mtime_ns, path.name))
-    keep = latest
-    if latest.resolve() != out_abs.resolve() or latest.suffix.lower() != ".png":
-        if not _save_image_as_png(latest, out_abs):
-            return None
-        keep = out_abs
-
-    _remove_stale_entity_asset_files(
-        project_dir,
-        category,
-        entity_id,
-        declared_rel=declared_rel,
-        out_rel=out_rel,
-        keep=keep,
-    )
-    return keep if _is_decodable_entity_asset(keep) else None
-
-
-async def generate_one(
-    client: httpx.AsyncClient,
-    item: dict,
-    *,
-    run_id: str = "",
-    phase: str = "",
-) -> dict:
-    """Generate a single asset image directly from graph-assembled prompt data."""
-    prompt_data = item["prompt_data"]
-    category = item["category"]
-    entity_id = item["entity_id"]
-    out_abs: Path = item["out_abs"]
-    out_abs.parent.mkdir(parents=True, exist_ok=True)
-
-    prompt = prompt_data["prompt"]
-    size = prompt_data.get("size", "landscape_16_9")
-
-    if category == "locations":
-        endpoint = "/internal/generate-location-grid"
-        body: dict = {
-            "prompt": prompt,
-            "location_id": entity_id,
-            "output_path": str(out_abs),
-            "output_format": "png",
-            "template_type": prompt_data.get("template_type", "exterior"),
-            "run_id": run_id or None,
-            "phase": phase,
-        }
-        seed = prompt_data.get("seed")
-        if seed is not None:
-            body["seed"] = seed
-    else:
-        endpoint = "/internal/generate-image"
-        body = {
-            "prompt": prompt,
-            "size": size,
-            "output_path": str(out_abs),
-            "output_format": "png",
-            "cast_id": entity_id,
-            "run_id": run_id or None,
-            "phase": phase,
-        }
-        if category == "cast":
-            media_style = prompt_data.get("media_style")
-            if media_style:
-                body["media_style"] = media_style
-
-    import time as _time
-
-    started = _time.monotonic()
-    _emit_marker(
-        "ACTIVITY",
-        kind=category,
-        id=entity_id,
-        action="generate",
-        endpoint=endpoint.rsplit("/", 1)[-1],
-    )
-    try:
-        resp = await client.post(f"{SERVER_URL}{endpoint}", json=body, timeout=300)
-        duration_ms = int((_time.monotonic() - started) * 1000)
-        if resp.status_code == 502:
-            detail = "502 prediction failure"
-            error_type = "MODEL_ERROR"
-            try:
-                payload = resp.json()
-                detail_payload = payload.get("detail", detail)
-                if isinstance(detail_payload, dict):
-                    error_type = str(detail_payload.get("failure_type") or error_type)
-                    detail = str(detail_payload.get("error") or detail)
-                else:
-                    detail = str(detail_payload)
-            except Exception:
-                if resp.text:
-                    detail = resp.text
-            _emit_marker(
-                "CHECKPOINT",
-                kind=category,
-                id=entity_id,
-                status="failed",
-                error_type=error_type,
-                duration_ms=duration_ms,
-            )
-            return {
-                "success": False,
-                "category": category,
-                "entity_id": entity_id,
-                "path": str(out_abs),
-                "error": detail,
-            }
-        resp.raise_for_status()
-        try:
-            response_payload = resp.json() if resp.content else {}
-        except Exception:
-            response_payload = {}
-        model_used = str(response_payload.get("model") or "")
-        rel_path = ""
-        try:
-            rel_path = str(out_abs.relative_to(item.get("project_dir") or out_abs.parents[2]))
-        except Exception:
-            rel_path = out_abs.name
-        _emit_marker(
-            "CHECKPOINT",
-            kind=category,
-            id=entity_id,
-            status="succeeded",
-            path=rel_path,
-            model=model_used,
-            duration_ms=duration_ms,
-        )
-        return {
-            "success": True,
-            "category": category,
-            "entity_id": entity_id,
-            "path": str(out_abs),
-            "locked_reference": bool(response_payload.get("locked_reference")),
-        }
-    except Exception as exc:
-        duration_ms = int((_time.monotonic() - started) * 1000)
-        _emit_marker(
-            "CHECKPOINT",
-            kind=category,
-            id=entity_id,
-            status="failed",
-            error_type=type(exc).__name__,
-            duration_ms=duration_ms,
-        )
-        return {
-            "success": False,
-            "category": category,
-            "entity_id": entity_id,
-            "path": str(out_abs),
-            "error": str(exc),
-        }
-
-
-async def generate_batch(
-    items: list[dict],
-    *,
-    batch_size: int,
-    run_id: str = "",
-    phase: str = "",
-) -> tuple[int, int, list[dict]]:
-    """Generate assets in parallel batches with a hard cap of 10 concurrent calls."""
-    batch_size = min(batch_size, 10)
-    success = 0
-    failed = 0
-    results: list[dict] = []
-
-    async with httpx.AsyncClient() as client:
-        for i in range(0, len(items), batch_size):
-            batch = items[i:i + batch_size]
-            batch_num = (i // batch_size) + 1
-            total_batches = (len(items) + batch_size - 1) // batch_size
-            print(f"  Batch {batch_num}/{total_batches} — dispatching {len(batch)} item(s)")
-            tasks = [
-                asyncio.create_task(generate_one(client, item, run_id=run_id, phase=phase))
-                for item in batch
-            ]
-            batch_success = 0
-            batch_failed = 0
-            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
-                result = await task
-                if isinstance(result, Exception):
-                    failed += 1
-                    batch_failed += 1
-                    print(f"  ERROR: {result}")
-                    continue
-                results.append(result)
-                if result.get("success"):
-                    success += 1
-                    batch_success += 1
-                    print(
-                        f"  OK: {Path(result['path']).name} "
-                        f"({completed_idx}/{len(batch)} in batch)"
-                    )
-                else:
-                    failed += 1
-                    batch_failed += 1
-                    print(
-                        f"  FAIL: {Path(result['path']).name} — "
-                        f"{result.get('error', 'unknown')}"
-                    )
-            print(
-                f"  Batch {batch_num}/{total_batches} complete — "
-                f"{batch_success} OK, {batch_failed} failed"
-            )
-
-    return success, failed, results
-
-
-def _is_valid_asset(path: Path) -> bool:
-    return path.exists() and path.stat().st_size >= MIN_VALID_SIZE
-
-
-def _humanize_tag(tag: str) -> str:
-    return tag.replace("_", " ").strip().lower()
-
-
-def _cast_display_name(cast) -> str:
-    return str(getattr(cast, "display_name", "") or getattr(cast, "name", "") or getattr(cast, "cast_id", "")).strip()
-
-
-def _world_prompt_for_cast_reference(graph) -> str:
-    world = getattr(graph, "world", None)
-    if world is None:
-        return ""
-    return str(getattr(world, "era", "") or "").strip()
-
-
-def _variant_edit_prompt(cast, variant: CastStateVariant, *, world_prompt: str = "") -> str:
-    tag = str(variant.state_tag or "").strip() or "base"
-    description = str(variant.description or "").strip()
-    instruction = description or _CAST_STATE_EDIT_INSTRUCTIONS.get(
-        tag,
-        f"make the character appear in the '{_humanize_tag(tag)}' state while preserving identity, wardrobe silhouette, face, body proportions, and art style",
-    )
-    name = _cast_display_name(cast) or "this character"
-    world_line = (
-        "World and period lock: "
-        + world_prompt
-        + ". Apply this era as a period constraint for grooming, textile logic, hair styling, uniform logic, and social role. Do not modernize clothing, tailoring, military dress, shoes, cosmetics, or hair. Do not add shared-world props, technology, vehicles, signage, architecture, headphones, electronics, weapons, documents, or background locations unless explicitly required by this state variant.\n"
-        if world_prompt
-        else ""
-    )
-    return (
-        f"Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
-        f"Edit instruction: {instruction}.\n"
-        + world_line
-        + "Use the source image as the identity lock. Preserve the same character, face, body proportions, "
-        "core wardrobe design, pose readability, background simplicity, and visual style. Only change the "
-        "appearance details required by this state variant. Output exactly one person, one centered character only, one body, one pose, "
-        "plain background, no contact-sheet layout. No companions, duplicate bodies, alternate versions, team lineup, "
-        "front-back turnarounds, split panels, poster layout, nameplate, caption, typography, logo, watermark, UI, "
-        "annotation panel, or readable text anywhere in the image."
-    )
-
-
-def _collect_frame_state_tags(graph, cast_id: str) -> dict[str, str]:
-    tags: dict[str, str] = {}
-    for frame in graph.frames.values():
-        for state in getattr(frame, "cast_visible", []) or []:
-            if state.cast_id != cast_id:
-                continue
-            tag = str(state.active_state_tag or state.state or "").strip()
-            if not tag or tag == "base":
-                continue
-            tags.setdefault(tag, frame.frame_id)
-    return tags
-
-
-def _ensure_cast_state_variants_from_frames(graph) -> int:
-    created = 0
-    for cast_id, cast in graph.cast.items():
-        for tag, frame_id in _collect_frame_state_tags(graph, cast_id).items():
-            if tag in cast.state_variants:
-                variant = cast.state_variants[tag]
-                if not variant.trigger_frame:
-                    variant.trigger_frame = frame_id
-                continue
-            cast.state_variants[tag] = CastStateVariant(
-                state_tag=tag,
-                description="",
-                derived_from="base",
-                trigger_frame=frame_id,
-            )
-            created += 1
-    return created
-
-
-def _cast_base_reference_path(project_dir: Path, cast_id: str, cast) -> Path:
-    rel = str(cast.composite_path or "").strip() or cast_composite_path(cast_id)
-    return project_dir / rel
-
-
-def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
-    work_items: list[dict] = []
-    projected_results: list[dict] = []
-    world_prompt = _world_prompt_for_cast_reference(graph)
-
-    for cast_id, cast in sorted(graph.cast.items()):
-        base_path = _cast_base_reference_path(project_dir, cast_id, cast)
-        if not base_path.exists():
-            # Variants depend on the base composite as the image-edit
-            # input. If the base never landed (Replicate 502, model
-            # rejection, prompt error, etc.), every variant for this
-            # cast member is silently dropped — which is the live
-            # symptom we surfaced 2026-04-28: a project's graph
-            # has `cast_X.state_variants = {wonderstruck, contemplative}`
-            # but `screenwire_project_assets` has neither the base
-            # `_ref.png` nor any `<tag>_ref.png` rows. The user sees
-            # "no variants exist" with no telemetry to explain why.
-            #
-            # Emit a CHECKPOINT marker per skipped variant so the UI's
-            # Recent Failures strip + the events table both surface
-            # the cause. Use status="skipped" so circuit-breaker /
-            # retry logic doesn't treat this as a generation failure
-            # — the variant didn't fail, it never ran.
-            skipped_tags = sorted(
-                tag for tag, variant in cast.state_variants.items()
-                if str(tag or variant.state_tag or "").strip() not in ("", "base")
-            )
-            if skipped_tags:
-                print(
-                    f"  SKIP: {len(skipped_tags)} cast variant(s) for {cast_id} — "
-                    f"missing base composite {base_path}. Tags: {skipped_tags}"
-                )
-                for tag in skipped_tags:
-                    _emit_marker(
-                        "CHECKPOINT",
-                        kind="cast_variant",
-                        id=f"{cast_id}:{tag}",
-                        status="skipped",
-                        reason="base_composite_missing",
-                        base_path=str(base_path),
-                        duration_ms=0,
-                    )
-            else:
-                # No variants requested for this cast member — nothing
-                # to skip and no need to clutter logs.
-                pass
-            continue
-
-        for tag, variant in sorted(cast.state_variants.items()):
-            tag = str(tag or variant.state_tag or "").strip()
-            if not tag or tag == "base":
-                continue
-            variant.state_tag = tag
-            out_rel = cast_variant_path(cast_id, tag)
-            out_abs = project_dir / out_rel
-
-            existing_media_path = (variant.media_path or variant.image_path or "").strip()
-            existing_path = project_dir / existing_media_path if existing_media_path else out_abs
-            if skip_existing and _is_valid_asset(existing_path):
-                projected_results.append(
-                    {
-                        "success": True,
-                        "existing": True,
-                        "category": "cast_variant",
-                        "entity_id": cast_id,
-                        "variant_tag": tag,
-                        "path": str(existing_path),
-                    }
-                )
-                continue
-
-            work_items.append(
-                {
-                    "project_dir": project_dir,
-                    "category": "cast_variant",
-                    "entity_id": cast_id,
-                    "variant_tag": tag,
-                    "base_abs": base_path,
-                    "out_rel": out_rel,
-                    "out_abs": out_abs,
-                    "prompt": _variant_edit_prompt(cast, variant, world_prompt=world_prompt),
-                }
-            )
-
-    return work_items, projected_results
-
-
-async def generate_cast_variant_one(
-    client: httpx.AsyncClient,
-    item: dict,
-    *,
-    run_id: str = "",
-    phase: str = "",
-) -> dict:
-    import time as _time
-
-    cast_id = item["entity_id"]
-    tag = item["variant_tag"]
-    out_abs: Path = item["out_abs"]
-    out_abs.parent.mkdir(parents=True, exist_ok=True)
-    started = _time.monotonic()
-
-    _emit_marker(
-        "ACTIVITY",
-        kind="cast_variant",
-        id=f"{cast_id}:{tag}",
-        action="edit",
-        endpoint="edit-image",
-    )
-
-    body = {
-        "input_path": str(item["base_abs"]),
-        "prompt": item["prompt"],
-        "size": "portrait_9_16",
-        "output_path": str(out_abs),
-        "output_format": "png",
-        "run_id": run_id or None,
-        "phase": phase,
-    }
-
-    try:
-        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
-        duration_ms = int((_time.monotonic() - started) * 1000)
-        if resp.status_code == 502:
-            detail = "502 prediction failure"
-            error_type = "MODEL_ERROR"
-            try:
-                payload = resp.json()
-                detail_payload = payload.get("detail", detail)
-                if isinstance(detail_payload, dict):
-                    error_type = str(detail_payload.get("failure_type") or error_type)
-                    detail = str(detail_payload.get("error") or detail)
-                else:
-                    detail = str(detail_payload)
-            except Exception:
-                if resp.text:
-                    detail = resp.text
-            _emit_marker(
-                "CHECKPOINT",
-                kind="cast_variant",
-                id=f"{cast_id}:{tag}",
-                status="failed",
-                error_type=error_type,
-                duration_ms=duration_ms,
-            )
-            return {
-                "success": False,
-                "category": "cast_variant",
-                "entity_id": cast_id,
-                "variant_tag": tag,
-                "path": str(out_abs),
-                "error": detail,
-            }
-        resp.raise_for_status()
-        try:
-            response_payload = resp.json() if resp.content else {}
-        except Exception:
-            response_payload = {}
-        model_used = str(response_payload.get("model") or "")
-        _emit_marker(
-            "CHECKPOINT",
-            kind="cast_variant",
-            id=f"{cast_id}:{tag}",
-            status="succeeded",
-            path=item["out_rel"],
-            model=model_used,
-            duration_ms=duration_ms,
-        )
-        return {
-            "success": True,
-            "category": "cast_variant",
-            "entity_id": cast_id,
-            "variant_tag": tag,
-            "path": str(out_abs),
-        }
-    except Exception as exc:
-        duration_ms = int((_time.monotonic() - started) * 1000)
-        _emit_marker(
-            "CHECKPOINT",
-            kind="cast_variant",
-            id=f"{cast_id}:{tag}",
-            status="failed",
-            error_type=type(exc).__name__,
-            duration_ms=duration_ms,
-        )
-        return {
-            "success": False,
-            "category": "cast_variant",
-            "entity_id": cast_id,
-            "variant_tag": tag,
-            "path": str(out_abs),
-            "error": str(exc),
-        }
-
-
-async def generate_cast_variant_batch(
-    items: list[dict],
-    *,
-    batch_size: int,
-    run_id: str = "",
-    phase: str = "",
-) -> tuple[int, int, list[dict]]:
-    batch_size = min(batch_size, 10)
-    success = 0
-    failed = 0
-    results: list[dict] = []
-    grouped: dict[str, list[dict]] = defaultdict(list)
-    for item in items:
-        grouped[str(item.get("entity_id") or "")].append(item)
-    cast_groups = list(grouped.items())
-
-    async def generate_variant_group(client: httpx.AsyncClient, group_items: list[dict]) -> list[dict]:
-        # A cast may have several state variants, but identity-lock edits
-        # should not race each other for the same source composite. Running
-        # one prompt at a time per cast keeps logs, output paths, and model
-        # context deterministic while still allowing different cast members
-        # to render in parallel.
-        group_results: list[dict] = []
-        for group_item in group_items:
-            group_results.append(await generate_cast_variant_one(client, group_item, run_id=run_id, phase=phase))
-        return group_results
-
-    async with httpx.AsyncClient() as client:
-        for i in range(0, len(cast_groups), batch_size):
-            batch = cast_groups[i:i + batch_size]
-            batch_num = (i // batch_size) + 1
-            total_batches = (len(cast_groups) + batch_size - 1) // batch_size
-            prompt_count = sum(len(group_items) for _, group_items in batch)
-            print(
-                f"  Variant batch {batch_num}/{total_batches} — dispatching "
-                f"{prompt_count} item(s) across {len(batch)} cast member(s)"
-            )
-            tasks = [
-                asyncio.create_task(generate_variant_group(client, group_items))
-                for _, group_items in batch
-            ]
-            batch_success = 0
-            batch_failed = 0
-            for completed_idx, task in enumerate(asyncio.as_completed(tasks), 1):
-                group_results = await task
-                for result in group_results:
-                    results.append(result)
-                    if result.get("success"):
-                        success += 1
-                        batch_success += 1
-                        print(
-                            f"  OK: {Path(result['path']).name} "
-                            f"({completed_idx}/{len(batch)} cast group in variant batch)"
-                        )
-                    else:
-                        failed += 1
-                        batch_failed += 1
-                        print(
-                            f"  FAIL: {Path(result['path']).name} — "
-                            f"{result.get('error', 'unknown')}"
-                        )
-            print(
-                f"  Variant batch {batch_num}/{total_batches} complete — "
-                f"{batch_success} OK, {batch_failed} failed"
-            )
-
-    return success, failed, results
-
-
-def _mark_graph_asset(graph, category: str, entity_id: str, rel_path: str, *, run_id: str, phase: str) -> None:
-    previous_status = _entity_status(graph, category, entity_id)
-    if category == "cast":
-        mark_cast_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
-    elif category == "locations":
-        mark_location_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
-    elif category == "props":
-        mark_prop_asset(graph, entity_id, rel_path, run_id=run_id, actor="graph_generate_assets", phase=phase)
-    if previous_status in LOCKED_ENTITY_IMAGE_STATUSES:
-        _set_entity_status(graph, category, entity_id, previous_status)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate all asset images from the canonical graph.")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    parser.add_argument("--batch-size", type=int, default=10, help="Max concurrent generation requests per batch (hard cap: 10)")
-    parser.add_argument("--skip-existing", action="store_true", help="Skip server generation if output file already exists")
-    parser.add_argument("--types", default="all", help="Comma-separated asset types to generate: cast,locations,props (default: all)")
-    args = parser.parse_args()
-
-    if args.batch_size > 10:
-        print(f"WARNING: --batch-size {args.batch_size} exceeds hard cap of 10 — capping to 10")
-        args.batch_size = 10
-
-    project_dir = Path(args.project_dir)
-    run_id = current_run_id()
-    phase = current_phase()
-    requested_types = (
-        {"cast", "locations", "props"}
-        if args.types == "all"
-        else {part.strip() for part in args.types.split(",") if part.strip()}
-    )
-    category_order = [c for c in ("cast", "locations", "props") if c in requested_types]
-
-    store = GraphStore(project_dir)
-    graph = store.load()
-    frame_variant_count = _ensure_cast_state_variants_from_frames(graph)
-    if frame_variant_count:
-        print(f"Discovered {frame_variant_count} cast state variant(s) from frame active_state_tag values")
-
-    total = 0
-    all_success = 0
-    all_failed = 0
-    graph_updates = frame_variant_count
-
-    for category in category_order:
-        work_items: list[dict] = []
-        projected_results: list[dict] = []
-
-        for entity_id in _iter_entity_ids(graph, category):
-            item = _build_work_item(graph, project_dir, category, entity_id)
-            out_abs: Path = item["out_abs"]
-            total += 1
-
-            if args.skip_existing:
-                existing_abs = _canonicalize_existing_entity_asset(
-                    project_dir,
-                    graph,
-                    category,
-                    entity_id,
-                    item,
-                )
-                if existing_abs is not None:
-                    projected_results.append(
-                        {
-                            "success": True,
-                            "existing": True,
-                            "category": category,
-                            "entity_id": entity_id,
-                            "path": str(existing_abs),
-                        }
-                    )
-                    continue
-
-            # Honour user/agent locked references — never regenerate over them.
-            # `attach_entity_image` (workspace_api.py) marks composites
-            # as composite_status="user_uploaded" / image_status=
-            # "user_uploaded" when an operator drops their own
-            # reference; Morpheus apply-mode writes "agent_locked" when
-            # the agent intentionally replaces that reference. Without
-            # this gate, Phase 4 reference_build can roll in seconds
-            # later and overwrite the selected image.
-            entity_obj = None
-            if category == "cast":
-                entity_obj = graph.cast.get(entity_id)
-                if entity_obj and getattr(entity_obj, "composite_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
-                    if _is_decodable_entity_asset(out_abs):
-                        projected_results.append(
-                            {"success": True, "existing": True, "locked_reference": True,
-                             "category": category, "entity_id": entity_id,
-                             "path": str(out_abs)},
-                        )
-                        continue
-            elif category == "locations":
-                entity_obj = graph.locations.get(entity_id)
-                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
-                    if _is_decodable_entity_asset(out_abs):
-                        projected_results.append(
-                            {"success": True, "existing": True, "locked_reference": True,
-                             "category": category, "entity_id": entity_id,
-                             "path": str(out_abs)},
-                        )
-                        continue
-            elif category == "props":
-                entity_obj = graph.props.get(entity_id)
-                if entity_obj and getattr(entity_obj, "image_status", "") in LOCKED_ENTITY_IMAGE_STATUSES:
-                    if _is_decodable_entity_asset(out_abs):
-                        projected_results.append(
-                            {"success": True, "existing": True, "locked_reference": True,
-                             "category": category, "entity_id": entity_id,
-                             "path": str(out_abs)},
-                        )
-                        continue
-
-            if args.skip_existing and _is_valid_asset(out_abs):
-                projected_results.append(
-                    {
-                        "success": True,
-                        "existing": True,
-                        "category": category,
-                        "entity_id": entity_id,
-                        "path": str(out_abs),
-                    }
-                )
-                continue
-
-            work_items.append(item)
-
-        label = {
-            "cast": "Cast Composites",
-            "locations": "Locations — Primary",
-            "props": "Props",
-        }[category]
-        substage_id, substage_label = _SUBSTAGE_LABELS.get(category, ("3a", label))
-        work_items = _dedupe_generation_work_items(work_items)
-        # Tell the worker we've moved into a new sub-step so the UI label
-        # changes from "Generating entity references" to e.g. "Cast composites".
-        _emit_marker(
-            "SUBSTAGE",
-            phase=3,
-            stage=substage_id,
-            label=label,
-            total=len(work_items) + len(projected_results),
-            existing=len(projected_results),
-            pending=len(work_items),
-        )
-        print(f"\n--- {label} ({len(work_items) + len(projected_results)}) ---")
-
-        for result in projected_results:
-            print(f"  OK: {Path(result['path']).name} (existing)")
-            # Even pre-existing assets need a CHECKPOINT so the UI's
-            # completedItems list reflects the full run, not just freshly
-            # generated work. Skipping these would make a resumed run look
-            # like it had done very little.
-            _emit_marker(
-                "CHECKPOINT",
-                kind=result.get("category", category),
-                id=result.get("entity_id", ""),
-                status="succeeded",
-                path=Path(result["path"]).name,
-                existing="true",
-                duration_ms=0,
-            )
-
-        success = len(projected_results)
-        failed = 0
-        generated_results: list[dict] = []
-        if work_items:
-            batch_success, batch_failed, generated_results = asyncio.run(
-                generate_batch(
-                    work_items,
-                    batch_size=args.batch_size,
-                    run_id=run_id,
-                    phase=phase,
-                )
-            )
-            success += batch_success
-            failed += batch_failed
-
-        category_results = projected_results + generated_results
-        for result in category_results:
-            if not result.get("success"):
-                continue
-            if _preserve_locked_entity_from_disk(
-                project_dir,
-                graph,
-                result["category"],
-                result["entity_id"],
-            ):
-                graph_updates += 1
-                continue
-            rel_path = project_relative_path(project_dir, result["path"])
-            if not rel_path:
-                continue
-            _mark_graph_asset(
-                graph,
-                result["category"],
-                result["entity_id"],
-                rel_path,
-                run_id=run_id,
-                phase=phase,
-            )
-            graph_updates += 1
-
-        if category == "cast":
-            variant_work_items, variant_projected_results = _build_cast_variant_work_items(
-                graph,
-                project_dir,
-                skip_existing=args.skip_existing,
-            )
-            variant_work_items = _dedupe_generation_work_items(variant_work_items, include_variant=True)
-            variant_total = len(variant_work_items) + len(variant_projected_results)
-            if variant_total:
-                _emit_marker(
-                    "SUBSTAGE",
-                    phase=3,
-                    stage="3a",
-                    label="Cast state variants",
-                    total=variant_total,
-                    existing=len(variant_projected_results),
-                    pending=len(variant_work_items),
-                )
-                print(f"\n--- Cast State Variants ({variant_total}) ---")
-
-                for result in variant_projected_results:
-                    print(f"  OK: {Path(result['path']).name} (existing)")
-                    _emit_marker(
-                        "CHECKPOINT",
-                        kind="cast_variant",
-                        id=f"{result.get('entity_id', '')}:{result.get('variant_tag', '')}",
-                        status="succeeded",
-                        path=Path(result["path"]).name,
-                        existing="true",
-                        duration_ms=0,
-                    )
-
-                variant_success = len(variant_projected_results)
-                variant_failed = 0
-                generated_variant_results: list[dict] = []
-                if variant_work_items:
-                    batch_success, batch_failed, generated_variant_results = asyncio.run(
-                        generate_cast_variant_batch(
-                            variant_work_items,
-                            batch_size=args.batch_size,
-                            run_id=run_id,
-                            phase=phase,
-                        )
-                    )
-                    variant_success += batch_success
-                    variant_failed += batch_failed
-
-                for result in variant_projected_results + generated_variant_results:
-                    if not result.get("success"):
-                        continue
-                    rel_path = project_relative_path(project_dir, result["path"])
-                    if not rel_path:
-                        continue
-                    if mark_cast_variant_asset(
-                        graph,
-                        str(result.get("entity_id") or ""),
-                        str(result.get("variant_tag") or ""),
-                        rel_path,
-                        run_id=run_id,
-                        actor="graph_generate_assets",
-                        phase=phase,
-                    ):
-                        graph_updates += 1
-
-                total += variant_total
-                success += variant_success
-                failed += variant_failed
-
-        all_success += success
-        all_failed += failed
-
-    if graph_updates:
-        save_graph_projection(graph, project_dir, store=store)
-
-    print(f"\nSUCCESS: Generated or projected {all_success}/{total} assets ({all_failed} failed)")
-    if all_failed > 0:
-        sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_init`
-
-```
-#!/usr/bin/env python3
-"""graph_init — Initialize a new narrative graph for the project.
-
-Seeds the ProjectNode from onboarding_config.json so media_style,
-media_style_prefix, and all onboarding fields are set PROGRAMMATICALLY
-at graph creation — never left for the LLM to populate.
-"""
-
-import argparse
-import json
-import os
-import sys
-from pathlib import Path
-
-# Add project root to path for graph imports
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from screenwire_contracts import (
-    derive_frame_range_from_budget,
-    derive_output_size_from_frame_budget,
-    derive_output_size_label_from_frame_budget,
-    normalize_frame_budget,
-)
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Initialize narrative graph")
-    parser.add_argument("--project-id", required=True)
-    parser.add_argument("--title", default="")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    args = parser.parse_args()
-
-    project_dir = Path(args.project_dir)
-    store = GraphStore(project_dir)
-
-    if store.exists():
-        print(f"Graph already exists at {store.graph_path}")
-        print("Use graph_query to inspect it.")
-        sys.exit(0)
-
-    # Seed from onboarding config if available
-    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
-    project_kwargs = {"title": args.title}
-
-    if onboarding_path.exists():
-        cfg = json.loads(onboarding_path.read_text(encoding="utf-8"))
-        frame_budget = normalize_frame_budget(
-            cfg.get("frameBudget", cfg.get("frame_budget"))
-        )
-        project_kwargs.update({
-            "title": cfg.get("projectName", args.title),
-            "pipeline": cfg.get("pipeline", "story_upload"),
-            "creative_freedom": cfg.get("creativeFreedom", "balanced"),
-            "creative_freedom_permission": cfg.get("creativeFreedomPermission", ""),
-            "creative_freedom_failure_modes": cfg.get("creativeFreedomFailureModes", ""),
-            "dialogue_policy": cfg.get("dialoguePolicy", ""),
-            "frame_budget": frame_budget,
-            "output_size": derive_output_size_from_frame_budget(
-                cfg.get("frameBudget", cfg.get("outputSize", "auto"))
-            ),
-            "output_size_label": derive_output_size_label_from_frame_budget(
-                cfg.get("frameBudget", cfg.get("outputSizeLabel", "auto"))
-            ),
-            "frame_range": derive_frame_range_from_budget(
-                cfg.get("frameBudget", cfg.get("frameRange"))
-            ),
-            "media_style": cfg.get("mediaStyle", "live_clear"),
-            "media_style_prefix": cfg.get("mediaStylePrefix", ""),
-            "aspect_ratio": cfg.get("aspectRatio", "16:9"),
-            "style": cfg.get("style", []),
-            "genre": cfg.get("genre", []),
-            "mood": cfg.get("mood", []),
-            "extra_details": cfg.get("extraDetails", ""),
-            "source_files": cfg.get("sourceFiles", []),
-        })
-        print(f"  Seeded from onboarding_config.json:")
-        print(f"    media_style: {project_kwargs['media_style']}")
-        print(f"    media_style_prefix: {project_kwargs['media_style_prefix'][:60]}...")
-        print(f"    frame_budget: {project_kwargs['frame_budget'] if project_kwargs['frame_budget'] is not None else 'auto'}")
-        print(f"    output_size: {project_kwargs['output_size']}")
-        print(f"    creative_freedom: {project_kwargs['creative_freedom']}")
-    else:
-        print(f"  WARNING: No onboarding_config.json at {onboarding_path}")
-        print(f"  Graph initialized with defaults — media_style will need manual setting")
-
-    graph = store.initialize(args.project_id, **project_kwargs)
-    print(f"SUCCESS: Graph initialized -> {store.graph_path}")
-    print(f"  project_id: {args.project_id}")
-    print(f"  nodes: 0 cast, 0 locations, 0 props, 0 scenes, 0 frames")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_materialize`
-
-```
-#!/usr/bin/env python3
-"""graph_materialize — Export graph to flat files for downstream skills."""
-
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from graph.materializer import materialize_all
-
-
-def main():
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--project-dir", default=os.getcwd())
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    graph = store.load()
-
-    counts = materialize_all(graph, args.project_dir)
-
-    print(f"SUCCESS: Graph materialized")
-    for k, v in counts.items():
-        print(f"  {k}: {v}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_merge_overlays`
-
-```
-#!/usr/bin/env python3
-"""graph_merge_overlays — Merge parallel overlay files into the base graph.
-
-Swarm agents 3 (Dialogue Wirer) and 4 (Compositor) write to separate
-overlay files to avoid clobbering the base graph while running in parallel.
-This skill merges all overlay_*.json files back into narrative_graph.json,
-then deletes the overlay files.
-
-Usage:
-    python3 $SKILLS_DIR/graph_merge_overlays --project-dir .
-"""
-
-import argparse
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Merge graph overlay files into base graph")
-    parser.add_argument("--project-dir", default=os.getcwd(),
-                        help="Project directory (default: cwd)")
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-
-    if not store.exists():
-        print("ERROR: No base graph found. Run graph_init first.")
-        sys.exit(1)
-
-    overlays = store.list_overlays()
-    if not overlays:
-        print("SUCCESS: No overlay files found — nothing to merge.")
-        return
-
-    overlay_names = [p.stem.replace("overlay_", "") for p in overlays]
-    print(f"Found {len(overlays)} overlay(s): {', '.join(overlay_names)}")
-
-    graph = store.load_and_merge_overlays()
-
-    print(f"SUCCESS: Merged {len(overlays)} overlay(s) into base graph.")
-    print(f"  Graph: {len(graph.cast)} cast, {len(graph.locations)} locations, "
-          f"{len(graph.props)} props, {len(graph.beats)} beats, "
-          f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, "
-          f"{len(graph.edges)} edges")
-    cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
-    prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
-    location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
-    print(f"  Frame records: {cast_records} cast, {prop_records} prop, {location_records} location")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_query`
-
-```
-#!/usr/bin/env python3
-"""graph_query — Query the narrative graph.
-
-Usage:
-    python3 graph_query --type cast
-    python3 graph_query --type cast --filter '{"name": "Mei"}'
-    python3 graph_query --type cast_frame_state --filter '{"cast_id": "cast_001_mei", "frame_id": "f_014"}'
-    python3 graph_query --frame-context f_014
-    python3 graph_query --stats
-"""
-
-import argparse
-import json
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from graph.api import query_graph, get_frame_context
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Query the narrative graph")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    parser.add_argument("--type", help="Node type to query")
-    parser.add_argument("--filter", help="JSON filter dict", default=None)
-    parser.add_argument("--frame-context", help="Get full context packet for a frame ID")
-    parser.add_argument("--stats", action="store_true", help="Print graph stats")
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    if not store.exists():
-        print("ERROR: No graph found. Run graph_init first.")
-        sys.exit(1)
-
-    graph = store.load()
-
-    if args.stats:
-        print(f"Graph Stats:")
-        print(f"  cast: {len(graph.cast)}")
-        print(f"  locations: {len(graph.locations)}")
-        print(f"  props: {len(graph.props)}")
-        print(f"  beats: {len(graph.beats)}")
-        print(f"  frames: {len(graph.frames)}")
-        print(f"  dialogue: {len(graph.dialogue)}")
-        cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
-        prop_records = sum(len(getattr(frame, "prop_visible", []) or []) for frame in graph.frames.values())
-        location_records = sum(1 for frame in graph.frames.values() if getattr(frame, "location_id", None))
-        print(f"  frame_cast_records: {cast_records}")
-        print(f"  frame_prop_records: {prop_records}")
-        print(f"  frame_location_records: {location_records}")
-        print(f"  edges: {len(graph.edges)}")
-        print(f"  frame_order: {len(graph.frame_order)} frames in sequence")
-        print(f"  seeded_domains: {json.dumps(graph.seeded_domains, indent=2)}")
-        return
-
-    if args.frame_context:
-        try:
-            ctx = get_frame_context(graph, args.frame_context)
-            print(json.dumps(ctx, indent=2, default=str))
-        except KeyError as e:
-            print(f"ERROR: {e}")
-            sys.exit(1)
-        return
-
-    if args.type:
-        filters = json.loads(args.filter) if args.filter else None
-        results = query_graph(graph, args.type, filters)
-        print(json.dumps(results, indent=2, default=str))
-        print(f"\n({len(results)} results)")
-        return
-
-    parser.print_help()
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_sync_assets`
-
-```
-#!/usr/bin/env python3
-"""graph_sync_assets — Sync generated asset paths into the graph and manifest.
-
-After asset generation (Phase 3), image artifacts may exist in the runtime
-artifact mirror before their project-relative paths are recorded in the graph
-or manifest.  This script scans the standard asset directories, matches files
-to graph entities by ID, and updates both the graph AND the manifest so that:
-  - prompt assembly can resolve ref_images (reads graph)
-  - quality gates can verify assets (reads manifest)
-
-Scanning strategy: artifact mirror first.  The manifest is a secondary source
-for paths that don't follow the standard naming convention.
-
-Usage:
-    python3 $SKILLS_DIR/graph_sync_assets --project-dir .
-"""
-
-import json
-import os
-import sys
-from pathlib import Path
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from media_paths import (
-    cast_composite_path,
-    frame_image_path,
-    location_primary_path,
-    prop_image_path,
-)
-
-
-def main():
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--project-dir", default=os.getcwd())
-    args = parser.parse_args()
-
-    project_dir = Path(args.project_dir)
-    manifest_path = project_dir / "project_manifest.json"
-
-    if not manifest_path.exists():
-        print("ERROR: project_manifest.json not found")
-        sys.exit(1)
-
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    store = GraphStore(project_dir)
-    graph = store.load()
-
-    synced = 0
-
-    # ── Cast composites: scan artifact mirror first, then manifest fallback ─────────
-    composites_dir = (project_dir / cast_composite_path("_")).parent
-    if composites_dir.is_dir():
-        for cast_id, cast_node in graph.cast.items():
-            # Standard naming: {cast_id}_ref.png
-            rel_path = cast_composite_path(cast_id)
-            expected = project_dir / rel_path
-            if expected.exists():
-                if cast_node.composite_path != rel_path:
-                    cast_node.composite_path = rel_path
-                    cast_node.composite_status = "generated"
-                    synced += 1
-                    print(f"  Synced cast composite (artifact): {cast_id} -> {rel_path}")
-                # Also update manifest
-                _upsert_manifest_entry(manifest, "cast", "castId", cast_id,
-                                       {"compositePath": rel_path})
-
-    # Manifest fallback for non-standard paths
-    for mc in manifest.get("cast", []):
-        cast_id = mc.get("castId")
-        comp_path = mc.get("compositePath")
-        if cast_id and comp_path and cast_id in graph.cast:
-            if not graph.cast[cast_id].composite_path and (project_dir / comp_path).exists():
-                graph.cast[cast_id].composite_path = comp_path
-                graph.cast[cast_id].composite_status = "generated"
-                synced += 1
-                print(f"  Synced cast composite (manifest): {cast_id} -> {comp_path}")
-
-    # ── Location primary images: scan artifact mirror first ─────────────────────────
-    loc_primary_dir = (project_dir / location_primary_path("_")).parent
-    if loc_primary_dir.is_dir():
-        for loc_id, loc_node in graph.locations.items():
-            rel_path = location_primary_path(loc_id)
-            expected = project_dir / rel_path
-            if expected.exists():
-                if loc_node.primary_image_path != rel_path:
-                    loc_node.primary_image_path = rel_path
-                    loc_node.image_status = "generated"
-                    synced += 1
-                    print(f"  Synced location image (artifact): {loc_id} -> {rel_path}")
-                _upsert_manifest_entry(manifest, "locations", "locationId", loc_id,
-                                       {"primaryImagePath": rel_path})
-
-    # Manifest fallback
-    for ml in manifest.get("locations", []):
-        loc_id = ml.get("locationId")
-        img_path = ml.get("primaryImagePath")
-        if loc_id and img_path and loc_id in graph.locations:
-            if not graph.locations[loc_id].primary_image_path and (project_dir / img_path).exists():
-                graph.locations[loc_id].primary_image_path = img_path
-                graph.locations[loc_id].image_status = "generated"
-                synced += 1
-                print(f"  Synced location image (manifest): {loc_id} -> {img_path}")
-
-    # ── Prop images: scan artifact mirror first ─────────────────────────────────────
-    props_dir = (project_dir / prop_image_path("_")).parent
-    if props_dir.is_dir():
-        for prop_id, prop_node in graph.props.items():
-            rel_path = prop_image_path(prop_id)
-            expected = project_dir / rel_path
-            if expected.exists():
-                if prop_node.image_path != rel_path:
-                    prop_node.image_path = rel_path
-                    synced += 1
-                    print(f"  Synced prop image (artifact): {prop_id} -> {rel_path}")
-                _upsert_manifest_entry(manifest, "props", "propId", prop_id,
-                                       {"imagePath": rel_path})
-
-    # Manifest fallback
-    for mp in manifest.get("props", []):
-        prop_id = mp.get("propId")
-        img_path = mp.get("imagePath")
-        if prop_id and img_path and prop_id in graph.props:
-            if not graph.props[prop_id].image_path and (project_dir / img_path).exists():
-                graph.props[prop_id].image_path = img_path
-                synced += 1
-                print(f"  Synced prop image (manifest): {prop_id} -> {img_path}")
-
-    # ── Frame composed images: scan artifact mirror first ───────────────────────────
-    composed_dir = (project_dir / frame_image_path("_")).parent
-    if composed_dir.is_dir():
-        for frame_id, frame_node in graph.frames.items():
-            rel_path = frame_image_path(frame_id)
-            expected = project_dir / rel_path
-            if expected.exists():
-                if frame_node.composed_image_path != rel_path:
-                    frame_node.composed_image_path = rel_path
-                    synced += 1
-                _upsert_manifest_entry(manifest, "frames", "frameId", frame_id,
-                                       {"generatedImagePath": rel_path})
-
-    # Manifest fallback
-    for mf in manifest.get("frames", []):
-        frame_id = mf.get("frameId")
-        img_path = mf.get("generatedImagePath")
-        if frame_id and img_path and frame_id in graph.frames:
-            if not graph.frames[frame_id].composed_image_path and (project_dir / img_path).exists():
-                graph.frames[frame_id].composed_image_path = img_path
-                synced += 1
-
-    manifest.pop("storyboardGrids", None)
-
-    # ── Persist ──────────────────────────────────────────────────────────
-    store.save(graph)
-
-    # Save updated manifest
-    manifest["version"] = manifest.get("version", 0) + 1
-    tmp_path = manifest_path.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    tmp_path.replace(manifest_path)
-
-    print(f"SUCCESS: Synced {synced} asset paths (artifact scan + manifest) into graph and manifest")
-
-
-def _upsert_manifest_entry(manifest: dict, collection: str, key_field: str,
-                           key_value: str, updates: dict) -> None:
-    """Ensure a manifest collection entry exists and merge updates into it."""
-    items = manifest.setdefault(collection, [])
-    for item in items:
-        if item.get(key_field) == key_value:
-            item.update(updates)
-            return
-    new_item = {key_field: key_value}
-    new_item.update(updates)
-    items.append(new_item)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_upsert`
-
-```
-#!/usr/bin/env python3
-"""graph_upsert — Insert or update nodes in the narrative graph.
-
-Usage:
-    python3 graph_upsert --type cast --payload '{...}'
-    python3 graph_upsert --type frame --payload '{...}'
-    python3 graph_upsert --state cast_frame_state --payload '{...}'
-    python3 graph_upsert --type cast --payload-file cast_001_mei.json
-
-Provenance is REQUIRED in every payload. Payloads without
-source_prose_chunk will be rejected.
-"""
-
-import argparse
-import json
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from graph.api import upsert_node, upsert_frame_state
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Upsert graph nodes")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    parser.add_argument("--type", help="Node type: cast, location, prop, scene, frame, dialogue")
-    parser.add_argument("--state", help="State type: cast_frame_state, prop_frame_state, location_frame_state")
-    parser.add_argument("--payload", help="JSON payload string")
-    parser.add_argument("--payload-file", help="Path to JSON payload file")
-    args = parser.parse_args()
-
-    if not args.type and not args.state:
-        print("ERROR: Must specify --type or --state")
-        sys.exit(1)
-
-    # Load payload
-    if args.payload_file:
-        with open(args.payload_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    elif args.payload:
-        data = json.loads(args.payload)
-    else:
-        print("ERROR: Must specify --payload or --payload-file")
-        sys.exit(1)
-
-    # Extract provenance from payload
-    provenance = data.pop("provenance", None)
-    if provenance is None:
-        print("ERROR: Payload must include 'provenance' with source_prose_chunk.")
-        print("REJECTED: All graph mutations must be traceable to source text.")
-        sys.exit(1)
-
-    store = GraphStore(args.project_dir)
-    graph = store.load()
-
-    try:
-        if args.type:
-            node_id = upsert_node(graph, args.type, data, provenance)
-            print(f"SUCCESS: Upserted {args.type} -> {node_id}")
-        elif args.state:
-            state_key = upsert_frame_state(graph, args.state, data, provenance)
-            print(f"SUCCESS: Upserted {args.state} -> {state_key}")
-    except ValueError as e:
-        print(f"REJECTED: {e}")
-        sys.exit(1)
-
-    store.save(graph)
-    print(f"  Graph saved -> {store.graph_path}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_validate_contracts`
-
-```
-#!/usr/bin/env python3
-"""graph_validate_contracts — Validate canonical graph contracts.
-
-Checks that persisted graph data obeys the single-source contract:
-  - Every node, state snapshot, and edge has provenance.source_prose_chunk
-  - State registry keys match their canonical entity@frame key
-  - Every edge has a canonical edge_id
-  - Edge IDs are unique
-
-Exits 0 if the graph is contract-valid, 1 otherwise.
-
-Usage:
-    python3 graph_validate_contracts --project-dir .
-"""
-
-import argparse
-import json
-import os
-import sys
-
-from pydantic import ValidationError
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.store import GraphStore
-from graph.schema import NarrativeGraph
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Validate canonical graph contracts")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    if not store.graph_path.exists():
-        print(f"ERROR: Graph not found at {store.graph_path}")
-        sys.exit(1)
-
-    raw = json.loads(store.graph_path.read_text(encoding="utf-8"))
-    try:
-        graph = NarrativeGraph.model_validate(raw)
-    except ValidationError as exc:
-        print("FAILED: Graph contract validation failed")
-        for err in exc.errors():
-            location = ".".join(str(part) for part in err.get("loc", []))
-            message = err.get("msg", "validation error")
-            if location:
-                print(f"  - {location}: {message}")
-            else:
-                print(f"  - {message}")
-        sys.exit(1)
-
-    print(
-        "SUCCESS: Graph contract valid — "
-        f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, {len(graph.edges)} edges"
-    )
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_validate_dialogue`
-
-```
-#!/usr/bin/env python3
-"""graph_validate_dialogue — Validate dialogue mapping and tier compliance."""
-
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.dialogue_validator import main
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_validate_video_direction`
-
-```
-#!/usr/bin/env python3
-"""graph_validate_video_direction — Validate that all frames have video direction data.
-
-Checks every FrameNode for:
-  - suggested_duration is set (minimum 2)
-  - action_summary is non-empty
-  - Dialogue frames have dialogue_ids linked
-  - Duration stays within the video model range (dialogue frames may use the cap)
-  - Flat frame direction fields are populated
-  - Repetitive shot coverage is flagged at scene level
-
-Prints a structured report. Exits 0 if all pass, 1 if any fail.
-
-Usage:
-    python3 graph_validate_video_direction --project-dir .
-    python3 graph_validate_video_direction --project-dir . --fix  # auto-fix missing durations with heuristics
-"""
-
-import argparse
-import json
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.api import get_frame_cast_records, get_frame_context
-from graph.prompt_assembler import (
-    _estimate_dialogue_timing,
-    MAX_VIDEO_DURATION_SECONDS,
-    MIN_VIDEO_DURATION_SECONDS,
-)
-from graph.store import GraphStore
-
-
-REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "lighting", "background_visual_description")
-OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
-HIGH_TENSION_MAX_POSE_RATIO = 0.40
-_SHOT_SCALE_KEYWORDS = [REDACTED]
-    "wide",
-    "full shot",
-    "medium",
-    "close",
-    "close-up",
-    "close up",
-    "insert",
-    "detail",
-    "over-the-shoulder",
-    "over the shoulder",
-)
-_SHOT_ANGLE_KEYWORDS = [REDACTED]
-    "low angle": "low",
-    "low-angle": "low",
-    "high angle": "high",
-    "high-angle": "high",
-    "dutch": "dutch",
-    "overhead": "overhead",
-    "top-down": "overhead",
-    "eye level": "eye_level",
-    "eye-level": "eye_level",
-}
-_SHOT_MOVEMENT_KEYWORDS = [REDACTED]
-    "tracking": "tracking",
-    "track": "tracking",
-    "slow push": "slow_push",
-    "push in": "slow_push",
-    "push-in": "slow_push",
-    "dolly": "dolly",
-    "drift": "subtle_drift",
-    "handheld": "handheld",
-    "pan": "pan",
-    "tilt": "tilt",
-    "locked": "static",
-    "static": "static",
-    "hold": "static",
-}
-
-
-def _is_high_tension_scene(scene) -> bool:
-    title = (getattr(scene, "title", None) or "").lower()
-    arc = (getattr(scene, "emotional_arc", None) or "").lower()
-    pacing = (getattr(scene, "pacing", None) or "").lower()
-    mood = " ".join(getattr(scene, "mood_keywords", []) or []).lower()
-    tension_score = getattr(scene, "tension_score", None) or 0.0
-    if tension_score >= 0.65:
-        return True
-    combined = " ".join(part for part in (title, arc, pacing, mood) if part)
-    return any(
-        token in combined
-        for token in ("climax", "reveal", "ritual", "panic", "fight", "confront", "upgrade", "tense")
-    )
-
-
-def _is_repeated_high_tension_pose_error(
-    *,
-    high_tension: bool,
-    total_frames: int,
-    dominant_pose: str,
-    dominant_pose_count: int,
-) -> bool:
-    if not high_tension or total_frames < 3:
-        return False
-    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
-        return False
-    if dominant_pose_count <= 1:
-        return False
-    return dominant_pose_count / total_frames > HIGH_TENSION_MAX_POSE_RATIO
-
-
-def _primary_pose_signature(graph, frame) -> str:
-    visible_cast = [
-        cs for cs in get_frame_cast_records(graph, frame.frame_id)
-        if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
-    ]
-    subject_states = [
-        cs for cs in visible_cast
-        if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) == "subject"
-    ]
-    primary = subject_states[0] if subject_states else (visible_cast[0] if visible_cast else None)
-    if primary is None:
-        return "no_subject"
-    posture = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None)) or "unset_posture"
-    facing = getattr(primary, "facing_direction", None) or "unset_facing"
-    cast_id = getattr(primary, "cast_id", None) or "unknown_cast"
-    if posture == "unset_posture" and facing == "unset_facing":
-        return "unset_posture|unset_facing"
-    return f"{cast_id}|{posture}|{facing}"
-
-
-def _display_cast_name(graph, cast_id: str) -> str:
-    node = graph.cast.get(cast_id)
-    if node and getattr(node, "name", None):
-        return str(node.name)
-    return cast_id.replace("cast_", "").replace("_", " ").title()
-
-
-def _frame_role_value(state) -> str:
-    return getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) or ""
-
-
-def _primary_visible_cast_state(graph, frame_id: str):
-    visible_cast = [
-        cs for cs in get_frame_cast_records(graph, frame_id)
-        if _frame_role_value(cs) != "referenced"
-    ]
-    subject_states = [cs for cs in visible_cast if _frame_role_value(cs) == "subject"]
-    return subject_states[0] if subject_states else (visible_cast[0] if visible_cast else None)
-
-
-def _infer_power_dynamic(graph, visible_cast: list) -> str:
-    subject_states = []
-    non_subject_states = []
-    for cs in visible_cast:
-        role = getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None))
-        if role == "subject":
-            subject_states.append(cs)
-        else:
-            non_subject_states.append(cs)
-
-    subject_names = [_display_cast_name(graph, cs.cast_id) for cs in subject_states]
-    other_names = [_display_cast_name(graph, cs.cast_id) for cs in non_subject_states]
-
-    if len(subject_names) == 1 and other_names:
-        others = ", ".join(other_names)
-        return f"{subject_names[0]} holds the frame while {others} respond within the exchange."
-
-    if len(subject_names) >= 2:
-        if len(subject_names) == 2:
-            return f"{subject_names[0]} and {subject_names[1]} share a balanced exchange with no clear dominance."
-        leads = ", ".join(subject_names[:3])
-        return f"Power is distributed across the group as attention shifts among {leads}."
-
-    names = [_display_cast_name(graph, cs.cast_id) for cs in visible_cast]
-    if len(names) == 2:
-        return f"{names[0]} and {names[1]} occupy the frame as equals, holding a balanced dynamic."
-    leads = ", ".join(names[:3])
-    return f"The ensemble moment is shared across {leads}, with no single character dominating."
-
-
-def _ordered_unique(values: list[str]) -> list[str]:
-    seen = set()
-    result = []
-    for value in values:
-        if not value or value in seen:
-            continue
-        seen.add(value)
-        result.append(value)
-    return result
-
-
-def _facing_alternatives(primary_state, occurrence_index: int) -> list[str]:
-    current = getattr(primary_state, "facing_direction", None) or "toward_camera"
-    screen_position = getattr(primary_state, "screen_position", None) or ""
-    position_hint: list[str]
-    if "left" in screen_position:
-        position_hint = ["profile_right", "three_quarter", "toward_camera", "away"]
-    elif "right" in screen_position:
-        position_hint = ["profile_left", "three_quarter", "toward_camera", "away"]
-    else:
-        position_hint = ["three_quarter", "profile_left", "profile_right", "toward_camera", "away"]
-
-    current_hint = {
-        "toward_camera": ["three_quarter", "profile_left", "profile_right", "away"],
-        "three_quarter": ["profile_left", "profile_right", "toward_camera", "away"],
-        "profile_left": ["three_quarter", "toward_camera", "away"],
-        "profile_right": ["three_quarter", "toward_camera", "away"],
-        "away": ["three_quarter", "profile_left", "profile_right", "toward_camera"],
-    }.get(current, ["three_quarter", "profile_left", "profile_right", "toward_camera", "away"])
-
-    ordered = _ordered_unique(position_hint + current_hint)
-    if not ordered:
-        return ["three_quarter"]
-    rotate = occurrence_index % len(ordered)
-    return ordered[rotate:] + ordered[:rotate]
-
-
-def _angle_alternative(current_angle: str | None, occurrence_index: int) -> str:
-    current = (current_angle or "eye_level").strip()
-    sequence = {
-        "eye_level": ["low", "high"],
-        "low": ["eye_level", "high"],
-        "high": ["eye_level", "low"],
-        "dutch": ["eye_level", "low"],
-    }.get(current, ["low", "high", "eye_level"])
-    return sequence[occurrence_index % len(sequence)]
-
-
-def _shot_description_text(frame) -> str:
-    return (getattr(frame, "shot_description", None) or "").strip()
-
-
-def _shot_scale_signature(frame) -> str:
-    text = _shot_description_text(frame).lower()
-    for keyword in _SHOT_SCALE_KEYWORDS:
-        if keyword in text:
-            return keyword.replace(" ", "_").replace("-", "_")
-    return "unset"
-
-
-def _shot_angle_signature(frame) -> str:
-    text = _shot_description_text(frame).lower()
-    for keyword, signature in _SHOT_ANGLE_KEYWORDS.items():
-        if keyword in text:
-            return signature
-    return "unset"
-
-
-def _shot_movement_signature(frame) -> str:
-    text = _shot_description_text(frame).lower()
-    for keyword, signature in _SHOT_MOVEMENT_KEYWORDS.items():
-        if keyword in text:
-            return signature
-    return "unset"
-
-
-def _frame_facing_signature(graph, frame) -> str:
-    primary = _primary_visible_cast_state(graph, frame.frame_id)
-    if not primary:
-        return "unset"
-    return (getattr(primary, "facing_direction", None) or "unset").strip() or "unset"
-
-
-def _append_shot_note(frame, note: str) -> bool:
-    note = (note or "").strip()
-    if not note:
-        return False
-    existing = _shot_description_text(frame)
-    if note.lower() in existing.lower():
-        return False
-    frame.shot_description = f"{existing}; {note}" if existing else note
-    return True
-
-
-def _movement_alternative(frame, occurrence_index: int) -> str:
-    current = _shot_movement_signature(frame)
-    if current in {"tracking", "lateral_track"}:
-        return "tracking"
-    if current in {"subtle_drift", "slow_push"}:
-        return "slow_push" if current == "subtle_drift" else "subtle_drift"
-    if _shot_scale_signature(frame) in {"close_up", "close", "medium"}:
-        return "slow_push" if occurrence_index % 2 else "subtle_drift"
-    return "subtle_drift"
-
-
-def _infer_reaction_target(graph, frame) -> str | None:
-    prev_id = getattr(frame, "previous_frame_id", None)
-    if not prev_id:
-        return None
-    prev = graph.frames.get(prev_id)
-    if not prev:
-        return None
-    for did in reversed(prev.dialogue_ids or []):
-        dnode = graph.dialogue.get(did)
-        if not dnode:
-            continue
-        line = (getattr(dnode, "raw_line", None) or getattr(dnode, "line", None) or "").strip()
-        if line:
-            speaker = (getattr(dnode, "speaker", None) or "").strip()
-            return f"{speaker}: {line}" if speaker else line
-    if prev.action_summary:
-        return prev.action_summary.strip()
-    return None
-
-
-def _infer_movement_path(graph, frame, primary_state) -> str | None:
-    movement = _shot_movement_signature(frame)
-    actor = _display_cast_name(graph, primary_state.cast_id) if primary_state else "subject"
-    screen_position = (getattr(primary_state, "screen_position", None) or "frame_center").replace("_", " ")
-    if movement == "tracking":
-        return f"camera tracks {actor} as they carry momentum through {screen_position}"
-    if movement in {"subtle_drift", "slow_push"}:
-        return f"camera eases toward {actor} from the room into {screen_position}"
-    return None
-
-
-def _frame_story_text(frame) -> str:
-    for candidate in (
-        getattr(frame, "action_summary", None),
-        getattr(frame, "narrative_beat", None),
-        getattr(frame, "source_text", None),
-    ):
-        text = (candidate or "").strip()
-        if text and len(text) >= 4:
-            return text[:160]
-    return "scene beat continues"
-
-
-def _infer_shot_description(graph, frame) -> str:
-    primary = _primary_visible_cast_state(graph, frame.frame_id)
-    subject = _display_cast_name(graph, primary.cast_id) if primary else "the scene"
-    return f"Medium eye-level static shot holds on {subject}; {_frame_story_text(frame)}"
-
-
-def _infer_lighting(frame) -> str:
-    for candidate in (
-        getattr(frame, "lighting", None),
-        getattr(frame, "location_lighting_override", None),
-        getattr(frame, "location_atmosphere_override", None),
-    ):
-        text = (candidate or "").strip()
-        if text and len(text) >= 4:
-            return text[:180]
-    return "motivated scene lighting from the established location"
-
-
-def _infer_background_visual_description(frame) -> str:
-    for candidate in (
-        getattr(frame, "background_visual_description", None),
-        getattr(frame, "location_atmosphere_override", None),
-        getattr(frame, "narrative_beat", None),
-        getattr(frame, "source_text", None),
-    ):
-        text = (candidate or "").strip()
-        if text and len(text) >= 10:
-            return text[:220]
-    return "established location background remains visually present behind the action"
-
-
-def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
-    pose_counts: dict[str, int] = {}
-    frame_signatures: list[tuple] = []
-    for frame in frames:
-        primary = _primary_visible_cast_state(graph, frame.frame_id)
-        pose_signature = _primary_pose_signature(graph, frame)
-        pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
-        frame_signatures.append((frame, primary, pose_signature))
-
-    if not pose_counts:
-        return 0
-
-    dominant_pose, dominant_pose_count = max(pose_counts.items(), key=lambda item: item[1])
-    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
-        return 0
-
-    total_frames = len(frames)
-    if total_frames <= 0:
-        return 0
-    if dominant_pose_count <= 1:
-        return 0
-    if dominant_pose_count / total_frames <= HIGH_TENSION_MAX_POSE_RATIO:
-        return 0
-
-    allowed_occurrences = max(1, int(total_frames * HIGH_TENSION_MAX_POSE_RATIO))
-    dominant_occurrence = 0
-    fixes = 0
-
-    for frame, primary, pose_signature in frame_signatures:
-        if primary is None or pose_signature != dominant_pose:
-            continue
-        dominant_occurrence += 1
-        if dominant_occurrence <= allowed_occurrences:
-            continue
-
-        changed = False
-
-        for candidate in _facing_alternatives(primary, dominant_occurrence - allowed_occurrences - 1):
-            if candidate != getattr(primary, "facing_direction", None):
-                primary.facing_direction = candidate
-                changed = True
-                break
-
-        posture_value = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None))
-        if posture_value == "sitting":
-            if frame.visual_flow_element == "reaction":
-                primary.posture = "hunched" if dominant_occurrence % 2 else "leaning"
-                changed = True
-
-        angle_signature = _shot_angle_signature(frame)
-        if angle_signature in {"", "unset", "eye_level"}:
-            alternate_angle = _angle_alternative(angle_signature, dominant_occurrence).replace("_", " ")
-            changed = _append_shot_note(frame, f"{alternate_angle} angle variation") or changed
-
-        if _shot_movement_signature(frame) in {"", "unset", "static"}:
-            alternate_movement = _movement_alternative(frame, dominant_occurrence).replace("_", " ")
-            changed = _append_shot_note(frame, f"{alternate_movement} camera movement") or changed
-
-        if frame.visual_flow_element == "reaction":
-            inferred_target = _infer_reaction_target(graph, frame)
-            if inferred_target:
-                changed = _append_shot_note(frame, f"reaction target: {inferred_target}") or changed
-
-        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
-            inferred_path = _infer_movement_path(graph, frame, primary)
-            if inferred_path:
-                changed = _append_shot_note(frame, inferred_path) or changed
-
-        if changed:
-            fixes += 1
-
-    return fixes
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Validate video direction data on all frames.")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    parser.add_argument("--fix", action="store_true",
-                        help="Auto-fix missing or undersized durations with dialogue/video heuristics")
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    graph = store.load()
-
-    errors = []
-    warnings = []
-    fixed = 0
-    duration_fixes = 0
-    shot_description_fixes = 0
-    splits = 0
-    scene_diversity_fixes = 0
-    total = len(graph.frame_order)
-    scene_sequences = {}
-    overlong_dialogue_ids = set()
-
-    for frame_id in graph.frame_order:
-        frame = graph.frames.get(frame_id)
-        if not frame:
-            errors.append(f"{frame_id}: FrameNode not found in graph")
-            continue
-
-        scene_sequences.setdefault(frame.beat_id, []).append(frame)
-        ctx = get_frame_context(graph, frame_id)
-        dialogue_nodes = ctx.get("dialogue", [])
-        dialogue_lines = [d.get("raw_line", "").strip() for d in dialogue_nodes if d.get("raw_line", "").strip()]
-        dialogue_timing = None
-        minimum_dialogue_duration = None
-        if dialogue_lines:
-            dialogue_timing = _estimate_dialogue_timing(
-                dialogue_lines,
-                tempo=dialogue_nodes[0].get("performance_direction", ""),
-                env_intensity=dialogue_nodes[0].get("env_intensity", ""),
-            )
-            minimum_dialogue_duration = min(
-                int(dialogue_timing["recommended_duration"]),
-                MAX_VIDEO_DURATION_SECONDS,
-            )
-
-        # Check suggested_duration
-        if frame.suggested_duration is None:
-            if args.fix:
-                frame.suggested_duration = minimum_dialogue_duration or 5
-                fixed += 1
-                duration_fixes += 1
-            else:
-                errors.append(f"{frame_id}: suggested_duration is missing")
-        elif frame.suggested_duration < MIN_VIDEO_DURATION_SECONDS:
-            errors.append(
-                f"{frame_id}: suggested_duration={frame.suggested_duration} below minimum {MIN_VIDEO_DURATION_SECONDS}"
-            )
-        elif minimum_dialogue_duration and frame.suggested_duration < minimum_dialogue_duration:
-            if args.fix:
-                frame.suggested_duration = minimum_dialogue_duration
-                fixed += 1
-                duration_fixes += 1
-            else:
-                errors.append(
-                    f"{frame_id}: suggested_duration={frame.suggested_duration} too short for dialogue "
-                    f"(needs at least {minimum_dialogue_duration}s)"
-                )
-        else:
-            is_dialogue = frame.is_dialogue or bool(frame.dialogue_ids)
-            if frame.suggested_duration > MAX_VIDEO_DURATION_SECONDS and not is_dialogue:
-                warnings.append(
-                    f"{frame_id}: suggested_duration={frame.suggested_duration} "
-                    f"above model maximum {MAX_VIDEO_DURATION_SECONDS}"
-                )
-
-        # Check each dialogue node individually for overlong duration.
-        # Use per-node timing (not a combined batch) so each line is evaluated
-        # against the R2V clip limit on its own. Skip continuation nodes
-        # (start_frame != frame_id) — those were already checked at their
-        # origin frame and are handled by the span mechanism.
-        for dnode_dict in dialogue_nodes:
-            dnode_start = dnode_dict.get("start_frame")
-            if dnode_start and dnode_start != frame_id:
-                continue  # continuation of an already-processed span
-
-            raw_line = (dnode_dict.get("raw_line") or "").strip()
-            if not raw_line:
-                continue
-
-            # Architectural shortcut (REMEMBER.md "Dialogue Is a Single
-            # Speaker Frame", 2026-04-26): when the CC parser has tagged
-            # the dialogue node with `video_extension_required=True`, the
-            # primary clip is intentionally short and Phase 5's
-            # `xai/grok-imagine-video-extension` path stitches the
-            # continuation. The "exceeds Grok model maximum" check is for
-            # the OLD multi-frame-spread model and is a false positive
-            # under the new one — the extension mechanism is already on
-            # the hook for the duration. Skip the check entirely so the
-            # validator doesn't spend pipeline time trying to auto-split
-            # (or hard-halt) a node that the runtime is already designed
-            # to handle. Legacy snapshots without this flag still flow
-            # into the auto-split / soft-warn / hard-halt branches below.
-            if dnode_dict.get("video_extension_required"):
-                continue
-
-            node_timing = _estimate_dialogue_timing(
-                [raw_line],
-                tempo=dnode_dict.get("performance_direction", ""),
-                env_intensity=dnode_dict.get("env_intensity", ""),
-            )
-            if not node_timing["exceeds_model_max"]:
-                continue
-
-            did = dnode_dict.get("dialogue_id", "")
-            if not did:
-                continue
-            if did in overlong_dialogue_ids:
-                continue
-            overlong_dialogue_ids.add(did)
-
-            rec_dur = int(node_timing["recommended_duration"])
-            overage = rec_dur - MAX_VIDEO_DURATION_SECONDS
-
-            if args.fix:
-                frames_needed = (rec_dur + MAX_VIDEO_DURATION_SECONDS - 1) // MAX_VIDEO_DURATION_SECONDS
-
-                # Walk next_frame_id chain within the same scene
-                chain = [frame_id]
-                cursor = frame
-                for _ in range(frames_needed - 1):
-                    nfid = cursor.next_frame_id
-                    if not nfid:
-                        break
-                    nframe = graph.frames.get(nfid)
-                    if not nframe or nframe.beat_id != frame.beat_id:
-                        break
-                    chain.append(nfid)
-                    cursor = nframe
-
-                if len(chain) >= frames_needed:
-                    span_end = chain[frames_needed - 1]
-                    dobj = graph.dialogue.get(did)
-                    if dobj:
-                        dobj.start_frame = frame_id
-                        dobj.end_frame = span_end
-                    for sfid in chain[:frames_needed]:
-                        sframe = graph.frames.get(sfid)
-                        if sframe:
-                            if did not in sframe.dialogue_ids:
-                                sframe.dialogue_ids.append(did)
-                            sframe.is_dialogue = True
-                    splits += 1
-                    warnings.append(
-                        f"[AUTO-SPLIT] {did} — {rec_dur}s dialogue "
-                        f"auto-spanned across {frames_needed} frames "
-                        f"({frame_id} → {span_end})"
-                    )
-                else:
-                    # Auto-split failed (not enough adjacent frames in this
-                    # scene to absorb the overage). Previously this hard-
-                    # halted the pipeline, forcing an operator rewrite —
-                    # but `graph/prompt_assembler.py::_resolve_video_duration`
-                    # ALREADY caps overlong dialogue at
-                    # MAX_VIDEO_DURATION_SECONDS and tags the frame with
-                    # `dialogue_fit_status = "capped_to_model_max"` so
-                    # Phase 5 generates a clip whose AUDIO (not the visual)
-                    # may be truncated. The user reviews the result in the
-                    # timeline-review gate and can request changes if the
-                    # truncation matters. Hard-halting here only blocks
-                    # the user from REACHING that review surface — which
-                    # is the correct place for a human judgment call about
-                    # whether 17s of script needs to be split, shortened,
-                    # or accepted as a 10s cap.
-                    warnings.append(
-                        f"[OVERLONG-DIALOGUE-CAPPED] {did} — Calculated "
-                        f"duration {rec_dur}s exceeds Grok model maximum "
-                        f"of {MAX_VIDEO_DURATION_SECONDS}s by {overage}s. "
-                        f"Only {len(chain)} of {frames_needed} required "
-                        f"frames available in scene; Phase 5 will generate "
-                        f"a {MAX_VIDEO_DURATION_SECONDS}s clip with audio "
-                        "potentially truncated. Review the resulting clip "
-                        "in the timeline gate; if the truncation is wrong, "
-                        "request changes to split the dialogue line."
-                    )
-            else:
-                # Non-fix mode (validation dry-run, used by tests + ad-hoc
-                # operator runs). Surface as an ERROR so the operator
-                # explicitly sees the issue without the pipeline auto-
-                # advancing past it. The pipeline runtime always passes
-                # `--fix` so production users get the soft-warn path above.
-                errors.append(
-                    "[PIPELINE HALT] "
-                    f"Node ID: {did} — Calculated duration "
-                    f"{rec_dur}s exceeds Grok model maximum of "
-                    f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Re-run "
-                    "with --fix to allow Phase 5 to cap the clip, or "
-                    "split the dialogue line manually."
-                )
-
-        # Check action_summary. When --fix is set and we have a
-        # narrative_beat or source_text to fall back to, heal the
-        # missing summary rather than hard-fail the pipeline. Short
-        # summaries (< 10 chars) still count as broken; fill them in
-        # from the same fallbacks when available.
-        if not frame.action_summary or len(frame.action_summary.strip()) < 10:
-            if args.fix:
-                fallback = (
-                    (getattr(frame, "narrative_beat", None) or "").strip()
-                    or (getattr(frame, "source_text", None) or "").strip()
-                )
-                if fallback and len(fallback) >= 10:
-                    frame.action_summary = fallback[:240]
-                    fixed += 1
-                    warnings.append(
-                        f"{frame_id}: action_summary auto-filled from narrative_beat/source_text"
-                    )
-                else:
-                    errors.append(f"{frame_id}: action_summary is missing")
-            elif frame.action_summary:
-                errors.append(f"{frame_id}: action_summary too short ({len(frame.action_summary)} chars): '{frame.action_summary}'")
-            else:
-                errors.append(f"{frame_id}: action_summary is missing")
-
-        # Check dialogue linkage
-        if frame.is_dialogue and not frame.dialogue_ids:
-            errors.append(f"{frame_id}: is_dialogue=True but no dialogue_ids linked")
-
-        # Check flattened frame direction fields. Older nested composition,
-        # directing, environment, and background wrappers now migrate into
-        # these strings at schema-load time, so this preflight validates the
-        # canonical surface used by prompt assembly and video generation.
-        _direction_inferers = {
-            "shot_description": lambda: _infer_shot_description(graph, frame),
-            "lighting": lambda: _infer_lighting(frame),
-            "background_visual_description": lambda: _infer_background_visual_description(frame),
-        }
-        for field_name in REQUIRED_FRAME_DIRECTION_FIELDS:
-            value = getattr(frame, field_name, None)
-            min_len = 10 if field_name != "lighting" else 4
-            if not value or len(str(value).strip()) < min_len:
-                if args.fix:
-                    healed = _direction_inferers[field_name]()
-                    if healed and len(str(healed).strip()) >= min_len:
-                        setattr(frame, field_name, healed)
-                        fixed += 1
-                        warnings.append(
-                            f"{frame_id}: {field_name} auto-filled from graph context"
-                        )
-                        continue
-                errors.append(f"{frame_id}: {field_name} is missing")
-
-        visible_cast = [
-            cs for cs in get_frame_cast_records(graph, frame.frame_id)
-            if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
-        ]
-        shot_text_lower = _shot_description_text(frame).lower()
-        if visible_cast:
-            primary_state = next(
-                (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
-                visible_cast[0],
-            )
-            primary_name = _display_cast_name(graph, primary_state.cast_id)
-            if primary_name and primary_name.lower() not in shot_text_lower:
-                if args.fix:
-                    if _append_shot_note(frame, f"primary POV holds on {primary_name}"):
-                        fixed += 1
-                        shot_description_fixes += 1
-                        warnings.append(
-                            f"{frame_id}: shot_description auto-filled with primary POV"
-                        )
-                else:
-                    warnings.append(f"{frame_id}: shot_description does not name the primary visible subject")
-
-        if len(visible_cast) >= 2:
-            dynamic = _infer_power_dynamic(graph, visible_cast)
-            if dynamic and dynamic.lower() not in _shot_description_text(frame).lower():
-                if args.fix:
-                    if _append_shot_note(frame, dynamic):
-                        fixed += 1
-                        shot_description_fixes += 1
-                else:
-                    warnings.append(f"{frame_id}: shot_description does not describe multi-character power dynamic")
-
-        if frame.visual_flow_element == "reaction":
-            inferred_target = _infer_reaction_target(graph, frame)
-            if inferred_target and inferred_target.lower() not in _shot_description_text(frame).lower():
-                if args.fix:
-                    if _append_shot_note(frame, f"reaction target: {inferred_target}"):
-                        fixed += 1
-                        shot_description_fixes += 1
-                else:
-                    warnings.append(f"{frame_id}: reaction frame missing target in shot_description")
-
-        if _shot_scale_signature(frame) == "unset" and args.fix:
-            if _append_shot_note(frame, "medium shot"):
-                fixed += 1
-                shot_description_fixes += 1
-        if _shot_angle_signature(frame) == "unset" and args.fix:
-            if _append_shot_note(frame, "eye-level angle"):
-                fixed += 1
-                shot_description_fixes += 1
-        if _shot_movement_signature(frame) == "unset" and args.fix:
-            if _append_shot_note(frame, "static camera hold"):
-                fixed += 1
-                shot_description_fixes += 1
-
-        if _shot_movement_signature(frame) not in {"", "unset", "static"}:
-            inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
-            if inferred_path and inferred_path.lower() not in _shot_description_text(frame).lower():
-                if args.fix:
-                    if _append_shot_note(frame, inferred_path):
-                        fixed += 1
-                        shot_description_fixes += 1
-                else:
-                    warnings.append(f"{frame_id}: moving shot missing movement path in shot_description")
-
-        for field_name in OPTIONAL_SOUND_FIELDS:
-            value = (getattr(frame, field_name, None) or "").strip()
-            if not value and frame.visual_flow_element in {"establishment", "establishing", "transition", "environment"}:
-                warnings.append(f"{frame_id}: {field_name} is empty on environment/transition frame")
-
-    # Scene-level monotony checks
-    for scene_id, frames in scene_sequences.items():
-        scene = graph.beats.get(scene_id)
-        high_tension = _is_high_tension_scene(scene) if scene else False
-        if args.fix and high_tension:
-            scene_diversity_fixes += _auto_diversify_high_tension_scene(graph, scene_id, frames)
-        movement_streak = 1
-        angle_streak = 1
-        facing_streak = 1
-        prev_movement = None
-        prev_angle = None
-        prev_facing = None
-        pose_counts = {}
-        facing_counts = {}
-        angle_counts = {}
-        location_counts = {}
-
-        for frame in frames:
-            movement = _shot_movement_signature(frame)
-            angle = _shot_angle_signature(frame)
-            facing = _frame_facing_signature(graph, frame)
-            pose_signature = _primary_pose_signature(graph, frame)
-            location_id = (frame.location_id or "unset").strip()
-            pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
-            facing_counts[facing] = facing_counts.get(facing, 0) + 1
-            angle_counts[angle] = angle_counts.get(angle, 0) + 1
-            location_counts[location_id] = location_counts.get(location_id, 0) + 1
-
-            if prev_movement == movement:
-                movement_streak += 1
-            else:
-                movement_streak = 1
-                prev_movement = movement
-
-            if prev_angle == angle:
-                angle_streak += 1
-            else:
-                angle_streak = 1
-                prev_angle = angle
-
-            if prev_facing == facing:
-                facing_streak += 1
-            else:
-                facing_streak = 1
-                prev_facing = facing
-
-            if movement_streak >= 4 and movement not in ("unset", ""):
-                warnings.append(
-                    f"{scene_id}: {movement_streak} consecutive frames share movement='{movement}' ending at {frame.frame_id}"
-                )
-            if angle_streak >= 4 and angle not in ("unset", ""):
-                warnings.append(
-                    f"{scene_id}: {angle_streak} consecutive frames share angle='{angle}' ending at {frame.frame_id}"
-                )
-            if facing_streak >= 4 and facing not in ("unset", ""):
-                warnings.append(
-                    f"{scene_id}: {facing_streak} consecutive frames share primary_facing='{facing}' ending at {frame.frame_id}"
-                )
-
-        if frames:
-            total_frames = len(frames)
-            dominant_pose, dominant_pose_count = max(pose_counts.items(), key=lambda item: item[1])
-            dominant_facing, dominant_facing_count = max(facing_counts.items(), key=lambda item: item[1])
-            dominant_angle, dominant_angle_count = max(angle_counts.items(), key=lambda item: item[1])
-            dominant_location, dominant_location_count = max(location_counts.items(), key=lambda item: item[1])
-
-            if _is_repeated_high_tension_pose_error(
-                high_tension=high_tension,
-                total_frames=total_frames,
-                dominant_pose=dominant_pose,
-                dominant_pose_count=dominant_pose_count,
-            ):
-                pose_ratio = dominant_pose_count / total_frames
-                warnings.append(
-                    f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
-                    f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
-                )
-
-            if high_tension and total_frames >= 10:
-                location_ratio = dominant_location_count / total_frames
-                if location_ratio > 0.85 and len(location_counts) < 2 and len(facing_counts) < 2:
-                    warnings.append(
-                        f"{scene_id}: {dominant_location_count}/{total_frames} frames stay in location "
-                        f"'{dominant_location}' with no variant location relief"
-                    )
-
-                if len(facing_counts) < 2 or len(angle_counts) < 2:
-                    warnings.append(
-                        f"{scene_id}: visual rhythm is thin across {total_frames} frames "
-                        f"(primary facings={len(facing_counts)}, shot angles={len(angle_counts)})"
-                    )
-
-                facing_ratio = dominant_facing_count / total_frames
-                angle_ratio = dominant_angle_count / total_frames
-                if facing_ratio > 0.70:
-                    warnings.append(
-                        f"{scene_id}: primary_facing '{dominant_facing}' dominates "
-                        f"{dominant_facing_count}/{total_frames} frames ({facing_ratio:.0%})"
-                    )
-                if angle_ratio > 0.70:
-                    warnings.append(
-                        f"{scene_id}: shot angle '{dominant_angle}' dominates "
-                        f"{dominant_angle_count}/{total_frames} frames ({angle_ratio:.0%})"
-                    )
-
-    # Save fixes if any
-    total_fix_count = fixed + scene_diversity_fixes
-    if args.fix and (total_fix_count > 0 or splits > 0):
-        store.save(graph)
-        if duration_fixes > 0:
-            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using dialogue/video heuristics")
-        if shot_description_fixes > 0:
-            print(f"FIXED: Auto-filled shot_description notes on {shot_description_fixes} frame(s)")
-        if scene_diversity_fixes > 0:
-            print(f"FIXED: Auto-diversified {scene_diversity_fixes} high-tension frame(s) to break pose repetition")
-        if splits > 0:
-            print(f"FIXED: Auto-spanned {splits} overlong dialogue node(s) across multiple frames")
-
-    # Report
-    print(f"VIDEO DIRECTION VALIDATION: {total} frames checked")
-    print(f"  errors: {len(errors)}")
-    print(f"  warnings: {len(warnings)}")
-
-    if errors:
-        print(f"\nERRORS:")
-        for e in errors:
-            print(f"  - {e}")
-
-    if warnings:
-        print(f"\nWARNINGS:")
-        for w in warnings:
-            print(f"  - {w}")
-
-    if not errors:
-        print(f"\nSUCCESS: All frames have valid video direction data")
-        sys.exit(0)
-    else:
-        print(f"\nFAILED: {len(errors)} frame(s) missing required video direction data")
-        sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/skill_extract_last_frame`
-
-```
-#!/usr/bin/env python3
-"""skill_extract_last_frame — Extract the last frame from a video file using ffmpeg."""
-
-import argparse
-import subprocess
-import sys
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Extract the last frame from a video as an image using ffmpeg.")
-    parser.add_argument("--video", required=True, help="Input video file path")
-    parser.add_argument("--out", required=True, help="Output image file path")
-    args = parser.parse_args()
-
-    cmd = [
-        "ffmpeg", "-y",
-        "-sseof", "-0.04",
-        "-i", args.video,
-        "-frames:v", "1",
-        args.out,
-    ]
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
-    except FileNotFoundError:
-        print("ERROR: ffmpeg not found. Please install ffmpeg.")
-        sys.exit(1)
-
-    if result.returncode != 0:
-        print(f"ERROR: ffmpeg failed: {result.stderr.strip()}")
-        sys.exit(1)
-
-    print(f"SUCCESS: Last frame extracted -> {args.out}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/skill_verify_media`
-
-```
-#!/usr/bin/env python3
-"""skill_verify_media — Run ffprobe on a media file and print formatted results."""
-
-import argparse
-import json
-import subprocess
-import sys
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Verify a media file using ffprobe and print formatted metadata.")
-    parser.add_argument("--file", required=True, help="Media file path to inspect")
-    args = parser.parse_args()
-
-    cmd = [
-        "ffprobe",
-        "-v", "error",
-        "-show_entries", "format=duration,size,bit_rate",
-        "-show_entries", "stream=codec_name,width,height,r_frame_rate",
-        "-of", "json",
-        args.file,
-    ]
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
-    except FileNotFoundError:
-        print("ERROR: ffprobe not found. Please install ffmpeg/ffprobe.")
-        sys.exit(1)
-
-    if result.returncode != 0:
-        print(f"ERROR: ffprobe failed: {result.stderr.strip()}")
-        sys.exit(1)
-
-    try:
-        data = json.loads(result.stdout)
-    except json.JSONDecodeError as e:
-        print(f"ERROR: Could not parse ffprobe output: {e}")
-        sys.exit(1)
-
-    fmt = data.get("format", {})
-    streams = data.get("streams", [])
-
-    print(f"SUCCESS: Media verified -> {args.file}")
-    print("  Format:")
-    print(f"    duration:  {fmt.get('duration', 'N/A')}s")
-    print(f"    size:      {fmt.get('size', 'N/A')} bytes")
-    print(f"    bit_rate:  {fmt.get('bit_rate', 'N/A')} bps")
-
-    for i, stream in enumerate(streams):
-        print(f"  Stream {i}:")
-        print(f"    codec:     {stream.get('codec_name', 'N/A')}")
-        if stream.get("width"):
-            print(f"    width:     {stream.get('width')}")
-        if stream.get("height"):
-            print(f"    height:    {stream.get('height')}")
-        if stream.get("r_frame_rate"):
-            print(f"    framerate: {stream.get('r_frame_rate')}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_archive_cast`
-
-```
-#!/usr/bin/env python3
-"""sw_archive_cast — Archive current cast composites before regeneration.
-
-Copies all cast composite images and state variants into a timestamped
-archive directory. This preserves the previous generation so it can be
-compared, debugged, or rolled back if the new generation is worse.
-
-Archive structure:
-    cast/composites/archive/v{version}_{timestamp}/
-        cast_001_mei_ref.png
-        cast_001_mei/hair_released_ref.png
-        cast_001_mei/hair_wild_barefoot_ref.png
-        cast_002_lin_ref.png
-        ...
-
-The version number is auto-incremented by scanning existing archives.
-
-Usage:
-    python3 sw_archive_cast
-    python3 sw_archive_cast --project-dir /path/to/project
-    python3 sw_archive_cast --reason "pre-regen: fixing period accuracy"
-"""
-
-import argparse
-import json
-import os
-import shutil
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from media_paths import cast_composites_dir, cast_variants_dir
-
-PROJECT_DIR_DEFAULT = os.environ.get(
-    "PROJECT_DIR",
-    os.getcwd()
-)
-
-
-def get_next_version(archive_dir: Path) -> int:
-    """Scan existing archive folders and return next version number."""
-    if not archive_dir.exists():
-        return 1
-    existing = []
-    for d in archive_dir.iterdir():
-        if d.is_dir() and d.name.startswith("v"):
-            try:
-                # Parse "v3_2026-04-03T..." -> 3
-                version_str = d.name.split("_")[0][1:]
-                existing.append(int(version_str))
-            except (ValueError, IndexError):
-                continue
-    return max(existing, default=0) + 1
-
-
-def archive_cast(project_dir: Path, reason: str = "") -> dict:
-    """Archive all current cast composites and state variants.
-
-    Returns a summary dict with archive path, file count, and details.
-    """
-    composites_dir = project_dir / cast_composites_dir()
-    variants_dir = project_dir / cast_variants_dir()
-    archive_base = composites_dir / "archive"
-
-    if not composites_dir.exists():
-        print("ERROR: cast/composites/ directory not found")
-        sys.exit(1)
-
-    # Collect all files to archive (excluding archive dir itself)
-    files_to_archive = []
-
-    # Base composites: cast/composites/*_ref.png
-    for f in sorted(composites_dir.glob("*_ref.png")):
-        files_to_archive.append(f)
-
-    # State variants: cast/variants/*.png
-    if variants_dir.is_dir():
-        for f in sorted(variants_dir.glob("*.png")):
-            files_to_archive.append(f)
-
-    if not files_to_archive:
-        print("WARNING: No cast composite images found to archive")
-        return {"archived": 0, "path": None}
-
-    # Create archive directory
-    version = get_next_version(archive_base)
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
-    archive_name = f"v{version}_{timestamp}"
-    archive_path = archive_base / archive_name
-    archive_path.mkdir(parents=True, exist_ok=True)
-
-    # Copy files preserving relative structure
-    archived_files = []
-    for src in files_to_archive:
-        # Keep project-relative paths so composites and variants cannot collide.
-        rel = src.relative_to(project_dir)
-        dst = archive_path / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-        archived_files.append(str(rel))
-
-    # Write archive manifest
-    archive_manifest = {
-        "version": version,
-        "timestamp": timestamp,
-        "reason": reason,
-        "file_count": len(archived_files),
-        "files": archived_files,
-        "source_dir": str(composites_dir),
-    }
-    manifest_path = archive_path / "_archive_manifest.json"
-    manifest_path.write_text(json.dumps(archive_manifest, indent=2))
-
-    return {
-        "archived": len(archived_files),
-        "version": version,
-        "path": str(archive_path),
-        "files": archived_files,
-    }
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Archive cast composites before regeneration.")
-    parser.add_argument("--project-dir", default=None, help="Path to project directory")
-    parser.add_argument("--reason", default="", help="Reason for archiving (logged in archive manifest)")
-    args = parser.parse_args()
-
-    project_dir = Path(args.project_dir) if args.project_dir else Path(
-        os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-    )
-
-    result = archive_cast(project_dir, args.reason)
-
-    if result["archived"] == 0:
-        print("WARNING: No files archived")
-        sys.exit(0)
-
-    print(f"SUCCESS: Archived {result['archived']} files -> {result['path']}")
-    print(f"  version: v{result['version']}")
-    for f in result["files"]:
-        print(f"    {f}")
-    print()
-    print("Previous composites preserved. Safe to regenerate.")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_edit_image`
-
-```
-#!/usr/bin/env python3
-"""sw_edit_image — POST to /internal/edit-image (google/nano-banana-2) for image editing.
-
-Takes an existing image as input and applies edits described in the prompt.
-Uses nano-banana-2's image_input to pass the source image, then generates
-a modified version based on the prompt instructions.
-
-On safety filter failure, prints structured error with rephrase hints.
-"""
-
-import argparse
-import json
-import os
-import sys
-import httpx
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Edit an existing image via nano-banana-2.")
-    parser.add_argument("--input", required=True, help="Source image path to edit (relative or absolute)")
-    parser.add_argument("--prompt", required=True, help="Edit instruction prompt (describe the changes)")
-    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
-    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
-    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
-    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding for visual context")
-    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding for real-time info")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-
-    input_abs = args.input if os.path.isabs(args.input) else os.path.join(project_dir, args.input)
-    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
-    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-
-    if not os.path.exists(input_abs):
-        print(f"ERROR: Source image not found: {input_abs}")
-        sys.exit(1)
-
-    body = {
-        "input_path": input_abs,
-        "prompt": args.prompt,
-        "size": args.size,
-        "output_path": out_abs,
-        "output_format": "png",
-        "image_search": args.image_search,
-        "google_search": args.google_search,
-    }
-    if args.seed is not None:
-        body["seed"] = args.seed
-
-    try:
-        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(f"{server_url}/internal/edit-image", json=body, timeout=180)
-        if resp.status_code == 502:
-            _handle_prediction_failure(resp, args.prompt, out_abs, input_abs)
-            return
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as e:
-        print(f"ERROR: HTTP request failed: {e}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"ERROR: {e}")
-        sys.exit(1)
-
-    print(f"SUCCESS: Image edited -> {out_abs}")
-    print(f"  source: {input_abs}")
-    if isinstance(data, dict):
-        for k, v in data.items():
-            if k not in ("output_path", "path", "source"):
-                print(f"  {k}: {v}")
-
-
-def _handle_prediction_failure(resp, prompt, out_path, input_path):
-    """Parse structured error from server and print actionable info for the agent."""
-    try:
-        error_data = resp.json().get("detail", {})
-        if isinstance(error_data, str):
-            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
-    except Exception:
-        error_data = {"error": resp.text}
-
-    failure_type = error_data.get("failure_type", "UNKNOWN")
-    error_code = error_data.get("error_code", "UNKNOWN")
-    is_retryable = error_data.get("is_retryable", False)
-    hints = error_data.get("rephrase_hints", [])
-    prediction_id = error_data.get("prediction_id", "")
-
-    print(f"FAILED: Image edit failed")
-    print(f"  failure_type: {failure_type}")
-    print(f"  error_code: {error_code}")
-    print(f"  prediction_id: {prediction_id}")
-    print(f"  source: {input_path}")
-    print(f"  output_path: {out_path}")
-    print(f"  original_prompt: {prompt}")
-    print(f"  is_retryable: {is_retryable}")
-
-    if hints:
-        print(f"  rephrase_hints:")
-        for hint in hints:
-            print(f"    - {hint}")
-
-    if is_retryable:
-        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_edit_image again with the new prompt and same --input.")
-    else:
-        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this edit and log the failure.")
-
-    sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_extend_video`
-
-```
-#!/usr/bin/env python3
-"""sw_extend_video — POST to /internal/extend-video via Grok video extension on Replicate."""
-
-import argparse
-import os
-import sys
-
-import httpx
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Extend an existing Grok video clip.")
-    parser.add_argument("--video", required=True, help="Input video path (relative or absolute)")
-    parser.add_argument("--out", required=True, help="Extended output video path (relative or absolute)")
-    parser.add_argument("--prompt", default="", help="Optional extension instruction prompt")
-    parser.add_argument("--duration", type=int, default=5, help="Extension duration in seconds (2-10)")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-
-    def resolve(path: str) -> str:
-        return path if os.path.isabs(path) else os.path.join(project_dir, path)
-
-    input_abs = resolve(args.video)
-    out_abs = resolve(args.out)
-    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-
-    if not os.path.exists(input_abs):
-        print(f"ERROR: Source video not found: {input_abs}")
-        sys.exit(1)
-
-    body = {
-        "video_path": input_abs,
-        "output_path": out_abs,
-        "prompt": args.prompt,
-        "duration": min(max(args.duration, 2), 10),
-        "run_id": args.run_id or None,
-        "phase": args.phase,
-    }
-
-    try:
-        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(
-            f"{server_url}/internal/extend-video",
-            json=body,
-            timeout=HTTP_TIMEOUT_S,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as exc:
-        print(f"ERROR: HTTP request failed: {exc}")
-        response = getattr(exc, "response", None)
-        if response is not None:
-            try:
-                print(response.text)
-            except Exception:
-                pass
-        sys.exit(1)
-    except Exception as exc:
-        print(f"ERROR: {exc}")
-        sys.exit(1)
-
-    print(f"SUCCESS: Video extended -> {out_abs}")
-    if isinstance(data, dict):
-        for key, value in data.items():
-            if key != "output_path":
-                print(f"  {key}: {value}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_fresh_generation`
-
-```
-#!/usr/bin/env python3
-"""sw_fresh_generation — POST to /internal/fresh-generation (google/nano-banana-2) for high-quality image gen.
-
-Generates new images from scratch using nano-banana-2 (Gemini 3.1 Flash Image).
-Higher quality than sw_generate_image (p-image) — use for hero assets,
-detailed props, and images that need precise prompt adherence.
-
-Optionally accepts reference images for style/subject guidance.
-
-On safety filter failure, prints structured error with rephrase hints.
-"""
-
-import argparse
-import json
-import os
-import sys
-import httpx
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Generate a new image via nano-banana-2 (high quality).")
-    parser.add_argument("--prompt", required=True, help="Image generation prompt")
-    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
-    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
-    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
-    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images for style/subject guidance")
-    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding — finds web images as visual context")
-    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding — uses real-time web info")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
-    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-
-    # Resolve reference image paths
-    ref_images = []
-    if args.ref_images:
-        for ref in args.ref_images.split(","):
-            ref = ref.strip()
-            if not ref:
-                continue
-            ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
-            if os.path.exists(ref_abs):
-                ref_images.append(ref_abs)
-            else:
-                print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
-
-    body = {
-        "prompt": args.prompt,
-        "size": args.size,
-        "output_path": out_abs,
-        "output_format": "png",
-        "reference_images": ref_images,
-        "image_search": args.image_search,
-        "google_search": args.google_search,
-        "run_id": args.run_id or None,
-        "phase": args.phase,
-    }
-    if args.seed is not None:
-        body["seed"] = args.seed
-
-    try:
-        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=900)
-        if resp.status_code == 502:
-            _handle_prediction_failure(resp, args.prompt, out_abs)
-            return
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as e:
-        print(f"ERROR: HTTP request failed: {e}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"ERROR: {e}")
-        sys.exit(1)
-
-    print(f"SUCCESS: Image generated -> {out_abs}")
-    if ref_images:
-        print(f"  reference_images: {len(ref_images)}")
-    if isinstance(data, dict):
-        for k, v in data.items():
-            if k not in ("output_path", "path"):
-                print(f"  {k}: {v}")
-
-
-def _handle_prediction_failure(resp, prompt, out_path):
-    """Parse structured error from server and print actionable info for the agent."""
-    try:
-        error_data = resp.json().get("detail", {})
-        if isinstance(error_data, str):
-            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
-    except Exception:
-        error_data = {"error": resp.text}
-
-    failure_type = error_data.get("failure_type", "UNKNOWN")
-    error_code = error_data.get("error_code", "UNKNOWN")
-    is_retryable = error_data.get("is_retryable", False)
-    hints = error_data.get("rephrase_hints", [])
-    prediction_id = error_data.get("prediction_id", "")
-
-    print(f"FAILED: Image generation failed")
-    print(f"  failure_type: {failure_type}")
-    print(f"  error_code: {error_code}")
-    print(f"  prediction_id: {prediction_id}")
-    print(f"  output_path: {out_path}")
-    print(f"  original_prompt: {prompt}")
-    print(f"  is_retryable: {is_retryable}")
-
-    if hints:
-        print(f"  rephrase_hints:")
-        for hint in hints:
-            print(f"    - {hint}")
-
-    if is_retryable:
-        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_fresh_generation again with the new prompt.")
-    else:
-        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this asset and log the failure.")
-
-    sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_generate_frame`
-
-```
-#!/usr/bin/env python3
-"""sw_generate_frame — POST to /internal/generate-frame (google/nano-banana-2) for composed scene frames.
-
-Supports --ref-images for character/location consistency via nano-banana-2's image_input (up to 14 refs).
-On safety filter failure, prints structured error with rephrase hints.
-"""
-
-import argparse
-import json
-import os
-import sys
-import time
-import httpx
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-
-
-def _emit_marker(marker_type: str, **fields: object) -> None:
-    # Callers pass kind="frame" / kind="cast" / ... as a payload field, which
-    # collided with the old positional parameter name and blew up Phase 4
-    # with TypeError: _emit_marker() got multiple values for argument 'kind'.
-    parts = [f"[{marker_type}]"]
-    for key, value in fields.items():
-        if value is None:
-            continue
-        text = str(value)
-        if any(ch.isspace() for ch in text) or "=" in text:
-            text = '"' + text.replace('"', "'") + '"'
-        parts.append(f"{key}={text}")
-    print(" ".join(parts), flush=True)
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Generate a high-quality frame via nano-banana-2.")
-    parser.add_argument("--prompt", required=True, help="Frame composition prompt")
-    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
-    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
-    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
-    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
-    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images")
-    parser.add_argument("--prompt-sheet-nodes-text", default="", help="Structured entity-state text rendered as prompt_sheet_nodes.png")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
-    parser.add_argument("--sensitive-context", action="store_true", help="Allow last-resort Seedream rescue with safety disabled")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
-    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-
-    # Resolve reference image paths
-    ref_images = []
-    if args.ref_images:
-        for ref in args.ref_images.split(","):
-            ref = ref.strip()
-            if not ref:
-                continue
-            ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
-            if os.path.exists(ref_abs):
-                ref_images.append(ref_abs)
-            else:
-                print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
-
-    body = {
-        "prompt": args.prompt,
-        "prompt_sheet_nodes_text": args.prompt_sheet_nodes_text,
-        "size": args.size,
-        "output_path": out_abs,
-        "output_format": "png",
-        "reference_images": ref_images,
-        "frame_id": args.frame_id or None,
-        "run_id": args.run_id or None,
-        "phase": args.phase,
-        "sensitive_context": args.sensitive_context,
-    }
-    if args.seed is not None:
-        body["seed"] = args.seed
-
-    frame_marker_id = args.frame_id or os.path.basename(out_abs)
-    _emit_marker(
-        "ACTIVITY",
-        kind="frame",
-        id=frame_marker_id,
-        action="generate",
-        endpoint="generate-frame",
-    )
-    started = time.monotonic()
-    try:
-        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(
-            f"{server_url}/internal/generate-frame",
-            json=body,
-            timeout=httpx.Timeout(900.0, connect=30.0),
-        )
-        if resp.status_code == 502:
-            duration_ms = int((time.monotonic() - started) * 1000)
-            _emit_marker(
-                "CHECKPOINT",
-                kind="frame",
-                id=frame_marker_id,
-                status="failed",
-                error_type="MODEL_ERROR",
-                duration_ms=duration_ms,
-            )
-            _handle_prediction_failure(resp, args.prompt, out_abs)
-            return
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as e:
-        duration_ms = int((time.monotonic() - started) * 1000)
-        _emit_marker(
-            "CHECKPOINT",
-            kind="frame",
-            id=frame_marker_id,
-            status="failed",
-            error_type="HTTPError",
-            duration_ms=duration_ms,
-        )
-        print(f"ERROR: HTTP request failed: {e}")
-        sys.exit(1)
-    except Exception as e:
-        duration_ms = int((time.monotonic() - started) * 1000)
-        _emit_marker(
-            "CHECKPOINT",
-            kind="frame",
-            id=frame_marker_id,
-            status="failed",
-            error_type=type(e).__name__,
-            duration_ms=duration_ms,
-        )
-        print(f"ERROR: {e}")
-        sys.exit(1)
-
-    duration_ms = int((time.monotonic() - started) * 1000)
-    model_used = ""
-    if isinstance(data, dict):
-        model_used = str(data.get("model") or "")
-    _emit_marker(
-        "CHECKPOINT",
-        kind="frame",
-        id=frame_marker_id,
-        status="succeeded",
-        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
-        model=model_used,
-        duration_ms=duration_ms,
-    )
-    print(f"SUCCESS: Frame generated -> {out_abs}")
-    if ref_images:
-        print(f"  reference_images: {len(ref_images)}")
-    if isinstance(data, dict):
-        for k, v in data.items():
-            if k != "output_path":
-                print(f"  {k}: {v}")
-
-
-def _handle_prediction_failure(resp, prompt, out_path):
-    """Parse structured error from server and print actionable info for the agent."""
-    try:
-        error_data = resp.json().get("detail", {})
-        if isinstance(error_data, str):
-            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
-    except Exception:
-        error_data = {"error": resp.text}
-
-    failure_type = error_data.get("failure_type", "UNKNOWN")
-    error_code = error_data.get("error_code", "UNKNOWN")
-    is_retryable = error_data.get("is_retryable", False)
-    hints = error_data.get("rephrase_hints", [])
-    prediction_id = error_data.get("prediction_id", "")
-
-    print(f"FAILED: Frame generation failed")
-    print(f"  failure_type: {failure_type}")
-    print(f"  error_code: {error_code}")
-    print(f"  prediction_id: {prediction_id}")
-    print(f"  output_path: {out_path}")
-    print(f"  original_prompt: {prompt}")
-    print(f"  is_retryable: {is_retryable}")
-
-    if hints:
-        print(f"  rephrase_hints:")
-        for hint in hints:
-            print(f"    - {hint}")
-
-    if is_retryable:
-        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_frame again with the new prompt.")
-    else:
-        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this frame and log the failure.")
-
-    sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_generate_image`
-
-```
-#!/usr/bin/env python3
-"""sw_generate_image — POST to /internal/fresh-generation via Nano Banana for new images.
-
-On safety filter failure, prints structured error with rephrase hints so the
-calling agent can modify the prompt and retry.
-"""
-
-import argparse
-import json
-import os
-import sys
-import httpx
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-
-def main():
-    parser = argparse.ArgumentParser(description="Generate a new image via Nano Banana.")
-    parser.add_argument("--prompt", required=True, help="Image generation prompt")
-    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
-    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
-    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
-    parser.add_argument("--reference-image", action="append", default=[], help="Optional reference image path (repeatable)")
-    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding")
-    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
-    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-
-    body = {
-        "prompt": args.prompt,
-        "size": args.size,
-        "output_path": out_abs,
-        "output_format": "png",
-        "reference_images": [
-            ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
-            for ref in args.reference_image
-        ],
-        "image_search": args.image_search,
-        "google_search": args.google_search,
-    }
-    if args.seed is not None:
-        body["seed"] = args.seed
-
-    try:
-        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=180)
-        if resp.status_code == 502:
-            _handle_prediction_failure(resp, args.prompt, out_abs)
-            return
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as e:
-        print(f"ERROR: HTTP request failed: {e}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"ERROR: {e}")
-        sys.exit(1)
-
-    print(f"SUCCESS: Image generated -> {out_abs}")
-    if isinstance(data, dict):
-        for k, v in data.items():
-            if k != "output_path":
-                print(f"  {k}: {v}")
-
-
-def _handle_prediction_failure(resp, prompt, out_path):
-    """Parse structured error from server and print actionable info for the agent."""
-    try:
-        error_data = resp.json().get("detail", {})
-        if isinstance(error_data, str):
-            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
-    except Exception:
-        error_data = {"error": resp.text}
-
-    failure_type = error_data.get("failure_type", "UNKNOWN")
-    error_code = error_data.get("error_code", "UNKNOWN")
-    is_retryable = error_data.get("is_retryable", False)
-    hints = error_data.get("rephrase_hints", [])
-    prediction_id = error_data.get("prediction_id", "")
-
-    print(f"FAILED: Image generation failed")
-    print(f"  failure_type: {failure_type}")
-    print(f"  error_code: {error_code}")
-    print(f"  prediction_id: {prediction_id}")
-    print(f"  output_path: {out_path}")
-    print(f"  original_prompt: {prompt}")
-    print(f"  is_retryable: {is_retryable}")
-
-    if hints:
-        print(f"  rephrase_hints:")
-        for hint in hints:
-            print(f"    - {hint}")
-
-    if is_retryable:
-        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_image again with the new prompt.")
-    else:
-        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this asset and log the failure.")
-
-    sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_generate_video`
-
-```
-#!/usr/bin/env python3
-"""sw_generate_video — POST to /internal/generate-video via Grok native-audio video."""
-
-import argparse
-import os
-import sys
-import time
-import httpx
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
-
-
-def _emit_marker(marker_type: str, **fields: object) -> None:
-    # See sw_generate_frame for context — callers pass kind="clip"/"frame"
-    # as a field, so the positional parameter must be renamed.
-    parts = [f"[{marker_type}]"]
-    for key, value in fields.items():
-        if value is None:
-            continue
-        text = str(value)
-        if any(ch.isspace() for ch in text) or "=" in text:
-            text = '"' + text.replace('"', "'") + '"'
-        parts.append(f"{key}={text}")
-    print(" ".join(parts), flush=True)
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Generate a video via the Morpheus Wire runtime API.")
-    parser.add_argument("--image", default=None, help="Input image artifact path (relative or absolute)")
-    parser.add_argument("--prompt", required=True, help="Video generation prompt")
-    parser.add_argument("--dialogue-text", default="", help="Optional dialogue prefix for lip-sync")
-    parser.add_argument("--ref-images", default="", help="Comma-separated cast reference image paths for R2V")
-    parser.add_argument("--prompt-sheet-video-text", default="", help="Structured video state text rendered as prompt_sheet_video.png")
-    parser.add_argument("--out", required=True, help="Output video artifact path (relative or absolute)")
-    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
-    parser.add_argument("--duration", type=int, default=5, help="Duration in seconds (2-10, default: 5)")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-
-    def resolve(p):
-        return p if os.path.isabs(p) else os.path.join(project_dir, p)
-
-    out_abs = resolve(args.out)
-    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-
-    body = {
-        "prompt": args.prompt,
-        "dialogue_text": args.dialogue_text or None,
-        "output_path": out_abs,
-        "duration": min(max(args.duration, 2), 10),
-        "reference_images": [
-            resolve(ref.strip())
-            for ref in args.ref_images.split(",")
-            if ref.strip()
-        ],
-        "prompt_sheet_video_text": args.prompt_sheet_video_text,
-        "frame_id": args.frame_id or None,
-        "run_id": args.run_id or None,
-        "phase": args.phase,
-    }
-
-    if args.image is not None:
-        body["image_path"] = resolve(args.image)
-
-    video_marker_id = args.frame_id or os.path.basename(out_abs)
-    _emit_marker(
-        "ACTIVITY",
-        kind="video",
-        id=video_marker_id,
-        action="generate",
-        endpoint="generate-video",
-        duration=args.duration,
-    )
-    started = time.monotonic()
-    try:
-        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(
-            f"{server_url}/internal/generate-video",
-            json=body,
-            timeout=HTTP_TIMEOUT_S,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as e:
-        duration_ms = int((time.monotonic() - started) * 1000)
-        _emit_marker(
-            "CHECKPOINT",
-            kind="video",
-            id=video_marker_id,
-            status="failed",
-            error_type="HTTPError",
-            duration_ms=duration_ms,
-        )
-        print(f"ERROR: HTTP request failed: {e}")
-        response = getattr(e, "response", None)
-        if response is not None:
-            try:
-                print(response.text)
-            except Exception:
-                pass
-        sys.exit(1)
-    except Exception as e:
-        duration_ms = int((time.monotonic() - started) * 1000)
-        _emit_marker(
-            "CHECKPOINT",
-            kind="video",
-            id=video_marker_id,
-            status="failed",
-            error_type=type(e).__name__,
-            duration_ms=duration_ms,
-        )
-        print(f"ERROR: {e}")
-        sys.exit(1)
-
-    duration_ms = int((time.monotonic() - started) * 1000)
-    model_used = ""
-    if isinstance(data, dict):
-        model_used = str(data.get("model") or "")
-    _emit_marker(
-        "CHECKPOINT",
-        kind="video",
-        id=video_marker_id,
-        status="succeeded",
-        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
-        model=model_used,
-        duration_ms=duration_ms,
-    )
-    print(f"SUCCESS: Video generated -> {out_abs}")
-    print(f"  duration: {args.duration}s")
-    if isinstance(data, dict):
-        for k, v in data.items():
-            if k != "output_path":
-                print(f"  {k}: {v}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_grep_research`
-
-```
-#!/usr/bin/env python3
-"""sw_grep_research — search project and support files for text matches."""
-
-import argparse
-import os
-import re
-import sys
-from pathlib import Path
-
-
-TEXT_EXTENSIONS = {
-    ".md",
-    ".txt",
-    ".json",
-    ".yaml",
-    ".yml",
-    ".csv",
-    ".py",
-    ".js",
-    ".ts",
-    ".tsx",
-    ".jsx",
-    ".html",
-    ".css",
-    ".sh",
-    ".log",
-}
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Search project files for a text pattern.")
-    parser.add_argument("--pattern", required=True, help="Regex pattern to search for")
-    parser.add_argument("--path", default=".", help="Relative search root inside the project")
-    parser.add_argument("--max-results", type=int, default=50, help="Maximum number of matches to print")
-    parser.add_argument("--case-sensitive", action="store_true", default=False, help="Use case-sensitive matching")
-    args = parser.parse_args()
-
-    project_dir = Path(os.environ.get("PROJECT_DIR", os.getcwd())).resolve()
-    search_root = (project_dir / args.path).resolve()
-    if not str(search_root).startswith(str(project_dir)):
-        print("ERROR: search path escapes project root")
-        sys.exit(1)
-    if not search_root.exists():
-        print("ERROR: search path not found")
-        sys.exit(1)
-
-    flags = 0 if args.case_sensitive else re.IGNORECASE
-    regex = re.compile(args.pattern, flags)
-    matches = 0
-    for file_path in sorted(search_root.rglob("*")):
-        if not file_path.is_file() or file_path.suffix.lower() not in TEXT_EXTENSIONS:
-            continue
-        try:
-            text = file_path.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            continue
-        for line_no, line in enumerate(text.splitlines(), start=1):
-            if regex.search(line):
-                rel = file_path.relative_to(project_dir).as_posix()
-                print(f"{rel}:{line_no}: {line.strip()}")
-                matches += 1
-                if matches >= args.max_results:
-                    return
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_migrate_prompt_size_keys`
-
-```
-#!/usr/bin/env python3
-"""sw_migrate_prompt_size_keys — audit and normalize prompt JSON size keys.
-
-Scans one or more roots for prompt-like JSON artifacts, preferring the
-current `size` key and treating `image_size` as legacy.
-
-Default mode is audit-only. Use `--apply` to rewrite files in place.
-"""
-
-from __future__ import annotations
-
-import argparse
-import json
-import sys
-from pathlib import Path
-
-
-PROMPT_HINT_KEYS = [REDACTED]
-    "prompt",
-    "cell_prompts",
-    "out_path",
-    "output_dir",
-    "input_image_path",
-    "ref_images",
-    "target_api",
-}
-
-
-def _looks_like_prompt_json(data: object) -> bool:
-    if not isinstance(data, dict):
-        return False
-    keys = set(data.keys())
-    return bool(keys & PROMPT_HINT_KEYS or "size" in keys or "image_size" in keys)
-
-
-def _scan_file(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError) as exc:
-        return {"path": str(path), "status": "error", "error": str(exc)}
-
-    if not _looks_like_prompt_json(data):
-        return {"path": str(path), "status": "skip"}
-
-    size = data.get("size")
-    legacy = data.get("image_size")
-
-    if size is not None and legacy is not None:
-        if size == legacy:
-            return {
-                "path": str(path),
-                "status": "duplicate_equal",
-                "data": data,
-                "size": size,
-            }
-        return {
-            "path": str(path),
-            "status": "conflict",
-            "size": size,
-            "image_size": legacy,
-        }
-
-    if size is not None:
-        return {"path": str(path), "status": "canonical", "size": size}
-
-    if legacy is not None:
-        return {
-            "path": str(path),
-            "status": "legacy_only",
-            "data": data,
-            "image_size": legacy,
-        }
-
-    return {"path": str(path), "status": "prompt_no_size"}
-
-
-def _normalize_file(path: Path, data: dict, *, from_legacy_only: bool) -> None:
-    normalized = dict(data)
-    if from_legacy_only:
-        normalized["size"] = normalized.pop("image_size")
-    else:
-        normalized.pop("image_size", None)
-    path.write_text(json.dumps(normalized, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def _build_summary(results: list[dict]) -> dict:
-    summary = {
-        "scanned_files": len(results),
-        "prompt_files": 0,
-        "size_scoped_prompt_files": 0,
-        "non_size_prompt_files": 0,
-        "canonical": 0,
-        "legacy_only": 0,
-        "duplicate_equal": 0,
-        "conflicts": 0,
-        "errors": 0,
-        "migrated": 0,
-        "cleaned_duplicates": 0,
-        "conflict_paths": [],
-        "error_paths": [],
-        "migrated_paths": [],
-        "cleaned_duplicate_paths": [],
-    }
-
-    for result in results:
-        status = result["status"]
-        if status != "skip":
-            summary["prompt_files"] += 1
-        if status == "canonical":
-            summary["size_scoped_prompt_files"] += 1
-            summary["canonical"] += 1
-        elif status == "legacy_only":
-            summary["size_scoped_prompt_files"] += 1
-            summary["legacy_only"] += 1
-        elif status == "duplicate_equal":
-            summary["size_scoped_prompt_files"] += 1
-            summary["duplicate_equal"] += 1
-        elif status == "conflict":
-            summary["size_scoped_prompt_files"] += 1
-            summary["conflicts"] += 1
-            summary["conflict_paths"].append(result["path"])
-        elif status == "prompt_no_size":
-            summary["non_size_prompt_files"] += 1
-        elif status == "error":
-            summary["errors"] += 1
-            summary["error_paths"].append(result["path"])
-
-    return summary
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Audit and normalize prompt JSON size keys.")
-    parser.add_argument(
-        "--roots",
-        nargs="+",
-        default=["projects"],
-        help="Directories to scan recursively (default: projects)",
-    )
-    parser.add_argument(
-        "--apply",
-        action="store_true",
-        help="Rewrite files in place: image_size -> size, or remove duplicate legacy keys.",
-    )
-    parser.add_argument(
-        "--report",
-        default="",
-        help="Optional JSON report output path.",
-    )
-    args = parser.parse_args()
-
-    all_results: list[dict] = []
-    for root_str in args.roots:
-        root = Path(root_str)
-        if not root.exists():
-            all_results.append({"path": str(root), "status": "error", "error": "root does not exist"})
-            continue
-        for path in sorted(root.rglob("*.json")):
-            all_results.append(_scan_file(path))
-
-    summary = _build_summary(all_results)
-
-    if args.apply:
-        for result in all_results:
-            status = result["status"]
-            if status == "legacy_only":
-                path = Path(result["path"])
-                _normalize_file(path, result["data"], from_legacy_only=True)
-                summary["migrated"] += 1
-                summary["migrated_paths"].append(result["path"])
-            elif status == "duplicate_equal":
-                path = Path(result["path"])
-                _normalize_file(path, result["data"], from_legacy_only=False)
-                summary["cleaned_duplicates"] += 1
-                summary["cleaned_duplicate_paths"].append(result["path"])
-
-    print("Prompt size-key audit")
-    print(f"  scanned_files: {summary['scanned_files']}")
-    print(f"  prompt_files: {summary['prompt_files']}")
-    print(f"  size_scoped_prompt_files: {summary['size_scoped_prompt_files']}")
-    print(f"  non_size_prompt_files: {summary['non_size_prompt_files']}")
-    print(f"  canonical: {summary['canonical']}")
-    print(f"  legacy_only: {summary['legacy_only']}")
-    print(f"  duplicate_equal: {summary['duplicate_equal']}")
-    print(f"  conflicts: {summary['conflicts']}")
-    print(f"  errors: {summary['errors']}")
-    if args.apply:
-        print(f"  migrated: {summary['migrated']}")
-        print(f"  cleaned_duplicates: {summary['cleaned_duplicates']}")
-
-    if summary["conflict_paths"]:
-        print("  conflict_paths:")
-        for path in summary["conflict_paths"][:20]:
-            print(f"    - {path}")
-    if summary["error_paths"]:
-        print("  error_paths:")
-        for path in summary["error_paths"][:20]:
-            print(f"    - {path}")
-
-    if args.report:
-        report_path = Path(args.report)
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-    return 1 if summary["conflicts"] or summary["errors"] else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-```
-
-## `skills/sw_query_graph_database`
-
-```
-#!/usr/bin/env python3
-"""sw_query_graph_database — friendly wrapper around graph_query for graph/database lookups."""
-
-import os
-import subprocess
-import sys
-from pathlib import Path
-
-
-def main():
-    script_dir = Path(__file__).resolve().parent
-    graph_query = script_dir / "graph_query"
-    cmd = [sys.executable, str(graph_query), *sys.argv[1:]]
-    env = dict(os.environ)
-    raise SystemExit(subprocess.call(cmd, env=env))
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_queue_update`
-
-```
-#!/usr/bin/env python3
-"""sw_queue_update — Write a manifest micro-update JSON to the dispatch queue (no HTTP call)."""
-
-import argparse
-import json
-import os
-import re
-import sys
-import time
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-
-
-def strip_fences(text: str) -> str:
-    return re.sub(r'^```\w*\n|\n```$', '', text.strip())
-
-
-# Entity key -> target name + ID field for auto-wrapping
-_ENTITY_MAP = {
-    "cast": ("cast", "castId"),
-    "locations": ("location", "locationId"),
-    "props": ("prop", "propId"),
-    "frames": ("frame", "frameId"),
-}
-
-
-def _auto_wrap_updates(payload: dict) -> dict:
-    """Auto-detect and fix payloads that don't use the {"updates": [...]} format.
-
-    The manifest reconciler ONLY processes {"updates": [{"target": ..., "set": {...}}]}.
-    Agents sometimes send raw arrays like {"cast": [...], "frames": [...]}.
-    This function detects that pattern and auto-wraps into the correct format.
-    """
-    # Already correct format
-    if "updates" in payload and isinstance(payload["updates"], list):
-        return payload
-
-    updates = []
-    converted = False
-
-    for key, (target, id_field) in _ENTITY_MAP.items():
-        if key in payload and isinstance(payload[key], list):
-            for item in payload[key]:
-                if isinstance(item, dict):
-                    entity_id = item.pop(id_field, None)
-                    if entity_id:
-                        updates.append({
-                            "target": target,
-                            id_field: entity_id,
-                            "set": item,
-                        })
-                    else:
-                        print(f"WARNING: {key} item missing {id_field}, skipping",
-                              file=sys.stderr)
-            converted = True
-
-    # Handle dialoguePath at project level
-    if "dialoguePath" in payload:
-        updates.append({
-            "target": "project",
-            "set": {"dialoguePath": payload["dialoguePath"]},
-        })
-        converted = True
-
-    if converted and updates:
-        print(f"AUTO-FIX: Converted raw entity payload to updates[] format "
-              f"({len(updates)} updates)", file=sys.stderr)
-        return {"updates": updates}
-
-    # If we couldn't convert, return as-is (may be a different valid format)
-    return payload
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Queue a manifest micro-update JSON file.")
-    parser.add_argument("--payload", required=True, help="JSON string payload (markdown fences will be stripped)")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-
-    raw = strip_fences(args.payload)
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError as e:
-        print(f"ERROR: Invalid JSON payload: {e}")
-        sys.exit(1)
-
-    # Auto-fix: convert raw entity arrays to proper {"updates": [...]} format
-    # The reconciler ONLY processes {"updates": [...]} — anything else is silently dropped
-    payload = _auto_wrap_updates(payload)
-
-    queue_dir = os.path.join(project_dir, "dispatch", "manifest_queue")
-    os.makedirs(queue_dir, exist_ok=True)
-
-    timestamp = int(time.time() * 1000)
-    filename = f"micro-update_{timestamp}.json"
-    out_path = os.path.join(queue_dir, filename)
-
-    try:
-        with open(out_path, "w") as f:
-            json.dump(payload, f, indent=2)
-    except OSError as e:
-        print(f"ERROR: Could not write file: {e}")
-        sys.exit(1)
-
-    print(f"SUCCESS: Queued update -> {out_path}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_read_manifest`
-
-```
-#!/usr/bin/env python3
-"""sw_read_manifest — GET current project manifest and print condensed summary."""
-
-import argparse
-import os
-import sys
-import httpx
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Read the current project manifest from the Morpheus Wire runtime API.")
-    parser.parse_args()
-
-    server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000")
-
-    try:
-        resp = httpx.get(f"{server_url}/api/project/current", timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
-    except httpx.HTTPError as e:
-        print(f"ERROR: HTTP request failed: {e}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"ERROR: {e}")
-        sys.exit(1)
-
-    project = data.get("project", data)
-    name = project.get("name", project.get("project_name", "unknown"))
-    status = project.get("status", "unknown")
-
-    print(f"SUCCESS: Project: {name} | Status: {status}")
-
-    # Phase statuses
-    phases = project.get("phases", {})
-    if phases:
-        print("  Phases:")
-        for phase_name, phase_data in phases.items():
-            if isinstance(phase_data, dict):
-                p_status = phase_data.get("status", "unknown")
-            else:
-                p_status = str(phase_data)
-            print(f"    {phase_name}: {p_status}")
-
-    # Cast / location / prop / frame counts
-    cast = project.get("cast", [])
-    locations = project.get("locations", [])
-    props = project.get("props", [])
-    frames = project.get("frames", [])
-
-    print(f"  Cast: {len(cast)} | Locations: {len(locations)} | Props: {len(props)} | Frames: {len(frames)}")
-
-    # Frame status breakdown
-    if frames:
-        status_counts = {}
-        for frame in frames:
-            if isinstance(frame, dict):
-                fs = frame.get("status", "unknown")
-            else:
-                fs = "unknown"
-            status_counts[fs] = status_counts.get(fs, 0) + 1
-        print("  Frame status breakdown:")
-        for fs, count in status_counts.items():
-            print(f"    {fs}: {count}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_update_state`
-
-```
-#!/usr/bin/env python3
-"""sw_update_state — Read/merge/write agent state.json at logs/{agent}/state.json."""
-
-import argparse
-import json
-import os
-import sys
-
-
-PROJECT_DIR_DEFAULT = os.getcwd()
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Update agent state in logs/{agent}/state.json.")
-    parser.add_argument("--agent", required=True, help="Agent ID")
-    parser.add_argument("--status", required=True, help="New status value")
-    parser.add_argument("--sub-phase", default=None, help="Optional sub-phase value")
-    parser.add_argument("--file", default=None, help="Optional output path (overrides default location)")
-    args = parser.parse_args()
-
-    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
-
-    if args.file:
-        state_path = args.file if os.path.isabs(args.file) else os.path.join(project_dir, args.file)
-    else:
-        state_path = os.path.join(project_dir, "logs", args.agent, "state.json")
-
-    os.makedirs(os.path.dirname(state_path), exist_ok=True)
-
-    # Read existing state
-    state = {}
-    if os.path.exists(state_path):
-        try:
-            with open(state_path, "r") as f:
-                state = json.load(f)
-        except (json.JSONDecodeError, OSError) as e:
-            print(f"ERROR: Could not read existing state: {e}")
-            sys.exit(1)
-
-    # Merge new fields
-    state["agent"] = args.agent
-    state["status"] = args.status
-    if args.sub_phase is not None:
-        state["sub_phase"] = args.sub_phase
-
-    try:
-        with open(state_path, "w") as f:
-            json.dump(state, f, indent=2)
-    except OSError as e:
-        print(f"ERROR: Could not write state file: {e}")
-        sys.exit(1)
-
-    print(f"SUCCESS: State updated -> {state_path} | agent={args.agent} status={args.status}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/sw_verify_cast`
-
-```
-#!/usr/bin/env python3
-"""sw_verify_cast — Programmatic quality gate for cast composite images.
-
-Runs automated checks on all cast composites and state variants before
-the agent performs visual review. Catches objective failures (wrong format,
-missing files, baked-in text) so the agent only needs to verify subjective
-quality (wardrobe accuracy, period correctness, likeness).
-
-Checks performed:
-  1. COVERAGE   — Every castId in manifest has a composite runtime artifact
-  2. FILE_SIZE  — Image is > minimum threshold (not 0-byte or corrupt)
-  3. DIMENSIONS — Image is 9:16 portrait orientation (height > width)
-  4. OCR_TEXT   — No baked-in text detected outside the tagger overlay zone
-                  (requires tesseract; skipped gracefully if unavailable)
-  5. STATE_VARS — State variant artifacts referenced in manifest exist
-
-Usage:
-    python3 sw_verify_cast
-    python3 sw_verify_cast --project-dir /path/to/project
-    python3 sw_verify_cast --cast-id cast_001_mei   # check single cast member
-"""
-
-import argparse
-import json
-import os
-import sys
-from pathlib import Path
-
-try:
-    from PIL import Image
-except ImportError:
-    print("ERROR: Pillow (PIL) is required. Install with: pip install Pillow")
-    sys.exit(1)
-
-# Try to import OCR — optional
-OCR_AVAILABLE = False
-try:
-    import pytesseract
-    # Test that the binary is actually reachable
-    pytesseract.get_tesseract_version()
-    OCR_AVAILABLE = True
-except Exception:
-    pass
-
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
-MIN_FILE_SIZE_KB = 10          # Minimum file size in KB (anything below is suspect)
-EXPECTED_PORTRAIT_RATIO = 0.6  # width/height ratio must be below this for portrait
-TAGGER_ZONE_FRACTION = 0.15   # Upper-right 15% of image is the tagger overlay zone
-
-# The image_tagger puts a yellow label in the upper-right corner.
-# We exclude that zone from OCR text detection.
-TAGGER_CORNER_X_START = 0.70   # Right 30% of image width
-TAGGER_CORNER_Y_END = 0.15    # Top 15% of image height
-
-PROJECT_DIR_DEFAULT = os.environ.get(
-    "PROJECT_DIR",
-    os.getcwd()
-)
-
-
-# ---------------------------------------------------------------------------
-# Check functions
-# ---------------------------------------------------------------------------
-
-def check_file_exists(path: Path) -> tuple[bool, str]:
-    """Check if the runtime artifact mirror contains the file."""
-    if path.exists() and path.is_file():
-        return True, f"exists ({path.stat().st_size // 1024}KB)"
-    return False, f"MISSING: {path}"
-
-
-def check_file_size(path: Path) -> tuple[bool, str]:
-    """Check file is above minimum size threshold."""
-    if not path.exists():
-        return False, "file missing"
-    size_kb = path.stat().st_size / 1024
-    if size_kb < MIN_FILE_SIZE_KB:
-        return False, f"TOO_SMALL: {size_kb:.1f}KB (min {MIN_FILE_SIZE_KB}KB)"
-    return True, f"{size_kb:.0f}KB"
-
-
-def check_portrait_orientation(path: Path) -> tuple[bool, str]:
-    """Check image is portrait (height > width)."""
-    if not path.exists():
-        return False, "file missing"
-    try:
-        img = Image.open(path)
-        w, h = img.size
-        ratio = w / h
-        if h > w:
-            return True, f"{w}x{h} portrait (ratio {ratio:.2f})"
-        else:
-            return False, f"LANDSCAPE: {w}x{h} (ratio {ratio:.2f}) — expected portrait (h > w)"
-    except Exception as e:
-        return False, f"OPEN_ERROR: {e}"
-
-
-def check_ocr_text(path: Path) -> tuple[bool, str]:
-    """Check for baked-in text outside the tagger overlay zone."""
-    if not OCR_AVAILABLE:
-        return True, "SKIPPED (tesseract not available)"
-    if not path.exists():
-        return False, "file missing"
-
-    try:
-        img = Image.open(path).convert("RGB")
-        w, h = img.size
-
-        # Define the tagger exclusion zone (upper-right corner)
-        tagger_x_start = int(w * TAGGER_CORNER_X_START)
-        tagger_y_end = int(h * TAGGER_CORNER_Y_END)
-
-        # Mask out the tagger zone by painting it neutral gray
-        masked = img.copy()
-        for x in range(tagger_x_start, w):
-            for y in range(0, tagger_y_end):
-                masked.putpixel((x, y), (128, 128, 128))
-
-        # Run OCR on the masked image
-        text = pytesseract.image_to_string(masked, config="--psm 11").strip()
-
-        # Filter out very short results (noise)
-        # Only flag if we detect actual readable words (3+ chars)
-        words = [word for word in text.split() if len(word) >= 3 and word.isalpha()]
-
-        if words:
-            detected = ", ".join(words[:5])
-            return False, f"TEXT_DETECTED: '{detected}' (may be hallucinated text baked into image)"
-        return True, "clean (no text detected)"
-
-    except Exception as e:
-        return True, f"OCR_ERROR (non-blocking): {e}"
-
-
-# ---------------------------------------------------------------------------
-# Main verification logic
-# ---------------------------------------------------------------------------
-
-def verify_cast_member(cast_entry: dict, project_dir: Path) -> dict:
-    """Run all checks on a single cast member. Returns results dict."""
-    cast_id = cast_entry["castId"]
-    name = cast_entry.get("name", cast_id)
-    composite_path = project_dir / cast_entry.get("compositePath", "")
-
-    results = {
-        "castId": cast_id,
-        "name": name,
-        "compositePath": str(composite_path),
-        "checks": {},
-        "passed": True,
-        "failures": [],
-    }
-
-    # Run checks on base composite
-    checks = [
-        ("file_exists", check_file_exists(composite_path)),
-        ("file_size", check_file_size(composite_path)),
-        ("portrait_orientation", check_portrait_orientation(composite_path)),
-        ("ocr_text", check_ocr_text(composite_path)),
-    ]
-
-    for check_name, (passed, detail) in checks:
-        results["checks"][check_name] = {"passed": passed, "detail": detail}
-        if not passed:
-            results["passed"] = False
-            results["failures"].append(f"{check_name}: {detail}")
-
-    # Check state variants if present
-    state_images = cast_entry.get("stateImages", {})
-    if state_images:
-        results["stateVariants"] = {}
-        for state_name, state_info in state_images.items():
-            state_path = project_dir / state_info.get("imagePath", "")
-            sv_checks = {
-                "file_exists": check_file_exists(state_path),
-                "file_size": check_file_size(state_path),
-                "portrait_orientation": check_portrait_orientation(state_path),
-            }
-            sv_passed = True
-            sv_failures = []
-            sv_results = {}
-            for ck_name, (ck_pass, ck_detail) in sv_checks.items():
-                sv_results[ck_name] = {"passed": ck_pass, "detail": ck_detail}
-                if not ck_pass:
-                    sv_passed = False
-                    sv_failures.append(f"{ck_name}: {ck_detail}")
-                    results["passed"] = False
-                    results["failures"].append(f"state_variant[{state_name}].{ck_name}: {ck_detail}")
-
-            results["stateVariants"][state_name] = {
-                "imagePath": str(state_path),
-                "checks": sv_results,
-                "passed": sv_passed,
-                "failures": sv_failures,
-            }
-
-    return results
-
-
-def verify_all(project_dir: Path, single_cast_id: str = None) -> list[dict]:
-    """Verify all cast members (or a single one). Returns list of result dicts."""
-    manifest_path = project_dir / "project_manifest.json"
-    if not manifest_path.exists():
-        print(f"ERROR: Manifest not found: {manifest_path}")
-        sys.exit(1)
-
-    manifest = json.loads(manifest_path.read_text())
-    cast_list = manifest.get("cast", [])
-
-    if not cast_list:
-        print("ERROR: No cast entries in manifest")
-        sys.exit(1)
-
-    if single_cast_id:
-        cast_list = [c for c in cast_list if c["castId"] == single_cast_id]
-        if not cast_list:
-            print(f"ERROR: castId '{single_cast_id}' not found in manifest")
-            sys.exit(1)
-
-    results = []
-    for cast_entry in cast_list:
-        result = verify_cast_member(cast_entry, project_dir)
-        results.append(result)
-
-    return results
-
-
-# ---------------------------------------------------------------------------
-# Output formatting
-# ---------------------------------------------------------------------------
-
-def print_results(results: list[dict]) -> int:
-    """Print results in agent-parseable format. Returns count of failures."""
-    total_pass = 0
-    total_fail = 0
-    failure_details = []
-
-    print("=" * 70)
-    print("CAST COMPOSITE VERIFICATION REPORT")
-    print("=" * 70)
-    if not OCR_AVAILABLE:
-        print("NOTE: OCR check skipped (tesseract not installed)")
-    print()
-
-    for r in results:
-        status = "PASS" if r["passed"] else "FAIL"
-        icon = "✓" if r["passed"] else "✗"
-
-        if r["passed"]:
-            total_pass += 1
-        else:
-            total_fail += 1
-
-        print(f"  {icon} {r['castId']} ({r['name']}) — {status}")
-
-        # Print check details
-        for check_name, check_result in r["checks"].items():
-            ck_icon = "  ✓" if check_result["passed"] else "  ✗"
-            print(f"    {ck_icon} {check_name}: {check_result['detail']}")
-
-        # Print state variant details
-        for sv_name, sv_result in r.get("stateVariants", {}).items():
-            sv_status = "PASS" if sv_result["passed"] else "FAIL"
-            sv_icon = "  ✓" if sv_result["passed"] else "  ✗"
-            print(f"    {sv_icon} state_variant[{sv_name}] — {sv_status}")
-            if not sv_result["passed"]:
-                for f in sv_result["failures"]:
-                    print(f"      ✗ {f}")
-
-        if not r["passed"]:
-            for f in r["failures"]:
-                failure_details.append(f"{r['castId']}: {f}")
-
-        print()
-
-    # Summary
-    print("-" * 70)
-    total = total_pass + total_fail
-    print(f"RESULT: {total_pass}/{total} passed, {total_fail}/{total} failed")
-    print()
-
-    if total_fail > 0:
-        print("FAILURES REQUIRING ACTION:")
-        for fd in failure_details:
-            print(f"  ✗ {fd}")
-        print()
-        print("ACTION_REQUIRED: Regenerate failed images, then re-run sw_verify_cast to confirm fixes.")
-    else:
-        print("ALL CHECKS PASSED — proceed to visual review for wardrobe/period accuracy.")
-        print("(Programmatic checks cannot verify wardrobe correctness — agent must visually inspect)")
-
-    return total_fail
-
-
-# ---------------------------------------------------------------------------
-# CLI entry point
-# ---------------------------------------------------------------------------
-
-def main():
-    parser = argparse.ArgumentParser(description="Verify cast composite images (programmatic quality gate).")
-    parser.add_argument("--project-dir", default=None, help="Path to project directory")
-    parser.add_argument("--cast-id", default=None, help="Verify a single cast member by ID")
-    args = parser.parse_args()
-
-    project_dir = Path(args.project_dir) if args.project_dir else Path(os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT))
-
-    results = verify_all(project_dir, args.cast_id)
-    fail_count = print_results(results)
-
-    sys.exit(1 if fail_count > 0 else 0)
-
-
-if __name__ == "__main__":
-    main()
 ```
 
 ## `src/App.tsx`
@@ -191445,7 +191449,7 @@ def _write_min_valid_asset(path: Path) -> None:
 
 
 def _load_graph_generate_assets_module():
-    path = Path(__file__).resolve().parents[1] / "skills" / "graph_generate_assets"
+    path = Path(__file__).resolve().parents[1] / "pipeline" / "agent" / "skills" / "graph_generate_assets"
     loader = importlib.machinery.SourceFileLoader("graph_generate_assets_under_test", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None
@@ -192329,7 +192333,7 @@ from pathlib import Path
 
 
 def _load_validator():
-    script_path = Path(__file__).resolve().parents[1] / "skills" / "graph_validate_video_direction"
+    script_path = Path(__file__).resolve().parents[1] / "pipeline" / "agent" / "skills" / "graph_validate_video_direction"
     loader = SourceFileLoader("graph_validate_video_direction_skill", str(script_path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec and spec.loader
@@ -194707,7 +194711,7 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
 
@@ -194728,7 +194732,7 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
     history = [
@@ -194763,7 +194767,7 @@ def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> 
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=client,  # type: ignore[arg-type]
     )
 
@@ -194790,7 +194794,7 @@ def test_morpheus_approval_plan_does_not_store_tool_name_as_task(tmp_path: Path)
     agent = MorpheusAgent(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
         client=object(),  # type: ignore[arg-type]
     )
 
@@ -194839,7 +194843,7 @@ def test_update_manifest_frame_blocks_patches_source_manifest(tmp_path: Path, mo
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -194878,7 +194882,7 @@ def test_update_graph_node_refreshes_manifest_projection(tmp_path: Path, monkeyp
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -194909,7 +194913,7 @@ def test_update_graph_nodes_batches_range_edits(tmp_path: Path, monkeypatch) -> 
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     result = json.loads(
@@ -194949,7 +194953,7 @@ def test_storyboard_continuity_audit_reports_targeted_issues(tmp_path: Path, mon
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     report = json.loads(
@@ -195028,7 +195032,7 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     executor = make_project_tool_executor(
         project_root=tmp_path,
         repo_root=Path.cwd(),
-        skills_dir=Path.cwd() / "skills",
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
     )
 
     report = json.loads(
@@ -203872,7 +203876,7 @@ from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL
 
 APP_DIR = Path(__file__).resolve().parent
 PROMPTS_DIR = APP_DIR / "agent_prompts"
-SKILLS_DIR = APP_DIR / "skills"
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 PROJECTS_DIR = APP_DIR / "projects"
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
@@ -213239,7 +213243,7 @@ async def _run_claimed_job_body(
     if template_root.exists():
         env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
     # The pipeline subprocess (run_pipeline.py) and the skills it spawns
-    # (skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
+    # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
     # URL must point at the server.py sidecar that bin/start-service.sh launched
     # on SW_PORT, otherwise every Replicate call fails with connection refused
@@ -219313,7 +219317,7 @@ def _build_cast_state_variants(
     `tag`, `status`, and (if generated) `imageUrl` lets the UI render
     deterministic placeholder cards before generation, "ready" cards
     after, and a clear "skipped" badge when the base composite never
-    landed (skips emitted by `skills/graph_generate_assets` carry the
+    landed (skips emitted by `pipeline/agent/skills/graph_generate_assets` carry the
     same semantic).
 
     Status mapping:
@@ -219337,7 +219341,7 @@ def _build_cast_state_variants(
     # writes `media_path` (and the base `composite_path`) AFTER a
     # successful Replicate response + Supabase Storage upload — see
     # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
-    # generation `mark_cast_variant_asset` calls in skills/graph_generate_assets.
+    # generation `mark_cast_variant_asset` calls in pipeline/agent/skills/graph_generate_assets.
     # The only place a stale path can leak in is a local disk wipe between
     # runs, which never happens in production. Previously this branch
     # called `_asset_available` which checked local-disk-OR-storage_object

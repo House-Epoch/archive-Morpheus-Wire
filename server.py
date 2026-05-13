@@ -145,6 +145,7 @@ from pipeline.handlers import (
 # ---------------------------------------------------------------------------
 
 APP_DIR = Path(__file__).resolve().parent
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 # Only load .env(.local) when the parent process hasn't already done it.
 # The gateway spawns this sidecar with a fully-populated env (including
 # per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
@@ -4315,7 +4316,7 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
 
 
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_validate_video_direction"),
+        str(SKILLS_DIR / "graph_validate_video_direction"),
         "--project-dir",
         str(PROJECT_DIR),
         "--fix",
@@ -4328,14 +4329,14 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
         job["message"] = "Rebuilding prompts and materialized timeline output..."
 
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_assemble_prompts"),
+        str(SKILLS_DIR / "graph_assemble_prompts"),
         "--project-dir",
         str(PROJECT_DIR),
         label="video_preflight_graph_assemble_prompts",
         job=job,
     )
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_validate_dialogue"),
+        str(SKILLS_DIR / "graph_validate_dialogue"),
         "--project-dir",
         str(PROJECT_DIR),
         label="video_preflight_graph_validate_dialogue",
@@ -4349,7 +4350,7 @@ async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) ->
         job=job,
     )
     await _run_project_script(
-        str(APP_DIR / "skills" / "graph_materialize"),
+        str(SKILLS_DIR / "graph_materialize"),
         "--project-dir",
         str(PROJECT_DIR),
         label="video_preflight_graph_materialize",
@@ -5391,11 +5392,11 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         job["progress"] = max(int(job.get("progress") or 0), 36)
         job["message"] = "Rebuilding prompts and materialized review data..."
 
-    await _run_project_script(str(APP_DIR / "skills" / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="review_graph_assemble_prompts", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_dialogue"), "--project-dir", str(PROJECT_DIR), label="review_graph_validate_dialogue", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="review_graph_assemble_prompts", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_validate_dialogue"), "--project-dir", str(PROJECT_DIR), label="review_graph_validate_dialogue", job=job)
     await _run_project_script(str(APP_DIR / "graph" / "prompt_pair_validator.py"), "--project-dir", str(PROJECT_DIR), label="review_prompt_pair_validator", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="review_graph_materialize", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="review_graph_validate_video_direction", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="review_graph_materialize", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="review_graph_validate_video_direction", job=job)
     if changes:
         clear_review_entity_changes(PROJECT_DIR)
 
@@ -5425,9 +5426,9 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
         job["progress"] = max(int(job.get("progress") or 0), 20)
         job["message"] = "Rebuilding video prompts after reviewed entity edits..."
 
-    await _run_project_script(str(APP_DIR / "skills" / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
-    await _run_project_script(str(APP_DIR / "skills" / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
+    await _run_project_script(str(SKILLS_DIR / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
     clear_review_entity_changes(PROJECT_DIR)
 
 
@@ -5823,7 +5824,7 @@ def _run_morpheus_chat(
         api_key=XAI_API_KEY,
         project_root=PROJECT_DIR,
         repo_root=APP_DIR,
-        skills_dir=APP_DIR / "skills",
+        skills_dir=SKILLS_DIR,
     )
     return agent.run(
         content,

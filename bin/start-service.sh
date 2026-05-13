@@ -127,7 +127,7 @@ if [[ "${ROLE}" == "worker" ]]; then
   start_boot_watchdog
 
   # Worker mode must still expose server.py's /internal/generate-* endpoints
-  # so the pipeline subprocess chain (run_pipeline.py -> skills/graph_generate_assets
+  # so the pipeline subprocess chain (run_pipeline.py -> pipeline/agent/skills/graph_generate_assets
   # -> POST /internal/generate-image) can reach Replicate. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
   export SW_PORT="${SW_PORT:-8000}"

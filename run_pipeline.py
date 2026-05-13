@@ -150,7 +150,7 @@ signal.signal(signal.SIGTERM, _shutdown_handler)
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
-SKILLS_DIR = APP_DIR / "skills"
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 SERVER_URL = os.getenv("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 SERVER_SCRIPT = APP_DIR / "server.py"
 SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
@@ -13985,7 +13985,7 @@ def main() -> None:
     pipeline_timer = Timer()
     phase_timers: dict[str, Timer] = {}
 
-    # Start and verify server (needed even for single-phase runs -- skills call it)
+    # Start and verify server (needed even for single-phase runs -- pipeline skills call it)
     start_server(dry_run)
     wait_for_server(dry_run)
 

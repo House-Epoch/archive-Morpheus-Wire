@@ -27,7 +27,7 @@ from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL
 
 APP_DIR = Path(__file__).resolve().parent
 PROMPTS_DIR = APP_DIR / "agent_prompts"
-SKILLS_DIR = APP_DIR / "skills"
+SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 PROJECTS_DIR = APP_DIR / "projects"
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL

@@ -8,9 +8,9 @@ That skill surface is retired.
 
 Current canonical sources are:
 
-- `skills/README.md`
+- `pipeline/agent/skills/README.md`
 - `API_REFERENCE.md`
-- the actual scripts present under `skills/`
+- the actual scripts present under `pipeline/agent/skills/`
 
 Use the current runtime implementation, not historical skill-planning notes, as
 the source of truth.

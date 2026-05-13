@@ -13,17 +13,17 @@
 
 | File | Status | Notes |
 |------|--------|-------|
-| `skills/graph_generate_assets` | **CHANGED** | Cap enforced — see below |
+| `pipeline/agent/skills/graph_generate_assets` | **CHANGED** | Cap enforced — see below |
 | `run_pipeline.py` Phase 5 | ✓ Already correct | `VIDEO_CONCURRENCY = 10` with thread-pool worker queue |
 | `run_pipeline.py` Phase 3 assets | ✓ Already correct | Hardcodes `--batch-size 10` when calling `graph_generate_assets` |
 | `run_pipeline.py` Phase 4 frames | ✓ Sequential by design | Each frame guides the next — comment says so |
 | `graph/grid_generate.py` | Historical only | The former run-pipeline storyboard loop was removed during the no-storyboard smoke-contract correction. |
-| `skills/sw_generate_video` | ✓ No loop | Single-video CLI per invocation |
-| `skills/sw_generate_frame` | ✓ No loop | Single-frame CLI per invocation |
-| `skills/sw_generate_image` | ✓ No loop | Single-image CLI per invocation |
-| `skills/sw_fresh_generation` | ✓ No loop | Single-image CLI per invocation |
+| `pipeline/agent/skills/sw_generate_video` | ✓ No loop | Single-video CLI per invocation |
+| `pipeline/agent/skills/sw_generate_frame` | ✓ No loop | Single-frame CLI per invocation |
+| `pipeline/agent/skills/sw_generate_image` | ✓ No loop | Single-image CLI per invocation |
+| `pipeline/agent/skills/sw_fresh_generation` | ✓ No loop | Single-image CLI per invocation |
 
-### Change applied: `skills/graph_generate_assets`
+### Change applied: `pipeline/agent/skills/graph_generate_assets`
 
 **Problem**: The batch logic was structurally correct (slice → `asyncio.gather` per
 slice, results printed OK/FAIL per item) and the default was already 10. However there
