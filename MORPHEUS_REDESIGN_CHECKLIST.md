@@ -158,7 +158,10 @@
 ### Cluster 3 Part A — Dialogue Collapse
 - [ ] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
 - [ ] **3.19** Migrate dialogue fields to `FrameNode`
-- [ ] **3.20** Add `dialogue_environment` sub-field to `FrameNode`
+  - In progress: schema/load migration, frame context, materializer, and video bundle planner now read frame-owned dialogue first.
+  - Remaining: reroute/delete legacy `DialogueNode` callsites in parser, QA, continuity, prompt assembly, graph API validators, and workspace compatibility surfaces.
+- [x] **3.20** Add `dialogue_environment` sub-field to `FrameNode`
+  - `FrameNode` now owns `dialogue_environment` plus dialogue video-extension runtime fields.
 
 ### Cluster 3 Part B — Whisper Loop
 - [ ] **3.21** Create `pipeline/whisper_check.py`

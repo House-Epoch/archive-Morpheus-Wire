@@ -25,6 +25,7 @@ from graph.schema import (
     FrameNode,
     FrameCastVisible,
     FrameDialogueTurn,
+    FrameDialogueEnvironment,
     DialogueNode,
     ShotNeighborBeat,
     ShotPacket,
@@ -197,6 +198,18 @@ def test_frame_node_roundtrip():
             parent_beat_id="beat_1",
             cast_visible=[FrameCastVisible(cast_id="cast_test", position="center")],
             dialogue=[FrameDialogueTurn(speaker_tag="cast_test", text="Hello")],
+            dialogue_environment=FrameDialogueEnvironment(
+                medium="comms",
+                intensity="whisper",
+                atmosphere=["static"],
+            ),
+            estimated_dialogue_duration_sec=5.5,
+            primary_clip_duration_sec=4.0,
+            video_extension_required=True,
+            video_extension_count=1,
+            video_extension_total_duration_sec=7.0,
+            video_extension_paths=["video/extensions/f_001_ext_001.mp4"],
+            video_extension_prompts=["Continue: Hello"],
             shot_description="wide shot",
             background_visual_description="dark alley",
             lighting="low-key",
@@ -238,6 +251,68 @@ def test_beat_aliases_for_legacy_scene_fields():
     })
     assert packet.beat_id == "beat_1"
     assert packet.scene_id == "beat_1"
+
+
+def test_legacy_dialogue_registry_migrates_to_frame_dialogue():
+    graph = NarrativeGraph.model_validate({
+        "project": {"project_id": "dialogue-migration", "title": "Dialogue Migration"},
+        "beats": {
+            "beat_1": {
+                "beat_id": "beat_1",
+                "provenance": {"source_prose_chunk": "beat", "generated_by": "test"},
+            }
+        },
+        "frames": {
+            "frame_1": {
+                "frame_id": "frame_1",
+                "scene_id": "beat_1",
+                "sequence_index": 0,
+                "parent_beat_id": "beat_1",
+                "provenance": {"source_prose_chunk": "frame", "generated_by": "test"},
+            }
+        },
+        "frame_order": ["frame_1"],
+        "beat_order": ["beat_1"],
+        "dialogue": {
+            "dlg_1": {
+                "dialogue_id": "dlg_1",
+                "beat_id": "beat_1",
+                "order": 1,
+                "speaker": "Nova",
+                "cast_id": "cast_nova",
+                "start_frame": "frame_1",
+                "end_frame": "frame_1",
+                "primary_visual_frame": "frame_1",
+                "raw_line": "They're early.",
+                "performance_direction": "hushed",
+                "env_medium": "comms",
+                "env_intensity": "quiet",
+                "env_atmosphere": ["static"],
+                "estimated_duration_sec": 5.0,
+                "primary_clip_duration_sec": 4.0,
+                "video_extension_required": True,
+                "video_extension_count": 1,
+                "video_extension_total_duration_sec": 7.0,
+                "video_extension_prompt": "Continue the line.",
+                "video_extension_paths": ["video/extensions/f_001_ext_001.mp4"],
+                "provenance": {"source_prose_chunk": "dialogue", "generated_by": "test"},
+            }
+        },
+        "dialogue_order": ["dlg_1"],
+    })
+
+    frame = graph.frames["frame_1"]
+    assert frame.dialogue_ids == ["dlg_1"]
+    assert frame.dialogue[0].text_coordinate == "dlg_1"
+    assert frame.dialogue[0].text == "They're early."
+    assert frame.dialogue[0].speaker_tag == "Nova"
+    assert frame.dialogue_environment.medium == "comms"
+    assert frame.dialogue_environment.intensity == "quiet"
+    assert frame.dialogue_environment.atmosphere == ["static"]
+    assert frame.estimated_dialogue_duration_sec == 5.0
+    assert frame.primary_clip_duration_sec == 4.0
+    assert frame.video_extension_required is True
+    assert frame.video_extension_prompts == ["Continue the line."]
 
 
 def test_narrative_graph_store_roundtrip(tmp_path: Path):

@@ -102,6 +102,7 @@ graph TD
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
+    tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
@@ -379,6 +380,10 @@ graph TD
     tests_test_frame_continuity_ladder --> run_pipeline
     tests_test_frame_continuity_ladder --> tests_test_pipeline_smoke_e2e
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
+    tests_test_frame_owned_dialogue --> graph_api
+    tests_test_frame_owned_dialogue --> graph_materializer
+    tests_test_frame_owned_dialogue --> graph_schema
+    tests_test_frame_owned_dialogue --> graph_video_bundle_planner
     tests_test_frame_prompt_cast_contract --> graph_api
     tests_test_frame_prompt_cast_contract --> graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> graph_schema

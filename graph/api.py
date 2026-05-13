@@ -664,6 +664,52 @@ def get_frame_location_state(
     return None
 
 
+def _frame_dialogue_context_nodes(frame: FrameNode) -> list[dict[str, Any]]:
+    """Return legacy-shaped dialogue dicts from frame-owned dialogue turns."""
+    environment = getattr(frame, "dialogue_environment", None)
+    env_medium = getattr(environment, "medium", None) if environment is not None else None
+    env_intensity = getattr(environment, "intensity", None) if environment is not None else None
+    env_atmosphere = list(getattr(environment, "atmosphere", []) or []) if environment is not None else []
+
+    nodes: list[dict[str, Any]] = []
+    for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
+        text = str(getattr(turn, "text", "") or "").strip()
+        cast_id = str(getattr(turn, "cast_id", "") or "").strip()
+        speaker = str(getattr(turn, "speaker_tag", "") or cast_id).strip()
+        if not text and not cast_id and not speaker:
+            continue
+        dialogue_id = str(
+            getattr(turn, "text_coordinate", "")
+            or f"{frame.frame_id}_dialogue_{index:02d}"
+        )
+        nodes.append({
+            "dialogue_id": dialogue_id,
+            "beat_id": frame.beat_id,
+            "scene_id": frame.beat_id,
+            "order": index - 1,
+            "speaker": speaker,
+            "cast_id": cast_id,
+            "start_frame": frame.frame_id,
+            "end_frame": frame.frame_id,
+            "primary_visual_frame": frame.frame_id,
+            "reaction_frame_ids": [],
+            "line": text,
+            "raw_line": text,
+            "performance_direction": str(getattr(turn, "tone_delivery", "") or "").strip(),
+            "env_medium": env_medium,
+            "env_intensity": env_intensity,
+            "env_atmosphere": env_atmosphere,
+            "estimated_duration_sec": getattr(frame, "estimated_dialogue_duration_sec", None),
+            "primary_clip_duration_sec": getattr(frame, "primary_clip_duration_sec", None),
+            "video_extension_required": bool(getattr(frame, "video_extension_required", False)),
+            "video_extension_count": int(getattr(frame, "video_extension_count", 0) or 0),
+            "video_extension_total_duration_sec": float(getattr(frame, "video_extension_total_duration_sec", 0.0) or 0.0),
+            "video_extension_paths": list(getattr(frame, "video_extension_paths", []) or []),
+            "video_extension_prompts": list(getattr(frame, "video_extension_prompts", []) or []),
+        })
+    return nodes
+
+
 def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     """Get the complete context packet for a frame — everything a
     prompt builder or downstream agent needs in a single read.
@@ -711,7 +757,11 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 
     # Dialogue for this frame — each frame gets its unique chunk of any
     # multi-frame dialogue.  No words are repeated across frames.
-    dialogue_by_id: dict[str, dict] = {}
+    dialogue_by_id: dict[str, dict] = {
+        node["dialogue_id"]: node
+        for node in _frame_dialogue_context_nodes(frame)
+        if node.get("dialogue_id")
+    }
     dialogue_ids_for_frame: list[str] = []
     seen_dialogue_ids: set[str] = set()
     for dialogue_id in frame.dialogue_ids or []:
@@ -725,7 +775,18 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     for dialogue_id in dialogue_ids_for_frame:
         dialogue_node = graph.dialogue.get(dialogue_id)
         if dialogue_node:
-            dialogue_by_id[dialogue_id] = dialogue_node.model_dump()
+            payload = (
+                dialogue_node.model_dump()
+                if hasattr(dialogue_node, "model_dump")
+                else dict(dialogue_node)
+            )
+            if dialogue_id in dialogue_by_id:
+                payload.update({
+                    key: value
+                    for key, value in dialogue_by_id[dialogue_id].items()
+                    if value not in (None, "", [])
+                })
+            dialogue_by_id[dialogue_id] = payload
 
     # Split multi-frame dialogue so each frame gets a unique word chunk
     for did, ddict in dialogue_by_id.items():
@@ -994,6 +1055,7 @@ def _dedupe_preserve_order(values: list[str]) -> list[str]:
 
 def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
     turns: list[ShotAudioTurn] = []
+    environment = getattr(frame, "dialogue_environment", None)
     for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
         text = str(getattr(turn, "text", "") or "").strip()
         cast_id = str(getattr(turn, "cast_id", "") or "").strip()
@@ -1007,6 +1069,9 @@ def _build_audio_from_frame_dialogue(frame: FrameNode) -> ShotAudioBeat:
                 speaker=speaker,
                 line=text,
                 performance_direction=str(getattr(turn, "tone_delivery", "") or "").strip(),
+                env_intensity=getattr(environment, "intensity", None) if environment is not None else None,
+                env_medium=getattr(environment, "medium", None) if environment is not None else None,
+                env_atmosphere=list(getattr(environment, "atmosphere", []) or []) if environment is not None else [],
             )
         )
     return ShotAudioBeat(
@@ -1141,10 +1206,14 @@ def _primary_visual_dialogue_cast_ids(
     cast_ids: list[str] = []
     for turn in audio.turns:
         dnode = graph.dialogue.get(turn.dialogue_id)
-        if dnode is None or dnode.primary_visual_frame != frame_id:
+        if dnode is not None:
+            if dnode.primary_visual_frame != frame_id:
+                continue
+            if dnode.cast_id:
+                cast_ids.append(dnode.cast_id)
             continue
-        if dnode.cast_id:
-            cast_ids.append(dnode.cast_id)
+        if turn.cast_id:
+            cast_ids.append(turn.cast_id)
     return _dedupe_preserve_order(cast_ids)
 
 

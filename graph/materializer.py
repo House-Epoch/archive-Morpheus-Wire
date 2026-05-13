@@ -248,40 +248,94 @@ def materialize_dialogue(graph: NarrativeGraph, output_path: Path) -> int:
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     lines = []
-    for did in graph.dialogue_order:
-        dnode = graph.dialogue.get(did)
-        if not dnode:
+    for frame_id in graph.frame_order:
+        frame = graph.frames.get(frame_id)
+        if frame is None:
             continue
-        lines.append({
-            "dialogueId": dnode.dialogue_id,
-            "beatId": dnode.beat_id,
-            "sceneId": dnode.beat_id,
-            "frameId": dnode.primary_visual_frame,
-            "startFrame": dnode.start_frame,
-            "endFrame": dnode.end_frame,
-            "primaryVisualFrame": dnode.primary_visual_frame,
-            "reactionFrameIds": dnode.reaction_frame_ids,
-            "speaker": dnode.speaker,
-            "castId": dnode.cast_id,
-            "line": dnode.line,
-            "rawLine": dnode.raw_line,
-            "performanceDirection": dnode.performance_direction,
-            "envTags": dnode.env_tags,
-            "envLocation": dnode.env_location,
-            "envDistance": dnode.env_distance,
-            "envMedium": dnode.env_medium,
-            "envIntensity": dnode.env_intensity,
-            "envAtmosphere": dnode.env_atmosphere,
-            "estimatedDurationSec": dnode.estimated_duration_sec,
-            "primaryClipDurationSec": dnode.primary_clip_duration_sec,
-            "videoExtensionRequired": dnode.video_extension_required,
-            "videoExtensionCount": dnode.video_extension_count,
-            "videoExtensionTotalDurationSec": dnode.video_extension_total_duration_sec,
-            "videoExtensionSegmentDurationSec": dnode.video_extension_segment_duration_sec,
-            "videoExtensionPrompt": dnode.video_extension_prompt,
-            "videoExtensionPaths": dnode.video_extension_paths,
-            "order": dnode.order,
-        })
+        environment = getattr(frame, "dialogue_environment", None)
+        for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
+            line = str(getattr(turn, "text", "") or "").strip()
+            cast_id = str(getattr(turn, "cast_id", "") or "").strip()
+            speaker = str(getattr(turn, "speaker_tag", "") or cast_id).strip()
+            if not line and not speaker and not cast_id:
+                continue
+            dialogue_id = str(
+                getattr(turn, "text_coordinate", "")
+                or f"{frame_id}_dialogue_{index:02d}"
+            )
+            extension_prompts = list(getattr(frame, "video_extension_prompts", []) or [])
+            lines.append({
+                "dialogueId": dialogue_id,
+                "beatId": frame.beat_id,
+                "sceneId": frame.beat_id,
+                "frameId": frame_id,
+                "startFrame": frame_id,
+                "endFrame": frame_id,
+                "primaryVisualFrame": frame_id,
+                "reactionFrameIds": [],
+                "speaker": speaker,
+                "castId": cast_id,
+                "line": line,
+                "rawLine": line,
+                "performanceDirection": str(getattr(turn, "tone_delivery", "") or "").strip(),
+                "envTags": "",
+                "envLocation": None,
+                "envDistance": None,
+                "envMedium": getattr(environment, "medium", None) if environment is not None else None,
+                "envIntensity": getattr(environment, "intensity", None) if environment is not None else None,
+                "envAtmosphere": list(getattr(environment, "atmosphere", []) or []) if environment is not None else [],
+                "estimatedDurationSec": getattr(frame, "estimated_dialogue_duration_sec", None),
+                "primaryClipDurationSec": getattr(frame, "primary_clip_duration_sec", None),
+                "videoExtensionRequired": bool(getattr(frame, "video_extension_required", False)),
+                "videoExtensionCount": int(getattr(frame, "video_extension_count", 0) or 0),
+                "videoExtensionTotalDurationSec": float(getattr(frame, "video_extension_total_duration_sec", 0.0) or 0.0),
+                "videoExtensionSegmentDurationSec": None,
+                "videoExtensionPrompt": extension_prompts[0] if extension_prompts else "",
+                "videoExtensionPrompts": extension_prompts,
+                "videoExtensionPaths": list(getattr(frame, "video_extension_paths", []) or []),
+                "order": len(lines),
+            })
+
+    if not lines:
+        for did in graph.dialogue_order:
+            dnode = graph.dialogue.get(did)
+            if not dnode:
+                continue
+            extension_prompt = getattr(dnode, "video_extension_prompt", "")
+            extension_prompts = list(getattr(dnode, "video_extension_prompts", []) or [])
+            if extension_prompt and not extension_prompts:
+                extension_prompts = [extension_prompt]
+            lines.append({
+                "dialogueId": dnode.dialogue_id,
+                "beatId": dnode.beat_id,
+                "sceneId": dnode.beat_id,
+                "frameId": dnode.primary_visual_frame,
+                "startFrame": dnode.start_frame,
+                "endFrame": dnode.end_frame,
+                "primaryVisualFrame": dnode.primary_visual_frame,
+                "reactionFrameIds": dnode.reaction_frame_ids,
+                "speaker": dnode.speaker,
+                "castId": dnode.cast_id,
+                "line": dnode.line,
+                "rawLine": dnode.raw_line,
+                "performanceDirection": dnode.performance_direction,
+                "envTags": dnode.env_tags,
+                "envLocation": dnode.env_location,
+                "envDistance": dnode.env_distance,
+                "envMedium": dnode.env_medium,
+                "envIntensity": dnode.env_intensity,
+                "envAtmosphere": dnode.env_atmosphere,
+                "estimatedDurationSec": dnode.estimated_duration_sec,
+                "primaryClipDurationSec": dnode.primary_clip_duration_sec,
+                "videoExtensionRequired": dnode.video_extension_required,
+                "videoExtensionCount": dnode.video_extension_count,
+                "videoExtensionTotalDurationSec": dnode.video_extension_total_duration_sec,
+                "videoExtensionSegmentDurationSec": dnode.video_extension_segment_duration_sec,
+                "videoExtensionPrompt": extension_prompt,
+                "videoExtensionPrompts": extension_prompts,
+                "videoExtensionPaths": dnode.video_extension_paths,
+                "order": dnode.order,
+            })
 
     output_path.write_text(
         json.dumps({"dialogue": lines}, indent=2, ensure_ascii=False),

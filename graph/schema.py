@@ -1025,6 +1025,64 @@ class FrameDialogueTurn(BaseModel):
     text: str = ""
     text_coordinate: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_dialogue_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("speaker_tag"):
+            migrated["speaker_tag"] = migrated.get("speaker") or ""
+        if not migrated.get("text"):
+            migrated["text"] = migrated.get("raw_line") or migrated.get("line") or ""
+        if not migrated.get("tone_delivery"):
+            migrated["tone_delivery"] = migrated.get("performance_direction") or ""
+        if not migrated.get("text_coordinate"):
+            migrated["text_coordinate"] = migrated.get("dialogue_id") or ""
+        return migrated
+
+    @property
+    def dialogue_id(self) -> str:
+        return self.text_coordinate
+
+    @property
+    def speaker(self) -> str:
+        return self.speaker_tag
+
+    @property
+    def raw_line(self) -> str:
+        return self.text
+
+    @property
+    def line(self) -> str:
+        return self.text
+
+    @property
+    def performance_direction(self) -> str:
+        return self.tone_delivery
+
+
+class FrameDialogueEnvironment(BaseModel):
+    """Speaker-medium context for frame-owned dialogue."""
+
+    medium: Optional[str] = None
+    intensity: Optional[str] = None
+    atmosphere: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_env_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("medium") and migrated.get("env_medium"):
+            migrated["medium"] = migrated.get("env_medium")
+        if not migrated.get("intensity") and migrated.get("env_intensity"):
+            migrated["intensity"] = migrated.get("env_intensity")
+        if not migrated.get("atmosphere") and migrated.get("env_atmosphere"):
+            migrated["atmosphere"] = migrated.get("env_atmosphere")
+        return migrated
+
 
 class CinematicTag(BaseModel):
     """Cinematic frame tag from the Grok tagging pass.
@@ -1094,6 +1152,7 @@ class FrameNode(BaseModel):
     text_coordinate: str = ""
     speaker_tag: str = ""
     tone_delivery: str = ""
+    dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
     background_visual_description: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
@@ -1144,6 +1203,13 @@ class FrameNode(BaseModel):
     action_summary: str = ""
     video_optimized_prompt_block: str = ""
     rep_video_prompt: str = ""
+    estimated_dialogue_duration_sec: Optional[float] = None
+    primary_clip_duration_sec: Optional[float] = None
+    video_extension_required: bool = False
+    video_extension_count: int = 0
+    video_extension_total_duration_sec: float = 0.0
+    video_extension_paths: list[str] = Field(default_factory=list)
+    video_extension_prompts: list[str] = Field(default_factory=list)
 
     # Continuity
     continuity_chain: bool = False
@@ -1822,6 +1888,102 @@ class NarrativeGraph(BaseModel):
     Morpheus builds this incrementally. Downstream agents query it."""
 
     schema_version: int = GRAPH_SCHEMA_VERSION
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_dialogue_registry_to_frames(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        frames = migrated.get("frames")
+        dialogue = migrated.get("dialogue")
+        if not isinstance(frames, dict) or not isinstance(dialogue, dict):
+            return migrated
+
+        def _as_dict(value: Any) -> dict[str, Any]:
+            if isinstance(value, dict):
+                return dict(value)
+            if hasattr(value, "model_dump"):
+                return value.model_dump(mode="json")
+            return {}
+
+        for dialogue_id, raw_node in dialogue.items():
+            node = _as_dict(raw_node)
+            if not node:
+                continue
+            target_frame_id = str(
+                node.get("primary_visual_frame")
+                or node.get("start_frame")
+                or node.get("frame_id")
+                or ""
+            ).strip()
+            frame = frames.get(target_frame_id)
+            if not isinstance(frame, dict):
+                continue
+
+            turn = {
+                "speaker_tag": node.get("speaker") or node.get("speaker_tag") or "",
+                "cast_id": node.get("cast_id") or "",
+                "tone_delivery": node.get("performance_direction") or node.get("tone_delivery") or "",
+                "text": node.get("raw_line") or node.get("line") or node.get("text") or "",
+                "text_coordinate": node.get("dialogue_id") or str(dialogue_id),
+            }
+            existing_turns = frame.get("dialogue")
+            if not isinstance(existing_turns, list):
+                existing_turns = []
+            existing_coordinates = {
+                str(_as_dict(item).get("text_coordinate") or _as_dict(item).get("dialogue_id") or "")
+                for item in existing_turns
+            }
+            if turn["text"] and turn["text_coordinate"] not in existing_coordinates:
+                frame["dialogue"] = [*existing_turns, turn]
+
+            dialogue_ids = frame.get("dialogue_ids")
+            if not isinstance(dialogue_ids, list):
+                dialogue_ids = []
+            if str(dialogue_id) not in dialogue_ids:
+                frame["dialogue_ids"] = [*dialogue_ids, str(dialogue_id)]
+
+            frame["is_dialogue"] = True
+            if not frame.get("text_coordinate"):
+                frame["text_coordinate"] = turn["text_coordinate"]
+            if not frame.get("speaker_tag"):
+                frame["speaker_tag"] = turn["speaker_tag"]
+            if not frame.get("tone_delivery"):
+                frame["tone_delivery"] = turn["tone_delivery"]
+
+            dialogue_environment = frame.get("dialogue_environment")
+            if not isinstance(dialogue_environment, dict):
+                dialogue_environment = {}
+            if not dialogue_environment.get("medium") and node.get("env_medium"):
+                dialogue_environment["medium"] = node.get("env_medium")
+            if not dialogue_environment.get("intensity") and node.get("env_intensity"):
+                dialogue_environment["intensity"] = node.get("env_intensity")
+            if not dialogue_environment.get("atmosphere") and node.get("env_atmosphere"):
+                dialogue_environment["atmosphere"] = node.get("env_atmosphere")
+            if dialogue_environment:
+                frame["dialogue_environment"] = dialogue_environment
+
+            if node.get("estimated_duration_sec") is not None and frame.get("estimated_dialogue_duration_sec") is None:
+                frame["estimated_dialogue_duration_sec"] = node.get("estimated_duration_sec")
+            if node.get("primary_clip_duration_sec") is not None and frame.get("primary_clip_duration_sec") is None:
+                frame["primary_clip_duration_sec"] = node.get("primary_clip_duration_sec")
+            for source_key, frame_key in (
+                ("video_extension_required", "video_extension_required"),
+                ("video_extension_count", "video_extension_count"),
+                ("video_extension_total_duration_sec", "video_extension_total_duration_sec"),
+            ):
+                if node.get(source_key) not in (None, "", []) and frame.get(frame_key) in (None, "", [], 0, False):
+                    frame[frame_key] = node.get(source_key)
+            if node.get("video_extension_paths") and not frame.get("video_extension_paths"):
+                frame["video_extension_paths"] = node.get("video_extension_paths")
+            if node.get("video_extension_prompts") and not frame.get("video_extension_prompts"):
+                frame["video_extension_prompts"] = node.get("video_extension_prompts")
+            elif node.get("video_extension_prompt") and not frame.get("video_extension_prompts"):
+                frame["video_extension_prompts"] = [node.get("video_extension_prompt")]
+
+        migrated["frames"] = frames
+        return migrated
 
     # Root — onboarding details only
     project: ProjectNode

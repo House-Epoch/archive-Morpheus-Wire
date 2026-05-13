@@ -3768,11 +3768,13 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         frame.prop_ids = list(dict.fromkeys([item.prop_id for item in prop_visible] or getattr(frame, "prop_ids", []) or []))
 
         dialogue_turns: list[FrameDialogueTurn] = []
+        dialogue_sources: list[DialogueNode] = []
         seen_dialogue: set[str] = set()
         for dialogue_id in list(getattr(frame, "dialogue_ids", []) or []):
             node = (graph.dialogue or {}).get(dialogue_id)
             if node is not None and dialogue_id not in seen_dialogue:
                 seen_dialogue.add(dialogue_id)
+                dialogue_sources.append(node)
                 dialogue_turns.append(
                     FrameDialogueTurn(
                         speaker_tag=node.speaker,
@@ -3786,6 +3788,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             if node.dialogue_id in seen_dialogue:
                 continue
             seen_dialogue.add(node.dialogue_id)
+            dialogue_sources.append(node)
             dialogue_turns.append(
                 FrameDialogueTurn(
                     speaker_tag=node.speaker,
@@ -3801,6 +3804,33 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             frame.text_coordinate = frame.text_coordinate or first_turn.text_coordinate
             frame.speaker_tag = frame.speaker_tag or first_turn.speaker_tag
             frame.tone_delivery = frame.tone_delivery or first_turn.tone_delivery
+            first_source = dialogue_sources[0] if dialogue_sources else None
+            if first_source is not None:
+                if not getattr(frame.dialogue_environment, "medium", None):
+                    frame.dialogue_environment.medium = first_source.env_medium
+                if not getattr(frame.dialogue_environment, "intensity", None):
+                    frame.dialogue_environment.intensity = first_source.env_intensity
+                if not getattr(frame.dialogue_environment, "atmosphere", None):
+                    frame.dialogue_environment.atmosphere = list(first_source.env_atmosphere or [])
+                if frame.estimated_dialogue_duration_sec is None:
+                    frame.estimated_dialogue_duration_sec = first_source.estimated_duration_sec
+                if frame.primary_clip_duration_sec is None:
+                    frame.primary_clip_duration_sec = first_source.primary_clip_duration_sec
+                frame.video_extension_required = frame.video_extension_required or first_source.video_extension_required
+                frame.video_extension_count = max(frame.video_extension_count, first_source.video_extension_count)
+                frame.video_extension_total_duration_sec = max(
+                    frame.video_extension_total_duration_sec,
+                    first_source.video_extension_total_duration_sec,
+                )
+                frame.video_extension_paths = list(dict.fromkeys(
+                    list(frame.video_extension_paths or [])
+                    + list(first_source.video_extension_paths or [])
+                ))
+                if first_source.video_extension_prompt:
+                    frame.video_extension_prompts = list(dict.fromkeys(
+                        list(frame.video_extension_prompts or [])
+                        + [first_source.video_extension_prompt]
+                    ))
 
         frame.background_visual_description = frame.background_visual_description or _join_prompt_parts(
             getattr(frame.background, "visible_description", ""),
