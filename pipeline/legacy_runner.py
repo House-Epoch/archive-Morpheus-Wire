@@ -80,6 +80,7 @@ from pipeline import phase6_frame_worklist as _phase6_frame_worklist
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_planning as _phase6_video_planning
+from pipeline import phase6_video_refine as _phase6_video_refine
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
 from pipeline import phase2_contract_healer as _phase2_contract_healer
@@ -10583,120 +10584,35 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     stats_lock = threading.Lock()
     refine_started_at = time.time()
     gen_started_at = time.time()
-    frame_positions = {fid: pos for pos, fid in enumerate(frame_ids)}
-
-    def _neighbor_frame_image(fid: str, offset: int) -> Path | None:
-        pos = frame_positions.get(fid)
-        if pos is None:
-            return None
-        neighbor_pos = pos + offset
-        if neighbor_pos < 0 or neighbor_pos >= len(frame_ids):
-            return None
-        return image_paths_by_fid.get(frame_ids[neighbor_pos])
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
-        idx, fid, image_path, prompt_data, video_prompt_file, out_path, update_frame_ids = item
-        prompt_state = dict(prompt_data)
-        prompt_state["refined_by"] = ""
-        checkpoint_current = bool(prompt_state.pop("_rep_video_prompt_checkpoint_current", False))
-        bundle_prompt_ready = bool(str(prompt_state.get("video_bundle_prompt") or "").strip())
-
-        if dry_run:
-            prompt_state["refined_by"] = "skipped:dry_run"
+        result = _phase6_video_refine.refine_phase6_video_item(
+            item,
+            context=_phase6_video_refine.VideoRefineContext(
+                project_dir=base,
+                frame_ids=frame_ids,
+                image_paths_by_fid=image_paths_by_fid,
+                manifest_context=rep_manifest_context,
+                refine_enabled=refine_enabled,
+                dry_run=dry_run,
+                run_async=_aio.run,
+                refine_rep_video_prompt=refine_rep_video_prompt,
+                build_video_request_projection=build_video_request_projection,
+                refine_status_kind=_refine_status_kind,
+                first_dialogue_extension_plan=_first_dialogue_extension_plan,
+                log=log,
+                log_warn=log_warn,
+            ),
+            total=total,
+        )
+        with stats_lock:
+            stats[result.stats_key] += 1
+        fid = result.generation_item[1]
+        if result.rep_prompt_text:
             with stats_lock:
-                stats["refine_skipped"] += 1
-        elif bundle_prompt_ready:
-            prompt_state["refined_by"] = "skipped:video_bundle_prompt"
-            prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "skipped:video_bundle_prompt")
-            with stats_lock:
-                stats["refine_skipped"] += 1
-            log(f"  [{idx}/{total}] {fid}: video bundle prompt ready — skipping per-frame REP prompt")
-        elif checkpoint_current and str(prompt_state.get("rep_video_prompt") or "").strip():
-            prompt_state["refined_by"] = "skipped:rep_video_prompt_checkpoint"
-            prompt_state["rep_video_prompt_status"] = str(prompt_state.get("rep_video_prompt_status") or "checkpoint_reused")
-            with stats_lock:
-                stats["refine_skipped"] += 1
-            log(f"  [{idx}/{total}] {fid}: REP video prompt checkpoint current — reusing")
-        elif not refine_enabled:
-            prompt_state["refined_by"] = "skipped:no_api_key"
-            with stats_lock:
-                stats["refine_skipped"] += 1
-            log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped (no_api_key) — using graph prompt")
-        else:
-            try:
-                prompt_state = _aio.run(refine_rep_video_prompt(
-                    prompt_state,
-                    base,
-                    manifest_context=rep_manifest_context,
-                    previous_image_path=_neighbor_frame_image(fid, -1),
-                    next_image_path=_neighbor_frame_image(fid, 1),
-                ))
-            except Exception as e:
-                prompt_state["refined_by"] = f"failed:{type(e).__name__}"
-                prompt_state["rep_video_prompt_status"] = f"failed:{type(e).__name__}"
-                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt raised {type(e).__name__} — using graph prompt")
-
-            refined_by = str(prompt_state.get("refined_by", ""))
-            status_kind = _refine_status_kind(refined_by)
-            with stats_lock:
-                if status_kind == "refined":
-                    stats["refined"] += 1
-                elif status_kind == "skipped":
-                    stats["refine_skipped"] += 1
-                else:
-                    stats["refine_failed"] += 1
-
-            if status_kind == "skipped":
-                reason = refined_by.split(":", 1)[1] if ":" in refined_by else refined_by or "unknown"
-                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped ({reason}) — using graph prompt")
-            elif status_kind == "failed":
-                reason = refined_by.split(":", 1)[1] if ":" in refined_by else refined_by or "unknown"
-                log_warn(f"  [{idx}/{total}] {fid}: REP video prompt failed ({reason}) — using graph prompt")
-
-        projected_payload = build_video_request_projection(prompt_state)
-        video_prompt = projected_payload.get("motion_prompt", "") or prompt_state.get("prompt", "")
-        dialogue_text = projected_payload.get("dialogue_text", "")
-        rep_prompt_text = str(prompt_state.get("rep_video_prompt") or "").strip()
-        if rep_prompt_text:
-            with stats_lock:
-                rep_prompt_updates[fid] = rep_prompt_text
-        bundle_context = prompt_state.get("video_bundle_compiled_context") or {}
-        bundle_frames = bundle_context.get("frames") or []
-        bundle_duration = 0.0
-        if len(prompt_state.get("video_bundle_frame_ids") or []) > 1:
-            for frame_payload in bundle_frames:
-                try:
-                    bundle_duration += float(frame_payload.get("suggested_duration") or 0)
-                except (TypeError, ValueError):
-                    continue
-            if bundle_duration <= 0:
-                bundle_duration = float(prompt_state.get("duration", 5)) * len(prompt_state.get("video_bundle_frame_ids") or [])
-        dur = max(2, min(10, math.ceil(float(bundle_duration or prompt_state.get("duration", 5)))))
-        prompt_state["duration"] = dur
-        if not dry_run:
-            video_prompt_file.write_text(
-                json.dumps(prompt_state, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-        if prompt_state.get("dialogue_fit_status") == "capped_to_model_max":
-            log_warn(f"  [{idx}/{total}] {fid}: dialogue wants "
-                     f"{prompt_state.get('recommended_duration', dur)}s, capped to 10s")
-
-        extension_plan = _first_dialogue_extension_plan(prompt_state)
-        gen_queue.put((
-            idx,
-            fid,
-            image_path,
-            video_prompt,
-            dialogue_text,
-            dur,
-            out_path,
-            extension_plan,
-            list(update_frame_ids or [fid]),
-            list(projected_payload.get("reference_images") or prompt_state.get("reference_images") or []),
-            str(projected_payload.get("prompt_sheet_video_text") or prompt_state.get("prompt_sheet_video_text") or ""),
-        ))
+                rep_prompt_updates[fid] = result.rep_prompt_text
+        gen_queue.put(result.generation_item)
 
     def _gen_from_queue():
         """Pull refined frames from queue and generate clips."""
