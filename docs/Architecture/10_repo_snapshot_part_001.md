@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:47:10.483926+00:00`
+- Generated at: `2026-05-13T21:49:11.752587+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `706`
 - Text files embedded: `672`
 - Binary files summarized: `34`
-- Total bytes scanned: `12682314`
+- Total bytes scanned: `12684536`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -174510,6 +174510,7 @@ app.include_router(
             get_http_client=lambda: http_client,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             log_exception=log_exception_with_context,
+            read_source_document_text=_read_source_document_text,
         )
     )
 )
@@ -174518,39 +174519,6 @@ app.include_router(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.post("/api/projects/{project_id}/concept/upload")
-async def upload_project_concept_file(project_id: str, file: UploadFile = File(...)):
-    _assert_project(project_id)
-    source_dir = PROJECT_DIR / "source_files"
-    source_dir.mkdir(parents=True, exist_ok=True)
-    target = source_dir / (file.filename or "upload.bin")
-    content = await file.read()
-    target.write_bytes(content)
-    rel_path = target.relative_to(PROJECT_DIR)
-    mark_project_file_change(PROJECT_DIR, rel_path, source="ui_concept_upload")
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-
-    onboarding_path = source_dir / "onboarding_config.json"
-    onboarding = load_json(onboarding_path, {})
-    if not isinstance(onboarding, dict):
-        onboarding = {}
-    source_files = [
-        str(item)
-        for item in (onboarding.get("sourceFiles") or [])
-        if isinstance(item, str) and item.strip()
-    ]
-    rel_text = str(rel_path)
-    if rel_text not in source_files:
-        onboarding["sourceFiles"] = [*source_files, rel_text]
-        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-        mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_upload")
-        await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
-
-    extracted_text = _read_source_document_text(target)
-
-    return {"text": extracted_text, "path": rel_text}
-
 
 @app.put("/api/projects/{project_id}/context-review/idea")
 async def update_context_review_idea(project_id: str, req: UIContextIdeaRequest):
@@ -207369,6 +207337,7 @@ def _deps(
     changed_calls: list[tuple[Path, str | Path, str]] | None = None,
     catchup_calls: list[str] | None = None,
     persistence: _FakeProjectsPersistence | None = None,
+    read_source_document_text=lambda path: path.read_text(encoding="utf-8"),
 ) -> ConceptRouteDependencies:
     def creative_payload(project_id: str) -> dict[str, Any]:
         if payload_seen is not None:
@@ -207399,6 +207368,7 @@ def _deps(
         get_http_client=lambda: object(),
         ensure_pipeline_catchup=ensure_catchup,
         log_exception=lambda *_args, **_kwargs: None,
+        read_source_document_text=read_source_document_text,
     )
 
 
@@ -207478,6 +207448,51 @@ def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Pat
     assert persistence.ensure_calls == [(project_dir, True)]
     assert catchup_calls == ["project-a"]
     assert payload_seen == ["project-a"]
+
+
+def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True)
+    onboarding_path.write_text(
+        json.dumps({"sourceFiles": ["source_files/existing.txt"]}),
+        encoding="utf-8",
+    )
+    sync_calls: list[tuple[Path, str | Path]] = []
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    client = _client_for(
+        _deps(
+            project_dir,
+            sync_calls=sync_calls,
+            changed_calls=changed_calls,
+            read_source_document_text=lambda path: f"extracted:{path.name}",
+        )
+    )
+
+    response = client.post(
+        "/api/projects/project-a/concept/upload",
+        files={"file": ("pitch.txt", b"uploaded text", "text/plain")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "text": "extracted:pitch.txt",
+        "path": "source_files/pitch.txt",
+    }
+    assert (project_dir / "source_files" / "pitch.txt").read_bytes() == b"uploaded text"
+    onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding["sourceFiles"] == [
+        "source_files/existing.txt",
+        "source_files/pitch.txt",
+    ]
+    assert changed_calls == [
+        (project_dir, Path("source_files/pitch.txt"), "ui_concept_upload"),
+        (project_dir, Path("source_files/onboarding_config.json"), "ui_concept_upload"),
+    ]
+    assert sync_calls == [
+        (project_dir, Path("source_files/pitch.txt")),
+        (project_dir, Path("source_files/onboarding_config.json")),
+    ]
 ```
 
 ## `tests/test_sidecar_cover_route.py`
@@ -212963,7 +212978,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, UploadFile
 
 
 @dataclass(frozen=True)
@@ -212977,6 +212992,7 @@ class ConceptRouteDependencies:
     get_http_client: Callable[[], Any]
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     log_exception: Callable[..., None]
+    read_source_document_text: Callable[[Path], str]
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -212985,6 +213001,46 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     @router.get("/api/projects/{project_id}/concept")
     async def get_project_concept(project_id: str) -> dict[str, Any]:
         return deps.creative_concept_payload(project_id)
+
+    @router.post("/api/projects/{project_id}/concept/upload")
+    async def upload_project_concept_file(
+        project_id: str,
+        file: UploadFile = File(...),
+    ) -> dict[str, str]:
+        project_dir = deps.assert_project(project_id)
+        source_dir = project_dir / "source_files"
+        source_dir.mkdir(parents=True, exist_ok=True)
+        target = source_dir / (file.filename or "upload.bin")
+        content = await file.read()
+        target.write_bytes(content)
+        rel_path = target.relative_to(project_dir)
+        deps.mark_project_file_change(project_dir, rel_path, source="ui_concept_upload")
+        await deps.sync_project_asset_if_needed(project_dir, rel_path)
+
+        onboarding_path = source_dir / "onboarding_config.json"
+        onboarding = deps.load_json(onboarding_path, {})
+        if not isinstance(onboarding, dict):
+            onboarding = {}
+        source_files = [
+            str(item)
+            for item in (onboarding.get("sourceFiles") or [])
+            if isinstance(item, str) and item.strip()
+        ]
+        rel_text = str(rel_path)
+        if rel_text not in source_files:
+            onboarding["sourceFiles"] = [*source_files, rel_text]
+            onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+            rel_onboarding = onboarding_path.relative_to(project_dir)
+            deps.mark_project_file_change(
+                project_dir,
+                rel_onboarding,
+                source="ui_concept_upload",
+            )
+            await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+
+        extracted_text = deps.read_source_document_text(target)
+
+        return {"text": extracted_text, "path": rel_text}
 
     @router.post("/api/projects/{project_id}/concept")
     async def set_project_concept(project_id: str, payload: dict[str, Any]) -> dict[str, Any]:

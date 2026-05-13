@@ -6527,6 +6527,7 @@ app.include_router(
             get_http_client=lambda: http_client,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             log_exception=log_exception_with_context,
+            read_source_document_text=_read_source_document_text,
         )
     )
 )
@@ -6535,39 +6536,6 @@ app.include_router(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.post("/api/projects/{project_id}/concept/upload")
-async def upload_project_concept_file(project_id: str, file: UploadFile = File(...)):
-    _assert_project(project_id)
-    source_dir = PROJECT_DIR / "source_files"
-    source_dir.mkdir(parents=True, exist_ok=True)
-    target = source_dir / (file.filename or "upload.bin")
-    content = await file.read()
-    target.write_bytes(content)
-    rel_path = target.relative_to(PROJECT_DIR)
-    mark_project_file_change(PROJECT_DIR, rel_path, source="ui_concept_upload")
-    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-
-    onboarding_path = source_dir / "onboarding_config.json"
-    onboarding = load_json(onboarding_path, {})
-    if not isinstance(onboarding, dict):
-        onboarding = {}
-    source_files = [
-        str(item)
-        for item in (onboarding.get("sourceFiles") or [])
-        if isinstance(item, str) and item.strip()
-    ]
-    rel_text = str(rel_path)
-    if rel_text not in source_files:
-        onboarding["sourceFiles"] = [*source_files, rel_text]
-        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-        mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_upload")
-        await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
-
-    extracted_text = _read_source_document_text(target)
-
-    return {"text": extracted_text, "path": rel_text}
-
 
 @app.put("/api/projects/{project_id}/context-review/idea")
 async def update_context_review_idea(project_id: str, req: UIContextIdeaRequest):

@@ -26,6 +26,7 @@ def _deps(
     changed_calls: list[tuple[Path, str | Path, str]] | None = None,
     catchup_calls: list[str] | None = None,
     persistence: _FakeProjectsPersistence | None = None,
+    read_source_document_text=lambda path: path.read_text(encoding="utf-8"),
 ) -> ConceptRouteDependencies:
     def creative_payload(project_id: str) -> dict[str, Any]:
         if payload_seen is not None:
@@ -56,6 +57,7 @@ def _deps(
         get_http_client=lambda: object(),
         ensure_pipeline_catchup=ensure_catchup,
         log_exception=lambda *_args, **_kwargs: None,
+        read_source_document_text=read_source_document_text,
     )
 
 
@@ -135,3 +137,48 @@ def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Pat
     assert persistence.ensure_calls == [(project_dir, True)]
     assert catchup_calls == ["project-a"]
     assert payload_seen == ["project-a"]
+
+
+def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True)
+    onboarding_path.write_text(
+        json.dumps({"sourceFiles": ["source_files/existing.txt"]}),
+        encoding="utf-8",
+    )
+    sync_calls: list[tuple[Path, str | Path]] = []
+    changed_calls: list[tuple[Path, str | Path, str]] = []
+    client = _client_for(
+        _deps(
+            project_dir,
+            sync_calls=sync_calls,
+            changed_calls=changed_calls,
+            read_source_document_text=lambda path: f"extracted:{path.name}",
+        )
+    )
+
+    response = client.post(
+        "/api/projects/project-a/concept/upload",
+        files={"file": ("pitch.txt", b"uploaded text", "text/plain")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "text": "extracted:pitch.txt",
+        "path": "source_files/pitch.txt",
+    }
+    assert (project_dir / "source_files" / "pitch.txt").read_bytes() == b"uploaded text"
+    onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding["sourceFiles"] == [
+        "source_files/existing.txt",
+        "source_files/pitch.txt",
+    ]
+    assert changed_calls == [
+        (project_dir, Path("source_files/pitch.txt"), "ui_concept_upload"),
+        (project_dir, Path("source_files/onboarding_config.json"), "ui_concept_upload"),
+    ]
+    assert sync_calls == [
+        (project_dir, Path("source_files/pitch.txt")),
+        (project_dir, Path("source_files/onboarding_config.json")),
+    ]

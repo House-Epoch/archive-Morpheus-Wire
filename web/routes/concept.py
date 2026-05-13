@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, UploadFile
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class ConceptRouteDependencies:
     get_http_client: Callable[[], Any]
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
     log_exception: Callable[..., None]
+    read_source_document_text: Callable[[Path], str]
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -30,6 +31,46 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     @router.get("/api/projects/{project_id}/concept")
     async def get_project_concept(project_id: str) -> dict[str, Any]:
         return deps.creative_concept_payload(project_id)
+
+    @router.post("/api/projects/{project_id}/concept/upload")
+    async def upload_project_concept_file(
+        project_id: str,
+        file: UploadFile = File(...),
+    ) -> dict[str, str]:
+        project_dir = deps.assert_project(project_id)
+        source_dir = project_dir / "source_files"
+        source_dir.mkdir(parents=True, exist_ok=True)
+        target = source_dir / (file.filename or "upload.bin")
+        content = await file.read()
+        target.write_bytes(content)
+        rel_path = target.relative_to(project_dir)
+        deps.mark_project_file_change(project_dir, rel_path, source="ui_concept_upload")
+        await deps.sync_project_asset_if_needed(project_dir, rel_path)
+
+        onboarding_path = source_dir / "onboarding_config.json"
+        onboarding = deps.load_json(onboarding_path, {})
+        if not isinstance(onboarding, dict):
+            onboarding = {}
+        source_files = [
+            str(item)
+            for item in (onboarding.get("sourceFiles") or [])
+            if isinstance(item, str) and item.strip()
+        ]
+        rel_text = str(rel_path)
+        if rel_text not in source_files:
+            onboarding["sourceFiles"] = [*source_files, rel_text]
+            onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+            rel_onboarding = onboarding_path.relative_to(project_dir)
+            deps.mark_project_file_change(
+                project_dir,
+                rel_onboarding,
+                source="ui_concept_upload",
+            )
+            await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+
+        extracted_text = deps.read_source_document_text(target)
+
+        return {"text": extracted_text, "path": rel_text}
 
     @router.post("/api/projects/{project_id}/concept")
     async def set_project_concept(project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
