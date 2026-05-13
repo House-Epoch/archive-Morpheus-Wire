@@ -6,13 +6,14 @@ Centralizes resolution and validation of reference images needed for frame
 generation. Replaces ad-hoc path construction scattered across prompt_assembler
 and other modules.
 
-Key design decision: the storyboard cell is the PRIMARY COMPOSITION INPUT and
-is always routed separately (to FrameInput.storyboard_image), never mixed into
-reference_images. get_flat_reference_list() enforces this split.
+Storyboard cell inputs are retired. The `storyboard_cell` field remains in
+FrameReferences/reference manifests as a null compatibility slot for older
+consumers, but active frame generation does not resolve or consume storyboard
+cells.
 
 Reference priority order within FrameReferences:
-  storyboard_cell(1) → previous_frame(1) → cast(≤5) → location(1) → props(≤3)
-  Total cap: 11 images
+  previous_frame(1) → cast(≤5) → location(1) → props(≤3)
+  Total cap: 10 images
 """
 
 from __future__ import annotations
@@ -31,7 +32,6 @@ from PIL import Image, ImageOps
 from .api import (
     build_shot_packet,
     get_frame_cast_records,
-    get_frame_cell_image,
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
@@ -319,9 +319,8 @@ def cast_bible_snapshot_for_frame(
 class FrameReferences:
     """Typed reference image set for a single frame.
 
-    Consumers must route these correctly:
-    - storyboard_cell → FrameInput.storyboard_image
-    - everything else → FrameInput.reference_images (via get_flat_reference_list)
+    Active consumers route previous-frame, cast, location, and prop references
+    through FrameInput.reference_images via get_flat_reference_list().
 
     All paths are absolute. A field may be None/empty if the asset does not
     exist or is not applicable for this frame. Use validate_references() to
@@ -329,8 +328,7 @@ class FrameReferences:
     """
 
     storyboard_cell: Optional[Path] = None
-    """Storyboard grid cell — PRIMARY COMPOSITION INPUT.
-    Routes to FrameInput.storyboard_image, not reference_images."""
+    """Retired compatibility slot. Active generation keeps this as None."""
 
     previous_frame: Optional[Path] = None
     """Composed output of the immediately preceding frame (FOLLOWS chain).
@@ -396,7 +394,6 @@ class ReferenceImageCollector:
     def get_flat_reference_list(self, frame_id: str) -> list[Path]:
         """Return ordered flat list for FrameInput.reference_images.
 
-        Excludes storyboard_cell — that goes to FrameInput.storyboard_image.
         Only includes paths that exist on disk at call time.
 
         Order: previous_frame → cast_composites → location_primary → props
@@ -405,7 +402,7 @@ class ReferenceImageCollector:
             frame_id: The frame to resolve references for.
 
         Returns:
-            Ordered list of existing absolute paths (storyboard cell excluded).
+            Ordered list of existing absolute paths.
         """
         refs = self.get_frame_references(frame_id)
         flat: list[Path] = []
@@ -679,71 +676,6 @@ class ReferenceImageCollector:
         return working
 
     # ── Private resolution helpers ────────────────────────────────────────────
-
-    def _resolve_storyboard_cell(self, frame_id: str) -> Optional[Path]:
-        """Resolve the storyboard cell image for this frame.
-
-        Resolution order:
-        1. graph.storyboard_grids cell_image_dir via get_frame_cell_image()
-        2. Canonical convention: frames/storyboards/{grid_id}/frames/{frame_id}.png
-        3. Storyboard handler output convention: frames/storyboards/cells/{grid_id}/{frame_id}_cell.png
-        """
-        # Primary: api helper reads cell_image_dir from graph
-        cell_rel = get_frame_cell_image(self.graph, frame_id)
-        if cell_rel:
-            p = self._to_absolute(cell_rel)
-            if p.exists():
-                return p
-
-            legacy_name = p.with_name(f"{frame_id}_cell.png")
-            if legacy_name.exists():
-                return legacy_name
-
-            logger.warning(
-                "Storyboard cell for '%s' expected at %s — not found on disk",
-                frame_id, p,
-            )
-
-        # Fallback: scan grids and try known conventions
-        for grid in self.graph.storyboard_grids.values():
-            if not isinstance(grid, dict):
-                continue
-            grid_id = str(grid.get("grid_id") or "")
-            if frame_id not in (grid.get("frame_ids") or []):
-                continue
-
-            # Convention 1 (task spec): frames/storyboards/{grid_id}/frames/{frame_id}.png
-            p1 = (
-                self.project_dir
-                / "frames"
-                / "storyboards"
-                / grid_id
-                / "frames"
-                / f"{frame_id}.png"
-            )
-            if p1.exists():
-                return p1
-
-            # Convention 2 (storyboard handler output): frames/storyboards/cells/{grid_id}/{frame_id}_cell.png
-            p2 = (
-                self.project_dir
-                / "frames"
-                / "storyboards"
-                / "cells"
-                / grid_id
-                / f"{frame_id}_cell.png"
-            )
-            if p2.exists():
-                return p2
-
-            logger.warning(
-                "No storyboard cell found for frame '%s' (grid '%s')",
-                frame_id,
-                grid_id,
-            )
-            return None  # Frame is in this grid but no cell found
-
-        return None  # Frame not in any grid
 
     def _resolve_previous_frame(self, frame_id: str) -> Optional[Path]:
         """Resolve the composed output of the preceding frame (FOLLOWS chain).

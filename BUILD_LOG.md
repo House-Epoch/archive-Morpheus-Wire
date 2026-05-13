@@ -17,7 +17,7 @@
 | `run_pipeline.py` Phase 5 | ✓ Already correct | `VIDEO_CONCURRENCY = 10` with thread-pool worker queue |
 | `run_pipeline.py` Phase 3 assets | ✓ Already correct | Hardcodes `--batch-size 10` when calling `graph_generate_assets` |
 | `run_pipeline.py` Phase 4 frames | ✓ Sequential by design | Each frame guides the next — comment says so |
-| `graph/grid_generate.py` | ✓ Single-shot function | Loop in `_generate_storyboard_grids_phase3` is intentionally sequential (cascading continuity) |
+| `graph/grid_generate.py` | Historical only | The former run-pipeline storyboard loop was removed during the no-storyboard smoke-contract correction. |
 | `skills/sw_generate_video` | ✓ No loop | Single-video CLI per invocation |
 | `skills/sw_generate_frame` | ✓ No loop | Single-frame CLI per invocation |
 | `skills/sw_generate_image` | ✓ No loop | Single-image CLI per invocation |

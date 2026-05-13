@@ -6,8 +6,8 @@ server and writes a persistent inspection fixture to:
     tests/projects/test-<timestamp>/
 
 It intentionally exercises the current graph-driven path:
-    graph -> materialize -> prompt assembly -> asset generation ->
-    storyboard generation -> frame generation -> video generation
+    graph -> materialize -> prompt assembly -> reference asset generation ->
+    frame generation -> video generation
 """
 
 from __future__ import annotations
@@ -20,9 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from graph.api import build_storyboard_grids, get_frame_context
-from graph.grid_generate import GRID_SPECS, PROMPT_TEMPLATE, generate_grid_guide
-from handlers.storyboard import StoryboardHandler
+from graph.api import get_frame_context
 from graph.materializer import materialize_all
 from graph.prompt_assembler import assemble_all_prompts
 from graph.schema import (
@@ -381,52 +379,6 @@ def _generate_image_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
     }
 
 
-def _generate_storyboard_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
-    output_dir = project_dir / prompt_data["output_dir"]
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    grid = prompt_data["grid"]
-    spec = GRID_SPECS[grid]
-    guide = generate_grid_guide(grid, output_dir)
-
-    cell_block = "\n\n".join(
-        f"[Cell {idx + 1}] {cell_prompt}"
-        for idx, cell_prompt in enumerate(prompt_data["cell_prompts"])
-    )
-    prompt = PROMPT_TEMPLATE.format(
-        cols=spec["cols"],
-        rows=spec["rows"],
-        global_style="",
-        cell_prompts=cell_block,
-    )
-
-    reference_images = [str(guide)]
-    for ref in prompt_data.get("refs", []):
-        ref_path = project_dir / ref
-        if ref_path.exists():
-            reference_images.append(str(ref_path))
-
-    composite_path = output_dir / "composite.png"
-    body = {
-        "prompt": prompt,
-        "image_size": "landscape_16_9",
-        "output_path": str(composite_path),
-        "output_format": "png",
-        "reference_images": reference_images,
-    }
-    result = _post_json(f"{SERVER_URL}/internal/generate-frame", body, IMAGE_TIMEOUT_SECONDS)
-    frame_ids = prompt_data.get("frame_ids", [])
-    frame_paths = StoryboardHandler._extract_cells(
-        composite_path, grid, output_dir / "frames", frame_ids
-    )
-    return {
-        "response": result,
-        "output_path": str(composite_path),
-        "frame_paths": [str(path) for path in frame_paths],
-        "size_bytes": composite_path.stat().st_size,
-    }
-
-
 def _generate_video_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
     output_path = project_dir / "video" / "clips" / f"{prompt_data['frame_id']}.mp4"
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -462,7 +414,6 @@ def _write_summary(
 ) -> None:
     image_prompt = _read_json(project_dir / "frames" / "prompts" / "f_002_image.json")
     video_prompt = _read_json(project_dir / "video" / "prompts" / "f_002_video.json")
-    storyboard_prompt = _read_json(project_dir / "frames" / "storyboard_prompts" / "grid_01_grid.json")
     manifest = _read_json(project_dir / "project_manifest.json")
 
     summary = {
@@ -475,7 +426,6 @@ def _write_summary(
             "frame_prompt_ref_images": image_prompt["ref_images"],
             "video_prompt_input_image_path": video_prompt["input_image_path"],
             "video_prompt_dialogue_line": video_prompt["dialogue_line"],
-            "storyboard_grid": storyboard_prompt["grid"],
         },
     }
     _write_text(project_dir, SUMMARY_PATH.name, json.dumps(summary, indent=2))
@@ -507,10 +457,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         cls.store.save(graph)
         graph = cls.store.load()
 
-        build_storyboard_grids(graph)
-        cls.store.save(graph)
-        graph = cls.store.load()
-
         cls.materialize_counts, cls.prompt_counts = _materialize_and_prompt(graph, PROJECT_DIR)
         cls.responses = {}
 
@@ -526,24 +472,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             _read_json(PROJECT_DIR / "props" / "prompts" / "prop_signal_pager_prop.json"),
             PROJECT_DIR,
         )
-
-        storyboard_prompt = _read_json(
-            PROJECT_DIR / "frames" / "storyboard_prompts" / "grid_01_grid.json"
-        )
-        cls.responses["storyboard_grid_01"] = _generate_storyboard_from_prompt(
-            storyboard_prompt,
-            PROJECT_DIR,
-        )
-
-        graph = cls.store.load()
-        grid = graph.storyboard_grids["grid_01"]
-        grid["composite_image_path"] = "frames/storyboards/grid_01/composite.png"
-        grid["cell_image_dir"] = "frames/storyboards/grid_01/frames"
-        grid["storyboard_status"] = "generated"
-        cls.store.save(graph)
-        graph = cls.store.load()
-
-        cls.materialize_counts, cls.prompt_counts = _materialize_and_prompt(graph, PROJECT_DIR)
 
         cls.responses["frame_f_002"] = _generate_image_from_prompt(
             _read_json(PROJECT_DIR / "frames" / "prompts" / "f_002_image.json"),
@@ -575,9 +503,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast/composites/cast_nova_ref.png",
             "locations/primary/loc_rooftop.png",
             "props/generated/prop_signal_pager.png",
-            "frames/storyboards/grid_01/composite.png",
-            "frames/storyboards/grid_01/frames/f_001.png",
-            "frames/storyboards/grid_01/frames/f_002.png",
             "frames/composed/f_002_gen.png",
             "video/clips/f_002.mp4",
         ]:
@@ -587,7 +512,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast/composites/cast_nova_ref.png",
             "locations/primary/loc_rooftop.png",
             "props/generated/prop_signal_pager.png",
-            "frames/storyboards/grid_01/composite.png",
             "frames/composed/f_002_gen.png",
         ]:
             self.assertGreater((PROJECT_DIR / rel_path).stat().st_size, MIN_IMAGE_BYTES, rel_path)
@@ -603,7 +527,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         frames = {frame["frameId"]: frame for frame in manifest["frames"]}
         image_prompt = _read_json(PROJECT_DIR / "frames" / "prompts" / "f_002_image.json")
         video_prompt = _read_json(PROJECT_DIR / "video" / "prompts" / "f_002_video.json")
-        storyboard_prompt = _read_json(PROJECT_DIR / "frames" / "storyboard_prompts" / "grid_01_grid.json")
 
         self.assertEqual(len(context["cast_states"]), 1)
         self.assertEqual(len(context["prop_states"]), 1)
@@ -632,17 +555,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertIn("DIALOGUE COVERAGE:", video_prompt["prompt"])
         self.assertIn('Nova: "They\'re early."', video_prompt["prompt"])
 
-        self.assertEqual(storyboard_prompt["grid"], "2x1")
-        self.assertEqual(storyboard_prompt["frame_ids"], ["f_001", "f_002"])
-        self.assertEqual(
-            storyboard_prompt["refs"],
-            [
-                "cast/composites/cast_nova_ref.png",
-                "locations/primary/loc_rooftop.png",
-                "props/generated/prop_signal_pager.png",
-            ],
-        )
-
         self.assertEqual(frames["f_002"]["castIds"], ["cast_nova"])
         self.assertEqual(frames["f_002"]["propIds"], ["prop_signal_pager"])
         self.assertEqual(frames["f_002"]["generatedImagePath"], "frames/composed/f_002_gen.png")
@@ -656,7 +568,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast_nova",
             "loc_rooftop",
             "prop_signal_pager",
-            "storyboard_grid_01",
             "frame_f_002",
             "video_f_002",
         ]:
@@ -664,8 +575,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             self.assertIn("response", summary["responses"][key])
 
         # All active generation steps are API-generated in the current runtime.
-        for key in ["cast_nova", "loc_rooftop", "prop_signal_pager",
-                    "storyboard_grid_01", "frame_f_002", "video_f_002"]:
+        for key in ["cast_nova", "loc_rooftop", "prop_signal_pager", "frame_f_002", "video_f_002"]:
             self.assertIn("prediction_id", summary["responses"][key]["response"])
 
 

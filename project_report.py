@@ -36,7 +36,6 @@ INCLUDE_PATHS = [
     "props",
     "frames/prompts",
     "frames/shot_packets",
-    "frames/storyboard_prompts",
     "video/prompts",
     "logs/pipeline",
     "scripts",

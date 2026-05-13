@@ -6,8 +6,8 @@ Builds image generation prompts and video motion prompts directly
 from structured graph data. No LLM involved.
 
 Final image and video prompts are assembled from a frame prompt packet
-per frame. Storyboards remain continuity-guidance refs only and are not
-treated as final-frame outputs.
+per frame. Legacy storyboard payloads may survive in older graph snapshots,
+but they are not active prompt-generation surfaces.
 
 Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
 are built once by _build_core_sections() and consumed by both
@@ -41,9 +41,6 @@ from .reference_collector import (
 from .store import GraphStore
 from .api import (
     get_frame_context,
-    get_frame_cast_records,
-    get_frame_prop_records,
-    get_frame_cell_image,
     build_shot_packet,
 )
 from telemetry import current_run_id
@@ -1308,7 +1305,6 @@ def _negative_constraints(
     packet,
     *,
     dialogue_present: bool,
-    guidance_only: bool = False,
     mode: str = "standard",
     subject_count_override: int | None = None,
 ) -> list[str]:
@@ -1319,8 +1315,6 @@ def _negative_constraints(
         else "Do not add captions, subtitles, browser chrome, logos, or any extra UI beyond the authored title text.",
         "Keep anatomy, hands, faces, prop scale, and object physics coherent.",
     ]
-    if guidance_only:
-        lines.append("This is a storyboard guidance panel, not a final polished hero frame.")
     if dialogue_present:
         lines.append("Dialogue is conveyed through performance and native audio only; do not render spoken words visually.")
     else:
@@ -2069,15 +2063,6 @@ def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) ->
     return {"path": rel_path, "sha256": digest.hexdigest()}
 
 
-def _direct_prompt_storyboard_cell(
-    graph: NarrativeGraph,
-    frame_id: str,
-    project_dir: str | Path | None,
-) -> str | None:
-    # Storyboard guidance was removed in Phase 2 cleanup.
-    return None
-
-
 def _direct_prompt_reference_manifest(
     project_dir: str | Path | None,
     frame_id: str,
@@ -2198,7 +2183,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
     if prompt_node is None or frame is None:
         return None
 
-    storyboard_image = _direct_prompt_storyboard_cell(graph, frame_id, project_dir)
+    storyboard_image = None
 
     reference_images: list[str] = []
     cast_refs: list[str] = []
@@ -2356,8 +2341,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     graphs and audit tools alive by falling back to frame-packet assembly only
     when the direct prompt node is absent.
 
-    Storyboards act only as continuity guidance through `ref_images`. The
-    prompt itself is assembled from the canonical shot packet.
+    The prompt itself is assembled from the canonical shot packet.
 
     Args:
         refs: Optional dict from ReferenceImageCollector.get_frame_references(),
@@ -2385,9 +2369,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         cast_ids=packet.visible_cast_ids,
     )
     if collector is not None:
-        collected = collector.get_frame_references(frame_id)
-        if collected.storyboard_cell and collected.storyboard_cell.exists():
-            storyboard_image = str(collected.storyboard_cell.relative_to(Path(project_dir)).as_posix())
         reference_images = [
             str(path.relative_to(Path(project_dir)).as_posix())
             for path in collector.get_flat_reference_list(frame_id)
@@ -3259,168 +3240,6 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-MAX_STORYBOARD_PANELS = 6  # Guidance-only storyboard grids cap at 6 panels
-
-TAG_LABELS = {
-    "F01": "Character Focus", "F02": "Two-Shot", "F03": "Group",
-    "F04": "Close-Up Dialogue", "F05": "Over-Shoulder", "F06": "Wide Dialogue",
-    "F07": "Establishing", "F08": "Detail", "F09": "Transition",
-    "F10": "Motion", "F11": "Prop Interaction", "F12": "Time Passage",
-    "F13": "Flashback", "F17": "Scene Bridge", "F18": "Dramatic Emphasis",
-}
-
-def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str]:
-    """Select the most narratively important frames for storyboard panels.
-
-    Prioritizes: establishing shots, character focus, two-shots, dramatic emphasis,
-    transitions, and scene bridges. Ensures first and last frames are always included.
-    Evenly spaces remaining selections to cover the full scene arc.
-    """
-    if len(frame_ids) <= max_panels:
-        return frame_ids
-
-    frames = [(fid, graph.frames[fid]) for fid in frame_ids]
-
-    # Always include first and last
-    selected_ids = {frame_ids[0], frame_ids[-1]}
-
-    # Build index for fast lookup
-    id_to_idx = {fid: i for i, fid in enumerate(frame_ids)}
-
-    # Score frames by narrative importance
-    scored = []
-    for fid, frame in frames:
-        priority = 1
-        cast_states = get_frame_cast_records(graph, fid)
-        if len(cast_states) >= 2:
-            priority += 1
-        scored.append((fid, priority))
-
-    # Divide scene into (max_panels - 2) segments, pick best from each
-    budget = max_panels - len(selected_ids)
-    if budget > 0:
-        total = len(frame_ids)
-        segment_size = total / budget
-        for seg_i in range(budget):
-            seg_start = int(seg_i * segment_size)
-            seg_end = int((seg_i + 1) * segment_size)
-            segment_frames = [(fid, p) for fid, p in scored
-                              if fid not in selected_ids
-                              and seg_start <= id_to_idx[fid] < seg_end]
-            if segment_frames:
-                best = max(segment_frames, key=lambda x: x[1])
-                selected_ids.add(best[0])
-
-    # Hard cap — if somehow over budget, trim middle frames
-    result = [fid for fid in frame_ids if fid in selected_ids]
-    if len(result) > max_panels:
-        # Keep first, last, and evenly spaced middle
-        step = (len(result) - 1) / (max_panels - 1)
-        indices = [round(i * step) for i in range(max_panels)]
-        result = [result[i] for i in sorted(set(indices))]
-
-    return result
-
-
-def _build_cell_prompt(graph: NarrativeGraph, frame_id: str) -> str:
-    """Build a compact guidance-only prompt for one storyboard cell."""
-    packet = build_shot_packet(graph, frame_id)
-    frame = graph.frames.get(frame_id)
-
-    segments = [
-        packet.current_beat,
-        f"Subjects: {packet.subject_count}.",
-        "Shot: " + " | ".join(part for part in [
-            packet.shot_description,
-        ] if part),
-        "Blocking: " + "; ".join(packet.blocking[:2]) if packet.blocking else "",
-        "Background: " + "; ".join(packet.background[:2]) if packet.background else "",
-        "Continuity: " + "; ".join(packet.continuity_deltas[:2]) if packet.continuity_deltas else "",
-        (
-            "Dialogue moment only through performance, never visible text."
-            if packet.audio.dialogue_present else
-            "No spoken dialogue."
-        ),
-    ]
-    if frame and frame.action_summary and frame.action_summary != packet.current_beat:
-        segments.insert(1, frame.action_summary)
-    return " ".join(_compact_text(segment) for segment in segments if _compact_text(segment))
-
-
-def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
-                                     project_dir: str | Path | None = None) -> dict:
-    """Build a storyboard guidance prompt for a storyboard grid.
-
-    Returns dict with:
-        grid_id: str
-        grid: str — layout string such as "2x2" or "3x2"
-        cell_prompts: list[str]
-        refs: list[str]
-        output_dir: str
-    """
-    grid = graph.storyboard_grids.get(grid_id)
-    if not grid:
-        raise KeyError(f"storyboard grid {grid_id} not found")
-
-    # All valid frames in the grid, in order
-    all_frame_ids = [fid for fid in (grid.get("frame_ids") or []) if graph.frames.get(fid)]
-
-    # Build compact guidance prompts from each frame's shot packet
-    cell_prompts: list[str] = []
-    for fid in all_frame_ids:
-        cell_prompts.append(_build_cell_prompt(graph, fid))
-
-    # Grid layout string
-    grid_layout = f"{grid.get('cols') or 1}x{grid.get('rows') or 1}"
-
-    # Gather reference images
-    # Previous grid composite → cascading continuity
-    refs: list[str] = []
-    previous_grid_id = str(grid.get("previous_grid_id") or "")
-    if previous_grid_id:
-        prev_grid = graph.storyboard_grids.get(previous_grid_id)
-        prev_composite = prev_grid.get("composite_image_path") if isinstance(prev_grid, dict) else None
-        if prev_composite:
-            refs.append(prev_composite)
-
-    # Cast composites
-    seen_refs: set[str] = set(refs)
-    for cid in grid.get("cast_present") or []:
-        cast = graph.cast.get(cid)
-        if cast and cast.composite_path and cast.composite_path not in seen_refs:
-            seen_refs.add(cast.composite_path)
-            refs.append(cast.composite_path)
-
-    # Location images
-    for fid in all_frame_ids:
-        frame = graph.frames[fid]
-        if frame.location_id:
-            loc = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
-            if loc and loc.primary_image_path and loc.primary_image_path not in seen_refs:
-                seen_refs.add(loc.primary_image_path)
-                refs.append(loc.primary_image_path)
-        for prop_state in get_frame_prop_records(graph, fid)[:2]:
-            prop = graph.props.get(prop_state.prop_id)
-            if prop and prop.image_path and prop.image_path not in seen_refs:
-                seen_refs.add(prop.image_path)
-                refs.append(prop.image_path)
-
-    output_dir = f"frames/storyboards/{grid_id}"
-
-    return {
-        "grid_id": grid_id,
-        "grid": grid_layout,
-        "style_prefix": _resolve_style_prefix(graph),
-        "cell_prompts": cell_prompts,
-        "scene": "\n".join(f"[Cell {i+1}] {cp}" for i, cp in enumerate(cell_prompts)),
-        "refs": refs,
-        "guidance_only": True,
-        "output_dir": output_dir,
-        "cell_map": grid.get("cell_map") or {},
-        "frame_ids": all_frame_ids,
-    }
-
-
 def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict:
     """Assemble all image + video prompts and write to disk.
 
@@ -3441,9 +3260,8 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     cast_prompt_dir = project_dir / "cast" / "prompts"
     loc_prompt_dir = project_dir / "locations" / "prompts"
     prop_prompt_dir = project_dir / "props" / "prompts"
-    storyboard_prompt_dir = project_dir / "frames" / "storyboard_prompts"
 
-    for d in [frame_prompt_dir, shot_packet_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir, storyboard_prompt_dir]:
+    for d in [frame_prompt_dir, shot_packet_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
         d.mkdir(parents=True, exist_ok=True)
 
     stale_prompt_patterns = {
@@ -3453,14 +3271,13 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         cast_prompt_dir: "*_composite.json",
         loc_prompt_dir: "*_location.json",
         prop_prompt_dir: "*_prop.json",
-        storyboard_prompt_dir: "*_grid.json",
     }
     for directory, pattern in stale_prompt_patterns.items():
         for existing in directory.glob(pattern):
             existing.unlink()
 
     counts = {"image_prompts": 0, "shot_packets": 0, "video_prompts": 0, "composite_prompts": 0,
-              "location_prompts": 0, "prop_prompts": 0, "storyboard_prompts": 0}
+              "location_prompts": 0, "prop_prompts": 0}
 
     try:
         ReferenceImageCollector(graph, project_dir).sync_cast_bible(
@@ -3503,17 +3320,6 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             counts["video_prompts"] += 1
         except Exception as e:
             print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
-
-    # Storyboard grid prompts
-    for grid_id in graph.storyboard_grids:
-        try:
-            gp = assemble_grid_storyboard_prompt(graph, grid_id, project_dir=project_dir)
-            (storyboard_prompt_dir / f"{grid_id}_grid.json").write_text(
-                json.dumps(gp, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            counts["storyboard_prompts"] += 1
-        except Exception as e:
-            print(f"WARNING: Failed to assemble storyboard grid for {grid_id}: {e}")
 
     # Cast composite prompts
     for cast_id in graph.cast:

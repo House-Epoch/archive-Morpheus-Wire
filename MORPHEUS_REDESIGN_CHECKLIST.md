@@ -174,7 +174,7 @@
 
 ### Cluster 1 — Shot/Storyboard
 - [x] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
-  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only.
+  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only, with no active storyboard prompt JSON or cell-extraction path in prompt assembly/run-pipeline.
 - [x] **3.28** Delete `ShotIntent`; collapse 19 fields into `FrameNode.shot_description`
   - `FramePromptPacket` now carries `shot_description`; prompt sections render `SHOT DESCRIPTION`; legacy shot-packet `shot_intent` payloads migrate into the flat description on load.
 
@@ -187,11 +187,11 @@
 - [x] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
   - `graph/schema.py` now defines only the §3.3 node/prompt-node classes. Support enums, nested payload models, graph-container logic, and legacy migration loaders moved to `graph/schema_enums.py`, `graph/schema_support.py`, `graph/narrative_graph.py`, and `graph/schema_migrations.py` while preserving `from graph.schema import ...` compatibility. Guarded by `tests/test_schema_canonical_surface.py`.
 - [x] **3.32** Smoke run between each cluster
-  - Live smoke gate executed against `bin/local-dev.sh web` + `scripts/test_harness.py`. It exposed and fixed schema-collapse regressions in frame-owned location-state dict handling, storyboard prompt materialization, storyboard cell extraction, and stale smoke expectations.
+  - Live smoke gate executed against `bin/local-dev.sh web` + `scripts/test_harness.py`. It exposed and fixed the real frame-owned location-state dict regression, then the smoke contract was corrected to the active reference-assets → frame image → video clip path with no storyboard prompt JSON or cell extraction.
 - [x] **3.33** Final smoke run produces mp4
-  - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable smoke-fixture harness passed with `3 passed`.
+  - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable no-storyboard smoke-fixture harness passed with `3 passed`.
 - [x] **3.34** CI green
-  - `pytest -q` passes: 288 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
+  - `pytest -q` passes: 287 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
 - [ ] **3.36** WebSocket payload audit complete
 

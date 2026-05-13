@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T08:01:48.073032+00:00`
+- Generated at: `2026-05-13T08:28:37.312039+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `584`
 - Text files embedded: `550`
 - Binary files summarized: `34`
-- Total bytes scanned: `12439310`
+- Total bytes scanned: `12409311`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6485,7 +6485,7 @@ Let me know if you need a specific language SDK example, OpenAPI JSON export, or
 | `run_pipeline.py` Phase 5 | ✓ Already correct | `VIDEO_CONCURRENCY = 10` with thread-pool worker queue |
 | `run_pipeline.py` Phase 3 assets | ✓ Already correct | Hardcodes `--batch-size 10` when calling `graph_generate_assets` |
 | `run_pipeline.py` Phase 4 frames | ✓ Sequential by design | Each frame guides the next — comment says so |
-| `graph/grid_generate.py` | ✓ Single-shot function | Loop in `_generate_storyboard_grids_phase3` is intentionally sequential (cascading continuity) |
+| `graph/grid_generate.py` | Historical only | The former run-pipeline storyboard loop was removed during the no-storyboard smoke-contract correction. |
 | `skills/sw_generate_video` | ✓ No loop | Single-video CLI per invocation |
 | `skills/sw_generate_frame` | ✓ No loop | Single-frame CLI per invocation |
 | `skills/sw_generate_image` | ✓ No loop | Single-image CLI per invocation |
@@ -6758,7 +6758,7 @@ CMD ["/app/bin/start-service.sh"]
 
 ### Cluster 1 — Shot/Storyboard
 - [x] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
-  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only.
+  - Frame-prompt assembly now uses transient `FramePromptPacket` structures outside the graph schema; retired storyboard-guidance batches remain raw compatibility payloads only, with no active storyboard prompt JSON or cell-extraction path in prompt assembly/run-pipeline.
 - [x] **3.28** Delete `ShotIntent`; collapse 19 fields into `FrameNode.shot_description`
   - `FramePromptPacket` now carries `shot_description`; prompt sections render `SHOT DESCRIPTION`; legacy shot-packet `shot_intent` payloads migrate into the flat description on load.
 
@@ -6771,11 +6771,11 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
   - `graph/schema.py` now defines only the §3.3 node/prompt-node classes. Support enums, nested payload models, graph-container logic, and legacy migration loaders moved to `graph/schema_enums.py`, `graph/schema_support.py`, `graph/narrative_graph.py`, and `graph/schema_migrations.py` while preserving `from graph.schema import ...` compatibility. Guarded by `tests/test_schema_canonical_surface.py`.
 - [x] **3.32** Smoke run between each cluster
-  - Live smoke gate executed against `bin/local-dev.sh web` + `scripts/test_harness.py`. It exposed and fixed schema-collapse regressions in frame-owned location-state dict handling, storyboard prompt materialization, storyboard cell extraction, and stale smoke expectations.
+  - Live smoke gate executed against `bin/local-dev.sh web` + `scripts/test_harness.py`. It exposed and fixed the real frame-owned location-state dict regression, then the smoke contract was corrected to the active reference-assets → frame image → video clip path with no storyboard prompt JSON or cell extraction.
 - [x] **3.33** Final smoke run produces mp4
-  - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable smoke-fixture harness passed with `3 passed`.
+  - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable no-storyboard smoke-fixture harness passed with `3 passed`.
 - [x] **3.34** CI green
-  - `pytest -q` passes: 288 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
+  - `pytest -q` passes: 287 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
 - [ ] **3.36** WebSocket payload audit complete
 
@@ -109089,8 +109089,8 @@ Builds image generation prompts and video motion prompts directly
 from structured graph data. No LLM involved.
 
 Final image and video prompts are assembled from a frame prompt packet
-per frame. Storyboards remain continuity-guidance refs only and are not
-treated as final-frame outputs.
+per frame. Legacy storyboard payloads may survive in older graph snapshots,
+but they are not active prompt-generation surfaces.
 
 Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
 are built once by _build_core_sections() and consumed by both
@@ -109124,9 +109124,6 @@ from .reference_collector import (
 from .store import GraphStore
 from .api import (
     get_frame_context,
-    get_frame_cast_records,
-    get_frame_prop_records,
-    get_frame_cell_image,
     build_shot_packet,
 )
 from telemetry import current_run_id
@@ -110391,7 +110388,6 @@ def _negative_constraints(
     packet,
     *,
     dialogue_present: bool,
-    guidance_only: bool = False,
     mode: str = "standard",
     subject_count_override: int | None = None,
 ) -> list[str]:
@@ -110402,8 +110398,6 @@ def _negative_constraints(
         else "Do not add captions, subtitles, browser chrome, logos, or any extra UI beyond the authored title text.",
         "Keep anatomy, hands, faces, prop scale, and object physics coherent.",
     ]
-    if guidance_only:
-        lines.append("This is a storyboard guidance panel, not a final polished hero frame.")
     if dialogue_present:
         lines.append("Dialogue is conveyed through performance and native audio only; do not render spoken words visually.")
     else:
@@ -111152,15 +111146,6 @@ def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) ->
     return {"path": rel_path, "sha256": digest.hexdigest()}
 
 
-def _direct_prompt_storyboard_cell(
-    graph: NarrativeGraph,
-    frame_id: str,
-    project_dir: str | Path | None,
-) -> str | None:
-    # Storyboard guidance was removed in Phase 2 cleanup.
-    return None
-
-
 def _direct_prompt_reference_manifest(
     project_dir: str | Path | None,
     frame_id: str,
@@ -111281,7 +111266,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
     if prompt_node is None or frame is None:
         return None
 
-    storyboard_image = _direct_prompt_storyboard_cell(graph, frame_id, project_dir)
+    storyboard_image = None
 
     reference_images: list[str] = []
     cast_refs: list[str] = []
@@ -111439,8 +111424,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     graphs and audit tools alive by falling back to frame-packet assembly only
     when the direct prompt node is absent.
 
-    Storyboards act only as continuity guidance through `ref_images`. The
-    prompt itself is assembled from the canonical shot packet.
+    The prompt itself is assembled from the canonical shot packet.
 
     Args:
         refs: Optional dict from ReferenceImageCollector.get_frame_references(),
@@ -111468,9 +111452,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         cast_ids=packet.visible_cast_ids,
     )
     if collector is not None:
-        collected = collector.get_frame_references(frame_id)
-        if collected.storyboard_cell and collected.storyboard_cell.exists():
-            storyboard_image = str(collected.storyboard_cell.relative_to(Path(project_dir)).as_posix())
         reference_images = [
             str(path.relative_to(Path(project_dir)).as_posix())
             for path in collector.get_flat_reference_list(frame_id)
@@ -112342,168 +112323,6 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-MAX_STORYBOARD_PANELS = 6  # Guidance-only storyboard grids cap at 6 panels
-
-TAG_LABELS = {
-    "F01": "Character Focus", "F02": "Two-Shot", "F03": "Group",
-    "F04": "Close-Up Dialogue", "F05": "Over-Shoulder", "F06": "Wide Dialogue",
-    "F07": "Establishing", "F08": "Detail", "F09": "Transition",
-    "F10": "Motion", "F11": "Prop Interaction", "F12": "Time Passage",
-    "F13": "Flashback", "F17": "Scene Bridge", "F18": "Dramatic Emphasis",
-}
-
-def _sample_key_frames(frame_ids: list[str], graph, max_panels: int) -> list[str]:
-    """Select the most narratively important frames for storyboard panels.
-
-    Prioritizes: establishing shots, character focus, two-shots, dramatic emphasis,
-    transitions, and scene bridges. Ensures first and last frames are always included.
-    Evenly spaces remaining selections to cover the full scene arc.
-    """
-    if len(frame_ids) <= max_panels:
-        return frame_ids
-
-    frames = [(fid, graph.frames[fid]) for fid in frame_ids]
-
-    # Always include first and last
-    selected_ids = {frame_ids[0], frame_ids[-1]}
-
-    # Build index for fast lookup
-    id_to_idx = {fid: i for i, fid in enumerate(frame_ids)}
-
-    # Score frames by narrative importance
-    scored = []
-    for fid, frame in frames:
-        priority = 1
-        cast_states = get_frame_cast_records(graph, fid)
-        if len(cast_states) >= 2:
-            priority += 1
-        scored.append((fid, priority))
-
-    # Divide scene into (max_panels - 2) segments, pick best from each
-    budget = max_panels - len(selected_ids)
-    if budget > 0:
-        total = len(frame_ids)
-        segment_size = total / budget
-        for seg_i in range(budget):
-            seg_start = int(seg_i * segment_size)
-            seg_end = int((seg_i + 1) * segment_size)
-            segment_frames = [(fid, p) for fid, p in scored
-                              if fid not in selected_ids
-                              and seg_start <= id_to_idx[fid] < seg_end]
-            if segment_frames:
-                best = max(segment_frames, key=lambda x: x[1])
-                selected_ids.add(best[0])
-
-    # Hard cap — if somehow over budget, trim middle frames
-    result = [fid for fid in frame_ids if fid in selected_ids]
-    if len(result) > max_panels:
-        # Keep first, last, and evenly spaced middle
-        step = (len(result) - 1) / (max_panels - 1)
-        indices = [round(i * step) for i in range(max_panels)]
-        result = [result[i] for i in sorted(set(indices))]
-
-    return result
-
-
-def _build_cell_prompt(graph: NarrativeGraph, frame_id: str) -> str:
-    """Build a compact guidance-only prompt for one storyboard cell."""
-    packet = build_shot_packet(graph, frame_id)
-    frame = graph.frames.get(frame_id)
-
-    segments = [
-        packet.current_beat,
-        f"Subjects: {packet.subject_count}.",
-        "Shot: " + " | ".join(part for part in [
-            packet.shot_description,
-        ] if part),
-        "Blocking: " + "; ".join(packet.blocking[:2]) if packet.blocking else "",
-        "Background: " + "; ".join(packet.background[:2]) if packet.background else "",
-        "Continuity: " + "; ".join(packet.continuity_deltas[:2]) if packet.continuity_deltas else "",
-        (
-            "Dialogue moment only through performance, never visible text."
-            if packet.audio.dialogue_present else
-            "No spoken dialogue."
-        ),
-    ]
-    if frame and frame.action_summary and frame.action_summary != packet.current_beat:
-        segments.insert(1, frame.action_summary)
-    return " ".join(_compact_text(segment) for segment in segments if _compact_text(segment))
-
-
-def assemble_grid_storyboard_prompt(graph: NarrativeGraph, grid_id: str,
-                                     project_dir: str | Path | None = None) -> dict:
-    """Build a storyboard guidance prompt for a storyboard grid.
-
-    Returns dict with:
-        grid_id: str
-        grid: str — layout string such as "2x2" or "3x2"
-        cell_prompts: list[str]
-        refs: list[str]
-        output_dir: str
-    """
-    grid = graph.storyboard_grids.get(grid_id)
-    if not grid:
-        raise KeyError(f"storyboard grid {grid_id} not found")
-
-    # All valid frames in the grid, in order
-    all_frame_ids = [fid for fid in (grid.get("frame_ids") or []) if graph.frames.get(fid)]
-
-    # Build compact guidance prompts from each frame's shot packet
-    cell_prompts: list[str] = []
-    for fid in all_frame_ids:
-        cell_prompts.append(_build_cell_prompt(graph, fid))
-
-    # Grid layout string
-    grid_layout = f"{grid.get('cols') or 1}x{grid.get('rows') or 1}"
-
-    # Gather reference images
-    # Previous grid composite → cascading continuity
-    refs: list[str] = []
-    previous_grid_id = str(grid.get("previous_grid_id") or "")
-    if previous_grid_id:
-        prev_grid = graph.storyboard_grids.get(previous_grid_id)
-        prev_composite = prev_grid.get("composite_image_path") if isinstance(prev_grid, dict) else None
-        if prev_composite:
-            refs.append(prev_composite)
-
-    # Cast composites
-    seen_refs: set[str] = set(refs)
-    for cid in grid.get("cast_present") or []:
-        cast = graph.cast.get(cid)
-        if cast and cast.composite_path and cast.composite_path not in seen_refs:
-            seen_refs.add(cast.composite_path)
-            refs.append(cast.composite_path)
-
-    # Location images
-    for fid in all_frame_ids:
-        frame = graph.frames[fid]
-        if frame.location_id:
-            loc = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
-            if loc and loc.primary_image_path and loc.primary_image_path not in seen_refs:
-                seen_refs.add(loc.primary_image_path)
-                refs.append(loc.primary_image_path)
-        for prop_state in get_frame_prop_records(graph, fid)[:2]:
-            prop = graph.props.get(prop_state.prop_id)
-            if prop and prop.image_path and prop.image_path not in seen_refs:
-                seen_refs.add(prop.image_path)
-                refs.append(prop.image_path)
-
-    output_dir = f"frames/storyboards/{grid_id}"
-
-    return {
-        "grid_id": grid_id,
-        "grid": grid_layout,
-        "style_prefix": _resolve_style_prefix(graph),
-        "cell_prompts": cell_prompts,
-        "scene": "\n".join(f"[Cell {i+1}] {cp}" for i, cp in enumerate(cell_prompts)),
-        "refs": refs,
-        "guidance_only": True,
-        "output_dir": output_dir,
-        "cell_map": grid.get("cell_map") or {},
-        "frame_ids": all_frame_ids,
-    }
-
-
 def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict:
     """Assemble all image + video prompts and write to disk.
 
@@ -112524,9 +112343,8 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     cast_prompt_dir = project_dir / "cast" / "prompts"
     loc_prompt_dir = project_dir / "locations" / "prompts"
     prop_prompt_dir = project_dir / "props" / "prompts"
-    storyboard_prompt_dir = project_dir / "frames" / "storyboard_prompts"
 
-    for d in [frame_prompt_dir, shot_packet_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir, storyboard_prompt_dir]:
+    for d in [frame_prompt_dir, shot_packet_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
         d.mkdir(parents=True, exist_ok=True)
 
     stale_prompt_patterns = {
@@ -112536,14 +112354,13 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         cast_prompt_dir: "*_composite.json",
         loc_prompt_dir: "*_location.json",
         prop_prompt_dir: "*_prop.json",
-        storyboard_prompt_dir: "*_grid.json",
     }
     for directory, pattern in stale_prompt_patterns.items():
         for existing in directory.glob(pattern):
             existing.unlink()
 
     counts = {"image_prompts": 0, "shot_packets": 0, "video_prompts": 0, "composite_prompts": 0,
-              "location_prompts": 0, "prop_prompts": 0, "storyboard_prompts": 0}
+              "location_prompts": 0, "prop_prompts": 0}
 
     try:
         ReferenceImageCollector(graph, project_dir).sync_cast_bible(
@@ -112586,17 +112403,6 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             counts["video_prompts"] += 1
         except Exception as e:
             print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
-
-    # Storyboard grid prompts
-    for grid_id in graph.storyboard_grids:
-        try:
-            gp = assemble_grid_storyboard_prompt(graph, grid_id, project_dir=project_dir)
-            (storyboard_prompt_dir / f"{grid_id}_grid.json").write_text(
-                json.dumps(gp, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            counts["storyboard_prompts"] += 1
-        except Exception as e:
-            print(f"WARNING: Failed to assemble storyboard grid for {grid_id}: {e}")
 
     # Cast composite prompts
     for cast_id in graph.cast:
@@ -116728,13 +116534,14 @@ Centralizes resolution and validation of reference images needed for frame
 generation. Replaces ad-hoc path construction scattered across prompt_assembler
 and other modules.
 
-Key design decision: the storyboard cell is the PRIMARY COMPOSITION INPUT and
-is always routed separately (to FrameInput.storyboard_image), never mixed into
-reference_images. get_flat_reference_list() enforces this split.
+Storyboard cell inputs are retired. The `storyboard_cell` field remains in
+FrameReferences/reference manifests as a null compatibility slot for older
+consumers, but active frame generation does not resolve or consume storyboard
+cells.
 
 Reference priority order within FrameReferences:
-  storyboard_cell(1) → previous_frame(1) → cast(≤5) → location(1) → props(≤3)
-  Total cap: 11 images
+  previous_frame(1) → cast(≤5) → location(1) → props(≤3)
+  Total cap: 10 images
 """
 
 from __future__ import annotations
@@ -116753,7 +116560,6 @@ from PIL import Image, ImageOps
 from .api import (
     build_shot_packet,
     get_frame_cast_records,
-    get_frame_cell_image,
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
@@ -117041,9 +116847,8 @@ def cast_bible_snapshot_for_frame(
 class FrameReferences:
     """Typed reference image set for a single frame.
 
-    Consumers must route these correctly:
-    - storyboard_cell → FrameInput.storyboard_image
-    - everything else → FrameInput.reference_images (via get_flat_reference_list)
+    Active consumers route previous-frame, cast, location, and prop references
+    through FrameInput.reference_images via get_flat_reference_list().
 
     All paths are absolute. A field may be None/empty if the asset does not
     exist or is not applicable for this frame. Use validate_references() to
@@ -117051,8 +116856,7 @@ class FrameReferences:
     """
 
     storyboard_cell: Optional[Path] = None
-    """Storyboard grid cell — PRIMARY COMPOSITION INPUT.
-    Routes to FrameInput.storyboard_image, not reference_images."""
+    """Retired compatibility slot. Active generation keeps this as None."""
 
     previous_frame: Optional[Path] = None
     """Composed output of the immediately preceding frame (FOLLOWS chain).
@@ -117118,7 +116922,6 @@ class ReferenceImageCollector:
     def get_flat_reference_list(self, frame_id: str) -> list[Path]:
         """Return ordered flat list for FrameInput.reference_images.
 
-        Excludes storyboard_cell — that goes to FrameInput.storyboard_image.
         Only includes paths that exist on disk at call time.
 
         Order: previous_frame → cast_composites → location_primary → props
@@ -117127,7 +116930,7 @@ class ReferenceImageCollector:
             frame_id: The frame to resolve references for.
 
         Returns:
-            Ordered list of existing absolute paths (storyboard cell excluded).
+            Ordered list of existing absolute paths.
         """
         refs = self.get_frame_references(frame_id)
         flat: list[Path] = []
@@ -117401,71 +117204,6 @@ class ReferenceImageCollector:
         return working
 
     # ── Private resolution helpers ────────────────────────────────────────────
-
-    def _resolve_storyboard_cell(self, frame_id: str) -> Optional[Path]:
-        """Resolve the storyboard cell image for this frame.
-
-        Resolution order:
-        1. graph.storyboard_grids cell_image_dir via get_frame_cell_image()
-        2. Canonical convention: frames/storyboards/{grid_id}/frames/{frame_id}.png
-        3. Storyboard handler output convention: frames/storyboards/cells/{grid_id}/{frame_id}_cell.png
-        """
-        # Primary: api helper reads cell_image_dir from graph
-        cell_rel = get_frame_cell_image(self.graph, frame_id)
-        if cell_rel:
-            p = self._to_absolute(cell_rel)
-            if p.exists():
-                return p
-
-            legacy_name = p.with_name(f"{frame_id}_cell.png")
-            if legacy_name.exists():
-                return legacy_name
-
-            logger.warning(
-                "Storyboard cell for '%s' expected at %s — not found on disk",
-                frame_id, p,
-            )
-
-        # Fallback: scan grids and try known conventions
-        for grid in self.graph.storyboard_grids.values():
-            if not isinstance(grid, dict):
-                continue
-            grid_id = str(grid.get("grid_id") or "")
-            if frame_id not in (grid.get("frame_ids") or []):
-                continue
-
-            # Convention 1 (task spec): frames/storyboards/{grid_id}/frames/{frame_id}.png
-            p1 = (
-                self.project_dir
-                / "frames"
-                / "storyboards"
-                / grid_id
-                / "frames"
-                / f"{frame_id}.png"
-            )
-            if p1.exists():
-                return p1
-
-            # Convention 2 (storyboard handler output): frames/storyboards/cells/{grid_id}/{frame_id}_cell.png
-            p2 = (
-                self.project_dir
-                / "frames"
-                / "storyboards"
-                / "cells"
-                / grid_id
-                / f"{frame_id}_cell.png"
-            )
-            if p2.exists():
-                return p2
-
-            logger.warning(
-                "No storyboard cell found for frame '%s' (grid '%s')",
-                frame_id,
-                grid_id,
-            )
-            return None  # Frame is in this grid but no cell found
-
-        return None  # Frame not in any grid
 
     def _resolve_previous_frame(self, frame_id: str) -> Optional[Path]:
         """Resolve the composed output of the preceding frame (FOLLOWS chain).
@@ -126804,7 +126542,6 @@ class StoryboardHandler(BaseHandler):
         w, h = img.size
         cell_w = w // cols
         cell_h = h // rows
-        output_dir.mkdir(parents=True, exist_ok=True)
 
         paths: list[Path] = []
         idx = 0
@@ -137289,7 +137026,6 @@ INCLUDE_PATHS = [
     "props",
     "frames/prompts",
     "frames/shot_packets",
-    "frames/storyboard_prompts",
     "video/prompts",
     "logs/pipeline",
     "scripts",
@@ -149429,352 +149165,8 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
         f"{stats['regen_ok']} regenerated OK, {stats['regen_fail']} failed")
 
 
-def _verify_storyboard_refs_tagged() -> tuple[bool, list[str]]:
-    """Collect all ref images from grid storyboard prompts and verify each is tagged.
-
-    Runs after asset generation + batch tagging but before storyboard generation.
-    Any untagged images in TAGGED_DIRS are tagged now. Missing files are logged.
-
-    Returns (all_ok, problems) so the caller can decide whether to proceed.
-    """
-    prompt_dir = PROJECT_DIR / "frames" / "storyboard_prompts"
-    if not prompt_dir.exists():
-        return True, []
-
-    prompt_files = sorted(prompt_dir.glob("*_grid.json"))
-    if not prompt_files:
-        # Fallback: check for legacy naming
-        prompt_files = sorted(prompt_dir.glob("*_storyboard.json"))
-    if not prompt_files:
-        return True, []
-
-    # Collect all unique ref image paths across all storyboard prompts
-    all_refs: list[str] = []
-    for pf in prompt_files:
-        data = json.loads(pf.read_text(encoding="utf-8"))
-        all_refs.extend(data.get("refs", data.get("ref_images", [])))
-
-    unique_refs = list(dict.fromkeys(all_refs))  # dedupe, preserve order
-    if not unique_refs:
-        log_warn("No ref_images found in storyboard prompts — storyboards will have no visual references")
-        return False, ["NO_REFS: storyboard prompts contain zero ref_images"]
-
-    log(f"Verifying {len(unique_refs)} ref images are tagged before storyboard generation...")
-
-    try:
-        from image_tagger import verify_ref_images_tagged
-        all_ok, problems = verify_ref_images_tagged(PROJECT_DIR, unique_refs)
-        if all_ok:
-            log_ok(f"All {len(unique_refs)} storyboard ref images verified tagged")
-        else:
-            log_warn(f"Tag verification found {len(problems)} issue(s):")
-            for p in problems:
-                print(f"  - {p}", flush=True)
-        return all_ok, problems
-    except Exception as e:
-        log_warn(f"Tag verification failed: {e}")
-        return False, [f"EXCEPTION: {e}"]
-
-
-def _generate_single_grid_storyboard(prompt_data: dict) -> dict | None:
-    """Generate one grid storyboard via the grid_generate module.
-
-    Returns the result dict from grid_generate.generate() on success,
-    or None on failure.
-    """
-    import asyncio as _asyncio
-
-    grid_id = prompt_data.get("grid_id", "unknown")
-    grid_layout = prompt_data.get("grid", "1x1")
-    cell_prompts = prompt_data.get("cell_prompts", [])
-    scene = prompt_data.get("scene", "")
-    frame_ids = prompt_data.get("frame_ids", [])
-    style_prefix = prompt_data.get("style_prefix", "")
-    output_dir = PROJECT_DIR / prompt_data.get("output_dir", f"frames/storyboards/{grid_id}")
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    composite = output_dir / "composite.png"
-
-    # Skip if already generated
-    if composite.exists() and composite.stat().st_size > 1000:
-        log(f"  {grid_id}: already exists ({composite.stat().st_size:,}B) — skipping")
-        # Return a result-like dict so caller can still update the graph
-        frames_dir = output_dir / "frames"
-        # Check for frame-ID-named cells first, fall back to legacy frame_NNN.png
-        frame_files = sorted(frames_dir.glob("f_*.png")) if frames_dir.exists() else []
-        if not frame_files:
-            frame_files = sorted(frames_dir.glob("frame_*.png")) if frames_dir.exists() else []
-        return {
-            "composite": str(composite),
-            "frames": [str(f) for f in frame_files],
-            "grid": grid_layout,
-        }
-
-    # Resolve reference images to absolute paths
-    ref_paths = []
-    for ref in prompt_data.get("refs", []):
-        ref_path = PROJECT_DIR / ref if not Path(ref).is_absolute() else Path(ref)
-        if ref_path.exists():
-            ref_paths.append(str(ref_path))
-        else:
-            log_warn(f"  {grid_id}: ref image missing: {ref}")
-
-    log(f"  {grid_id}: generating {grid_layout} storyboard ({len(ref_paths)} ref images)...")
-
-    log(f"  {grid_id}: {len(cell_prompts)} cell prompts stacked into {grid_layout} template")
-
-    try:
-        from graph.grid_generate import generate as grid_generate
-        result = _asyncio.run(grid_generate(
-            grid=grid_layout,
-            output_dir=output_dir,
-            refs=ref_paths,
-            cell_prompts=cell_prompts,
-            scene=scene,
-            frame_ids=frame_ids,
-            style_prefix=style_prefix,
-            grid_id=grid_id,
-            run_id=PIPELINE_RUN_ID,
-            phase=os.environ.get(PHASE_ENV, ""),
-        ))
-        log_ok(f"  {grid_id}: storyboard generated → {result.get('composite', '')}")
-        return result
-    except Exception as e:
-        log_warn(f"  {grid_id}: grid generation failed: {e}")
-        return None
-
-
-async def _generate_single_grid_storyboard_async(prompt_data: dict) -> dict | None:
-    """Async variant of _generate_single_grid_storyboard.
-
-    Calls grid_generate() directly with ``await`` so it can be used inside
-    a running event loop (e.g. asyncio.gather batches).  All skip-if-exists
-    and ref-resolution logic is identical to the sync version.
-    """
-    grid_id = prompt_data.get("grid_id", "unknown")
-    grid_layout = prompt_data.get("grid", "1x1")
-    cell_prompts = prompt_data.get("cell_prompts", [])
-    scene = prompt_data.get("scene", "")
-    frame_ids = prompt_data.get("frame_ids", [])
-    style_prefix = prompt_data.get("style_prefix", "")
-    output_dir = PROJECT_DIR / prompt_data.get("output_dir", f"frames/storyboards/{grid_id}")
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    composite = output_dir / "composite.png"
-
-    # Skip if already generated
-    if composite.exists() and composite.stat().st_size > 1000:
-        log(f"  {grid_id}: already exists ({composite.stat().st_size:,}B) — skipping")
-        frames_dir = output_dir / "frames"
-        frame_files = sorted(frames_dir.glob("f_*.png")) if frames_dir.exists() else []
-        if not frame_files:
-            frame_files = sorted(frames_dir.glob("frame_*.png")) if frames_dir.exists() else []
-        return {
-            "composite": str(composite),
-            "frames": [str(f) for f in frame_files],
-            "grid": grid_layout,
-        }
-
-    # Resolve reference images to absolute paths
-    ref_paths = []
-    for ref in prompt_data.get("refs", []):
-        ref_path = PROJECT_DIR / ref if not Path(ref).is_absolute() else Path(ref)
-        if ref_path.exists():
-            ref_paths.append(str(ref_path))
-        else:
-            log_warn(f"  {grid_id}: ref image missing: {ref}")
-
-    log(f"  {grid_id}: generating {grid_layout} storyboard ({len(ref_paths)} ref images)...")
-    log(f"  {grid_id}: {len(cell_prompts)} cell prompts stacked into {grid_layout} template")
-
-    try:
-        from graph.grid_generate import generate as grid_generate
-        result = await grid_generate(
-            grid=grid_layout,
-            output_dir=output_dir,
-            refs=ref_paths,
-            cell_prompts=cell_prompts,
-            scene=scene,
-            frame_ids=frame_ids,
-            style_prefix=style_prefix,
-            grid_id=grid_id,
-            run_id=PIPELINE_RUN_ID,
-            phase=os.environ.get(PHASE_ENV, ""),
-        )
-        log_ok(f"  {grid_id}: storyboard generated → {result.get('composite', '')}")
-        return result
-    except Exception as exc:
-        log_warn(f"  {grid_id}: grid generation failed: {exc}")
-        return None
-
-
-def _update_grid_graph(grid_id: str, result: dict) -> None:
-    """Update retired storyboard-grid compatibility payloads with generated paths."""
-    try:
-        from graph.runtime_state import mark_storyboard_asset, project_relative_path, save_graph_projection
-        from graph.store import GraphStore
-
-        store = GraphStore(str(PROJECT_DIR))
-        graph = store.load()
-        frames = result.get("frames", [])
-        mark_storyboard_asset(
-            graph,
-            grid_id,
-            composite_path=project_relative_path(PROJECT_DIR, result.get("composite")),
-            cell_image_dir=project_relative_path(PROJECT_DIR, str(Path(frames[0]).parent)) if frames else None,
-            run_id=PIPELINE_RUN_ID,
-            actor="storyboard_generation",
-            phase=os.environ.get(PHASE_ENV, ""),
-        )
-        save_graph_projection(graph, PROJECT_DIR, store=store)
-    except Exception as e:
-        log_warn(f"  Could not update grid {grid_id} on graph: {e}")
-
-
-def _generate_storyboard_grids_phase3(dry_run: bool) -> None:
-    """Generate storyboard grid composites + split cell images.
-    Sequential — each grid needs the prior grid's output for cascading continuity."""
-    if dry_run:
-        log("[DRY-RUN] Would generate storyboard grids", YELLOW)
-        return
-
-    # Build storyboard grids
-    build_result = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_build_grids"),
-         "--project-dir", str(PROJECT_DIR)],
-        cwd=PROJECT_DIR, label="graph_build_grids")
-    if build_result.returncode != 0:
-        log_warn(f"Grid build failed (exit {build_result.returncode}) — skipping storyboard generation")
-        return
-
-    # Re-assemble prompts so grid storyboard prompts are generated
-    assemble_result = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-         "--project-dir", str(PROJECT_DIR)],
-        cwd=PROJECT_DIR, label="graph_assemble_prompts")
-    if assemble_result.returncode != 0:
-        log_warn(f"Prompt re-assembly failed after grid build (exit {assemble_result.returncode})")
-        return
-    _run_project_report(PROJECT_DIR)
-
-    # Generate storyboards from prompt JSONs in order so each grid can inherit
-    # the previous grid's output as continuity guidance.
-    prompt_dir = PROJECT_DIR / "frames" / "storyboard_prompts"
-    if not prompt_dir.exists():
-        log_warn("No storyboard_prompts directory — skipping storyboard generation")
-        return
-
-    prompt_files = sorted(prompt_dir.glob("*_grid.json"))
-    if not prompt_files:
-        log_warn("No grid storyboard prompt JSONs found — skipping")
-        return
-
-    # Tag verification gate
-    refs_ok, ref_problems = _verify_storyboard_refs_tagged()
-    if not refs_ok:
-        log_warn(f"Storyboard ref verification failed ({len(ref_problems)} issue(s)) — "
-                 "storyboards will generate with incomplete references")
-
-    total = len(prompt_files)
-    log(f"Generating {total} storyboard guidance grids (batches of 10)...")
-    generated = 0
-
-    # Parse all prompt files upfront so JSON errors surface before any network work
-    parsed: list[tuple] = []  # (pf, data | None)
-    for pf in prompt_files:
-        try:
-            parsed.append((pf, json.loads(pf.read_text(encoding="utf-8"))))
-        except Exception as e:
-            log_warn(f"  Could not parse {pf.name}: {e}")
-            parsed.append((pf, None))
-
-    import asyncio as _asyncio
-
-    async def _run_batches() -> int:
-        """Run all grids in batches of 10, returns count of successes."""
-        _generated = 0
-        batch_size = 10
-        total_batches = (len(parsed) + batch_size - 1) // batch_size
-
-        for batch_idx in range(total_batches):
-            batch = parsed[batch_idx * batch_size:(batch_idx + 1) * batch_size]
-            batch_num = batch_idx + 1
-            log(f"  Batch {batch_num}/{total_batches} ({len(batch)} grids)...")
-
-            async def _run_one(pf, data):
-                if data is None:
-                    return pf, data, None
-                try:
-                    result = await _generate_single_grid_storyboard_async(data)
-                    return pf, data, result
-                except Exception as exc:
-                    log_warn(f"  Storyboard generation failed for {pf.name}: {exc}")
-                    return pf, data, None
-
-            # Launch up to 10 grids concurrently; individual failures are isolated
-            coros = [_run_one(pf, data) for pf, data in batch]
-            batch_results = await _asyncio.gather(*coros)
-
-            ok = fail = 0
-            for pf, data, result in batch_results:
-                if result and data:
-                    _generated += 1
-                    ok += 1
-                    grid_id = data.get("grid_id")
-                    if grid_id:
-                        _update_grid_graph(grid_id, result)
-                else:
-                    fail += 1
-            log(f"  Batch {batch_num} done — {ok} OK, {fail} failed")
-
-        return _generated
-
-    generated = _asyncio.run(_run_batches())
-
-    log_ok(f"Generated {generated}/{total} storyboard grids")
-
-    # Shot matching step
-    log("Running shot matching on generated grids...")
-    try:
-        from graph.store import GraphStore
-        from graph.api import match_shots_in_grid
-        store = GraphStore(str(PROJECT_DIR))
-        graph = store.load()
-        matched = 0
-        for grid in graph.storyboard_grids.values():
-            groups = match_shots_in_grid(graph, grid)
-            matched += len(groups)
-        store.save(graph)
-        log_ok(f"Shot matching complete: {matched} match groups across all grids")
-    except Exception as e:
-        log_warn(f"Shot matching failed: {e}")
-
-    # Re-assemble prompts so frame ref_images now include grid cell images
-    log("Re-assembling prompts with grid storyboard references...")
-    final_assemble = _stream_subprocess(
-        [sys.executable, str(SKILLS_DIR / "graph_assemble_prompts"),
-         "--project-dir", str(PROJECT_DIR)],
-        cwd=PROJECT_DIR, label="graph_assemble_prompts")
-    if final_assemble.returncode == 0:
-        _run_project_report(PROJECT_DIR)
-    log_ok("Prompts re-assembled with grid storyboard references")
-
-    # Persist storyboard grid metadata to project_manifest.json so downstream
-    # manifest-driven phases can see the generated storyboard state.
-    try:
-        from graph.store import GraphStore
-        from graph.materializer import materialize_manifest
-        store = GraphStore(str(PROJECT_DIR))
-        graph = store.load()
-        materialize_manifest(graph, MANIFEST_PATH)
-        log_ok("Manifest refreshed with storyboard grid metadata")
-    except Exception as e:
-        log_warn(f"Could not refresh manifest after storyboard generation: {e}")
-
-
-
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 4 -- Fully programmatic reference image population and storyboard guidance."""
+    """Phase 4 -- Fully programmatic reference image population."""
     log_header("PHASE 4 -- Reference Image Populate (Programmatic)")
     timer = Timer()
     phase_timers["phase_4"] = timer
@@ -149864,14 +149256,9 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
             _run_project_report(PROJECT_DIR)
         log_ok("Prompt audit logs refreshed with validated asset paths")
 
-    # Step 4f: Storyboard generation (optional guidance layer)
-    log("--- Phase 4f: Storyboard grid generation ---")
-    emit_substage(phase=4, stage="4f", label="Generating storyboard grids")
-    log("Storyboard guidance disabled — bypassing storyboard prompt/composite generation")
-
-    # Step 4g: Project cover artwork poster + summary
-    log("--- Phase 4g: Project cover artwork poster ---")
-    emit_substage(phase=4, stage="4g", label="Generating project cover poster")
+    # Step 4f: Project cover artwork poster + summary
+    log("--- Phase 4f: Project cover artwork poster ---")
+    emit_substage(phase=4, stage="4f", label="Generating project cover poster")
     if not dry_run:
         _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run, force_reference_refresh=True)
         _run_project_report(PROJECT_DIR)
@@ -149884,13 +149271,11 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
         list_dir_files(base / "cast" / "variants")
         list_dir_files(base / "locations" / "primary")
         list_dir_files(base / "props" / "generated")
-        list_dir_files(base / "frames" / "storyboards")
         list_dir_files(base / "reports")
         created_files = (collect_files_in(base / "cast" / "composites") +
                          collect_files_in(base / "cast" / "variants") +
                          collect_files_in(base / "locations" / "primary") +
                          collect_files_in(base / "props" / "generated") +
-                         collect_files_in(base / "frames" / "storyboards") +
                          collect_files_in(base / "reports"))
         save_phase_report(4, timer, "phase_4_programmatic", None, created_files)
 
@@ -150005,7 +149390,6 @@ def _audit_phase4_assets() -> dict:
         missing_cast: list[str] — cast IDs with missing/corrupt composites
         missing_locations: list[str] — location IDs with missing/corrupt images
         missing_props: list[str] — prop IDs with missing/corrupt images
-        missing_storyboards: list[str] — grid IDs with missing storyboard composites (advisory)
         total_missing: int
     """
     from graph.store import GraphStore
@@ -150017,7 +149401,6 @@ def _audit_phase4_assets() -> dict:
     missing_cast = []
     missing_locations = []
     missing_props = []
-    missing_storyboards = []
 
     # Cast composites
     for cast_id, cast in graph.cast.items():
@@ -150060,7 +149443,6 @@ def _audit_phase4_assets() -> dict:
         "missing_cast": missing_cast,
         "missing_locations": missing_locations,
         "missing_props": missing_props,
-        "missing_storyboards": missing_storyboards,
         "total_missing": total,
     }
 
@@ -150629,11 +150011,6 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
                 log_warn(f"  Props: {', '.join(audit['missing_props'])}")
             log("Falling back to Phase 4 reference regen for missing items...")
             _programmatic_asset_validation_and_regen(base)
-
-        if audit["missing_storyboards"]:
-            log_warn(f"Phase 5: {len(audit['missing_storyboards'])} storyboard grid(s) missing")
-            log_warn(f"  Storyboards: {', '.join(audit['missing_storyboards'])}")
-            log("Proceeding without those storyboard guidance refs; prompts will fall back to core refs.")
 
     if FRAME_CONTINUITY_LADDER:
         log(
@@ -192942,19 +192319,17 @@ def test_video_bundle_planner_carries_frame_owned_dialogue_ids(tmp_path) -> None
 ```python
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from PIL import Image
 
-from graph.api import build_shot_packet, build_storyboard_grids
+from graph.api import build_shot_packet
 from graph.prompt_assembler import (
     assemble_all_prompts,
     assemble_image_prompt,
     frame_prompt_node_to_handler_prompt,
 )
 from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
-from handlers.storyboard import StoryboardHandler
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -193161,35 +192536,19 @@ def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> No
     )
 
 
-def test_assemble_all_prompts_writes_storyboard_grid_prompt(tmp_path: Path) -> None:
+def test_assemble_all_prompts_ignores_legacy_storyboard_grid_payloads(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
-    build_storyboard_grids(graph)
+    graph.storyboard_grids["grid_legacy"] = {
+        "grid_id": "grid_legacy",
+        "frame_ids": ["f_001", "f_002"],
+        "rows": 1,
+        "cols": 2,
+    }
 
     counts = assemble_all_prompts(graph, tmp_path)
-    prompt_path = tmp_path / "frames" / "storyboard_prompts" / "grid_01_grid.json"
-    prompt = json.loads(prompt_path.read_text(encoding="utf-8"))
 
-    assert counts["storyboard_prompts"] == 1
-    assert prompt["grid_id"] == "grid_01"
-    assert prompt["grid"] == "2x1"
-    assert prompt["frame_ids"] == ["f_001", "f_002"]
-    assert prompt["refs"] == [
-        "cast/composites/cast_nova_ref.png",
-        "locations/primary/loc_rooftop.png",
-        "props/generated/prop_signal_pager.png",
-    ]
-
-
-def test_storyboard_cell_extraction_creates_output_directory(tmp_path: Path) -> None:
-    composite = tmp_path / "composite.png"
-    Image.new("RGB", (200, 100), (25, 75, 125)).save(composite)
-    output_dir = tmp_path / "nested" / "frames"
-
-    paths = StoryboardHandler._extract_cells(composite, "2x1", output_dir, ["f_001", "f_002"])
-
-    assert [path.name for path in paths] == ["f_001.png", "f_002.png"]
-    assert (output_dir / "f_001.png").exists()
-    assert (output_dir / "f_002.png").exists()
+    assert "storyboard_prompts" not in counts
+    assert not (tmp_path / "frames" / "storyboard_prompts").exists()
 ```
 
 ## `tests/test_graph_validate_video_direction.py`
@@ -198140,8 +197499,8 @@ server and writes a persistent inspection fixture to:
     tests/projects/test-<timestamp>/
 
 It intentionally exercises the current graph-driven path:
-    graph -> materialize -> prompt assembly -> asset generation ->
-    storyboard generation -> frame generation -> video generation
+    graph -> materialize -> prompt assembly -> reference asset generation ->
+    frame generation -> video generation
 """
 
 from __future__ import annotations
@@ -198154,9 +197513,7 @@ from pathlib import Path
 
 import httpx
 
-from graph.api import build_storyboard_grids, get_frame_context
-from graph.grid_generate import GRID_SPECS, PROMPT_TEMPLATE, generate_grid_guide
-from handlers.storyboard import StoryboardHandler
+from graph.api import get_frame_context
 from graph.materializer import materialize_all
 from graph.prompt_assembler import assemble_all_prompts
 from graph.schema import (
@@ -198515,52 +197872,6 @@ def _generate_image_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
     }
 
 
-def _generate_storyboard_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
-    output_dir = project_dir / prompt_data["output_dir"]
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    grid = prompt_data["grid"]
-    spec = GRID_SPECS[grid]
-    guide = generate_grid_guide(grid, output_dir)
-
-    cell_block = "\n\n".join(
-        f"[Cell {idx + 1}] {cell_prompt}"
-        for idx, cell_prompt in enumerate(prompt_data["cell_prompts"])
-    )
-    prompt = PROMPT_TEMPLATE.format(
-        cols=spec["cols"],
-        rows=spec["rows"],
-        global_style="",
-        cell_prompts=cell_block,
-    )
-
-    reference_images = [str(guide)]
-    for ref in prompt_data.get("refs", []):
-        ref_path = project_dir / ref
-        if ref_path.exists():
-            reference_images.append(str(ref_path))
-
-    composite_path = output_dir / "composite.png"
-    body = {
-        "prompt": prompt,
-        "image_size": "landscape_16_9",
-        "output_path": str(composite_path),
-        "output_format": "png",
-        "reference_images": reference_images,
-    }
-    result = _post_json(f"{SERVER_URL}/internal/generate-frame", body, IMAGE_TIMEOUT_SECONDS)
-    frame_ids = prompt_data.get("frame_ids", [])
-    frame_paths = StoryboardHandler._extract_cells(
-        composite_path, grid, output_dir / "frames", frame_ids
-    )
-    return {
-        "response": result,
-        "output_path": str(composite_path),
-        "frame_paths": [str(path) for path in frame_paths],
-        "size_bytes": composite_path.stat().st_size,
-    }
-
-
 def _generate_video_from_prompt(prompt_data: dict, project_dir: Path) -> dict:
     output_path = project_dir / "video" / "clips" / f"{prompt_data['frame_id']}.mp4"
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -198596,7 +197907,6 @@ def _write_summary(
 ) -> None:
     image_prompt = _read_json(project_dir / "frames" / "prompts" / "f_002_image.json")
     video_prompt = _read_json(project_dir / "video" / "prompts" / "f_002_video.json")
-    storyboard_prompt = _read_json(project_dir / "frames" / "storyboard_prompts" / "grid_01_grid.json")
     manifest = _read_json(project_dir / "project_manifest.json")
 
     summary = {
@@ -198609,7 +197919,6 @@ def _write_summary(
             "frame_prompt_ref_images": image_prompt["ref_images"],
             "video_prompt_input_image_path": video_prompt["input_image_path"],
             "video_prompt_dialogue_line": video_prompt["dialogue_line"],
-            "storyboard_grid": storyboard_prompt["grid"],
         },
     }
     _write_text(project_dir, SUMMARY_PATH.name, json.dumps(summary, indent=2))
@@ -198641,10 +197950,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         cls.store.save(graph)
         graph = cls.store.load()
 
-        build_storyboard_grids(graph)
-        cls.store.save(graph)
-        graph = cls.store.load()
-
         cls.materialize_counts, cls.prompt_counts = _materialize_and_prompt(graph, PROJECT_DIR)
         cls.responses = {}
 
@@ -198660,24 +197965,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             _read_json(PROJECT_DIR / "props" / "prompts" / "prop_signal_pager_prop.json"),
             PROJECT_DIR,
         )
-
-        storyboard_prompt = _read_json(
-            PROJECT_DIR / "frames" / "storyboard_prompts" / "grid_01_grid.json"
-        )
-        cls.responses["storyboard_grid_01"] = _generate_storyboard_from_prompt(
-            storyboard_prompt,
-            PROJECT_DIR,
-        )
-
-        graph = cls.store.load()
-        grid = graph.storyboard_grids["grid_01"]
-        grid["composite_image_path"] = "frames/storyboards/grid_01/composite.png"
-        grid["cell_image_dir"] = "frames/storyboards/grid_01/frames"
-        grid["storyboard_status"] = "generated"
-        cls.store.save(graph)
-        graph = cls.store.load()
-
-        cls.materialize_counts, cls.prompt_counts = _materialize_and_prompt(graph, PROJECT_DIR)
 
         cls.responses["frame_f_002"] = _generate_image_from_prompt(
             _read_json(PROJECT_DIR / "frames" / "prompts" / "f_002_image.json"),
@@ -198709,9 +197996,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast/composites/cast_nova_ref.png",
             "locations/primary/loc_rooftop.png",
             "props/generated/prop_signal_pager.png",
-            "frames/storyboards/grid_01/composite.png",
-            "frames/storyboards/grid_01/frames/f_001.png",
-            "frames/storyboards/grid_01/frames/f_002.png",
             "frames/composed/f_002_gen.png",
             "video/clips/f_002.mp4",
         ]:
@@ -198721,7 +198005,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast/composites/cast_nova_ref.png",
             "locations/primary/loc_rooftop.png",
             "props/generated/prop_signal_pager.png",
-            "frames/storyboards/grid_01/composite.png",
             "frames/composed/f_002_gen.png",
         ]:
             self.assertGreater((PROJECT_DIR / rel_path).stat().st_size, MIN_IMAGE_BYTES, rel_path)
@@ -198737,7 +198020,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         frames = {frame["frameId"]: frame for frame in manifest["frames"]}
         image_prompt = _read_json(PROJECT_DIR / "frames" / "prompts" / "f_002_image.json")
         video_prompt = _read_json(PROJECT_DIR / "video" / "prompts" / "f_002_video.json")
-        storyboard_prompt = _read_json(PROJECT_DIR / "frames" / "storyboard_prompts" / "grid_01_grid.json")
 
         self.assertEqual(len(context["cast_states"]), 1)
         self.assertEqual(len(context["prop_states"]), 1)
@@ -198766,17 +198048,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
         self.assertIn("DIALOGUE COVERAGE:", video_prompt["prompt"])
         self.assertIn('Nova: "They\'re early."', video_prompt["prompt"])
 
-        self.assertEqual(storyboard_prompt["grid"], "2x1")
-        self.assertEqual(storyboard_prompt["frame_ids"], ["f_001", "f_002"])
-        self.assertEqual(
-            storyboard_prompt["refs"],
-            [
-                "cast/composites/cast_nova_ref.png",
-                "locations/primary/loc_rooftop.png",
-                "props/generated/prop_signal_pager.png",
-            ],
-        )
-
         self.assertEqual(frames["f_002"]["castIds"], ["cast_nova"])
         self.assertEqual(frames["f_002"]["propIds"], ["prop_signal_pager"])
         self.assertEqual(frames["f_002"]["generatedImagePath"], "frames/composed/f_002_gen.png")
@@ -198790,7 +198061,6 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             "cast_nova",
             "loc_rooftop",
             "prop_signal_pager",
-            "storyboard_grid_01",
             "frame_f_002",
             "video_f_002",
         ]:
@@ -198798,8 +198068,7 @@ class PipelineSmokeE2ETest(unittest.TestCase):
             self.assertIn("response", summary["responses"][key])
 
         # All active generation steps are API-generated in the current runtime.
-        for key in ["cast_nova", "loc_rooftop", "prop_signal_pager",
-                    "storyboard_grid_01", "frame_f_002", "video_f_002"]:
+        for key in ["cast_nova", "loc_rooftop", "prop_signal_pager", "frame_f_002", "video_f_002"]:
             self.assertIn("prediction_id", summary["responses"][key]["response"])
 
 
