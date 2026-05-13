@@ -1,5 +1,5 @@
 """
-Granular parser tests for each major `///TAG` type in graph/cc_parser.py.
+Granular parser tests for each major `///TAG` type in pipeline/graph/parser/core.py.
 
 These are safety-net tests for Phase 3 (schema collapse) where tags are renamed
 and parser handlers are refactored.
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from graph.cc_parser import parse_cc_output
+from pipeline.graph.parser import parse_cc_output
 from graph.schema import ProjectNode
 
 

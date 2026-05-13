@@ -397,7 +397,7 @@
         <!-- ═══════════════════════════════════════════════════════════════ -->
         <!-- ZONE 4 — PROMPT ASSEMBLY FLOW (below schema, right)           -->
         <!-- ═══════════════════════════════════════════════════════════════ -->
-        <mxCell id="z4" value="&lt;b&gt;PROMPT ASSEMBLY FLOW — graph/prompt_assembler.py&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;fontSize=13;fontColor=#333333;html=1;collapsible=0;rounded=1;arcSize=4;" vertex="1" parent="1">
+        <mxCell id="z4" value="&lt;b&gt;PROMPT ASSEMBLY FLOW — pipeline/graph/prompt_assembler/core.py&lt;/b&gt;" style="swimlane;startSize=30;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;fontSize=13;fontColor=#333333;html=1;collapsible=0;rounded=1;arcSize=4;" vertex="1" parent="1">
           <mxGeometry x="1120" y="860" width="1260" height="430" as="geometry"/>
         </mxCell>
 

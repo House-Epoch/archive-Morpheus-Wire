@@ -3336,7 +3336,7 @@ def quality_gate_phase_5(base: Path) -> list[str]:
             issues.append(f"Composed frame {img.name} is only {img.stat().st_size} bytes — may be corrupt")
 
     try:
-        from graph.prompt_pair_validator import (
+        from pipeline.graph.validators.prompt_pair import (
             IssueSeverity,
             PromptPairCategory,
             validate_all_prompt_pairs,
@@ -8084,7 +8084,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 )
             else:
                 import asyncio as _asyncio_mapper
-                from graph.scene_mapper import build_scene_map, write_scene_map
+                from pipeline.graph.scene_map import build_scene_map, write_scene_map
 
                 # Concatenate every user-uploaded source file into one
                 # document so the mapper sees the full chronology.
@@ -8372,7 +8372,7 @@ def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
         log_ok("Bible artifacts written: " + ", ".join(bible_paths.values()))
 
         log("--- Phase 1c: Scene Pack generation ---")
-        from graph.scene_pack_builder import build_scene_packs
+        from pipeline.graph.scene_map import build_scene_packs
 
         scene_pack_paths = build_scene_packs(base)
         log_ok(f"Scene Packs written for {len(scene_pack_paths)} scene(s)")
@@ -10318,7 +10318,7 @@ def _phase_3a_build_or_resume_graph(
         "parsed_rebuild"    — parser ran (--rebuild-graph forced overwrite)
         "parsed_fallback"   — existing file present but load raised; parser ran
     """
-    from graph.cc_parser import parse_cc_output
+    from pipeline.graph.parser import parse_cc_output
     from graph.schema import ProjectNode
     from graph.store import GraphStore
 
@@ -10877,7 +10877,7 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 3c — Mechanical Continuity Validation")
     t2c = Timer()
     if not dry_run:
-        from graph.continuity_validator import validate_continuity
+        from pipeline.graph.validators.continuity import validate_continuity
 
         issues = validate_continuity(graph, fix=False, project_dir=PROJECT_DIR)
         cv_errors = [i for i in issues if i["severity"] == "ERROR"]
@@ -11204,7 +11204,7 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
       3. Re-generate missing or corrupt images via sw_fresh_generation.
       4. Write successful asset paths back into the graph and re-project manifest.
     """
-    from graph.prompt_assembler import (
+    from pipeline.graph.prompt_assembler import (
         assemble_composite_prompt,
         assemble_location_prompt,
         assemble_prop_prompt,
@@ -11904,7 +11904,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     primary composition input. Set MORPHEUSWIRE_FRAME_CONTINUITY_LADDER=0 to
     return to the older continuously topped-up worker pool.
     """
-    from graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
+    from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from graph.store import GraphStore
 
@@ -12840,12 +12840,12 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
     import asyncio as _aio
 
-    from graph.frame_prompt_refiner import (
+    from pipeline.graph.prompt_assembler.refiner import (
         judge_rep_video_push_boundaries,
         refine_rep_video_bundle_prompt,
         refine_rep_video_prompt,
     )
-    from graph.prompt_assembler import assemble_video_prompt
+    from pipeline.graph.prompt_assembler import assemble_video_prompt
     from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
     from graph.schema import VideoPromptNode
     from graph.store import GraphStore
@@ -13748,7 +13748,7 @@ def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
         )
 
         try:
-            from graph.cc_parser import adjust_dialogue_segments_from_real_durations
+            from pipeline.graph.parser import adjust_dialogue_segments_from_real_durations
             from graph.store import GraphStore
 
             graph_store = GraphStore(str(base))

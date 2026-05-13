@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from graph.cc_parser import parse_skeleton
+from pipeline.graph.parser import parse_skeleton
 
 
 def _model_to_json(value: Any) -> Any:

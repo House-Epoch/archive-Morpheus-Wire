@@ -12,7 +12,7 @@ from graph.api import (
     upsert_node,
 )
 from graph.materializer import materialize_dialogue
-from graph.prompt_assembler import _build_dialogue_coverage, _resolve_video_duration
+from pipeline.graph.prompt_assembler import _build_dialogue_coverage, _resolve_video_duration
 from graph.schema import (
     BeatNode,
     FrameDialogueEnvironment,

@@ -2805,7 +2805,7 @@ def _coerce_duration_seconds(value: Any) -> Optional[int]:
 
 def _estimate_dialogue_required_duration(lines: list[str]) -> int:
     try:
-        from graph.prompt_assembler import _estimate_dialogue_timing as _prompt_estimate_dialogue_timing
+        from pipeline.graph.prompt_assembler import _estimate_dialogue_timing as _prompt_estimate_dialogue_timing
 
         timing = _prompt_estimate_dialogue_timing(lines)
         recommended = int(timing.get("recommended_duration") or DIALOGUE_MIN_SUGGESTED_DURATION)

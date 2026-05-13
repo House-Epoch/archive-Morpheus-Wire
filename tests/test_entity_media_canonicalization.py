@@ -12,7 +12,7 @@ from PIL import Image
 import server
 import run_pipeline
 import workspace_api
-from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
+from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.runtime_state import mark_cast_variant_asset
 from graph.schema import CastStateVariant
 from graph.store import GraphStore

@@ -63,7 +63,7 @@
   - Deferred: existing handler tests (test_xai_image_handler.py) provide coverage
   - Can be added later if Phase 5 monolith splits need additional safety net
 - [x] **0b.5** New tests run automatically with `pytest tests/` — already wired
-- [x] **0b.6** Total test count: 260 (was 230); new tests cover `graph/schema.py`, `graph/cc_parser.py`, `graph/validators/`
+- [x] **0b.6** Total test count: 260 (was 230); new tests cover `graph/schema.py`, `pipeline/graph/parser/core.py`, `graph/validators/`
 
 **Exit criteria:** >50 new unit tests; CI green; smoke test still passes.
 
@@ -267,11 +267,12 @@
   - Moved shared LLM clients/tools into `pipeline.llm`, moved the process entrypoint to `pipeline.agent.runner`, updated `python -m` call sites, and fixed the runner repo-root calculation for its deeper package path.
 - [x] **5.4** Move `skills/` → `pipeline/agent/skills/`
   - Moved the runtime skill scripts under `pipeline/agent/skills`, updated `SKILLS_DIR` defaults and direct script launch paths in the server, pipeline runner, agent runner, training helper, tests, and instruction docs.
-- [ ] **5.5** Graph internal subdivision:
-  - [ ] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)
-  - [ ] Create `pipeline/graph/validators/` (3 validator files)
-  - [ ] Create `pipeline/graph/prompt_assembler/` (redistribute `prompt_assembler.py`)
-  - [ ] Create `pipeline/graph/scene_map/` (`scene_mapper.py` + `scene_pack_builder.py`)
+- [x] **5.5** Graph internal subdivision:
+  - [x] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)
+  - [x] Create `pipeline/graph/validators/` (3 validator files)
+  - [x] Create `pipeline/graph/prompt_assembler/` (redistribute `prompt_assembler.py`)
+  - [x] Create `pipeline/graph/scene_map/` (`scene_mapper.py` + `scene_pack_builder.py`)
+  - Moved parser, prompt assembler, prompt refiner, validators, and scene-map implementations into `pipeline.graph` subpackages; updated active imports while keeping root `graph.*` wrappers for backward compatibility.
 
 ### Pipeline Phase Modules
 - [ ] **5.6a** Create `pipeline/orchestrator.py` shell

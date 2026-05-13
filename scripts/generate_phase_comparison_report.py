@@ -32,9 +32,9 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from graph.cc_parser import parse_skeleton, parse_creative_output, wire_edges, _manifest_legacy_from_document
+from pipeline.graph.parser import parse_skeleton, parse_creative_output, wire_edges, _manifest_legacy_from_document
 from graph.schema import NarrativeGraph
-from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
+from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 
 # fpdf2 for PDF generation
 from fpdf import FPDF

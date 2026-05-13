@@ -6779,7 +6779,7 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         # live-action prefix glued onto every Replicate image prompt, and
         # every generated frame came out live-action regardless of the
         # user's style selection.
-        from graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+        from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
         if style_slug in _STYLE_PREFIX_TABLE:
             onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
         elif not onboarding.get("mediaStylePrefix"):
@@ -6807,7 +6807,7 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
     # prompt assembly falls back to "live_clear" silently when it's
     # missing. Default to the last-resort pair if either is empty so
     # we never ship a manifest with mediaStyle=None / prefix="".
-    from graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+    from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
     if not onboarding.get("mediaStyle"):
         onboarding["mediaStyle"] = "live_clear"
     if not onboarding.get("mediaStylePrefix"):
@@ -9750,7 +9750,7 @@ async def api_refine_video_prompts(req: RefineVideoPromptsRequest):
     to grok-2-vision, and writes back a refined prompt grounded in what
     the frame actually shows.
     """
-    from graph.frame_prompt_refiner import refine_video_prompt, refine_all_video_prompts
+    from pipeline.graph.prompt_assembler.refiner import refine_video_prompt, refine_all_video_prompts
 
     if req.frame_ids:
         # Refine specific frames

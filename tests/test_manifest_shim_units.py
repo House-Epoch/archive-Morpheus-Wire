@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from graph.cc_parser import (
+from pipeline.graph.parser import (
     _parse_manifest_document,
     _manifest_build_name_map,
     _manifest_translate_entities,
@@ -269,7 +269,7 @@ def test_translate_beats_resolves_cast_state_tags(canonical_doc, canonical_maps)
 # End-to-end: _manifest_legacy_from_document wrapper
 # ---------------------------------------------------------------------------
 def test_legacy_wrapper_returns_two_strings():
-    from graph.cc_parser import _manifest_legacy_from_document
+    from pipeline.graph.parser import _manifest_legacy_from_document
     warnings: list[str] = []
     skeleton, creative = _manifest_legacy_from_document(CANONICAL_MANIFEST, warnings)
     assert isinstance(skeleton, str)

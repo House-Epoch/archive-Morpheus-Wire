@@ -1,8 +1,8 @@
 import json
 
-from graph.cc_parser import parse_cc_output
+from pipeline.graph.parser import parse_cc_output
 from graph.materializer import materialize_location_profiles, materialize_prop_profiles
-from graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
+from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from graph.schema import ProjectNode
 from graph.store import GraphStore
 import run_pipeline

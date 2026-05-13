@@ -102,7 +102,7 @@ LOCATION_FRAME_STATE_MUST_FILL: list[str] = [
 
 # ─── controlled vocabularies ────────────────────────────────────────────────
 # Mirrored from the existing graph schema (graph/schema.py and
-# graph/cc_parser.py controlled-vocab passes). The Phase A writer
+# pipeline/graph/parser/core.py controlled-vocab passes). The Phase A writer
 # is constrained to these; the JSON schema enforces them too.
 
 SCREEN_POSITION_VOCAB = [

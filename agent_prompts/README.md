@@ -63,10 +63,10 @@ configuration, not a prompt. Move it to the project's
 
 | change concerns                        | edit                                  |
 |----------------------------------------|---------------------------------------|
-| project/world/cast/location/prop/beat schema language | `manifest_hermetic_skeleton.md` + `graph/schema.py` + `graph/cc_parser.py` |
-| per-frame visible cast, dialogue, props, sound, shot, lighting, emotion language | `manifest_hermetic_frame.md` + `graph/schema.py` + `graph/cc_parser.py` |
-| parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `graph/cc_parser.py` |
-| prompt nodes used by asset/frame generation | `graph/prompt_assembler.py` and prompt-node materialization in `graph/cc_parser.py` |
+| project/world/cast/location/prop/beat schema language | `manifest_hermetic_skeleton.md` + `graph/schema.py` + `pipeline/graph/parser/core.py` |
+| per-frame visible cast, dialogue, props, sound, shot, lighting, emotion language | `manifest_hermetic_frame.md` + `graph/schema.py` + `pipeline/graph/parser/core.py` |
+| parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `pipeline/graph/parser/core.py` |
+| prompt nodes used by asset/frame generation | `pipeline/graph/prompt_assembler/core.py` and prompt-node materialization in `pipeline/graph/parser/core.py` |
 | retired Stage-2 enrichment behavior    | `stage2/<name>.md` only if compatibility enrichment is restored |
 
 ## Agent prompt-load tooling

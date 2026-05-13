@@ -74,7 +74,7 @@ contract fields directly; Phase 3 deterministically parses and validates them.
 CC (Grok reasoning) → outline_skeleton.md  (///CAST, ///LOCATION, ///PROP, ///SCENE, ///SCENE_STAGING, ///DLG)
 REP prose writers   → creative_output.md   (/// frame markers + ///FRAME_CONTRACT + ///CONTRACT + ///SENSITIVITY)
                  ↓
-Step 3a: Python parser (graph/cc_parser.py) — deterministic, <5 seconds
+Step 3a: Python parser (pipeline/graph/parser/core.py) — deterministic, <5 seconds
   → CastNodes, LocationNodes, PropNodes, SceneNodes (with staging_plan)
   → FrameNodes with sequence linking + base cast states
   → DialogueNodes via ///DLG excerpt pointers (verbatim source text, never copied)
@@ -87,7 +87,7 @@ Step 3b: Apply writer frame contracts + deterministic position tokens
                  ↓
 Step 3b.5: Legacy deterministic cinematic-tag path removed pending schema collapse
                  ↓
-Step 3c: Continuity validator (graph/continuity_validator.py) — audit-only
+Step 3c: Continuity validator (pipeline/graph/validators/continuity.py) — audit-only
   → Spatial consistency, staging plan compliance, cast state deltas, dialogue coverage
                  ↓
 Step 3d: Prompt assembly + materialization (existing code, unchanged)
@@ -115,11 +115,11 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 
 ### Implementation Order
 1. `graph/schema.py` — Add StagingBeat, CinematicTag; replace FormulaTag enum
-2. `graph/cc_parser.py` — Python parser (new)
+2. `pipeline/graph/parser/core.py` — Python parser (new)
 3. `graph/prose_schema_counterwave.py` — Phase 2 schema repair signals
 4. Legacy frame-enrichment module — removed during redesign cleanup
-5. `graph/continuity_validator.py` — Rule-based validation (new)
-6. `graph/prompt_assembler.py` — Replace FORMULA_SHOT/FORMULA_VIDEO with CinematicTag.ai_prompt_language
+5. `pipeline/graph/validators/continuity.py` — Rule-based validation (new)
+6. `pipeline/graph/prompt_assembler/core.py` — Replace FORMULA_SHOT/FORMULA_VIDEO with CinematicTag.ai_prompt_language
 7. `agent_prompts/creative_coordinator.md` — Add ///TAG format spec, remove dur/tag/shot fields
 8. `run_pipeline.py` — Graphing runs as Steps 3a → 3b → 3b.5 → 3c → 3d
 9. Archive Morpheus Agent 1-4 prompts
@@ -166,7 +166,7 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 
 ## Scene Mapper Pre-Pass (Phase 1.5) (2026-04-20)
 
-**File:** `graph/scene_mapper.py`. Runs in `run_pipeline.phase_1_narrative` BEFORE the creative_coordinator agent.
+**File:** `pipeline/graph/scene_map/mapper.py`. Runs in `run_pipeline.phase_1_narrative` BEFORE the creative_coordinator agent.
 
 - Direct xAI call (not an agent — no tool belt) over the concatenated source text.
 - Produces `source_files/scene_map.json` with an ordered list of scenes (title, line range, cast/location hints, arc position, summary).
@@ -212,7 +212,7 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 
 ## Dialogue Is a Single Speaker Frame (2026-04-26)
 
-**File:** `graph/cc_parser.py`.
+**File:** `pipeline/graph/parser/core.py`.
 
 The mental model: one spoken speaker turn consumes one primary `dlg` frame in the frame budget. Estimated speaking time is still tracked at ~2.5 words/sec, but long lines do not spill into adjacent reaction/listener frames. If a line needs more runtime than the primary clip can cover, Phase 5 records and uses video-extension metadata for that same frame.
 
@@ -245,9 +245,9 @@ Three distinct UI surfaces that were previously confusingly overlapping:
 
 **File:** `server.py::set_project_concept`.
 
-When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]` MUST be refreshed from `graph.prompt_assembler.MEDIA_STYLE_PREFIX[slug]`. Otherwise the prefix string handed to image generation drifts from the slug — the prefix is what nano-banana-pro actually reads, the slug is just a key.
+When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]` MUST be refreshed from `pipeline.graph.prompt_assembler.MEDIA_STYLE_PREFIX[slug]`. Otherwise the prefix string handed to image generation drifts from the slug — the prefix is what nano-banana-pro actually reads, the slug is just a key.
 
-`MEDIA_STYLE_PREFIX` is duplicated between `create_project.py` and `graph/prompt_assembler.py`. Source of truth is `graph/prompt_assembler.py` — `server.py` imports from there.
+`MEDIA_STYLE_PREFIX` is duplicated between `create_project.py` and `pipeline/graph/prompt_assembler/core.py`. Source of truth is `pipeline/graph/prompt_assembler/core.py` — `server.py` imports from there.
 
 ## Cache-Key Helper (2026-04-20)
 

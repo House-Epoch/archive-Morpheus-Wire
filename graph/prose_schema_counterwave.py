@@ -541,7 +541,7 @@ def _extract_primary_dialogue_lines(frame_text: str) -> list[str]:
 
 def _estimate_dialogue_timing(lines: list[str]) -> dict[str, float | int | bool]:
     try:
-        from graph.prompt_assembler import _estimate_dialogue_timing as _prompt_estimate_dialogue_timing
+        from pipeline.graph.prompt_assembler import _estimate_dialogue_timing as _prompt_estimate_dialogue_timing
 
         return _prompt_estimate_dialogue_timing(lines)
     except Exception:

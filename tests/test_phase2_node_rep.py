@@ -1,7 +1,7 @@
 import asyncio
 from pathlib import Path
 
-from graph.cc_parser import (
+from pipeline.graph.parser import (
     extract_cast_tags,
     extract_location_tags,
     extract_prop_tags,

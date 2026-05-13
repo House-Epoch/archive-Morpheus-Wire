@@ -80,6 +80,19 @@ graph TD
     pipeline_agent["pipeline.agent"]
     pipeline_agent_runner["pipeline.agent.runner"]
     pipeline_agent_skills["pipeline.agent.skills"]
+    pipeline_graph["pipeline.graph"]
+    pipeline_graph_parser["pipeline.graph.parser"]
+    pipeline_graph_parser_core["pipeline.graph.parser.core"]
+    pipeline_graph_prompt_assembler["pipeline.graph.prompt_assembler"]
+    pipeline_graph_prompt_assembler_core["pipeline.graph.prompt_assembler.core"]
+    pipeline_graph_prompt_assembler_refiner["pipeline.graph.prompt_assembler.refiner"]
+    pipeline_graph_scene_map["pipeline.graph.scene_map"]
+    pipeline_graph_scene_map_mapper["pipeline.graph.scene_map.mapper"]
+    pipeline_graph_scene_map_pack_builder["pipeline.graph.scene_map.pack_builder"]
+    pipeline_graph_validators["pipeline.graph.validators"]
+    pipeline_graph_validators_continuity["pipeline.graph.validators.continuity"]
+    pipeline_graph_validators_dialogue["pipeline.graph.validators.dialogue"]
+    pipeline_graph_validators_prompt_pair["pipeline.graph.validators.prompt_pair"]
     pipeline_handlers["pipeline.handlers"]
     pipeline_handlers__placeholders["pipeline.handlers._placeholders"]
     pipeline_handlers_base["pipeline.handlers.base"]
@@ -194,30 +207,21 @@ graph TD
     graph_api --> graph_schema
     graph_api --> graph_store
     graph_api --> observability_otel_setup
-    graph_bible_builder --> graph_cc_parser
-    graph_cc_parser --> graph_api
-    graph_cc_parser --> graph_field_provenance
-    graph_cc_parser --> graph_frame_dialogue
-    graph_cc_parser --> graph_manifest_parser_v3
-    graph_cc_parser --> graph_schema
-    graph_continuity_validator --> graph_api
-    graph_continuity_validator --> graph_errors
-    graph_continuity_validator --> graph_frame_dialogue
-    graph_continuity_validator --> graph_progress_markers
-    graph_continuity_validator --> graph_reference_collector
-    graph_continuity_validator --> graph_schema
-    graph_continuity_validator --> graph_store
-    graph_dialogue_validator --> graph_api
-    graph_dialogue_validator --> graph_frame_dialogue
-    graph_dialogue_validator --> graph_store
-    graph_dialogue_validator --> screenwire_contracts
+    graph_bible_builder --> pipeline_graph_parser
+    graph_cc_parser --> pipeline_graph
+    graph_cc_parser --> pipeline_graph_parser
+    graph_continuity_validator --> pipeline_graph_validators
+    graph_continuity_validator --> pipeline_graph_validators_continuity
+    graph_dialogue_validator --> pipeline_graph_validators
+    graph_dialogue_validator --> pipeline_graph_validators_dialogue
     graph_entity_enricher --> pipeline_llm_xai_client
     graph_entity_rep --> agent_prompts
     graph_entity_rep --> graph_field_provenance
     graph_frame_dialogue --> graph_schema
     graph_frame_position_rep --> agent_prompts
     graph_frame_position_rep --> graph_field_provenance
-    graph_frame_prompt_refiner --> pipeline_llm_xai_client
+    graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler
+    graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler_refiner
     graph_materializer --> graph_api
     graph_materializer --> graph_frame_dialogue
     graph_materializer --> graph_reference_collector
@@ -227,21 +231,13 @@ graph TD
     graph_narrative_graph --> graph_schema_migrations
     graph_narrative_graph --> graph_schema_support
     graph_phase2_node_rep --> agent_prompts
-    graph_phase2_node_rep --> graph_prompt_assembler
+    graph_phase2_node_rep --> pipeline_graph_prompt_assembler
     graph_phase2_node_rep --> screenwire_contracts
-    graph_prompt_assembler --> graph_api
-    graph_prompt_assembler --> graph_frame_dialogue
-    graph_prompt_assembler --> graph_reference_collector
-    graph_prompt_assembler --> graph_schema
-    graph_prompt_assembler --> graph_store
-    graph_prompt_assembler --> graph_video_prompt_node
-    graph_prompt_assembler --> media_paths
-    graph_prompt_assembler --> telemetry
-    graph_prompt_pair_validator --> graph_api
-    graph_prompt_pair_validator --> graph_frame_prompt_packet
-    graph_prompt_pair_validator --> graph_schema
-    graph_prompt_pair_validator --> graph_store
-    graph_prose_schema_counterwave --> graph_prompt_assembler
+    graph_prompt_assembler --> pipeline_graph
+    graph_prompt_assembler --> pipeline_graph_prompt_assembler
+    graph_prompt_pair_validator --> pipeline_graph_validators
+    graph_prompt_pair_validator --> pipeline_graph_validators_prompt_pair
+    graph_prose_schema_counterwave --> pipeline_graph_prompt_assembler
     graph_qa_agent --> graph_frame_dialogue
     graph_qa_agent --> graph_progress_markers
     graph_qa_agent --> graph_schema
@@ -256,10 +252,10 @@ graph TD
     graph_runtime_state --> graph_store
     graph_runtime_state --> media_paths
     graph_runtime_state --> telemetry
-    graph_scene_mapper --> pipeline_llm_xai_client
-    graph_scene_mapper --> screenwire_contracts
-    graph_scene_pack_builder --> graph_cc_parser
-    graph_scene_pack_builder --> screenwire_contracts
+    graph_scene_mapper --> pipeline_graph_scene_map
+    graph_scene_mapper --> pipeline_graph_scene_map_mapper
+    graph_scene_pack_builder --> pipeline_graph_scene_map
+    graph_scene_pack_builder --> pipeline_graph_scene_map_pack_builder
     graph_schema --> graph_field_provenance
     graph_schema --> graph_narrative_graph
     graph_schema --> graph_schema_enums
@@ -331,6 +327,46 @@ graph TD
     persistence_usage --> persistence_teams
     pipeline_agent_runner --> pipeline_llm_project_tools
     pipeline_agent_runner --> pipeline_llm_xai_client
+    pipeline_graph_parser --> pipeline_graph_parser_core
+    pipeline_graph_parser_core --> graph_api
+    pipeline_graph_parser_core --> graph_field_provenance
+    pipeline_graph_parser_core --> graph_frame_dialogue
+    pipeline_graph_parser_core --> graph_manifest_parser_v3
+    pipeline_graph_parser_core --> graph_schema
+    pipeline_graph_prompt_assembler --> pipeline_graph_prompt_assembler_core
+    pipeline_graph_prompt_assembler_core --> graph_api
+    pipeline_graph_prompt_assembler_core --> graph_frame_dialogue
+    pipeline_graph_prompt_assembler_core --> graph_reference_collector
+    pipeline_graph_prompt_assembler_core --> graph_schema
+    pipeline_graph_prompt_assembler_core --> graph_store
+    pipeline_graph_prompt_assembler_core --> graph_video_prompt_node
+    pipeline_graph_prompt_assembler_core --> media_paths
+    pipeline_graph_prompt_assembler_core --> telemetry
+    pipeline_graph_prompt_assembler_refiner --> pipeline_llm_xai_client
+    pipeline_graph_scene_map --> pipeline_graph_scene_map_mapper
+    pipeline_graph_scene_map --> pipeline_graph_scene_map_pack_builder
+    pipeline_graph_scene_map_mapper --> pipeline_llm_xai_client
+    pipeline_graph_scene_map_mapper --> screenwire_contracts
+    pipeline_graph_scene_map_pack_builder --> pipeline_graph_parser
+    pipeline_graph_scene_map_pack_builder --> screenwire_contracts
+    pipeline_graph_validators --> pipeline_graph_validators_continuity
+    pipeline_graph_validators --> pipeline_graph_validators_dialogue
+    pipeline_graph_validators --> pipeline_graph_validators_prompt_pair
+    pipeline_graph_validators_continuity --> graph_api
+    pipeline_graph_validators_continuity --> graph_errors
+    pipeline_graph_validators_continuity --> graph_frame_dialogue
+    pipeline_graph_validators_continuity --> graph_progress_markers
+    pipeline_graph_validators_continuity --> graph_reference_collector
+    pipeline_graph_validators_continuity --> graph_schema
+    pipeline_graph_validators_continuity --> graph_store
+    pipeline_graph_validators_dialogue --> graph_api
+    pipeline_graph_validators_dialogue --> graph_frame_dialogue
+    pipeline_graph_validators_dialogue --> graph_store
+    pipeline_graph_validators_dialogue --> screenwire_contracts
+    pipeline_graph_validators_prompt_pair --> graph_api
+    pipeline_graph_validators_prompt_pair --> graph_frame_prompt_packet
+    pipeline_graph_validators_prompt_pair --> graph_schema
+    pipeline_graph_validators_prompt_pair --> graph_store
     pipeline_handlers --> pipeline_handlers_base
     pipeline_handlers --> pipeline_handlers_cast_image
     pipeline_handlers --> pipeline_handlers_frame
@@ -374,10 +410,10 @@ graph TD
     pipeline_llm_morpheus_agent --> usage_tracking
     pipeline_llm_project_tools --> graph_api
     pipeline_llm_project_tools --> graph_materializer
-    pipeline_llm_project_tools --> graph_prompt_assembler
     pipeline_llm_project_tools --> graph_runtime_state
     pipeline_llm_project_tools --> graph_store
     pipeline_llm_project_tools --> media_paths
+    pipeline_llm_project_tools --> pipeline_graph_prompt_assembler
     pipeline_llm_project_tools --> pipeline_llm_xai_client
     pipeline_llm_project_tools --> video_prompt_projection
     pipeline_llm_project_tools --> workspace_api
@@ -387,24 +423,17 @@ graph TD
     run_pipeline --> graph
     run_pipeline --> graph_api
     run_pipeline --> graph_bible_builder
-    run_pipeline --> graph_cc_parser
-    run_pipeline --> graph_continuity_validator
     run_pipeline --> graph_coordinator
     run_pipeline --> graph_entity_enricher
     run_pipeline --> graph_entity_rep
     run_pipeline --> graph_frame_dialogue
     run_pipeline --> graph_frame_position_rep
-    run_pipeline --> graph_frame_prompt_refiner
     run_pipeline --> graph_guiding_agents
     run_pipeline --> graph_phase2_node_rep
-    run_pipeline --> graph_prompt_assembler
-    run_pipeline --> graph_prompt_pair_validator
     run_pipeline --> graph_prose_schema_counterwave
     run_pipeline --> graph_qa_agent
     run_pipeline --> graph_reference_collector
     run_pipeline --> graph_runtime_state
-    run_pipeline --> graph_scene_mapper
-    run_pipeline --> graph_scene_pack_builder
     run_pipeline --> graph_schema
     run_pipeline --> graph_schema_keeper_sensitivities
     run_pipeline --> graph_state_variant_rep
@@ -416,6 +445,12 @@ graph TD
     run_pipeline --> persistence
     run_pipeline --> persistence_runtime
     run_pipeline --> pipeline
+    run_pipeline --> pipeline_graph_parser
+    run_pipeline --> pipeline_graph_prompt_assembler
+    run_pipeline --> pipeline_graph_prompt_assembler_refiner
+    run_pipeline --> pipeline_graph_scene_map
+    run_pipeline --> pipeline_graph_validators_continuity
+    run_pipeline --> pipeline_graph_validators_prompt_pair
     run_pipeline --> pipeline_llm_project_tools
     run_pipeline --> pipeline_llm_xai_client
     run_pipeline --> pipeline_whisper_check
@@ -428,13 +463,11 @@ graph TD
     runtime_logging --> observability_pii_redactor
     scripts_backfill_graph_storage --> media_paths
     scripts_backfill_replicate_history --> usage_tracking
-    scripts_generate_phase_comparison_report --> graph_cc_parser
-    scripts_generate_phase_comparison_report --> graph_prompt_assembler
     scripts_generate_phase_comparison_report --> graph_schema
+    scripts_generate_phase_comparison_report --> pipeline_graph_parser
+    scripts_generate_phase_comparison_report --> pipeline_graph_prompt_assembler
     scripts_sync_projects_to_supabase --> persistence
     server --> graph_api
-    server --> graph_frame_prompt_refiner
-    server --> graph_prompt_assembler
     server --> graph_reference_collector
     server --> graph_runtime_state
     server --> graph_store
@@ -446,6 +479,8 @@ graph TD
     server --> persistence_pipeline_events
     server --> persistence_pipeline_jobs
     server --> persistence_runtime
+    server --> pipeline_graph_prompt_assembler
+    server --> pipeline_graph_prompt_assembler_refiner
     server --> pipeline_handlers
     server --> pipeline_llm_morpheus_agent
     server --> pipeline_llm_xai_client
@@ -464,10 +499,10 @@ graph TD
     tests_test_dialogue_extension_tracking --> pipeline
     tests_test_dialogue_extension_tracking --> pipeline_whisper_check
     tests_test_dialogue_extension_tracking --> run_pipeline
-    tests_test_entity_media_canonicalization --> graph_prompt_assembler
     tests_test_entity_media_canonicalization --> graph_runtime_state
     tests_test_entity_media_canonicalization --> graph_schema
     tests_test_entity_media_canonicalization --> graph_store
+    tests_test_entity_media_canonicalization --> pipeline_graph_prompt_assembler
     tests_test_entity_media_canonicalization --> run_pipeline
     tests_test_entity_media_canonicalization --> server
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
@@ -477,23 +512,23 @@ graph TD
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
     tests_test_frame_owned_dialogue --> graph_api
     tests_test_frame_owned_dialogue --> graph_materializer
-    tests_test_frame_owned_dialogue --> graph_prompt_assembler
     tests_test_frame_owned_dialogue --> graph_schema
     tests_test_frame_owned_dialogue --> graph_video_bundle_planner
+    tests_test_frame_owned_dialogue --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> graph_api
-    tests_test_frame_prompt_cast_contract --> graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> graph_schema
+    tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
     tests_test_image_tagger_paths --> image_tagger
     tests_test_manifest_beat_drift --> run_pipeline
-    tests_test_manifest_language_parser --> graph_cc_parser
     tests_test_manifest_language_parser --> graph_materializer
-    tests_test_manifest_language_parser --> graph_prompt_assembler
     tests_test_manifest_language_parser --> graph_schema
     tests_test_manifest_language_parser --> graph_store
+    tests_test_manifest_language_parser --> pipeline_graph_parser
+    tests_test_manifest_language_parser --> pipeline_graph_prompt_assembler
     tests_test_manifest_language_parser --> run_pipeline
     tests_test_manifest_language_parser --> workspace_api
-    tests_test_manifest_shim_units --> graph_cc_parser
+    tests_test_manifest_shim_units --> pipeline_graph_parser
     tests_test_manifest_v3_validation --> graph_manifest_parser_v3
     tests_test_media_content_types --> media_mirror
     tests_test_media_content_types --> media_paths
@@ -507,8 +542,8 @@ graph TD
     tests_test_morpheus_agent_tools --> tests_test_pipeline_smoke_e2e
     tests_test_morpheus_agent_tools --> workspace_api
     tests_test_outline_sections --> workspace_api
-    tests_test_parser_tags --> graph_cc_parser
     tests_test_parser_tags --> graph_schema
+    tests_test_parser_tags --> pipeline_graph_parser
     tests_test_persistence_alpha --> persistence
     tests_test_persistence_alpha --> persistence_alpha
     tests_test_persistence_assets --> persistence
@@ -535,9 +570,9 @@ graph TD
     tests_test_phase1_frame_blueprint_normalization --> run_pipeline
     tests_test_phase2_graph_healer --> graph_prose_schema_counterwave
     tests_test_phase2_graph_healer --> run_pipeline
-    tests_test_phase2_node_rep --> graph_cc_parser
     tests_test_phase2_node_rep --> graph_phase2_node_rep
     tests_test_phase2_node_rep --> graph_schema
+    tests_test_phase2_node_rep --> pipeline_graph_parser
     tests_test_phase2_rep_round_budget --> run_pipeline
     tests_test_phase6_export_readiness --> run_pipeline
     tests_test_phase6_export_readiness --> workspace_api
@@ -545,17 +580,17 @@ graph TD
     tests_test_phase_resume_reuse --> run_pipeline
     tests_test_pipeline_smoke_e2e --> graph_api
     tests_test_pipeline_smoke_e2e --> graph_materializer
-    tests_test_pipeline_smoke_e2e --> graph_prompt_assembler
     tests_test_pipeline_smoke_e2e --> graph_schema
     tests_test_pipeline_smoke_e2e --> graph_store
+    tests_test_pipeline_smoke_e2e --> pipeline_graph_prompt_assembler
     tests_test_project_cover_generation --> run_pipeline
     tests_test_project_cover_generation --> server
     tests_test_project_cover_generation --> web_gateway
     tests_test_project_cover_generation --> workspace_api
     tests_test_queue_worker_origin --> server
-    tests_test_rep_video_prompt --> graph
-    tests_test_rep_video_prompt --> graph_frame_prompt_refiner
     tests_test_rep_video_prompt --> graph_materializer
+    tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler
+    tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler_refiner
     tests_test_rep_video_prompt --> tests_test_pipeline_smoke_e2e
     tests_test_rep_video_prompt --> video_prompt_projection
     tests_test_run_pipeline_prerequisites --> run_pipeline
@@ -565,17 +600,17 @@ graph TD
     tests_test_schema_roundtrip --> graph_store
     tests_test_server_phase_gate_routing --> persistence_runtime
     tests_test_server_phase_gate_routing --> server
-    tests_test_slash_outline_parser --> graph_cc_parser
     tests_test_slash_outline_parser --> graph_schema
+    tests_test_slash_outline_parser --> pipeline_graph_parser
     tests_test_stale_running_repair --> workers_supabase_pipeline_worker
     tests_test_storyboard_export --> server
     tests_test_supabase_pipeline_jobs --> persistence
     tests_test_supabase_pipeline_jobs --> persistence_pipeline_jobs
-    tests_test_validators_unit --> graph_continuity_validator
-    tests_test_validators_unit --> graph_dialogue_validator
-    tests_test_validators_unit --> graph_prompt_pair_validator
     tests_test_validators_unit --> graph_schema
     tests_test_validators_unit --> graph_store
+    tests_test_validators_unit --> pipeline_graph_validators_continuity
+    tests_test_validators_unit --> pipeline_graph_validators_dialogue
+    tests_test_validators_unit --> pipeline_graph_validators_prompt_pair
     tests_test_video_bundle_planner --> graph_schema
     tests_test_video_bundle_planner --> graph_video_bundle_planner
     tests_test_video_bundle_planner --> media_paths

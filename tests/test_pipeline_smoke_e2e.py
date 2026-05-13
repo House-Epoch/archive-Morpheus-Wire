@@ -22,7 +22,7 @@ import httpx
 
 from graph.api import get_frame_context
 from graph.materializer import materialize_all
-from graph.prompt_assembler import assemble_all_prompts
+from pipeline.graph.prompt_assembler import assemble_all_prompts
 from graph.schema import (
     CastFrameRole,
     CastIdentity,

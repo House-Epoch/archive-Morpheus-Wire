@@ -60,7 +60,7 @@ def generate_pdf(output_path: Path) -> None:
     fixes = [
         {
             "title": "Fix 1 — Halt-on-Fail Graph Validation",
-            "file": "graph/continuity_validator.py, graph/errors.py",
+            "file": "pipeline/graph/validators/continuity.py, graph/errors.py",
             "risk": "Corrupted graphs proceeded to expensive GPU prompt assembly because "
                     "validate_continuity() warned and continued even when unfixable ERROR/WARN "
                     "issues remained.",

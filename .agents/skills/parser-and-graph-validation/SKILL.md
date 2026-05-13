@@ -55,7 +55,7 @@ PY
 ## Pass/fail criteria
 
 - **PASS:** `empty-field counts: {}` on all frames, AND `provenance.generated_by == 'cc_parser'`.
-- **FAIL:** any field has a non-zero count — that field did not parse for some frames. Cross-check the parser path in `graph/cc_parser.py` for that field.
+- **FAIL:** any field has a non-zero count — that field did not parse for some frames. Cross-check the parser path in `pipeline/graph/parser/core.py` for that field.
 
 ## Signals per PR type
 
@@ -67,7 +67,7 @@ PY
 For each PR, also run an in-process parser smoke against synthetic prose so you don't depend on the snapshot matching. Pattern:
 
 ```python
-from graph.cc_parser import parse_creative_output, parse_skeleton
+from pipeline.graph.parser import parse_creative_output, parse_skeleton
 skeleton_text = "..."              # minimal LOCATION + SCENE rows
 creative_text = "..."              # 3 frames; middle one has the feature under test
 warnings: list[str] = []

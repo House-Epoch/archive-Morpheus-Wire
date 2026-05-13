@@ -74,7 +74,7 @@ def _minimal_graph() -> NarrativeGraph:
 
 
 def test_continuity_validator_minimal_graph():
-    from graph.continuity_validator import validate_continuity
+    from pipeline.graph.validators.continuity import validate_continuity
 
     graph = _minimal_graph()
     result = validate_continuity(graph)
@@ -83,7 +83,7 @@ def test_continuity_validator_minimal_graph():
 
 
 def test_continuity_validator_missing_cast_reference():
-    from graph.continuity_validator import validate_continuity
+    from pipeline.graph.validators.continuity import validate_continuity
 
     graph = _minimal_graph()
     # Reference a cast that doesn't exist
@@ -99,7 +99,7 @@ def test_continuity_validator_missing_cast_reference():
 
 
 def test_dialogue_validator_minimal_project(tmp_path: Path):
-    from graph.dialogue_validator import validate_dialogue_project
+    from pipeline.graph.validators.dialogue import validate_dialogue_project
     from graph.store import GraphStore
 
     graph = _minimal_graph()
@@ -112,7 +112,7 @@ def test_dialogue_validator_minimal_project(tmp_path: Path):
 
 
 def test_dialogue_validator_empty_project(tmp_path: Path):
-    from graph.dialogue_validator import validate_dialogue_project
+    from pipeline.graph.validators.dialogue import validate_dialogue_project
     from graph.store import GraphStore
 
     # Initialize an empty graph so the validator has something to load
@@ -127,14 +127,14 @@ def test_dialogue_validator_empty_project(tmp_path: Path):
 
 
 def test_prompt_pair_validator_instantiates():
-    from graph.prompt_pair_validator import PromptPairValidator
+    from pipeline.graph.validators.prompt_pair import PromptPairValidator
 
     validator = PromptPairValidator()
     assert validator is not None
 
 
 def test_prompt_pair_validator_validate_minimal():
-    from graph.prompt_pair_validator import PromptPairValidator
+    from pipeline.graph.validators.prompt_pair import PromptPairValidator
 
     validator = PromptPairValidator()
     image_prompt = {"prompt": "image test", "aspect_ratio": "16:9"}

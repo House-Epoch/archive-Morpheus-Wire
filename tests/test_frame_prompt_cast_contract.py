@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image
 
 from graph.api import build_shot_packet
-from graph.prompt_assembler import (
+from pipeline.graph.prompt_assembler import (
     assemble_all_prompts,
     assemble_image_prompt,
     frame_prompt_node_to_handler_prompt,

@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from graph.api import get_frame_context, query_graph
-from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
+from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from graph.store import GraphStore
 from media_paths import cast_composite_path, frame_image_path, frame_video_path
 from workspace_api import (
@@ -2580,7 +2580,7 @@ def make_project_tool_executor(
         Added so the agent's execute mode can finish wardrobe-edit punch
         lists without bouncing the user out to "click Continue on Phase 4".
         """
-        from graph.prompt_assembler import assemble_composite_prompt
+        from pipeline.graph.prompt_assembler import assemble_composite_prompt
         graph = _load_graph_store()
         prompt_payload = assemble_composite_prompt(graph, cast_id)
         output_rel = str(prompt_payload.get("out_path") or cast_composite_path(cast_id))
@@ -2622,7 +2622,7 @@ def make_project_tool_executor(
         return json.dumps(response, ensure_ascii=False, indent=2)
 
     def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
-        from graph.prompt_assembler import assemble_location_prompt
+        from pipeline.graph.prompt_assembler import assemble_location_prompt
 
         graph = _load_graph_store()
         prompt_payload = assemble_location_prompt(graph, location_id)
@@ -2663,7 +2663,7 @@ def make_project_tool_executor(
         return json.dumps(response, ensure_ascii=False, indent=2)
 
     def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
-        from graph.prompt_assembler import assemble_prop_prompt
+        from pipeline.graph.prompt_assembler import assemble_prop_prompt
 
         graph = _load_graph_store()
         prompt_payload = assemble_prop_prompt(graph, prop_id)

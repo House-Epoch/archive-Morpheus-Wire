@@ -1,4 +1,4 @@
-from graph.cc_parser import parse_cc_output
+from pipeline.graph.parser import parse_cc_output
 from graph.schema import ProjectNode
 
 

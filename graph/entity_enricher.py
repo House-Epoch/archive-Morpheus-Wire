@@ -48,7 +48,7 @@ ENTITY_ENRICHER_TEMPERATURE = 0.4
 ENTITY_ENRICHER_MAX_TOKENS = 1400
 ENTITY_ENRICHER_MAX_CONCURRENT = 24
 
-# Keep the line-anchored regexes in sync with graph/cc_parser.py.
+# Keep the line-anchored regexes in sync with pipeline/graph/parser/core.py.
 _RE_CAST_LINE = re.compile(r"^(///CAST:\s*)(.+)$", re.MULTILINE)
 _RE_LOCATION_LINE = re.compile(r"^(///LOCATION:\s*)(.+)$", re.MULTILINE)
 _RE_PROP_LINE = re.compile(r"^(///PROP:\s*)(.+)$", re.MULTILINE)

@@ -3,7 +3,7 @@
 > **Status:** SHIPPED — implementation live in production
 > **Date authored:** 2026-04-11
 > **Supersedes:** Morpheus Agents 1-4 (Entity Seeder, Frame Parser, Dialogue Wirer, Compositor)
-> **Depends on:** `graph/schema.py`, `graph/prompt_assembler.py`, `graph/api.py`, `agent_prompts/creative_coordinator.md`
+> **Depends on:** `graph/schema.py`, `pipeline/graph/prompt_assembler/core.py`, `graph/api.py`, `agent_prompts/creative_coordinator.md`
 > **Runtime note:** The active runtime uses Grok reasoning models for the Creative Coordinator and Phase 2 REP prose workers. Normal-path frame interpretation is resolved in Phase 2 through writer frame contracts plus the schema counterwave; graph-time frame enrichment is legacy repair-only.
 
 ---
@@ -17,9 +17,9 @@ agents who only need the deltas. Full architectural notes live in
 
 | Area | What changed | Where to look |
 |---|---|---|
-| **Phase 1.5: Scene mapper pre-pass** | Direct xAI call before the CC produces `source_files/scene_map.json` (ordered scenes with line ranges, cast/location hints, arc position). CC reads this as authoring spine; ≥80% scene-coverage gate enforces full-arc output. | `graph/scene_mapper.py`, `run_pipeline.phase_1_narrative`, `run_pipeline.quality_gate_phase_1` |
+| **Phase 1.5: Scene mapper pre-pass** | Direct xAI call before the CC produces `source_files/scene_map.json` (ordered scenes with line ranges, cast/location hints, arc position). CC reads this as authoring spine; ≥80% scene-coverage gate enforces full-arc output. | `pipeline/graph/scene_map/mapper.py`, `run_pipeline.phase_1_narrative`, `run_pipeline.quality_gate_phase_1` |
 | **Prop blocking + cast↔prop relations** | `PropFrameState.screen_position` (same 5-step ladder as cast), `PropFrameState.interacting_cast: dict[cast_id, PropRelation]`, `CastFrameState.prop_relations: dict[prop_id, PropRelation]`, new `PropRelation` enum (26 verbs), `StagingBeat.prop_positions` + `prop_cast_relations`. Mirror invariant maintained by `frame_enricher.apply_frame_enrichment`. | `graph/schema.py`, `graph/frame_enricher.py`, `graph/api._build_blocking_lines` |
-| **Dialogue is a time-block** | Spill decision is duration-based (estimated speaking time vs primary frame `suggested_duration`); `_split_dialogue_line_across_frames` distributes words proportional to frame duration; reaction frames stay visually silent. | `graph/cc_parser.py` (`_estimate_dialogue_duration_sec`, `_split_dialogue_line_across_frames`) |
+| **Dialogue is a time-block** | Spill decision is duration-based (estimated speaking time vs primary frame `suggested_duration`); `_split_dialogue_line_across_frames` distributes words proportional to frame duration; reaction frames stay visually silent. | `pipeline/graph/parser/core.py` (`_estimate_dialogue_duration_sec`, `_split_dialogue_line_across_frames`) |
 | **Frame enricher input carries `previous_frame_state` per prop** | So the model can propagate "Lyra holding needle" forward instead of reinventing the relation each frame. | `graph/frame_enricher._build_inputs` |
 | **Tagging on uploads is INLINE, label from `entity["name"]`** | `upload_entity_image` calls `tag_image` directly before Supabase sync (Sentinel watcher is racy); label sourced from the same string the UI card renders; `tag_image(force=True)` for re-uploads. | `server.py::upload_entity_image`, `image_tagger.py::tag_image` |
 | **Per-project hydration debounce** | `_hydrate_project_assets_for_replica` now caches per-project for 30s via `_hydrate_last_run` dict. Pass `force_hydrate=True` only when first-render correctness depends on it. | `web_gateway.py` |
@@ -37,7 +37,7 @@ deterministic propagation pass (OBJ-011), residual loop investigation
 CC (Grok reasoning) → outline_skeleton.md  (structured ///TAG blocks)
                    → creative_output.md   (///frame markers + dialogue)
                 ↓
-Python parser (graph/cc_parser.py) — deterministic, seconds
+Python parser (pipeline/graph/parser/core.py) — deterministic, seconds
   → CastNodes, LocationNodes, PropNodes, SceneNodes
   → FrameNodes with sequence linking
   → DialogueNodes with temporal span + ENV parsing
@@ -291,7 +291,7 @@ Parser behavior:
 
 ## 2. Python Parser Specification
 
-**Module:** `graph/cc_parser.py`
+**Module:** `pipeline/graph/parser/core.py`
 
 ### 2.1 Public Interface
 
@@ -812,7 +812,7 @@ Phase 3 Graphing. The prose REP protocol is documented in
 ```python
 # In run_pipeline.py, replaces the Morpheus Agent 1/2/3 spawns
 
-from graph.cc_parser import parse_cc_output
+from pipeline.graph.parser import parse_cc_output
 from graph.schema import ProjectNode
 from graph.store import GraphStore
 
@@ -866,7 +866,7 @@ def run_phase_3b5(graph: NarrativeGraph, project_dir: Path) -> NarrativeGraph:
 ```python
 def run_phase_2c(graph: NarrativeGraph, project_dir: Path) -> list[dict]:
     """Run continuity validation. Returns list of issues."""
-    from graph.continuity_validator import validate_continuity
+    from pipeline.graph.validators.continuity import validate_continuity
     issues = validate_continuity(graph)
 
     errors = [i for i in issues if i["severity"] == "ERROR"]
@@ -922,7 +922,7 @@ validate_continuity(fix=True)
 ```
 
 **Implementation:** `run_pipeline.py:phase_2_morpheus()` Step 2c section.
-**Validator:** `graph/continuity_validator.py:validate_continuity(fix, project_dir)`
+**Validator:** `pipeline/graph/validators/continuity.py:validate_continuity(fix, project_dir)`
 **Re-enricher:** `graph/frame_enricher.py:re_enrich_frames()`
 
 ---
@@ -1042,7 +1042,7 @@ _DEFAULT_CINEMATIC_TAGS: dict[str, CinematicTag] = {
 
 ### 6.6 Prompt Assembler Integration
 
-In graph/prompt_assembler.py, replace the old FORMULA_SHOT and FORMULA_VIDEO lookup tables. Instead:
+In pipeline/graph/prompt_assembler/core.py, replace the old FORMULA_SHOT and FORMULA_VIDEO lookup tables. Instead:
 
 1. Read frame.cinematic_tag.ai_prompt_language — inject directly into image prompt as the shot/composition directive
 2. Read frame.cinematic_tag.definition — use as the composition intent block
@@ -1108,11 +1108,11 @@ Add to the skeleton output spec:
 
 | File | Status | Description |
 |------|--------|-------------|
-| `graph/cc_parser.py` | NEW | Python parser — skeleton + prose → graph |
+| `pipeline/graph/parser/core.py` | NEW | Python parser — skeleton + prose → graph |
 | `graph/frame_enricher.py` | NEW | frame enricher worker dispatch + result application |
-| `graph/continuity_validator.py` | NEW | Deterministic continuity rule checks |
+| `pipeline/graph/validators/continuity.py` | NEW | Deterministic continuity rule checks |
 | `graph/schema.py` | MODIFIED | Add StagingBeat model + SceneNode.staging_plan field. Replace FormulaTag enum with CinematicTag model |
-| `graph/prompt_assembler.py` | MODIFIED | Replace FORMULA_SHOT/FORMULA_VIDEO lookups with CinematicTag-based prompt injection |
+| `pipeline/graph/prompt_assembler/core.py` | MODIFIED | Replace FORMULA_SHOT/FORMULA_VIDEO lookups with CinematicTag-based prompt injection |
 | `graph/api.py` | UNCHANGED | Graph query/mutation API unchanged |
 | `graph/store.py` | UNCHANGED | Persistence unchanged |
 | `agent_prompts/creative_coordinator.md` | MODIFIED | Add `///TAG` format spec to skeleton output |

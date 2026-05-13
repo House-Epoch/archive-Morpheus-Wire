@@ -284,7 +284,7 @@ architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
 
 | Object | Commit | Summary |
 |---|---|---|
-| Scene mapper pre-pass | `cf0fe0f` | `graph/scene_mapper.py` — direct xAI call producing `source_files/scene_map.json`; CC reads it as authoring spine; ≥80% scene-coverage gate. |
+| Scene mapper pre-pass | `cf0fe0f` | `pipeline/graph/scene_map/mapper.py` — direct xAI call producing `source_files/scene_map.json`; CC reads it as authoring spine; ≥80% scene-coverage gate. |
 | `mediaStylePrefix` sync | `6abc051` | `set_project_concept` refreshes prefix from `MEDIA_STYLE_PREFIX` whenever slug changes. |
 | Hydration debounce + inline upload tagging | `24abf7b`, `4de8f66` | Per-project 30s TTL on `_hydrate_project_assets_for_replica`; uploads tagged inline before Supabase sync; label sourced from `entity["name"]`; `tag_image(force=True)` for re-uploads. |
 | Prop blocking + cast↔prop relations | `0617272`, `e7afc9a`, `bef61bd` | Schema additions (`PropRelation`, `PropFrameState.screen_position`, `CastFrameState.prop_relations`, `StagingBeat.prop_*`); enricher emits `prop_states` + bidirectional mirror; prompt assembler renders verb-grouped phrases + per-prop blocking lines. |
