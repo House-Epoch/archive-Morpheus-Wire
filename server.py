@@ -127,6 +127,10 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.current_project import (
+    CurrentProjectRouteDependencies,
+    create_current_project_router,
+)
 from web.routes.health import HealthRouteDependencies, create_health_router
 
 from pipeline.handlers import (
@@ -1437,6 +1441,17 @@ app.include_router(
             execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
             replicate_configured=bool(REPLICATE_API_TOKEN),
             xai_configured=bool(XAI_API_KEY),
+        )
+    )
+)
+app.include_router(
+    create_current_project_router(
+        CurrentProjectRouteDependencies(
+            ensure_default_project_dir=_ensure_default_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            get_reconciler=lambda: reconciler,
+            load_json=load_json,
         )
     )
 )
@@ -6422,21 +6437,6 @@ async def _spawn_pipeline_phase_job(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/project/current")
-async def get_current_project():
-    project_dir = await _ensure_default_project_dir_async()
-    token = _set_project_context(project_dir)
-    try:
-        if reconciler is not None and reconciler.project_dir == project_dir and reconciler.manifest_path.exists():
-            reconciler.manifest = json.loads(
-                reconciler.manifest_path.read_text(encoding="utf-8")
-            )
-            return reconciler.manifest
-        return load_json(project_dir / "project_manifest.json", {})
-    finally:
-        _project_dir_var.reset(token)
-
 
 @app.get("/api/project/file/{requested_path:path}")
 async def get_project_file(requested_path: str):
