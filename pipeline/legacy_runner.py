@@ -76,12 +76,9 @@ from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
-from pipeline import phase6_frame_worklist as _phase6_frame_worklist
 from pipeline import phase6_video_clips as _phase6_video_clips
-from pipeline import phase6_video_finalize as _phase6_video_finalize
-from pipeline import phase6_video_queue as _phase6_video_queue
+from pipeline import phase6_video_driver as _phase6_video_driver
 from pipeline import phase6_video_media as _phase6_video_media
-from pipeline import phase6_video_planning as _phase6_video_planning
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
 from pipeline import phase2_contract_healer as _phase2_contract_healer
@@ -10458,21 +10455,6 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 6 -- Pipelined video generation: REP prompt -> generate per frame.
-
-    Each frame gets a phase-6-only REP video prompt from manifest context and
-    neighboring frame images, then is immediately queued for clip generation.
-    """
-    log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    emit_substage(phase=6, stage="6", label="Generating video clips")
-    timer = Timer()
-    phase_timers["phase_6"] = timer
-    base = PROJECT_DIR
-
-    refine_enabled = not dry_run and bool(os.getenv("XAI_API_KEY"))
-    if not dry_run and not refine_enabled:
-        log_warn("XAI_API_KEY not set — skipping REP video prompt wave and using graph prompts as-is")
-
     import asyncio as _aio
 
     from pipeline.graph.prompt_assembler.refiner import (
@@ -10492,97 +10474,14 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
         write_video_prompt_bundles,
     )
 
-    graph = None
-    store = None
-    try:
-        store = GraphStore(str(base))
-        graph = store.load()
-        frame_ids = [frame_id for frame_id in graph.frame_order if frame_id in graph.frames]
-    except FileNotFoundError:
-        manifest = json.loads(MANIFEST_PATH.read_text()) if MANIFEST_PATH.exists() else {}
-        frame_ids = [str(frame.get("frameId", "")).strip() for frame in manifest.get("frames", []) if str(frame.get("frameId", "")).strip()]
-
-    if not frame_ids:
-        log_warn("No frames available for video generation — nothing to generate")
-        advance_phase(6, 7, dry_run)
-        return
-
-    clips_dir = base / "video" / "clips"
-    video_prompt_dir = base / "video" / "prompts"
-    if not dry_run:
-        clips_dir.mkdir(parents=True, exist_ok=True)
-        video_prompt_dir.mkdir(parents=True, exist_ok=True)
-
-    total = len(frame_ids)
-    log(f"Pipelining {total} frames: REP video prompt → generate (as each completes)")
-
-    rep_manifest_context = _phase6_video_planning.load_rep_manifest_context(
-        MANIFEST_PATH,
-        max_context_chars=_safe_int(os.getenv("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS"), 60000),
-        log_warn=log_warn,
-    )
-    judge_enabled = os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_JUDGE", "1").strip().lower() not in {"0", "false", "off", "no"}
-    bundle_plan = _phase6_video_planning.plan_phase6_video_bundles(
-        graph,
-        base,
-        frame_ids,
-        context=_phase6_video_planning.VideoBundlePlanningContext(
-            build_video_push_judge_contexts=build_video_push_judge_contexts,
-            judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
-            plan_video_prompt_bundles=plan_video_prompt_bundles,
-            merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
-            refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
-            write_video_prompt_bundles=write_video_prompt_bundles,
-            run_async=_aio.run,
-            log=log,
-            log_warn=log_warn,
-        ),
-        refine_enabled=refine_enabled,
-        judge_enabled=judge_enabled,
+    return _phase6_video_driver.run_phase6_video_generation_pipeline(
         dry_run=dry_run,
-    )
-    video_bundles = bundle_plan.video_bundles
-    bundle_by_frame = bundle_plan.bundle_by_frame
-    bundle_anchor_by_id = bundle_plan.bundle_anchor_by_id
-    bundle_clip_rel_by_id = bundle_plan.bundle_clip_rel_by_id
-
-    worklist_result = _phase6_frame_worklist.build_phase6_frame_worklist(
-        frame_ids,
-        graph=graph,
-        project_dir=base,
-        video_prompt_dir=video_prompt_dir,
-        clips_dir=clips_dir,
-        bundle_by_frame=bundle_by_frame,
-        bundle_anchor_by_id=bundle_anchor_by_id,
-        bundle_clip_rel_by_id=bundle_clip_rel_by_id,
-        context=_phase6_frame_worklist.FrameWorklistContext(
-            assemble_video_prompt=assemble_video_prompt,
-            apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
-            validate_video_prompt_node=VideoPromptNode.model_validate,
-            first_dialogue_extension_plan=_first_dialogue_extension_plan,
-            project_relative_path=project_relative_path,
-            frame_image_path=frame_image_path,
-            log=log,
-            log_warn=log_warn,
-        ),
-        dry_run=dry_run,
-    )
-    frame_items = worklist_result.frame_items
-    image_paths_by_fid = worklist_result.image_paths_by_fid
-    existing_clip_skips = worklist_result.existing_clip_skips
-    video_updates: dict[str, str] = dict(worklist_result.video_updates)
-    video_prompt_nodes_updated = worklist_result.video_prompt_nodes_updated
-
-    queue_result = _phase6_video_queue.run_phase6_refine_generate_queue(
-        frame_items,
-        existing_clip_skips=existing_clip_skips,
-        context=_phase6_video_queue.Phase6VideoQueueContext(
-            project_dir=base,
-            frame_ids=frame_ids,
-            image_paths_by_fid=image_paths_by_fid,
-            manifest_context=rep_manifest_context,
-            refine_enabled=refine_enabled,
-            dry_run=dry_run,
+        context=_phase6_video_driver.Phase6VideoDriverContext(
+            project_dir=PROJECT_DIR,
+            manifest_path=MANIFEST_PATH,
+            phase_timers=phase_timers,
+            pipeline_run_id=PIPELINE_RUN_ID,
+            phase_env=PHASE_ENV,
             video_gen_concurrency=VIDEO_GEN_CONCURRENCY,
             video_refine_concurrency=VIDEO_REFINE_CONCURRENCY,
             max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
@@ -10590,44 +10489,35 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
             cyan=CYAN,
             yellow=YELLOW,
             red=RED,
+            timer_factory=Timer,
+            graph_store_factory=GraphStore,
+            load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
+            plan_phase6_video_bundles=_phase6_video_driver.phase6_video_planning.plan_phase6_video_bundles,
+            build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
+            run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
+            finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
+            safe_int=_safe_int,
             run_async=_aio.run,
+            build_video_push_judge_contexts=build_video_push_judge_contexts,
+            judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
+            plan_video_prompt_bundles=plan_video_prompt_bundles,
+            merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
+            refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
+            write_video_prompt_bundles=write_video_prompt_bundles,
+            assemble_video_prompt=assemble_video_prompt,
+            apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
+            validate_video_prompt_node=VideoPromptNode.model_validate,
+            first_dialogue_extension_plan=_first_dialogue_extension_plan,
+            project_relative_path=project_relative_path,
+            frame_image_path=frame_image_path,
             refine_rep_video_prompt=refine_rep_video_prompt,
             build_video_request_projection=build_video_request_projection,
             refine_status_kind=_refine_status_kind,
-            first_dialogue_extension_plan=_first_dialogue_extension_plan,
             generate_video_clip=_generate_video_clip,
             dialogue_transcription_can_track=_dialogue_transcription_can_track,
             build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
             extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
-            project_relative_path=project_relative_path,
             progress_eta_suffix=_progress_eta_suffix,
-            log=log,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            log_err=log_err,
-            live_log=live_log,
-        ),
-    )
-    stats = queue_result.stats
-    rep_prompt_updates = queue_result.rep_prompt_updates
-    video_updates.update(queue_result.video_updates)
-
-    _phase6_video_finalize.finalize_phase6_video_generation(
-        project_dir=base,
-        clips_dir=clips_dir,
-        graph=graph,
-        store=store,
-        video_bundles=video_bundles,
-        frame_ids=frame_ids,
-        rep_prompt_updates=rep_prompt_updates,
-        video_updates=video_updates,
-        video_prompt_nodes_updated=video_prompt_nodes_updated,
-        stats=stats,
-        timer=timer,
-        dry_run=dry_run,
-        context=_phase6_video_finalize.Phase6VideoFinalizeContext(
-            pipeline_run_id=PIPELINE_RUN_ID,
-            phase_env=PHASE_ENV,
             mark_frame_video=mark_frame_video,
             save_graph_projection=save_graph_projection,
             collect_files_in=collect_files_in,
@@ -10639,8 +10529,12 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
             advance_phase=advance_phase,
             video_clips_dir=video_clips_dir,
             log=log,
+            log_header=log_header,
             log_ok=log_ok,
             log_warn=log_warn,
+            log_err=log_err,
+            live_log=live_log,
+            emit_substage=emit_substage,
             exit_pipeline=sys.exit,
         ),
     )
