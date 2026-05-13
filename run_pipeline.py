@@ -66,6 +66,7 @@ from pipeline.llm.xai_client import (
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
+from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -9288,7 +9289,32 @@ def _flip_dialogue_coverage_for_frame(
 
 
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- manifest compatibility checkpoint."""
+    """Phase 2 -- creative writer driver."""
+    return run_phase_2_writer(
+        Phase2WriterContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            single_manifest_mode_enabled=_single_manifest_mode_enabled,
+            run_legacy_prose_writer=_phase_2_creative_writer_rep_legacy,
+            timer_factory=Timer,
+            manifest_doc_path=_manifest_doc_path,
+            manifest_document_issues=_manifest_document_issues,
+            block_phase=block_phase,
+            save_phase_report=save_phase_report,
+            advance_phase=advance_phase,
+            fail=fail,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            emit_substage=emit_substage,
+            yellow=YELLOW,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> None:
+    """Phase 2 -- legacy REP prose writer path."""
     log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
     timer = Timer()
     phase_timers["phase_2"] = timer

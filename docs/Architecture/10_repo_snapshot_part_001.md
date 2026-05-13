@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:49:10.893647+00:00`
+- Generated at: `2026-05-13T11:52:01.321816+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `625`
-- Text files embedded: `591`
+- Included files: `627`
+- Text files embedded: `593`
 - Binary files summarized: `34`
-- Total bytes scanned: `12435742`
+- Total bytes scanned: `12443056`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6865,7 +6865,8 @@ CMD ["/app/bin/start-service.sh"]
   - Moved scaffold/onboarding verification into `pipeline.phases.phase_0_onboard` behind a dependency-injected context; `run_pipeline.phase_0_verify` now delegates to it.
 - [x] **5.6c** Extract `phase_1_outline.py`
   - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
-- [ ] **5.6d** Extract `phase_2_writer.py`
+- [x] **5.6d** Extract `phase_2_writer.py`
+  - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
 - [ ] **5.6e** Extract `phase_3_graph.py`
 - [ ] **5.6f** Extract `phase_4_references.py`
 - [ ] **5.6g** Extract `phase_5_frames.py`
@@ -85429,9 +85430,10 @@ Build a Python script that drives the full pipeline from Phase 0→7 without any
 $APP_DIR/pipeline/orchestrator.py (package shell)
 
 `run_pipeline.py` remains the delegated legacy runner until the phase modules
-are fully extracted. Phase 0 scaffold verification and the Phase 1 creative
-outline driver now live under `pipeline/phases/`, with legacy helper internals
-still delegated during the staged split.
+are fully extracted. Phase 0 scaffold verification, the Phase 1 creative
+outline driver, and the Phase 2 writer checkpoint now live under
+`pipeline/phases/`, with legacy helper internals still delegated during the
+staged split.
 
 ## What It Does
 
@@ -145116,6 +145118,83 @@ def run_phase_1_outline(context: Phase1OutlineContext, *, dry_run: bool = False)
 __all__ = ["Phase1OutlineContext", "run_phase_1_outline"]
 ```
 
+## `pipeline/phases/phase_2_writer.py`
+
+```python
+"""Phase 2 creative writer driver."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
+
+
+@dataclass(frozen=True)
+class Phase2WriterContext:
+    project_dir: Path
+    phase_timers: dict[str, Any]
+    single_manifest_mode_enabled: Callable[[], bool]
+    run_legacy_prose_writer: Callable[[bool, dict[str, Any]], None]
+    timer_factory: Callable[[], Any]
+    manifest_doc_path: Callable[[Path], Path]
+    manifest_document_issues: Callable[[Path], list[str]]
+    block_phase: Callable[..., Any]
+    save_phase_report: Callable[[int, Any, str, Any, list[Path]], None]
+    advance_phase: Callable[[int, int, bool], Any]
+    fail: Callable[[str], NoReturn]
+    log: Callable[..., None]
+    log_header: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    emit_substage: Callable[..., None]
+    yellow: str = ""
+
+
+def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -> None:
+    """Run Phase 2, delegating legacy prose REP until that path is split further."""
+    if not context.single_manifest_mode_enabled():
+        context.run_legacy_prose_writer(dry_run, context.phase_timers)
+        return
+
+    context.log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
+    timer = context.timer_factory()
+    context.phase_timers["phase_2"] = timer
+
+    base = context.project_dir
+    context.emit_substage(phase=2, stage="2", label="Validating manifest checkpoint")
+    manifest_path = context.manifest_doc_path(base)
+
+    if dry_run:
+        context.log("[DRY-RUN] Would validate manifest and advance Phase 2 without enrichment", context.yellow)
+        context.advance_phase(2, 3, dry_run)
+        return
+
+    issues = context.manifest_document_issues(base)
+    if issues:
+        context.block_phase(
+            2,
+            "manifest_missing_or_invalid",
+            {"issues": issues[:20]},
+            dry_run=False,
+        )
+        context.fail(
+            "Cannot advance Phase 2 in single-manifest mode:\n"
+            + "\n".join(f"- {issue}" for issue in issues)
+        )
+
+    context.log_ok(
+        "Single-manifest mode enabled; Phase 2 enrichment is skipped so Stage 1 fields remain authoritative"
+    )
+    created_files = [manifest_path] if manifest_path.exists() else []
+    context.save_phase_report(2, timer, "manifest_compatibility_checkpoint", None, created_files)
+    context.advance_phase(2, 3, dry_run)
+    context.log_ok(f"Phase 2 manifest checkpoint complete in {timer.elapsed_str()}")
+
+
+__all__ = ["Phase2WriterContext", "run_phase_2_writer"]
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -146671,6 +146750,7 @@ from pipeline.llm.xai_client import (
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
+from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -155893,7 +155973,32 @@ def _flip_dialogue_coverage_for_frame(
 
 
 def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
-    """Phase 2 -- manifest compatibility checkpoint."""
+    """Phase 2 -- creative writer driver."""
+    return run_phase_2_writer(
+        Phase2WriterContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            single_manifest_mode_enabled=_single_manifest_mode_enabled,
+            run_legacy_prose_writer=_phase_2_creative_writer_rep_legacy,
+            timer_factory=Timer,
+            manifest_doc_path=_manifest_doc_path,
+            manifest_document_issues=_manifest_document_issues,
+            block_phase=block_phase,
+            save_phase_report=save_phase_report,
+            advance_phase=advance_phase,
+            fail=fail,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            emit_substage=emit_substage,
+            yellow=YELLOW,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> None:
+    """Phase 2 -- legacy REP prose writer path."""
     log_header("PHASE 2 -- Manifest Compatibility Checkpoint")
     timer = Timer()
     phase_timers["phase_2"] = timer
@@ -198852,6 +198957,103 @@ def test_run_phase_1_outline_fails_when_skeleton_is_missing(tmp_path: Path) -> N
 
     with pytest.raises(RuntimeError, match="outline skeleton missing"):
         run_phase_1_outline(context, dry_run=False)
+```
+
+## `tests/test_phase_2_writer.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, NoReturn
+
+import pytest
+
+from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
+
+
+class FakeTimer:
+    def elapsed_str(self) -> str:
+        return "0.2s"
+
+
+def _fail(message: str) -> NoReturn:
+    raise RuntimeError(message)
+
+
+def _context(
+    tmp_path: Path,
+    calls: list[Any],
+    *,
+    manifest_mode: bool,
+    issues: list[str] | None = None,
+) -> Phase2WriterContext:
+    manifest_path = tmp_path / "creative_output" / "manifest.md"
+
+    return Phase2WriterContext(
+        project_dir=tmp_path,
+        phase_timers={},
+        single_manifest_mode_enabled=lambda: manifest_mode,
+        run_legacy_prose_writer=lambda dry_run, timers: calls.append(("legacy_writer", dry_run, timers)),
+        timer_factory=FakeTimer,
+        manifest_doc_path=lambda base: manifest_path,
+        manifest_document_issues=lambda base: calls.append(("manifest_issues", base)) or list(issues or []),
+        block_phase=lambda phase, reason, details, dry_run: calls.append(("block_phase", phase, reason, details, dry_run)),
+        save_phase_report=lambda phase, timer, agent, result, files: calls.append(
+            ("save_phase_report", phase, agent, len(files))
+        ),
+        advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance_phase", completed, next_phase, dry_run)),
+        fail=_fail,
+        log=lambda *args: calls.append(("log", *args)),
+        log_header=lambda message: calls.append(("log_header", message)),
+        log_ok=lambda message: calls.append(("log_ok", message)),
+        emit_substage=lambda **kwargs: calls.append(("emit_substage", kwargs)),
+    )
+
+
+def test_run_phase_2_writer_delegates_to_legacy_prose_writer(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls, manifest_mode=False)
+
+    run_phase_2_writer(context, dry_run=False)
+
+    assert calls == [("legacy_writer", False, context.phase_timers)]
+
+
+def test_run_phase_2_writer_manifest_dry_run_advances(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    run_phase_2_writer(_context(tmp_path, calls, manifest_mode=True), dry_run=True)
+
+    assert ("advance_phase", 2, 3, True) in calls
+    assert not any(call[0] == "manifest_issues" for call in calls)
+    assert not any(call[0] == "save_phase_report" for call in calls)
+
+
+def test_run_phase_2_writer_manifest_success_saves_report_and_advances(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    manifest_path = tmp_path / "creative_output" / "manifest.md"
+    manifest_path.parent.mkdir(parents=True)
+    manifest_path.write_text("manifest", encoding="utf-8")
+
+    run_phase_2_writer(_context(tmp_path, calls, manifest_mode=True), dry_run=False)
+
+    assert ("manifest_issues", tmp_path) in calls
+    assert ("save_phase_report", 2, "manifest_compatibility_checkpoint", 1) in calls
+    assert ("advance_phase", 2, 3, False) in calls
+
+
+def test_run_phase_2_writer_manifest_issues_block_and_fail(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    with pytest.raises(RuntimeError, match="Cannot advance Phase 2"):
+        run_phase_2_writer(
+            _context(tmp_path, calls, manifest_mode=True, issues=["missing //:Frames"]),
+            dry_run=False,
+        )
+
+    assert ("block_phase", 2, "manifest_missing_or_invalid", {"issues": ["missing //:Frames"]}, False) in calls
+    assert not any(call[0] == "advance_phase" for call in calls)
 ```
 
 ## `tests/test_phase_3_simplified_contract_gate.py`
