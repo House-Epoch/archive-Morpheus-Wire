@@ -243,6 +243,7 @@ graph TD
     tests_test_sidecar_context_review_route["tests.test_sidecar_context_review_route"]
     tests_test_sidecar_cover_route["tests.test_sidecar_cover_route"]
     tests_test_sidecar_current_project_route["tests.test_sidecar_current_project_route"]
+    tests_test_sidecar_entities_route["tests.test_sidecar_entities_route"]
     tests_test_sidecar_entrypoint["tests.test_sidecar_entrypoint"]
     tests_test_sidecar_health_route["tests.test_sidecar_health_route"]
     tests_test_sidecar_project_file_routes["tests.test_sidecar_project_file_routes"]
@@ -276,6 +277,7 @@ graph TD
     web_routes_context_review["web.routes.context_review"]
     web_routes_cover["web.routes.cover"]
     web_routes_current_project["web.routes.current_project"]
+    web_routes_entities["web.routes.entities"]
     web_routes_health["web.routes.health"]
     web_routes_project_files["web.routes.project_files"]
     web_routes_r2v["web.routes.r2v"]
@@ -633,6 +635,7 @@ graph TD
     server --> web_routes_context_review
     server --> web_routes_cover
     server --> web_routes_current_project
+    server --> web_routes_entities
     server --> web_routes_health
     server --> web_routes_project_files
     server --> web_routes_r2v
@@ -803,6 +806,7 @@ graph TD
     tests_test_sidecar_context_review_route --> web_routes_context_review
     tests_test_sidecar_cover_route --> web_routes_cover
     tests_test_sidecar_current_project_route --> web_routes_current_project
+    tests_test_sidecar_entities_route --> web_routes_entities
     tests_test_sidecar_entrypoint --> server
     tests_test_sidecar_entrypoint --> web
     tests_test_sidecar_entrypoint --> web_sidecar
@@ -847,6 +851,7 @@ graph TD
     usage_tracking --> persistence_usage
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_concept --> screenwire_contracts
+    web_routes_entities --> image_tagger
     web_sidecar --> server
     web_gateway --> alerts
     web_gateway --> body_limit

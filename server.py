@@ -137,6 +137,7 @@ from web.routes.current_project import (
     CurrentProjectRouteDependencies,
     create_current_project_router,
 )
+from web.routes.entities import EntityRouteDependencies, create_entity_router
 from web.routes.health import HealthRouteDependencies, create_health_router
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
@@ -1285,19 +1286,6 @@ class UIConversationRenameRequest(BaseModel):
 
 class UIGraphNodePatchRequest(BaseModel):
     updates: dict[str, Any] = Field(default_factory=dict)
-
-
-class UIEntityCreateRequest(BaseModel):
-    type: str
-    name: str
-    description: str = ""
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class UIEntityUpdateRequest(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class TimelineFrameUpdateRequest(BaseModel):
@@ -6553,17 +6541,6 @@ app.include_router(
 )
 
 
-@app.get("/api/projects/{project_id}/entities")
-async def get_project_entities(project_id: str):
-    return _workspace_snapshot(project_id)["entities"]
-
-
-@app.get("/api/projects/{project_id}/entities/{entity_id}")
-async def get_project_entity(project_id: str, entity_id: str):
-    _assert_project(project_id)
-    return _project_entity_by_id(project_id, entity_id)
-
-
 async def _sync_context_review_if_needed() -> None:
     try:
         path = write_context_review_from_graph(PROJECT_DIR)
@@ -6593,133 +6570,33 @@ app.include_router(
 )
 
 
-@app.post("/api/projects/{project_id}/entities")
-async def create_project_entity(project_id: str, req: UIEntityCreateRequest):
-    _assert_project(project_id)
-    try:
-        created = create_graph_node(
-            PROJECT_DIR,
-            req.type,
-            {
-                "name": req.name,
-                "description": req.description,
-                "metadata": req.metadata,
-            },
-            modified_by="ui_create",
+app.include_router(
+    create_entity_router(
+        EntityRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+            project_entity_by_id=_project_entity_by_id,
+            create_graph_node=create_graph_node,
+            patch_graph_node=patch_graph_node,
+            delete_graph_node=delete_graph_node,
+            save_entity_upload_as_png=_save_entity_upload_as_png,
+            attach_entity_image=attach_entity_image,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            delete_stale_project_assets_if_needed=_delete_stale_project_assets_if_needed,
+            queue_execution_enabled=_queue_execution_enabled,
+            active_queue_jobs=_active_queue_jobs,
+            cancel_queue_job=_cancel_queue_job,
+            ui_pipeline_jobs=ui_pipeline_jobs,
+            cancel_ui_pipeline_job=_cancel_ui_pipeline_job,
+            sync_context_review_if_needed=_sync_context_review_if_needed,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            project_file_url=_project_file_url,
+            log=log,
+            log_exception=log_exception_with_context,
+            log_event=log_event,
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    node_type = str(req.type or "").strip().lower().rstrip("s")
-    entity_id = str(
-        created.get("cast_id")
-        or created.get("location_id")
-        or created.get("prop_id")
-        or ""
     )
-    await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return _project_entity_by_id(project_id, entity_id)
-
-
-@app.put("/api/projects/{project_id}/entities/{entity_id}")
-async def update_project_entity(project_id: str, entity_id: str, req: UIEntityUpdateRequest):
-    _assert_project(project_id)
-    entity = _project_entity_by_id(project_id, entity_id)
-    node_type = entity["type"]
-    metadata = req.metadata if isinstance(req.metadata, dict) else {}
-    updates: dict[str, Any] = {}
-    if req.name is not None:
-        if node_type == "cast":
-            updates["name"] = req.name
-            updates["display_name"] = req.name
-            updates["source_name"] = req.name
-        else:
-            updates["name"] = req.name
-    if req.description is not None:
-        if node_type == "cast":
-            updates["personality"] = req.description
-        elif node_type == "location":
-            updates["description"] = req.description
-        else:
-            updates["description"] = req.description
-
-    if metadata:
-        if node_type == "cast":
-            identity_updates = {}
-            raw_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
-            for field in (
-                "age_descriptor",
-                "gender",
-                "ethnicity",
-                "head",
-                "eyes",
-                "hair",
-                "face",
-                "skin",
-                "build",
-                "stature",
-                "upperbody",
-                "lowerbody",
-            ):
-                if field in raw_identity:
-                    identity_updates[field] = raw_identity.get(field)
-                elif field in metadata:
-                    identity_updates[field] = metadata.get(field)
-            if "appearance" in metadata and not any(
-                field in identity_updates
-                for field in ("head", "eyes", "hair", "face", "build", "stature", "upperbody", "lowerbody")
-            ):
-                identity_updates["head"] = metadata.get("appearance")
-            if identity_updates:
-                updates["identity"] = identity_updates
-            if "story_summary" in metadata:
-                updates["story_summary"] = metadata.get("story_summary")
-        elif node_type == "location":
-            for field in (
-                "size",
-                "structures",
-                "appearance",
-                "views",
-                "northfacing",
-                "southfacing",
-                "eastfacing",
-                "westfacing",
-            ):
-                if field in metadata:
-                    updates[field] = metadata.get(field)
-            if "story_summary" in metadata:
-                updates["story_summary"] = metadata.get("story_summary")
-        elif node_type == "prop":
-            for field in ("appearance", "use"):
-                if field in metadata:
-                    updates[field] = metadata.get(field)
-            if "story_summary" in metadata:
-                updates["story_summary"] = metadata.get("story_summary")
-
-    try:
-        patch_graph_node(PROJECT_DIR, node_type, entity_id, updates, modified_by="ui_entity_update")
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"{node_type}:{entity_id} not found") from exc
-    await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return _project_entity_by_id(project_id, entity_id)
-
-
-@app.delete("/api/projects/{project_id}/entities/{entity_id}")
-async def delete_project_entity(project_id: str, entity_id: str):
-    _assert_project(project_id)
-    entity = _project_entity_by_id(project_id, entity_id)
-    try:
-        delete_graph_node(PROJECT_DIR, entity["type"], entity_id, modified_by="ui_delete")
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"{entity['type']}:{entity_id} not found") from exc
-    await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return {"ok": True}
+)
 
 
 @app.get("/api/projects/{project_id}/graph/{node_type}/{node_id}")
@@ -6757,167 +6634,6 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
         await _sync_context_review_if_needed()
     await _ensure_pipeline_catchup(project_id)
     return await _workspace_snapshot_async(project_id)
-
-
-async def _cancel_downstream_jobs_for_reference_upload(project_id: str, request: Request) -> list[str]:
-    """Stop frame/video jobs so late user references can drive the next run."""
-    reason = "Reference image uploaded; downstream generation will restart with the latest source."
-    cancelled: list[str] = []
-    if _queue_execution_enabled():
-        try:
-            active_jobs = await _active_queue_jobs(project_id) or []
-        except Exception as exc:
-            log_exception_with_context(
-                "Queue",
-                "reference_upload_active_jobs_lookup_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-            )
-            return cancelled
-        for job in active_jobs:
-            target_phase = int(job.get("target_phase") or 0)
-            status = str(job.get("status") or "").strip().lower()
-            if target_phase < 5 or status not in {"queued", "running"}:
-                continue
-            try:
-                await _cancel_queue_job(
-                    job,
-                    reason=reason,
-                    request=request,
-                    invalidate=False,
-                )
-                cancelled.append(str(job.get("job_key") or ""))
-            except Exception as exc:
-                log_exception_with_context(
-                    "Queue",
-                    "reference_upload_downstream_cancel_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_id,
-                    job_key=str(job.get("job_key") or ""),
-                    target_phase=target_phase,
-                )
-        return cancelled
-
-    for job in list(ui_pipeline_jobs.values()):
-        target_phase = int(job.get("targetPhase") or 0)
-        status = str(job.get("status") or "").strip().lower()
-        if target_phase < 5 or status not in {"queued", "running"}:
-            continue
-        try:
-            await _cancel_ui_pipeline_job(job, reason=reason, invalidate=False)
-            cancelled.append(str(job.get("id") or ""))
-        except Exception as exc:
-            log_exception_with_context(
-                "UIJob",
-                "reference_upload_downstream_cancel_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_id,
-                job_id=str(job.get("id") or ""),
-                target_phase=target_phase,
-            )
-    return cancelled
-
-
-@app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
-async def upload_entity_image(
-    project_id: str,
-    entity_id: str,
-    request: Request,
-    image: UploadFile = File(...),
-    label: Optional[str] = Form(None),
-):
-    _assert_project(project_id)
-    entity = _project_entity_by_id(project_id, entity_id)
-
-    # Normalize every upload to the canonical PNG path. Previously we
-    # honoured the original filename suffix — a .jpeg upload landed at
-    # `cast_<id>_ref.jpeg` while the pipeline kept generating
-    # `cast_<id>_ref.png` next to it. The two files coexisted; Phase 4
-    # reference_build (kicked off by `_ensure_pipeline_catchup` below)
-    # regenerated the .png variant, which the frontend's signed-URL
-    # resolver then preferred — making the user's uploaded image
-    # "disappear" ~20 seconds after upload (the user-visible bug).
-    #
-    # Force every upload to the canonical .png path so it OVERWRITES
-    # any prior generated composite. PIL handles JPEG/WEBP/etc. → PNG
-    # transparently. Pure-PNG uploads round-trip with no quality loss.
-    raw_bytes = await image.read()
-    target, stale_rel_paths = _save_entity_upload_as_png(
-        PROJECT_DIR,
-        entity_id,
-        entity["type"],
-        raw_bytes,
-    )
-    # Lock the graph to the user upload immediately, before tagging and
-    # Supabase sync. Those steps can take several seconds on large files;
-    # without this early sentinel, an already-running Phase 4 request can
-    # finish in the gap and overwrite the same canonical path.
-    attach_entity_image(
-        PROJECT_DIR,
-        entity["type"],
-        entity_id,
-        target,
-        modified_by="ui_upload",
-    )
-
-    # Tag the uploaded image with the entity name IN-LINE, before the
-    # Supabase sync. The Sentinel watcher is race-prone (watchdog fires
-    # on a background thread after a 0.5s debounce) and may not tag the
-    # file in time — if sync wins the race, the remote copy goes up
-    # untagged and the worker then pulls an un-labeled reference, which
-    # is the bug the user reported: the image model can't associate the
-    # uploaded character ref with the character name. Doing it inline
-    # guarantees: (1) local file carries the overlay before any
-    # downstream reader sees it, (2) the Supabase mirror holds the
-    # tagged bytes, not the raw upload, (3) verify_ref_images_tagged at
-    # pipeline time short-circuits via the manifest.
-    #
-    # Label source: the graph-backed `entity["name"]` — same string the
-    # UI renders on the entity card. Going through the graph (not
-    # resolve_label's filename inference) keeps the overlay in lockstep
-    # with the card the user sees: rename the card, the next re-upload
-    # picks up the new name. `force=True` because re-uploading at the
-    # same canonical path would otherwise be skipped by the tag manifest.
-    card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
-    try:
-        from image_tagger import tag_image
-        tag_image(target, card_label, PROJECT_DIR, force=True)
-    except Exception as exc:
-        log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
-
-    asset_row = await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    await _delete_stale_project_assets_if_needed(PROJECT_DIR, stale_rel_paths)
-    # Re-apply after storage sync so graph/storage pointers are current
-    # while preserving the `user_uploaded` lock tier.
-    attach_entity_image(
-        PROJECT_DIR,
-        entity["type"],
-        entity_id,
-        target,
-        modified_by="ui_upload",
-        storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
-        storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
-    )
-    cancelled_jobs = await _cancel_downstream_jobs_for_reference_upload(project_id, request)
-    if cancelled_jobs:
-        log_event(
-            logging.getLogger("Queue"),
-            logging.INFO,
-            "reference_upload_cancelled_downstream_jobs",
-            project_id=project_id,
-            entity_type=str(entity.get("type") or ""),
-            entity_id=entity_id,
-            job_keys=cancelled_jobs,
-        )
-    await _sync_context_review_if_needed()
-    await _ensure_pipeline_catchup(project_id)
-    return {
-        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
-        "cancelledJobs": cancelled_jobs,
-    }
 
 
 @app.get("/api/projects/{project_id}/storyboard")
