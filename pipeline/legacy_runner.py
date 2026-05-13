@@ -78,6 +78,7 @@ from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
+from pipeline import phase6_video_planning as _phase6_video_planning
 from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
 from pipeline import phase2_contract_healer as _phase2_contract_healer
@@ -10512,77 +10513,35 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
     total = len(frame_ids)
     log(f"Pipelining {total} frames: REP video prompt → generate (as each completes)")
 
-    rep_manifest_context = ""
-    if MANIFEST_PATH and MANIFEST_PATH.exists():
-        try:
-            rep_manifest_context = MANIFEST_PATH.read_text(encoding="utf-8", errors="replace")
-        except Exception as exc:
-            log_warn(f"Phase 6 REP manifest context unavailable: {exc}")
-        max_context_chars = _safe_int(os.getenv("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS"), 60000)
-        if max_context_chars > 0 and len(rep_manifest_context) > max_context_chars:
-            omitted = len(rep_manifest_context) - max_context_chars
-            rep_manifest_context = (
-                rep_manifest_context[:max_context_chars].rstrip()
-                + f"\n...[truncated {omitted} chars for phase-6 REP video prompt context]"
-            )
-
-    video_bundles: list[dict[str, Any]] = []
-    bundle_by_frame: dict[str, dict[str, Any]] = {}
-    bundle_anchor_by_id: dict[str, str] = {}
-    bundle_clip_rel_by_id: dict[str, str] = {}
-    visual_push_report: dict[str, Any] = {"status": "skipped:no_graph", "decisions": []}
-    if graph is not None:
-        visual_push_decisions: list[dict[str, Any]] = []
-        judge_enabled = os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_JUDGE", "1").strip().lower() not in {"0", "false", "off", "no"}
-        if refine_enabled and judge_enabled and not dry_run:
-            contexts = build_video_push_judge_contexts(graph, base, frame_ids)
-            if sum(1 for item in contexts if item.get("image_exists")) >= 2:
-                visual_push_report = _aio.run(judge_rep_video_push_boundaries(contexts, base))
-                visual_push_decisions = list(visual_push_report.get("decisions") or [])
-                log(
-                    "REP visual push judge: "
-                    f"{visual_push_report.get('status')} "
-                    f"({len(visual_push_decisions)} adjacent decision(s))"
-                )
-            else:
-                visual_push_report = {"status": "skipped:missing_frame_images", "decisions": []}
-                log_warn("REP visual push judge skipped — fewer than two rendered frame images exist")
-        elif judge_enabled and not refine_enabled:
-            visual_push_report = {"status": "skipped:no_api_key", "decisions": []}
-
-        video_bundles = plan_video_prompt_bundles(
-            graph,
-            base,
-            visual_push_decisions=visual_push_decisions,
-            dry_run=dry_run,
-        )
-        reused_bundle_prompts = 0 if dry_run else merge_existing_video_bundle_prompts(base, video_bundles)
-        if reused_bundle_prompts:
-            log(f"Reused {reused_bundle_prompts} video bundle prompt checkpoint(s)")
-        if refine_enabled and not dry_run:
-            refined_bundles: list[dict[str, Any]] = []
-            for bundle in video_bundles:
-                refined_bundles.append(_aio.run(refine_rep_video_bundle_prompt(bundle, base)))
-            video_bundles = refined_bundles
-        elif not refine_enabled and not dry_run:
-            for bundle in video_bundles:
-                if not str(bundle.get("video_bundle_prompt") or "").strip():
-                    bundle["video_bundle_prompt_status"] = "skipped:no_api_key"
-        if not dry_run:
-            write_video_prompt_bundles(base, video_bundles)
-
-        for bundle in video_bundles:
-            bundle_id = str(bundle.get("bundle_id") or "").strip()
-            bundle_frames = [str(frame_id) for frame_id in bundle.get("frame_ids") or [] if str(frame_id).strip()]
-            if not bundle_id or not bundle_frames:
-                continue
-            bundle_anchor_by_id[bundle_id] = bundle_frames[0]
-            bundle_clip_rel_by_id[bundle_id] = f"video/clips/bundles/{bundle_id}.mp4"
-            for frame_id in bundle_frames:
-                bundle_by_frame[frame_id] = bundle
-        if video_bundles:
-            multi_frame_pushes = sum(1 for bundle in video_bundles if len(bundle.get("frame_ids") or []) > 1)
-            log(f"Video bundles planned: {len(video_bundles)} total, {multi_frame_pushes} multi-frame push(es)")
+    rep_manifest_context = _phase6_video_planning.load_rep_manifest_context(
+        MANIFEST_PATH,
+        max_context_chars=_safe_int(os.getenv("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS"), 60000),
+        log_warn=log_warn,
+    )
+    judge_enabled = os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_JUDGE", "1").strip().lower() not in {"0", "false", "off", "no"}
+    bundle_plan = _phase6_video_planning.plan_phase6_video_bundles(
+        graph,
+        base,
+        frame_ids,
+        context=_phase6_video_planning.VideoBundlePlanningContext(
+            build_video_push_judge_contexts=build_video_push_judge_contexts,
+            judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
+            plan_video_prompt_bundles=plan_video_prompt_bundles,
+            merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
+            refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
+            write_video_prompt_bundles=write_video_prompt_bundles,
+            run_async=_aio.run,
+            log=log,
+            log_warn=log_warn,
+        ),
+        refine_enabled=refine_enabled,
+        judge_enabled=judge_enabled,
+        dry_run=dry_run,
+    )
+    video_bundles = bundle_plan.video_bundles
+    bundle_by_frame = bundle_plan.bundle_by_frame
+    bundle_anchor_by_id = bundle_plan.bundle_anchor_by_id
+    bundle_clip_rel_by_id = bundle_plan.bundle_clip_rel_by_id
 
     # ── Build frame work list
     frame_items = []
