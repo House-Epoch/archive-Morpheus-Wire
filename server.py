@@ -6518,7 +6518,15 @@ app.include_router(
 app.include_router(
     create_concept_router(
         ConceptRouteDependencies(
+            assert_project=_assert_project,
             creative_concept_payload=_creative_concept_payload,
+            load_json=load_json,
+            mark_project_file_change=mark_project_file_change,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            get_projects_persistence=get_projects_persistence,
+            get_http_client=lambda: http_client,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            log_exception=log_exception_with_context,
         )
     )
 )
@@ -6527,119 +6535,6 @@ app.include_router(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.post("/api/projects/{project_id}/concept")
-async def set_project_concept(project_id: str, payload: dict[str, Any]):
-    _assert_project(project_id)
-    onboarding_path = PROJECT_DIR / "source_files" / "onboarding_config.json"
-    onboarding_path.parent.mkdir(parents=True, exist_ok=True)
-    onboarding = load_json(onboarding_path, {})
-    onboarding["extraDetails"] = payload.get("synopsis") or payload.get("sourceText") or onboarding.get("extraDetails", "")
-    if payload.get("genre"):
-        onboarding["genre"] = [item.strip() for item in str(payload["genre"]).split(",") if item.strip()]
-    elif payload.get("genres"):
-        genres = payload.get("genres") or []
-        if isinstance(genres, str):
-            onboarding["genre"] = [item.strip() for item in genres.split(",") if item.strip()]
-        else:
-            onboarding["genre"] = [str(item).strip() for item in genres if str(item).strip()]
-    if payload.get("tone"):
-        onboarding["mood"] = [item.strip() for item in str(payload["tone"]).split(",") if item.strip()]
-    if payload.get("mediaStyle"):
-        style_slug = str(payload["mediaStyle"]).strip()
-        onboarding["mediaStyle"] = style_slug
-        # Refresh mediaStylePrefix from the authoritative lookup whenever
-        # mediaStyle changes. Previously this endpoint only updated the
-        # slug, so the prefix written by create_project.py (based on the
-        # payload.mediaStyle at that earlier time — often the default
-        # "live_clear") would stay stale. Result: a project picking
-        # "new_digital_anime" through the onboarding wizard still had a
-        # live-action prefix glued onto every Replicate image prompt, and
-        # every generated frame came out live-action regardless of the
-        # user's style selection.
-        from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
-        if style_slug in _STYLE_PREFIX_TABLE:
-            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
-        elif not onboarding.get("mediaStylePrefix"):
-            # Fall back to live_clear only if there's no prefix at all —
-            # don't overwrite an already-set prefix with the fallback.
-            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
-    if payload.get("frameCount") is not None:
-        frame_count = payload.get("frameCount")
-        onboarding["frameBudget"] = frame_count if frame_count not in ("", None) else onboarding.get("frameBudget", "auto")
-    if payload.get("creativityLevel"):
-        creativity = str(payload["creativityLevel"]).strip().lower()
-        if creativity not in {"strict", "balanced", "creative", "unbounded"}:
-            creativity = "balanced"
-        from screenwire_contracts import creative_freedom_contract, default_dialogue_workflow
-
-        freedom = creative_freedom_contract(creativity)
-        onboarding["creativeFreedom"] = creativity
-        onboarding["creativeFreedomPermission"] = freedom["permission"]
-        onboarding["creativeFreedomFailureModes"] = freedom["failure_modes"]
-        onboarding["dialoguePolicy"] = freedom["dialogue_policy"]
-        onboarding["dialogueWorkflow"] = default_dialogue_workflow()
-    # Safety net: any concept submission without BOTH fields set is a
-    # bug trap — the pipeline's ProjectNode requires media_style_prefix
-    # to inject the style into every Replicate prompt, and downstream
-    # prompt assembly falls back to "live_clear" silently when it's
-    # missing. Default to the last-resort pair if either is empty so
-    # we never ship a manifest with mediaStyle=None / prefix="".
-    from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
-    if not onboarding.get("mediaStyle"):
-        onboarding["mediaStyle"] = "live_clear"
-    if not onboarding.get("mediaStylePrefix"):
-        style_slug = onboarding["mediaStyle"]
-        onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get(
-            style_slug, _STYLE_PREFIX_TABLE.get("live_clear", "")
-        )
-
-    # Stamp the submission marker derive_workflow_status looks for. Without
-    # this the project would still report status="onboarding" after the user
-    # finishes the wizard, and the frontend would re-open the wizard on
-    # every reload until the CC subprocess produced outline_skeleton.md.
-    if not onboarding.get("conceptSubmittedAt"):
-        onboarding["conceptSubmittedAt"] = datetime.now(timezone.utc).isoformat()
-    # The wizard's submission is the authoritative source of project intent;
-    # drop the modal pre-fill hint so future reads don't keep mixing them.
-    onboarding.pop("initialDescription", None)
-    onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-    mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_update")
-    await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
-
-    pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
-    pitch_path.parent.mkdir(parents=True, exist_ok=True)
-    source_text = payload.get("sourceText") or payload.get("synopsis") or ""
-    if source_text:
-        pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
-        mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_concept_update")
-        await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
-
-    persistence = get_projects_persistence(http_client)
-    if persistence is not None:
-        try:
-            await persistence.ensure_project(PROJECT_DIR, include_graph_snapshot=True)
-        except Exception as exc:
-            log_exception_with_context(
-                "SupabasePersistence",
-                "concept_project_ensure_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=PROJECT_DIR.name,
-            )
-
-    try:
-        await _ensure_pipeline_catchup(project_id)
-    except Exception as exc:
-        log_exception_with_context(
-            "PipelineCatchup",
-            "concept_update_catchup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-    return _creative_concept_payload(project_id)
-
 
 @app.post("/api/projects/{project_id}/concept/upload")
 async def upload_project_concept_file(project_id: str, file: UploadFile = File(...)):

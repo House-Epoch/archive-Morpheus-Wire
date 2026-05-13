@@ -616,14 +616,12 @@ graph TD
     server --> persistence_pipeline_events
     server --> persistence_pipeline_jobs
     server --> persistence_runtime
-    server --> pipeline_graph_prompt_assembler
     server --> pipeline_graph_prompt_assembler_refiner
     server --> pipeline_handlers
     server --> pipeline_llm_morpheus_agent
     server --> pipeline_llm_xai_client
     server --> pipeline_orchestrator
     server --> runtime_logging
-    server --> screenwire_contracts
     server --> telemetry
     server --> tier_guard
     server --> usage_tracking
@@ -839,6 +837,8 @@ graph TD
     train_agent --> pipeline_llm_xai_client
     usage_tracking --> persistence
     usage_tracking --> persistence_usage
+    web_routes_concept --> pipeline_graph_prompt_assembler
+    web_routes_concept --> screenwire_contracts
     web_sidecar --> server
     web_gateway --> alerts
     web_gateway --> body_limit

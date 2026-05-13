@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
@@ -9,7 +13,15 @@ from fastapi import APIRouter
 
 @dataclass(frozen=True)
 class ConceptRouteDependencies:
+    assert_project: Callable[[str], Path]
     creative_concept_payload: Callable[[str], dict[str, Any]]
+    load_json: Callable[[Path, Any], Any]
+    mark_project_file_change: Callable[..., None]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+    get_projects_persistence: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
+    log_exception: Callable[..., None]
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -17,6 +29,125 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
 
     @router.get("/api/projects/{project_id}/concept")
     async def get_project_concept(project_id: str) -> dict[str, Any]:
+        return deps.creative_concept_payload(project_id)
+
+    @router.post("/api/projects/{project_id}/concept")
+    async def set_project_concept(project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+        onboarding_path.parent.mkdir(parents=True, exist_ok=True)
+        onboarding = deps.load_json(onboarding_path, {})
+        onboarding["extraDetails"] = (
+            payload.get("synopsis")
+            or payload.get("sourceText")
+            or onboarding.get("extraDetails", "")
+        )
+        if payload.get("genre"):
+            onboarding["genre"] = [
+                item.strip()
+                for item in str(payload["genre"]).split(",")
+                if item.strip()
+            ]
+        elif payload.get("genres"):
+            genres = payload.get("genres") or []
+            if isinstance(genres, str):
+                onboarding["genre"] = [
+                    item.strip()
+                    for item in genres.split(",")
+                    if item.strip()
+                ]
+            else:
+                onboarding["genre"] = [
+                    str(item).strip()
+                    for item in genres
+                    if str(item).strip()
+                ]
+        if payload.get("tone"):
+            onboarding["mood"] = [
+                item.strip()
+                for item in str(payload["tone"]).split(",")
+                if item.strip()
+            ]
+        if payload.get("mediaStyle"):
+            style_slug = str(payload["mediaStyle"]).strip()
+            onboarding["mediaStyle"] = style_slug
+            from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+
+            if style_slug in _STYLE_PREFIX_TABLE:
+                onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
+            elif not onboarding.get("mediaStylePrefix"):
+                onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
+        if payload.get("frameCount") is not None:
+            frame_count = payload.get("frameCount")
+            onboarding["frameBudget"] = (
+                frame_count
+                if frame_count not in ("", None)
+                else onboarding.get("frameBudget", "auto")
+            )
+        if payload.get("creativityLevel"):
+            creativity = str(payload["creativityLevel"]).strip().lower()
+            if creativity not in {"strict", "balanced", "creative", "unbounded"}:
+                creativity = "balanced"
+            from screenwire_contracts import creative_freedom_contract, default_dialogue_workflow
+
+            freedom = creative_freedom_contract(creativity)
+            onboarding["creativeFreedom"] = creativity
+            onboarding["creativeFreedomPermission"] = freedom["permission"]
+            onboarding["creativeFreedomFailureModes"] = freedom["failure_modes"]
+            onboarding["dialoguePolicy"] = freedom["dialogue_policy"]
+            onboarding["dialogueWorkflow"] = default_dialogue_workflow()
+
+        from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+
+        if not onboarding.get("mediaStyle"):
+            onboarding["mediaStyle"] = "live_clear"
+        if not onboarding.get("mediaStylePrefix"):
+            style_slug = onboarding["mediaStyle"]
+            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get(
+                style_slug,
+                _STYLE_PREFIX_TABLE.get("live_clear", ""),
+            )
+
+        if not onboarding.get("conceptSubmittedAt"):
+            onboarding["conceptSubmittedAt"] = datetime.now(timezone.utc).isoformat()
+        onboarding.pop("initialDescription", None)
+        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+        rel_onboarding = onboarding_path.relative_to(project_dir)
+        deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_concept_update")
+        await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+
+        pitch_path = project_dir / "source_files" / "pitch.md"
+        pitch_path.parent.mkdir(parents=True, exist_ok=True)
+        source_text = payload.get("sourceText") or payload.get("synopsis") or ""
+        if source_text:
+            pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
+            rel_pitch = pitch_path.relative_to(project_dir)
+            deps.mark_project_file_change(project_dir, rel_pitch, source="ui_concept_update")
+            await deps.sync_project_asset_if_needed(project_dir, rel_pitch)
+
+        persistence = deps.get_projects_persistence(deps.get_http_client())
+        if persistence is not None:
+            try:
+                await persistence.ensure_project(project_dir, include_graph_snapshot=True)
+            except Exception as exc:  # noqa: BLE001 - persistence mirror is advisory
+                deps.log_exception(
+                    "SupabasePersistence",
+                    "concept_project_ensure_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_dir.name,
+                )
+
+        try:
+            await deps.ensure_pipeline_catchup(project_id)
+        except Exception as exc:  # noqa: BLE001 - catch-up is advisory here
+            deps.log_exception(
+                "PipelineCatchup",
+                "concept_update_catchup_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+            )
         return deps.creative_concept_payload(project_id)
 
     return router
