@@ -1,12 +1,12 @@
 # Architecture Summary
 
-- Generated at: `2026-05-13T10:00:21.957534+00:00`
+- Generated at: `2026-05-13T10:10:04.065150+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `580`
-- Python modules indexed: `158`
-- Internal dependency edges: `377`
+- Files scanned: `582`
+- Python modules indexed: `160`
+- Internal dependency edges: `380`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
@@ -14,7 +14,7 @@
 
 - `apps`: `216` files, `5848568` bytes
 - `supabase`: `69` files, `253949` bytes
-- `.`: `47` files, `2175510` bytes
+- `.`: `47` files, `2162584` bytes
 - `tests`: `46` files, `369185` bytes
 - `graph`: `38` files, `1421478` bytes
 - `skills`: `30` files, `183468` bytes
@@ -33,6 +33,7 @@
 - `.claude`: `2` files, `449` bytes
 - `bin`: `2` files, `21167` bytes
 - `media`: `2` files, `10037` bytes
+- `persistence`: `2` files, `11784` bytes
 - `pipeline`: `2` files, `11847` bytes
 - `.devin`: `1` files, `104` bytes
 - `.github`: `1` files, `3112` bytes
@@ -65,11 +66,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260513T100021Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260513T100021Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260513T100021Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260513T100021Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260513T100021Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260513T101003Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260513T101003Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260513T101003Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260513T101003Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260513T101003Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

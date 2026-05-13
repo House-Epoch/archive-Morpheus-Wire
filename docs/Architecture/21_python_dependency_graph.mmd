@@ -76,6 +76,8 @@ graph TD
     observability_health_score["observability.health_score"]
     observability_otel_setup["observability.otel_setup"]
     observability_pii_redactor["observability.pii_redactor"]
+    persistence["persistence"]
+    persistence_client["persistence.client"]
     pipeline["pipeline"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
@@ -313,6 +315,8 @@ graph TD
     llm_xai_client --> usage_tracking
     media_mirror --> media_paths
     observability_audit_log --> team_console_api
+    persistence --> persistence_client
+    persistence_client --> runtime_logging
     project_report --> video_prompt_projection
     run_pipeline --> graph
     run_pipeline --> graph_api
@@ -381,6 +385,7 @@ graph TD
     server --> usage_tracking
     server --> workspace_api
     supabase_persistence --> media_paths
+    supabase_persistence --> persistence_client
     supabase_persistence --> runtime_logging
     team_console_api --> gateway_metrics
     team_console_api --> observability_anomaly_detector

@@ -229,7 +229,8 @@
 **Entry criteria:** Phase 4 complete; schema final; coordinator merged.
 
 ### Persistence Split
-- [ ] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
+- [x] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
+  - Added `persistence.client.SupabaseClient` / `SupabaseSettings` for settings, headers, async client lifecycle, retrying request handling, REST upsert/select, and RPC. `SupabasePersistence` now subclasses it so legacy imports stay compatible while domain modules are split out.
 - [ ] **5.1b** Create `persistence/projects.py` (`Projects`)
 - [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
 - [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:00:21.921756+00:00`
+- Generated at: `2026-05-13T10:10:04.029279+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `580`
-- Text files embedded: `546`
+- Included files: `582`
+- Text files embedded: `548`
 - Binary files summarized: `34`
-- Total bytes scanned: `12334310`
+- Total bytes scanned: `12333168`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6801,7 +6801,8 @@ CMD ["/app/bin/start-service.sh"]
   - `python3 -m py_compile graph/coordinator.py graph/schema_keeper_sensitivities.py run_pipeline.py tests/test_scene_beat_compatibility_allowlist.py`
   - `pytest tests/test_scene_beat_compatibility_allowlist.py tests/test_pipeline_smoke_e2e.py -q` passed: 1 passed, 3 skipped.
   - `pytest -q` passed: 287 passed, 3 skipped. The existing background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
-- [ ] **4.8** Smoke run produces mp4
+- [x] **4.8** Smoke run produces mp4
+  - Live harness executed against `bin/local-dev.sh web` + `scripts/test_harness.py`: env validation passed, server health passed, live pipeline smoke passed (`3 passed in 104.98s`). Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` at 2,681,521 bytes via `xai/grok-imagine-r2v`.
 
 **Exit criteria:** Single `coordinator.py`; tests green; smoke run produces mp4.
 
@@ -6812,7 +6813,8 @@ CMD ["/app/bin/start-service.sh"]
 **Entry criteria:** Phase 4 complete; schema final; coordinator merged.
 
 ### Persistence Split
-- [ ] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
+- [x] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
+  - Added `persistence.client.SupabaseClient` / `SupabaseSettings` for settings, headers, async client lifecycle, retrying request handling, REST upsert/select, and RPC. `SupabasePersistence` now subclasses it so legacy imports stay compatible while domain modules are split out.
 - [ ] **5.1b** Create `persistence/projects.py` (`Projects`)
 - [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
 - [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
@@ -134806,6 +134808,341 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
     return result
 ```
 
+## `persistence/__init__.py`
+
+```python
+from persistence.client import SupabaseClient, SupabaseSettings
+
+__all__ = ["SupabaseClient", "SupabaseSettings"]
+```
+
+## `persistence/client.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from runtime_logging import configure_logging, log_event, log_exception
+
+LOGGER = configure_logging("screenwire-runtime")
+
+
+@dataclass(slots=True)
+class SupabaseSettings:
+    url: str
+    service_role_key: str
+    asset_bucket: str
+    export_bucket: str
+    signed_url_ttl_seconds: int
+
+    @classmethod
+    def from_env(cls) -> "SupabaseSettings | None":
+        url = str(os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+        service_role_key = str(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+        if not url or not service_role_key:
+            return None
+        return cls(
+            url=url,
+            service_role_key=service_role_key,
+            asset_bucket=str(os.getenv("SUPABASE_PROJECT_ASSET_BUCKET") or "project-assets").strip()
+            or "project-assets",
+            export_bucket=str(os.getenv("SUPABASE_PROJECT_EXPORT_BUCKET") or "project-exports").strip()
+            or "project-exports",
+            signed_url_ttl_seconds=max(
+                60, int(os.getenv("SUPABASE_SIGNED_URL_TTL_SECONDS") or "3600")
+            ),
+        )
+
+
+def _preview_text(value: Any, *, limit: int = 800) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    params = kwargs.get("params")
+    json_payload = kwargs.get("json")
+    content = kwargs.get("content")
+    if params is not None:
+        fields["params"] = params
+    if isinstance(json_payload, dict):
+        fields["json_keys"] = sorted(str(key) for key in json_payload.keys())
+        project_id = json_payload.get("project_id")
+        if project_id:
+            fields["project_id"] = str(project_id)
+    elif isinstance(json_payload, list):
+        fields["json_item_count"] = len(json_payload)
+        if json_payload and isinstance(json_payload[0], dict):
+            fields["json_keys"] = sorted(str(key) for key in json_payload[0].keys())
+            project_id = json_payload[0].get("project_id")
+            if project_id:
+                fields["project_id"] = str(project_id)
+    elif json_payload is not None:
+        fields["json_type"] = type(json_payload).__name__
+    if content is not None:
+        fields["content_length"] = len(content) if hasattr(content, "__len__") else None
+    return fields
+
+
+class SupabaseClient:
+    def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
+        self.settings = settings
+        self._http_client = http_client
+        self._owns_client = http_client is None
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.settings.url and self.settings.service_role_key)
+
+    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        headers = {
+            "apikey": self.settings.service_role_key,
+            "Authorization": f"Bearer {self.settings.service_role_key}",
+        }
+        if extra:
+            headers.update(extra)
+        return headers
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        if self._http_client is None:
+            self._http_client = httpx.AsyncClient(timeout=120.0)
+            self._owns_client = True
+        return self._http_client
+
+    async def aclose(self) -> None:
+        if self._owns_client and self._http_client is not None:
+            await self._http_client.aclose()
+            self._http_client = None
+
+    # Retry config for transient Supabase failures. PostgREST and Storage can
+    # surface brief edge/pooler failures as 502/503/504 or wrapped 400/429
+    # responses with a transient signature in the body.
+    _RETRY_STATUS = (502, 503, 504)
+    _RETRY_MAX_ATTEMPTS = 5
+    _RETRY_BASE_DELAY_SECONDS = 0.5
+    _BODY_RETRY_MARKERS = (
+        "DatabaseConnectionLimit",
+        '"statusCode":"503"',
+        '"statusCode": "503"',
+        "PoolTimeout",
+        "too many connections",
+        "remaining connection slots are reserved",
+    )
+    _BODY_RETRY_STATUS = (400, 429)
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        suppress_error_log: bool = False,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        debug_fields = _request_debug_fields(dict(kwargs))
+        log_event(
+            LOGGER,
+            logging.DEBUG,
+            "supabase_request",
+            method=method,
+            path=path,
+            **debug_fields,
+        )
+
+        last_transport_exc: Exception | None = None
+        last_response: httpx.Response | None = None
+
+        for attempt in range(1, self._RETRY_MAX_ATTEMPTS + 1):
+            try:
+                response = await self.client.request(
+                    method, f"{self.settings.url}{path}", **kwargs
+                )
+            except httpx.HTTPError as exc:
+                last_transport_exc = exc
+                if attempt >= self._RETRY_MAX_ATTEMPTS:
+                    log_exception(
+                        LOGGER,
+                        "supabase_request_transport_failed",
+                        exc,
+                        method=method,
+                        path=path,
+                        attempts=attempt,
+                        **debug_fields,
+                    )
+                    raise RuntimeError(
+                        f"Supabase request transport failed: {method} {path}: {exc}"
+                    ) from exc
+                await self._sleep_with_backoff(attempt)
+                continue
+
+            last_response = response
+            wrapped_transient = False
+            if (
+                response.status_code in self._BODY_RETRY_STATUS
+                and attempt < self._RETRY_MAX_ATTEMPTS
+            ):
+                try:
+                    body_preview = response.text[:1024]
+                except Exception:  # noqa: bare-except-ok
+                    body_preview = ""
+                if body_preview and any(
+                    marker in body_preview for marker in self._BODY_RETRY_MARKERS
+                ):
+                    wrapped_transient = True
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "supabase_request_retry_wrapped",
+                        method=method,
+                        path=path,
+                        outer_status_code=response.status_code,
+                        inner_signature=next(
+                            (
+                                m
+                                for m in self._BODY_RETRY_MARKERS
+                                if m in body_preview
+                            ),
+                            "",
+                        ),
+                        attempt=attempt,
+                        next_attempt_in_seconds=round(
+                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
+                            2,
+                        ),
+                        **debug_fields,
+                    )
+            if (
+                response.status_code in self._RETRY_STATUS
+                and attempt < self._RETRY_MAX_ATTEMPTS
+            ) or wrapped_transient:
+                if not wrapped_transient:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "supabase_request_retry",
+                        method=method,
+                        path=path,
+                        status_code=response.status_code,
+                        attempt=attempt,
+                        next_attempt_in_seconds=round(
+                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
+                        ),
+                        **debug_fields,
+                    )
+                await self._sleep_with_backoff(attempt)
+                continue
+
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                details = response.text.strip()
+                if not suppress_error_log:
+                    log_exception(
+                        LOGGER,
+                        "supabase_request_failed",
+                        exc,
+                        method=method,
+                        path=path,
+                        status_code=response.status_code,
+                        attempts=attempt,
+                        response_preview=_preview_text(details),
+                        **debug_fields,
+                    )
+                raise RuntimeError(
+                    f"Supabase request failed: {method} {path} -> {response.status_code} {details}"
+                ) from exc
+            return response
+
+        if last_response is not None:
+            details = last_response.text.strip()
+            log_exception(
+                LOGGER,
+                "supabase_request_failed",
+                RuntimeError(f"{last_response.status_code}"),
+                method=method,
+                path=path,
+                status_code=last_response.status_code,
+                attempts=self._RETRY_MAX_ATTEMPTS,
+                response_preview=_preview_text(details),
+                **debug_fields,
+            )
+            raise RuntimeError(
+                f"Supabase request failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
+                f"{method} {path} -> {last_response.status_code} {details}"
+            )
+        if last_transport_exc is not None:
+            raise RuntimeError(
+                f"Supabase request transport failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
+                f"{method} {path}: {last_transport_exc}"
+            ) from last_transport_exc
+        raise RuntimeError(f"Supabase request failed: {method} {path}")
+
+    async def _sleep_with_backoff(self, attempt: int) -> None:
+        import random
+
+        base = self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1))
+        jitter = random.uniform(0, base / 2)
+        await asyncio.sleep(base + jitter)
+
+    async def upsert_rows(
+        self,
+        table: str,
+        payload: dict[str, Any] | list[dict[str, Any]],
+        *,
+        on_conflict: str,
+    ) -> list[dict[str, Any]]:
+        headers = self._headers({"Prefer": "resolution=merge-duplicates,return=representation"})
+        response = await self._request(
+            "POST",
+            f"/rest/v1/{table}",
+            params={"on_conflict": on_conflict},
+            headers=headers,
+            json=payload,
+        )
+        data = response.json()
+        return data if isinstance(data, list) else [data]
+
+    async def select_rows(
+        self,
+        table: str,
+        *,
+        filters: dict[str, str],
+        columns: str = "*",
+    ) -> list[dict[str, Any]]:
+        params = {"select": columns}
+        params.update(filters)
+        response = await self._request(
+            "GET",
+            f"/rest/v1/{table}",
+            params=params,
+            headers=self._headers(),
+        )
+        data = response.json()
+        return data if isinstance(data, list) else []
+
+    async def rpc(self, function_name: str, payload: dict[str, Any] | None = None) -> Any:
+        response = await self._request(
+            "POST",
+            f"/rest/v1/rpc/{function_name}",
+            headers=self._headers({"content-type": "application/json"}),
+            json=payload or {},
+        )
+        return response.json()
+
+
+__all__ = ["SupabaseClient", "SupabaseSettings"]
+```
+
 ## `pipeline/__init__.py`
 
 ```python
@@ -181406,7 +181743,6 @@ import re
 import tempfile
 import time
 from contextlib import suppress
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -181425,6 +181761,7 @@ from media_paths import (
     prop_generated_dir,
     video_clips_dir,
 )
+from persistence.client import SupabaseClient, SupabaseSettings
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
@@ -181631,13 +181968,6 @@ def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
 
 
-def _preview_text(value: Any, *, limit: int = 800) -> str:
-    text = str(value or "").strip()
-    if len(text) <= limit:
-        return text
-    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
-
-
 def prefer_remote_graph_source() -> bool:
     mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
     if mode in {"local", "filesystem"}:
@@ -181657,32 +181987,6 @@ def prefer_remote_graph_source() -> bool:
     # frames compose successfully in Supabase but stay "Click to
     # upload" on the timeline).
     return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
-
-
-def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
-    fields: dict[str, Any] = {}
-    params = kwargs.get("params")
-    json_payload = kwargs.get("json")
-    content = kwargs.get("content")
-    if params is not None:
-        fields["params"] = params
-    if isinstance(json_payload, dict):
-        fields["json_keys"] = sorted(str(key) for key in json_payload.keys())
-        project_id = json_payload.get("project_id")
-        if project_id:
-            fields["project_id"] = str(project_id)
-    elif isinstance(json_payload, list):
-        fields["json_item_count"] = len(json_payload)
-        if json_payload and isinstance(json_payload[0], dict):
-            fields["json_keys"] = sorted(str(key) for key in json_payload[0].keys())
-            project_id = json_payload[0].get("project_id")
-            if project_id:
-                fields["project_id"] = str(project_id)
-    elif json_payload is not None:
-        fields["json_type"] = type(json_payload).__name__
-    if content is not None:
-        fields["content_length"] = len(content) if hasattr(content, "__len__") else None
-    return fields
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -181810,34 +182114,9 @@ def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
     return "screenwire_projects_slug_key" in text or ('Key (slug)=' in text and "screenwire_projects" in text)
 
 
-@dataclass(slots=True)
-class SupabaseSettings:
-    url: str
-    service_role_key: str
-    asset_bucket: str
-    export_bucket: str
-    signed_url_ttl_seconds: int
-
-    @classmethod
-    def from_env(cls) -> "SupabaseSettings | None":
-        url = str(os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
-        service_role_key = str(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
-        if not url or not service_role_key:
-            return None
-        return cls(
-            url=url,
-            service_role_key=service_role_key,
-            asset_bucket=str(os.getenv("SUPABASE_PROJECT_ASSET_BUCKET") or "project-assets").strip() or "project-assets",
-            export_bucket=str(os.getenv("SUPABASE_PROJECT_EXPORT_BUCKET") or "project-exports").strip() or "project-exports",
-            signed_url_ttl_seconds=max(60, int(os.getenv("SUPABASE_SIGNED_URL_TTL_SECONDS") or "3600")),
-        )
-
-
-class SupabasePersistence:
+class SupabasePersistence(SupabaseClient):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
-        self.settings = settings
-        self._http_client = http_client
-        self._owns_client = http_client is None
+        super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
         # to hydrate the same project before the directory exists,
         # they each see `project_dir.exists() == False`, fall through
@@ -181851,271 +182130,6 @@ class SupabasePersistence:
         # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
         self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
         self._hydrate_registry_lock = asyncio.Lock()
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self.settings.url and self.settings.service_role_key)
-
-    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
-        headers = {
-            "apikey": self.settings.service_role_key,
-            "Authorization": f"Bearer {self.settings.service_role_key}",
-        }
-        if extra:
-            headers.update(extra)
-        return headers
-
-    @property
-    def client(self) -> httpx.AsyncClient:
-        if self._http_client is None:
-            self._http_client = httpx.AsyncClient(timeout=120.0)
-            self._owns_client = True
-        return self._http_client
-
-    async def aclose(self) -> None:
-        if self._owns_client and self._http_client is not None:
-            await self._http_client.aclose()
-            self._http_client = None
-
-    # Retry config for transient Supabase failures. The prod incident the
-    # user surfaced in their log dump included
-    #   `GET /rest/v1/screenwire_project_assets -> 502 <!DOCTYPE ...`
-    # — PostgREST in front of the Cloudflare edge occasionally returns
-    # 502/503/504 while the pool is cold or the pooler is rotating
-    # connections. The caller doesn't want to see that: it's not a real
-    # failure, it's a blip. Retry in-process with exponential backoff +
-    # jitter so transient edge blips don't bubble up as "queue_enqueue_failed"
-    # etc. 4xx is not retried (it's a correctness error, not transient).
-    _RETRY_STATUS = (502, 503, 504)
-    _RETRY_MAX_ATTEMPTS = 5
-    _RETRY_BASE_DELAY_SECONDS = 0.5
-    # Supabase Storage wraps pooler-saturation errors as HTTP 400 with a
-    # JSON body of the shape:
-    #   {"statusCode":"503","error":"DatabaseConnectionLimit","message":"..."}
-    # The wrapper status (400) does not match the inner status (503) so
-    # the standard _RETRY_STATUS check would not retry. Detect the inner
-    # transient signature in the body so these uploads can be retried
-    # like any other 5xx blip. Live evidence: InterKnotted-REP-TEST
-    # Phase 4 fan-out hit this on a single location-variant PUT and
-    # bubbled the failure up through the worker.
-    _BODY_RETRY_MARKERS = (
-        "DatabaseConnectionLimit",
-        '"statusCode":"503"',
-        '"statusCode": "503"',
-        "PoolTimeout",
-        "too many connections",
-        "remaining connection slots are reserved",
-    )
-    _BODY_RETRY_STATUS = (400, 429)
-
-    async def _request(
-        self,
-        method: str,
-        path: str,
-        *,
-        suppress_error_log: bool = False,
-        **kwargs: Any,
-    ) -> httpx.Response:
-        # ``suppress_error_log`` lets best-effort callers (e.g. the
-        # post-upload cache-control verification GET to
-        # /storage/v1/object/info/...) opt out of the structured
-        # supabase_request_failed ERROR-level event. Those calls are
-        # wrapped in try/except by the caller so the pipeline never
-        # propagates the failure, but the layer-3 error log still
-        # floods the Errors UI with one entry per upload. With this
-        # flag set, transport errors and HTTP 4xx still raise (the
-        # caller's except handles them), they just no longer emit
-        # the noisy structured event.
-        debug_fields = _request_debug_fields(dict(kwargs))
-        log_event(
-            LOGGER,
-            logging.DEBUG,
-            "supabase_request",
-            method=method,
-            path=path,
-            **debug_fields,
-        )
-
-        last_transport_exc: Exception | None = None
-        last_status_exc: httpx.HTTPStatusError | None = None
-        last_details: str = ""
-        last_response: httpx.Response | None = None
-
-        for attempt in range(1, self._RETRY_MAX_ATTEMPTS + 1):
-            try:
-                response = await self.client.request(
-                    method, f"{self.settings.url}{path}", **kwargs
-                )
-            except httpx.HTTPError as exc:
-                last_transport_exc = exc
-                if attempt >= self._RETRY_MAX_ATTEMPTS:
-                    log_exception(
-                        LOGGER,
-                        "supabase_request_transport_failed",
-                        exc,
-                        method=method,
-                        path=path,
-                        attempts=attempt,
-                        **debug_fields,
-                    )
-                    raise RuntimeError(
-                        f"Supabase request transport failed: {method} {path}: {exc}"
-                    ) from exc
-                # Retry transport-level errors (DNS blip, TCP reset,
-                # SSL handshake stall) with the same backoff as 5xx.
-                await self._sleep_with_backoff(attempt)
-                continue
-
-            last_response = response
-            # Body-aware transient detection: Supabase Storage wraps
-            # pooler saturation as HTTP 400 with a 503-shaped JSON body.
-            # If the wrapper status is 400/429 AND the body carries one
-            # of the transient markers, treat as 5xx-equivalent and
-            # retry. Cheap test: substring match on the response text
-            # without a full JSON parse (wrapper bodies are tiny).
-            wrapped_transient = False
-            if (
-                response.status_code in self._BODY_RETRY_STATUS
-                and attempt < self._RETRY_MAX_ATTEMPTS
-            ):
-                try:
-                    body_preview = response.text[:1024]
-                except Exception:  # noqa: bare-except-ok
-                    body_preview = ""
-                if body_preview and any(
-                    marker in body_preview for marker in self._BODY_RETRY_MARKERS
-                ):
-                    wrapped_transient = True
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "supabase_request_retry_wrapped",
-                        method=method,
-                        path=path,
-                        outer_status_code=response.status_code,
-                        inner_signature=next(
-                            (
-                                m
-                                for m in self._BODY_RETRY_MARKERS
-                                if m in body_preview
-                            ),
-                            "",
-                        ),
-                        attempt=attempt,
-                        next_attempt_in_seconds=round(
-                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
-                            2,
-                        ),
-                        **debug_fields,
-                    )
-            if (
-                response.status_code in self._RETRY_STATUS
-                and attempt < self._RETRY_MAX_ATTEMPTS
-            ) or wrapped_transient:
-                if not wrapped_transient:
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "supabase_request_retry",
-                        method=method,
-                        path=path,
-                        status_code=response.status_code,
-                        attempt=attempt,
-                        next_attempt_in_seconds=round(
-                            self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
-                        ),
-                        **debug_fields,
-                    )
-                await self._sleep_with_backoff(attempt)
-                continue
-
-            try:
-                response.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                last_status_exc = exc
-                last_details = response.text.strip()
-                if not suppress_error_log:
-                    log_exception(
-                        LOGGER,
-                        "supabase_request_failed",
-                        exc,
-                        method=method,
-                        path=path,
-                        status_code=response.status_code,
-                        attempts=attempt,
-                        response_preview=_preview_text(last_details),
-                        **debug_fields,
-                    )
-                raise RuntimeError(
-                    f"Supabase request failed: {method} {path} -> {response.status_code} {last_details}"
-                ) from exc
-            return response
-
-        # Retry loop exhausted on transient 5xx — raise the last response's
-        # status error so callers still see a RuntimeError shape.
-        if last_response is not None:
-            details = last_response.text.strip()
-            log_exception(
-                LOGGER,
-                "supabase_request_failed",
-                RuntimeError(f"{last_response.status_code}"),
-                method=method,
-                path=path,
-                status_code=last_response.status_code,
-                attempts=self._RETRY_MAX_ATTEMPTS,
-                response_preview=_preview_text(details),
-                **debug_fields,
-            )
-            raise RuntimeError(
-                f"Supabase request failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
-                f"{method} {path} -> {last_response.status_code} {details}"
-            )
-        if last_transport_exc is not None:
-            raise RuntimeError(
-                f"Supabase request transport failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
-                f"{method} {path}: {last_transport_exc}"
-            ) from last_transport_exc
-        raise RuntimeError(f"Supabase request failed: {method} {path}")
-
-    async def _sleep_with_backoff(self, attempt: int) -> None:
-        """Exponential backoff with equal-jitter. attempt is 1-indexed."""
-        import random
-        base = self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1))
-        jitter = random.uniform(0, base / 2)
-        await asyncio.sleep(base + jitter)
-
-    async def upsert_rows(self, table: str, payload: dict[str, Any] | list[dict[str, Any]], *, on_conflict: str) -> list[dict[str, Any]]:
-        headers = self._headers({"Prefer": "resolution=merge-duplicates,return=representation"})
-        response = await self._request(
-            "POST",
-            f"/rest/v1/{table}",
-            params={"on_conflict": on_conflict},
-            headers=headers,
-            json=payload,
-        )
-        data = response.json()
-        return data if isinstance(data, list) else [data]
-
-    async def select_rows(self, table: str, *, filters: dict[str, str], columns: str = "*") -> list[dict[str, Any]]:
-        params = {"select": columns}
-        params.update(filters)
-        response = await self._request(
-            "GET",
-            f"/rest/v1/{table}",
-            params=params,
-            headers=self._headers(),
-        )
-        data = response.json()
-        return data if isinstance(data, list) else []
-
-    async def rpc(self, function_name: str, payload: dict[str, Any] | None = None) -> Any:
-        response = await self._request(
-            "POST",
-            f"/rest/v1/rpc/{function_name}",
-            headers=self._headers({"content-type": "application/json"}),
-            json=payload or {},
-        )
-        return response.json()
 
     async def ensure_project(self, project_dir: Path, *, include_graph_snapshot: bool = False) -> dict[str, Any]:
         payload = project_metadata_from_dir(project_dir)
