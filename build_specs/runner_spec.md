@@ -10,7 +10,9 @@ Build a Python script that drives the full pipeline from Phase 0→7 without any
 $APP_DIR/pipeline/orchestrator.py (package shell)
 
 `run_pipeline.py` remains the delegated legacy runner until the phase modules
-are fully extracted.
+are fully extracted. Phase 0 scaffold verification and the Phase 1 creative
+outline driver now live under `pipeline/phases/`, with legacy helper internals
+still delegated during the staged split.
 
 ## What It Does
 

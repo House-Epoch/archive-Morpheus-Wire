@@ -279,7 +279,8 @@
   - Added a package entrypoint that delegates to `run_pipeline.py` during phase extraction, with argv restoration coverage.
 - [x] **5.6b** Extract `phase_0_onboard.py`
   - Moved scaffold/onboarding verification into `pipeline.phases.phase_0_onboard` behind a dependency-injected context; `run_pipeline.phase_0_verify` now delegates to it.
-- [ ] **5.6c** Extract `phase_1_outline.py`
+- [x] **5.6c** Extract `phase_1_outline.py`
+  - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
 - [ ] **5.6d** Extract `phase_2_writer.py`
 - [ ] **5.6e** Extract `phase_3_graph.py`
 - [ ] **5.6f** Extract `phase_4_references.py`

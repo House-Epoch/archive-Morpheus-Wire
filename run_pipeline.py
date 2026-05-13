@@ -65,6 +65,7 @@ from pipeline.llm.xai_client import (
     is_multi_agent_model,
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
+from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -8297,52 +8298,49 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
 def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Outline: skeleton, Bible, and Scene Packs."""
     global SKELETON_ONLY_MODE
-    if _single_manifest_mode_enabled():
-        phase_1_manifest_agent(dry_run, phase_timers)
-        return
 
-    log_header("PHASE 1 -- Creative Outline")
-    original_skeleton_only = SKELETON_ONLY_MODE
-    SKELETON_ONLY_MODE = True
-    try:
-        # Reuse the existing, hardened skeleton path. It runs the scene mapper
-        # pre-pass and stops before prose/assembly while preserving old review
-        # behavior for skeleton-only queue jobs.
-        phase_1_narrative(dry_run, phase_timers)
-    finally:
-        SKELETON_ONLY_MODE = original_skeleton_only
+    def get_skeleton_only_mode() -> bool:
+        return SKELETON_ONLY_MODE
 
-    base = PROJECT_DIR
-    timer = phase_timers.get("phase_1") or Timer()
-    phase_timers["phase_1"] = timer
-    skeleton_path = base / "creative_output" / "outline_skeleton.md"
+    def set_skeleton_only_mode(value: bool) -> None:
+        global SKELETON_ONLY_MODE
+        SKELETON_ONLY_MODE = value
 
-    if not dry_run:
-        if not skeleton_path.exists():
-            fail(f"Phase 1 outline skeleton missing after skeleton pass: {skeleton_path}")
-        log("--- Phase 1b: Bible extraction ---")
+    def build_bible_for_phase(base: Path) -> dict[str, str]:
         from graph.bible_builder import build_bible
 
-        bible_paths = build_bible(base)
-        log_ok("Bible artifacts written: " + ", ".join(bible_paths.values()))
+        return build_bible(base)
 
-        log("--- Phase 1c: Scene Pack generation ---")
+    def build_scene_packs_for_phase(base: Path) -> dict[str, str]:
         from pipeline.graph.scene_map import build_scene_packs
 
-        scene_pack_paths = build_scene_packs(base)
-        log_ok(f"Scene Packs written for {len(scene_pack_paths)} scene(s)")
+        return build_scene_packs(base)
 
-        created_files = collect_files_in(base / "creative_output") + collect_files_in(base / "bible") + collect_files_in(base / "scene_packs")
-        save_phase_report(1, timer, "phase_1_creative_outline", None, created_files)
-
-        if not run_quality_gate(1, base):
-            log_warn("Phase 1 Creative Outline quality gate has warnings — proceeding")
-    else:
-        log("[DRY-RUN] Would build Bible and Scene Pack artifacts", YELLOW)
-
-    if not original_skeleton_only:
-        advance_phase(1, 2, dry_run)
-    log_ok(f"Phase 1 Creative Outline complete in {timer.elapsed_str()}")
+    return run_phase_1_outline(
+        Phase1OutlineContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            single_manifest_mode_enabled=_single_manifest_mode_enabled,
+            run_manifest_agent=phase_1_manifest_agent,
+            run_narrative=phase_1_narrative,
+            get_skeleton_only_mode=get_skeleton_only_mode,
+            set_skeleton_only_mode=set_skeleton_only_mode,
+            timer_factory=Timer,
+            build_bible=build_bible_for_phase,
+            build_scene_packs=build_scene_packs_for_phase,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            run_quality_gate=run_quality_gate,
+            advance_phase=advance_phase,
+            fail=fail,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            yellow=YELLOW,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coordination_context: str = "", round_number: int = 1) -> tuple[int, subprocess.CompletedProcess, Timer]:

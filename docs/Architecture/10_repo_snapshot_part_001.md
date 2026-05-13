@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:44:34.232944+00:00`
+- Generated at: `2026-05-13T11:49:10.893647+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `623`
-- Text files embedded: `589`
+- Included files: `625`
+- Text files embedded: `591`
 - Binary files summarized: `34`
-- Total bytes scanned: `12427794`
+- Total bytes scanned: `12435742`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6863,7 +6863,8 @@ CMD ["/app/bin/start-service.sh"]
   - Added a package entrypoint that delegates to `run_pipeline.py` during phase extraction, with argv restoration coverage.
 - [x] **5.6b** Extract `phase_0_onboard.py`
   - Moved scaffold/onboarding verification into `pipeline.phases.phase_0_onboard` behind a dependency-injected context; `run_pipeline.phase_0_verify` now delegates to it.
-- [ ] **5.6c** Extract `phase_1_outline.py`
+- [x] **5.6c** Extract `phase_1_outline.py`
+  - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
 - [ ] **5.6d** Extract `phase_2_writer.py`
 - [ ] **5.6e** Extract `phase_3_graph.py`
 - [ ] **5.6f** Extract `phase_4_references.py`
@@ -85428,7 +85429,9 @@ Build a Python script that drives the full pipeline from Phase 0→7 without any
 $APP_DIR/pipeline/orchestrator.py (package shell)
 
 `run_pipeline.py` remains the delegated legacy runner until the phase modules
-are fully extracted.
+are fully extracted. Phase 0 scaffold verification and the Phase 1 creative
+outline driver now live under `pipeline/phases/`, with legacy helper internals
+still delegated during the staged split.
 
 ## What It Does
 
@@ -145023,6 +145026,96 @@ def run_phase_0(context: Phase0Context, *, dry_run: bool = False) -> dict[str, A
 __all__ = ["Phase0Context", "run_phase_0"]
 ```
 
+## `pipeline/phases/phase_1_outline.py`
+
+```python
+"""Phase 1 creative outline driver."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
+
+
+@dataclass(frozen=True)
+class Phase1OutlineContext:
+    project_dir: Path
+    phase_timers: dict[str, Any]
+    single_manifest_mode_enabled: Callable[[], bool]
+    run_manifest_agent: Callable[[bool, dict[str, Any]], None]
+    run_narrative: Callable[[bool, dict[str, Any]], None]
+    get_skeleton_only_mode: Callable[[], bool]
+    set_skeleton_only_mode: Callable[[bool], None]
+    timer_factory: Callable[[], Any]
+    build_bible: Callable[[Path], dict[str, str]]
+    build_scene_packs: Callable[[Path], dict[str, str]]
+    collect_files_in: Callable[[Path], list[Path]]
+    save_phase_report: Callable[[int, Any, str, Any, list[Path]], None]
+    run_quality_gate: Callable[[int, Path], bool]
+    advance_phase: Callable[[int, int, bool], Any]
+    fail: Callable[[str], NoReturn]
+    log: Callable[..., None]
+    log_header: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    yellow: str = ""
+
+
+def run_phase_1_outline(context: Phase1OutlineContext, *, dry_run: bool = False) -> None:
+    """Run Phase 1 outline generation and its deterministic artifact builders."""
+    if context.single_manifest_mode_enabled():
+        context.run_manifest_agent(dry_run, context.phase_timers)
+        return
+
+    context.log_header("PHASE 1 -- Creative Outline")
+    original_skeleton_only = context.get_skeleton_only_mode()
+    context.set_skeleton_only_mode(True)
+    try:
+        # Reuse the hardened skeleton path while keeping the public phase driver
+        # independent from the legacy monolithic runner.
+        context.run_narrative(dry_run, context.phase_timers)
+    finally:
+        context.set_skeleton_only_mode(original_skeleton_only)
+
+    base = context.project_dir
+    timer = context.phase_timers.get("phase_1") or context.timer_factory()
+    context.phase_timers["phase_1"] = timer
+    skeleton_path = base / "creative_output" / "outline_skeleton.md"
+
+    if not dry_run:
+        if not skeleton_path.exists():
+            context.fail(f"Phase 1 outline skeleton missing after skeleton pass: {skeleton_path}")
+
+        context.log("--- Phase 1b: Bible extraction ---")
+        bible_paths = context.build_bible(base)
+        context.log_ok("Bible artifacts written: " + ", ".join(bible_paths.values()))
+
+        context.log("--- Phase 1c: Scene Pack generation ---")
+        scene_pack_paths = context.build_scene_packs(base)
+        context.log_ok(f"Scene Packs written for {len(scene_pack_paths)} scene(s)")
+
+        created_files = (
+            context.collect_files_in(base / "creative_output")
+            + context.collect_files_in(base / "bible")
+            + context.collect_files_in(base / "scene_packs")
+        )
+        context.save_phase_report(1, timer, "phase_1_creative_outline", None, created_files)
+
+        if not context.run_quality_gate(1, base):
+            context.log_warn("Phase 1 Creative Outline quality gate has warnings -- proceeding")
+    else:
+        context.log("[DRY-RUN] Would build Bible and Scene Pack artifacts", context.yellow)
+
+    if not original_skeleton_only:
+        context.advance_phase(1, 2, dry_run)
+    context.log_ok(f"Phase 1 Creative Outline complete in {timer.elapsed_str()}")
+
+
+__all__ = ["Phase1OutlineContext", "run_phase_1_outline"]
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -146577,6 +146670,7 @@ from pipeline.llm.xai_client import (
     is_multi_agent_model,
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
+from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -154809,52 +154903,49 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
 def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Outline: skeleton, Bible, and Scene Packs."""
     global SKELETON_ONLY_MODE
-    if _single_manifest_mode_enabled():
-        phase_1_manifest_agent(dry_run, phase_timers)
-        return
 
-    log_header("PHASE 1 -- Creative Outline")
-    original_skeleton_only = SKELETON_ONLY_MODE
-    SKELETON_ONLY_MODE = True
-    try:
-        # Reuse the existing, hardened skeleton path. It runs the scene mapper
-        # pre-pass and stops before prose/assembly while preserving old review
-        # behavior for skeleton-only queue jobs.
-        phase_1_narrative(dry_run, phase_timers)
-    finally:
-        SKELETON_ONLY_MODE = original_skeleton_only
+    def get_skeleton_only_mode() -> bool:
+        return SKELETON_ONLY_MODE
 
-    base = PROJECT_DIR
-    timer = phase_timers.get("phase_1") or Timer()
-    phase_timers["phase_1"] = timer
-    skeleton_path = base / "creative_output" / "outline_skeleton.md"
+    def set_skeleton_only_mode(value: bool) -> None:
+        global SKELETON_ONLY_MODE
+        SKELETON_ONLY_MODE = value
 
-    if not dry_run:
-        if not skeleton_path.exists():
-            fail(f"Phase 1 outline skeleton missing after skeleton pass: {skeleton_path}")
-        log("--- Phase 1b: Bible extraction ---")
+    def build_bible_for_phase(base: Path) -> dict[str, str]:
         from graph.bible_builder import build_bible
 
-        bible_paths = build_bible(base)
-        log_ok("Bible artifacts written: " + ", ".join(bible_paths.values()))
+        return build_bible(base)
 
-        log("--- Phase 1c: Scene Pack generation ---")
+    def build_scene_packs_for_phase(base: Path) -> dict[str, str]:
         from pipeline.graph.scene_map import build_scene_packs
 
-        scene_pack_paths = build_scene_packs(base)
-        log_ok(f"Scene Packs written for {len(scene_pack_paths)} scene(s)")
+        return build_scene_packs(base)
 
-        created_files = collect_files_in(base / "creative_output") + collect_files_in(base / "bible") + collect_files_in(base / "scene_packs")
-        save_phase_report(1, timer, "phase_1_creative_outline", None, created_files)
-
-        if not run_quality_gate(1, base):
-            log_warn("Phase 1 Creative Outline quality gate has warnings — proceeding")
-    else:
-        log("[DRY-RUN] Would build Bible and Scene Pack artifacts", YELLOW)
-
-    if not original_skeleton_only:
-        advance_phase(1, 2, dry_run)
-    log_ok(f"Phase 1 Creative Outline complete in {timer.elapsed_str()}")
+    return run_phase_1_outline(
+        Phase1OutlineContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            single_manifest_mode_enabled=_single_manifest_mode_enabled,
+            run_manifest_agent=phase_1_manifest_agent,
+            run_narrative=phase_1_narrative,
+            get_skeleton_only_mode=get_skeleton_only_mode,
+            set_skeleton_only_mode=set_skeleton_only_mode,
+            timer_factory=Timer,
+            build_bible=build_bible_for_phase,
+            build_scene_packs=build_scene_packs_for_phase,
+            collect_files_in=collect_files_in,
+            save_phase_report=save_phase_report,
+            run_quality_gate=run_quality_gate,
+            advance_phase=advance_phase,
+            fail=fail,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            yellow=YELLOW,
+        ),
+        dry_run=dry_run,
+    )
 
 
 def _spawn_prose_worker(scene_num: int, *, prompt_file: str, dry_run: bool, coordination_context: str = "", round_number: int = 1) -> tuple[int, subprocess.CompletedProcess, Timer]:
@@ -198641,6 +198732,126 @@ def test_run_phase_0_fails_without_story_source(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="No story source found"):
         run_phase_0(_context(tmp_path, manifest_path, messages))
+```
+
+## `tests/test_phase_1_outline.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, NoReturn
+
+import pytest
+
+from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
+
+
+class FakeTimer:
+    def elapsed_str(self) -> str:
+        return "0.1s"
+
+
+def _fail(message: str) -> NoReturn:
+    raise RuntimeError(message)
+
+
+def _context(
+    tmp_path: Path,
+    calls: list[Any],
+    *,
+    manifest_mode: bool = False,
+    skeleton_only: bool = False,
+    phase_timers: dict[str, Any] | None = None,
+    quality_gate: bool = True,
+) -> Phase1OutlineContext:
+    state = {"skeleton_only": skeleton_only}
+
+    def set_skeleton_only(value: bool) -> None:
+        calls.append(("set_skeleton_only", value))
+        state["skeleton_only"] = value
+
+    def run_narrative(dry_run: bool, timers: dict[str, Any]) -> None:
+        calls.append(("run_narrative", dry_run, timers is context.phase_timers))
+        (tmp_path / "creative_output").mkdir(exist_ok=True)
+        (tmp_path / "creative_output" / "outline_skeleton.md").write_text("skeleton", encoding="utf-8")
+        timers["phase_1"] = FakeTimer()
+
+    def collect_files_in(directory: Path) -> list[Path]:
+        calls.append(("collect_files_in", directory.name))
+        return [directory / "artifact.txt"]
+
+    context = Phase1OutlineContext(
+        project_dir=tmp_path,
+        phase_timers=phase_timers if phase_timers is not None else {},
+        single_manifest_mode_enabled=lambda: manifest_mode,
+        run_manifest_agent=lambda dry_run, timers: calls.append(("manifest_agent", dry_run, timers is context.phase_timers)),
+        run_narrative=run_narrative,
+        get_skeleton_only_mode=lambda: state["skeleton_only"],
+        set_skeleton_only_mode=set_skeleton_only,
+        timer_factory=FakeTimer,
+        build_bible=lambda base: calls.append(("build_bible", base)) or {"cast": "bible/cast.json"},
+        build_scene_packs=lambda base: calls.append(("build_scene_packs", base)) or {"scene_01": "scene_packs/scene_01.json"},
+        collect_files_in=collect_files_in,
+        save_phase_report=lambda phase, timer, agent, result, files: calls.append(
+            ("save_phase_report", phase, agent, len(files))
+        ),
+        run_quality_gate=lambda phase, base: calls.append(("quality_gate", phase, base)) or quality_gate,
+        advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance_phase", completed, next_phase, dry_run)),
+        fail=_fail,
+        log=lambda *args: calls.append(("log", *args)),
+        log_header=lambda message: calls.append(("log_header", message)),
+        log_ok=lambda message: calls.append(("log_ok", message)),
+        log_warn=lambda message: calls.append(("log_warn", message)),
+    )
+    return context
+
+
+def test_run_phase_1_outline_delegates_to_manifest_agent_in_manifest_mode(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    run_phase_1_outline(_context(tmp_path, calls, manifest_mode=True), dry_run=False)
+
+    assert calls == [("manifest_agent", False, True)]
+
+
+def test_run_phase_1_outline_builds_bible_scene_packs_and_advances(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    run_phase_1_outline(_context(tmp_path, calls), dry_run=False)
+
+    assert ("set_skeleton_only", True) in calls
+    assert ("set_skeleton_only", False) in calls
+    assert any(call[0] == "run_narrative" for call in calls)
+    assert any(call[0] == "build_bible" for call in calls)
+    assert any(call[0] == "build_scene_packs" for call in calls)
+    assert ("save_phase_report", 1, "phase_1_creative_outline", 3) in calls
+    assert ("quality_gate", 1, tmp_path) in calls
+    assert ("advance_phase", 1, 2, False) in calls
+
+
+def test_run_phase_1_outline_restores_existing_skeleton_only_mode(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    run_phase_1_outline(_context(tmp_path, calls, skeleton_only=True), dry_run=False)
+
+    assert ("set_skeleton_only", True) in calls
+    assert ("advance_phase", 1, 2, False) not in calls
+
+
+def test_run_phase_1_outline_fails_when_skeleton_is_missing(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    context = _context(tmp_path, calls)
+    context = Phase1OutlineContext(
+        **{
+            **context.__dict__,
+            "run_narrative": lambda dry_run, timers: calls.append(("run_narrative", dry_run)),
+        }
+    )
+
+    with pytest.raises(RuntimeError, match="outline skeleton missing"):
+        run_phase_1_outline(context, dry_run=False)
 ```
 
 ## `tests/test_phase_3_simplified_contract_gate.py`
