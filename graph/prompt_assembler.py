@@ -28,7 +28,7 @@ from typing import Optional
 
 from .schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
-    LocationNode, SceneNode, DialogueNode, FramePropVisible,
+    LocationNode, DialogueNode, FramePropVisible,
     LightingDirection, LightingQuality,
     Posture, EmotionalArc, FrameComposition, FrameEnvironment,
     FramePromptNode,

@@ -730,57 +730,115 @@ class BeatNode(BaseModel):
     primary_location: str = ""
     props_present: list[str] = Field(default_factory=list)
     frame_ids: list[str] = Field(default_factory=list)
+    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict, exclude=True)
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_scene_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("beat_id") and migrated.get("scene_id"):
+            migrated["beat_id"] = migrated.get("scene_id")
+        if not migrated.get("primary_location") and migrated.get("location_id"):
+            migrated["primary_location"] = migrated.get("location_id")
+        time_value = (
+            migrated.get("time_of_day")
+            or migrated.get("explicit_time")
+            or ""
+        )
+        if hasattr(time_value, "value"):
+            time_value = time_value.value
+        migrated["time_of_day"] = str(time_value or "")
+        return migrated
 
-# ─── Scene ───────────────────────────────────────────────────────────────────
+    @property
+    def scene_id(self) -> str:
+        return self.beat_id
 
-class SceneNode(BaseModel):
-    """A scene — a contiguous sequence of frames at one location/time."""
+    @scene_id.setter
+    def scene_id(self, value: str) -> None:
+        self.beat_id = value
 
-    scene_id: str
-    scene_number: int
-    title: str = ""
-    location_id: Optional[str] = None
-    time_of_day: Optional[TimeOfDay] = None
-    explicit_time: Optional[str] = None     # "3:42 AM"
-    int_ext: str = ""                       # "INT", "EXT", "INT/EXT"
+    @property
+    def location_id(self) -> str:
+        return self.primary_location
 
-    # Narrative
-    scene_heading: str = ""
-    mood_keywords: list[str] = Field(default_factory=list)
-    pacing: Optional[str] = None            # "slow-burn", "tense", "frenetic", "measured"
-    emotional_arc: Optional[str] = None     # Overall arc of the scene
+    @location_id.setter
+    def location_id(self, value: str) -> None:
+        self.primary_location = value or ""
 
-    # Cast / entity presence
-    cast_present: list[str] = Field(default_factory=list)      # cast_ids
-    props_present: list[str] = Field(default_factory=list)     # prop_ids
+    @property
+    def explicit_time(self) -> str:
+        return self.time_of_day
 
-    # Continuity
-    entry_conditions: Optional[str] = None  # From CC skeleton — character states entering
-    exit_conditions: Optional[str] = None   # Character states exiting
-    continuity_notes: list[str] = Field(default_factory=list)
+    @explicit_time.setter
+    def explicit_time(self, value: str) -> None:
+        self.time_of_day = value or ""
 
-    # Tension (from Lucid Lines tension scoring)
-    tension_score: Optional[float] = None
-    tension_signals: Optional[dict] = None
+    @property
+    def scene_number(self) -> int:
+        import re
+        match = re.search(r"(?:scene|beat)_0*(\d+)", self.beat_id)
+        return int(match.group(1)) if match else 0
 
-    # Frame range
-    frame_ids: list[str] = Field(default_factory=list)
-    frame_count: int = 0
+    @property
+    def frame_count(self) -> int:
+        return len(self.frame_ids)
 
-    # Beat staging input is parsed as raw guidance until SceneNode is deleted.
-    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    @frame_count.setter
+    def frame_count(self, _value: int) -> None:
+        return None
 
-    provenance: Provenance = Field(default_factory=Provenance)
+    @property
+    def title(self) -> str:
+        return ""
 
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+    @property
+    def int_ext(self) -> str:
+        return ""
+
+    @property
+    def scene_heading(self) -> str:
+        return ""
+
+    @scene_heading.setter
+    def scene_heading(self, _value: str) -> None:
+        return None
+
+    @property
+    def mood_keywords(self) -> list[str]:
+        return []
+
+    @property
+    def pacing(self) -> None:
+        return None
+
+    @property
+    def emotional_arc(self) -> None:
+        return None
+
+    @property
+    def entry_conditions(self) -> None:
+        return None
+
+    @property
+    def exit_conditions(self) -> None:
+        return None
+
+    @property
+    def continuity_notes(self) -> list[str]:
+        return []
+
+    @property
+    def tension_score(self) -> None:
+        return None
+
+    @property
+    def tension_signals(self) -> None:
+        return None
 
 
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
@@ -1651,6 +1709,24 @@ def _apply_frame_location_payload(frame: dict[str, Any], state: dict[str, Any]) 
     )
 
 
+def _coerce_beat_registry(value: Any) -> dict[str, BeatNode]:
+    if isinstance(value, dict):
+        raw_items = value.items()
+    elif isinstance(value, list):
+        raw_items = ((None, item) for item in value)
+    else:
+        raw_items = []
+
+    beats: dict[str, BeatNode] = {}
+    for raw_id, payload in raw_items:
+        data = _legacy_model_dict(payload)
+        if raw_id and not data.get("beat_id") and not data.get("scene_id"):
+            data["beat_id"] = str(raw_id)
+        beat = BeatNode.model_validate(data)
+        beats[beat.beat_id] = beat
+    return beats
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # THE GRAPH — Top-level container
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1677,7 +1753,6 @@ class NarrativeGraph(BaseModel):
 
     # Story structure
     beats: dict[str, BeatNode] = Field(default_factory=dict)
-    scenes: dict[str, SceneNode] = Field(default_factory=dict)
     frames: dict[str, FrameNode] = Field(default_factory=dict)
     dialogue: dict[str, DialogueNode] = Field(default_factory=dict)
 
@@ -1698,7 +1773,6 @@ class NarrativeGraph(BaseModel):
     # Ordered sequences (for linear traversal)
     frame_order: list[str] = Field(default_factory=list)       # frame_ids in sequence
     beat_order: list[str] = Field(default_factory=list)        # beat_ids in sequence
-    scene_order: list[str] = Field(default_factory=list)       # scene_ids in sequence
     dialogue_order: list[str] = Field(default_factory=list)    # dialogue_ids in sequence
 
     # ─── Graph metadata ──────────────────────────────────────────────────
@@ -1730,6 +1804,42 @@ class NarrativeGraph(BaseModel):
     # Build stats
     total_tokens_used: int = 0
     build_log: list[str] = Field(default_factory=list)
+
+    @property
+    def scenes(self) -> dict[str, BeatNode]:
+        return self.beats
+
+    @scenes.setter
+    def scenes(self, value: Any) -> None:
+        self.beats = _coerce_beat_registry(value)
+
+    @property
+    def scene_order(self) -> list[str]:
+        return self.beat_order
+
+    @scene_order.setter
+    def scene_order(self, value: Any) -> None:
+        self.beat_order = list(value or [])
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_scenes_to_beats(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        scenes = migrated.pop("scenes", None)
+        if scenes and not migrated.get("beats"):
+            migrated["beats"] = {
+                beat_id: beat.model_dump(mode="json")
+                for beat_id, beat in _coerce_beat_registry(scenes).items()
+            }
+        scene_order = migrated.pop("scene_order", None)
+        if scene_order and not migrated.get("beat_order"):
+            migrated["beat_order"] = list(scene_order)
+        seeded = migrated.get("seeded_domains")
+        if isinstance(seeded, dict) and "scenes" in seeded and "beats" not in seeded:
+            seeded["beats"] = seeded["scenes"]
+        return migrated
 
     @model_validator(mode="before")
     @classmethod

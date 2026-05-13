@@ -54,7 +54,6 @@ from .schema import (
     SubLocationNode,
     PropNode,
     BeatNode,
-    SceneNode,
     FrameNode,
     FrameCastVisible,
     FramePropVisible,
@@ -2782,9 +2781,9 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
 
 # ── Scene extraction ─────────────────────────────────────────────────────────
 
-def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneNode], list[str]]:
+def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, BeatNode], list[str]]:
     """Extract the compatibility scene map from ///BEAT or ///SCENE tags."""
-    scenes: dict[str, SceneNode] = {}
+    scenes: dict[str, BeatNode] = {}
     scene_order: list[str] = []
 
     for m in RE_SCENE_TAG.finditer(text):
@@ -2799,34 +2798,17 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneN
         if scene_id in scenes:
             continue  # deduplicate; first occurrence wins
 
-        num_m = re.search(r'(?:scene|beat)_0*(\d+)', scene_id)
-        scene_number = int(num_m.group(1)) if num_m else 0
-
         location_id = fields.get('location', '').strip()
-        tod_str     = fields.get('time_of_day', '').strip()
-        tod         = _resolve_time_of_day(tod_str)
-        int_ext     = fields.get('int_ext', 'INT').upper()
-
-        # Placeholder heading — updated post-parse with real location name
-        scene_heading = f"{int_ext}. {location_id} — {tod_str.upper()}"
+        tod_str = (fields.get('time_of_day') or fields.get('time') or '').strip()
 
         # cast_states field → initial per-cast state defaults for the scene
         # Stored temporarily in provenance metadata; applied during frame extraction.
-        node = SceneNode(
-            scene_id=scene_id,
-            scene_number=scene_number,
-            title=fields.get('title', ''),
-            location_id=location_id or None,
-            time_of_day=tod,
-            explicit_time=tod_str or None,
-            int_ext=int_ext,
-            scene_heading=scene_heading,
+        node = BeatNode(
+            beat_id=scene_id,
+            time_of_day=tod_str.lower(),
+            primary_location=location_id,
             cast_present=_parse_csv(fields.get('cast', '')),
             props_present=_parse_csv(fields.get('props', '')),
-            mood_keywords=_parse_csv(fields.get('mood', '')),
-            pacing=fields.get('pacing') or None,
-            entry_conditions=fields.get('entry') or fields.get('entry_conditions') or None,
-            exit_conditions=fields.get('exit') or fields.get('exit_conditions') or None,
             provenance=_make_provenance(raw),
         )
         # Stash cast_states for frame extraction (not a schema field)
@@ -2949,10 +2931,10 @@ def _parse_staging_block(
 
 def _attach_staging_plans(
     skeleton_text: str,
-    scenes: dict[str, SceneNode],
+    scenes: dict[str, BeatNode],
     warnings: list[str],
 ) -> None:
-    """Parse all staging blocks and attach them to compatibility SceneNodes."""
+    """Parse all staging blocks and attach them to compatibility BeatNodes."""
     manifest_frame_language = bool(
         re.search(r"^(?:--Beat\b|///\s*Beats?\b)", skeleton_text, flags=re.MULTILINE)
         and re.search(r"^(?:---Frame\b|//:\s*Frames?\b)", skeleton_text, flags=re.MULTILINE)
@@ -3004,7 +2986,7 @@ def _parse_marker_fields(marker_content: str) -> dict[str, str]:
 
 def extract_frame_markers(
     creative_text: str,
-    scenes: dict[str, SceneNode],
+    scenes: dict[str, BeatNode],
     name_map: dict[str, str],
     warnings: list[str],
 ) -> tuple[list[FrameNode], list[FrameCastVisible]]:
@@ -3690,26 +3672,17 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             variant.use = variant.use or variant.operation
             variant.media_path = variant.media_path or variant.image_path
 
-    # Beats are the new story structure. Existing SceneNode values are
-    # projected here until the remaining scene consumers are retired.
-    graph.beats = {}
-    graph.beat_order = []
-    for scene_id in graph.scene_order or list((graph.scenes or {}).keys()):
-        scene = (graph.scenes or {}).get(scene_id)
-        if scene is None:
+    # Beats are the canonical story structure. Preserve parser order and
+    # normalize list fields without rebuilding from the legacy scene alias.
+    if not graph.beat_order:
+        graph.beat_order = list((graph.beats or {}).keys())
+    for beat_id in list(graph.beat_order):
+        beat = (graph.beats or {}).get(beat_id)
+        if beat is None:
             continue
-        beat = BeatNode(
-            beat_id=scene.scene_id,
-            time_of_day=scene.explicit_time or _scalar_text(scene.time_of_day),
-            cast_present=list(dict.fromkeys(scene.cast_present or [])),
-            primary_location=scene.location_id or "",
-            props_present=list(dict.fromkeys(scene.props_present or [])),
-            frame_ids=list(scene.frame_ids or []),
-            provenance=scene.provenance,
-            field_provenance=dict(scene.field_provenance or {}),
-        )
-        graph.beats[beat.beat_id] = beat
-        graph.beat_order.append(beat.beat_id)
+        beat.cast_present = list(dict.fromkeys(beat.cast_present or []))
+        beat.props_present = list(dict.fromkeys(beat.props_present or []))
+        beat.frame_ids = list(dict.fromkeys(beat.frame_ids or []))
 
     dialogue_by_frame: dict[str, list[DialogueNode]] = {}
     for node in (graph.dialogue or {}).values():
@@ -5230,7 +5203,7 @@ def parse_creative_output(
 
 def _reconcile_cast_entities_and_scene_presence(
     cast_nodes: list[CastNode],
-    scenes: dict[str, SceneNode],
+    scenes: dict[str, BeatNode],
     frames: list[FrameNode],
     cast_states: list[FrameCastVisible],
     dialogue_nodes: list[DialogueNode],
@@ -5641,7 +5614,7 @@ def parse_cc_output(
 
     # ── Step 2: Parse creative output ────────────────────────────────────────
     co_data = parse_creative_output(creative_text, skeleton_text, name_map, warnings)
-    scenes:         dict[str, SceneNode]     = co_data['scenes']
+    scenes:         dict[str, BeatNode]      = co_data['scenes']
     scene_order:    list[str]                = co_data['scene_order']
     frames:         list[FrameNode]          = co_data['frames']
     cast_states:    list[FrameCastVisible]     = co_data['cast_states']
@@ -5690,22 +5663,17 @@ def parse_cc_output(
             if record.cast_id in known_cast_ids
         ]
 
-    # ── Refine scene headings now that we have real location names ────────────
-    loc_name_map = {n.location_id: n.name for n in [*location_nodes, *sublocation_nodes]}
+    # ── Update location usage from beat/frame references ─────────────────────
     loc_by_id = {n.location_id: n for n in [*location_nodes, *sublocation_nodes]}
     scene_location_refs: dict[str, set[str]] = {}
     for frame in frames:
         if frame.scene_id and frame.location_id:
             scene_location_refs.setdefault(frame.scene_id, set()).add(frame.location_id)
     for scene in scenes.values():
-        if scene.location_id and scene.location_id in loc_name_map:
-            loc_name = loc_name_map[scene.location_id].upper()
-            tod = scene.time_of_day.value.upper() if scene.time_of_day else ''
-            scene.scene_heading = f"{scene.int_ext}. {loc_name} — {tod}"
         # Update location.scenes_used for every location referenced by any
-        # frame in this scene — scene headers carry a single primary location,
+        # frame in this beat — beat headers carry a single primary location,
         # but frames can pin their own via the `loc=` marker override so a
-        # scene can legitimately touch multiple locations.
+        # beat can legitimately touch multiple locations.
         referenced_locs = set(scene_location_refs.get(scene.scene_id, set()))
         if scene.location_id:
             referenced_locs.add(scene.location_id)
@@ -5725,13 +5693,13 @@ def parse_cc_output(
         locations={n.location_id: n for n in location_nodes},
         sublocations={n.location_id: n for n in sublocation_nodes},
         props={n.prop_id: n for n in prop_nodes},
-        scenes=scenes,
+        beats=scenes,
         frames={f.frame_id: f for f in frames},
         dialogue={d.dialogue_id: d for d in dialogue_nodes},
         world=world,
         visual=visual_direction,
         frame_order=frame_order,
-        scene_order=scene_order,
+        beat_order=scene_order,
         dialogue_order=dialogue_order,
         build_log=list(warnings),
     )
@@ -5754,6 +5722,7 @@ def parse_cc_output(
             )
         ),
         'visual_direction': bool(visual_direction.media_style or visual_direction.style_prefix),
+        'beats':            bool(scenes),
         'scenes':           bool(scenes),
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),

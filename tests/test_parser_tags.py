@@ -95,8 +95,8 @@ def test_parse_scene_tag_basic(tmp_path: Path):
         tmp_path,
         "///SCENE:\n/:id=scene_1 | /:title=Opening | /:location=loc_base | /:time=night\n",
     )
-    assert "scene_1" in graph.scenes
-    assert graph.scenes["scene_1"].title == "Opening"
+    assert "scene_1" in graph.beats
+    assert graph.beats["scene_1"].primary_location == "loc_base"
 
 
 def test_parse_beat_tag_basic(tmp_path: Path):
@@ -104,7 +104,6 @@ def test_parse_beat_tag_basic(tmp_path: Path):
         tmp_path,
         "///BEAT:\n/:id=beat_1 | /:title=Opening | /:location=loc_base | /:time_of_day=night\n",
     )
-    assert "beat_1" in graph.scenes
     assert "beat_1" in graph.beats
     assert graph.beats["beat_1"].primary_location == "loc_base"
 
@@ -122,8 +121,8 @@ def test_parse_scene_staging_block(tmp_path: Path):
             "|:mid   | /:cast=cast_zane | /:position=left\n"
         ),
     )
-    # Staging input is parsed as raw beat guidance while SceneNode is retired.
-    assert "scene_1" in graph.scenes
+    # Staging input is parsed as raw beat guidance while the beat remains present.
+    assert "scene_1" in graph.beats
 
 
 def test_parse_beat_staging_block(tmp_path: Path):
@@ -135,8 +134,8 @@ def test_parse_beat_staging_block(tmp_path: Path):
             "| start: cast_zane=frame_center,camera,toward_camera,forward\n"
         ),
     )
-    assert "beat_1" in graph.scenes
-    assert graph.scenes["beat_1"].staging_plan["start"]["cast_positions"]["cast_zane"] == "frame_center"
+    assert "beat_1" in graph.beats
+    assert graph.beats["beat_1"].staging_plan["start"]["cast_positions"]["cast_zane"] == "frame_center"
 
 
 # ─── ///DLG ─────────────────────────────────────────────────────────────────
@@ -168,7 +167,7 @@ def test_parse_frame_contract_tag(tmp_path: Path):
     )
     # Frame contract may not generate frames in all parser versions;
     # at minimum the scene should be present
-    assert "scene_1" in graph.scenes
+    assert "scene_1" in graph.beats
 
 
 # ─── ///SETTING ─────────────────────────────────────────────────────────────

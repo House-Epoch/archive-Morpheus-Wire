@@ -45,9 +45,9 @@ if __package__:
         FrameCastVisible,
         CastFrameRole,
         EdgeType,
+        BeatNode,
         FrameNode,
         GraphEdge,
-        SceneNode,
         canonical_edge_id,
         Provenance,
     )
@@ -61,9 +61,9 @@ else:
         FrameCastVisible,
         CastFrameRole,
         EdgeType,
+        BeatNode,
         FrameNode,
         GraphEdge,
-        SceneNode,
         canonical_edge_id,
         Provenance,
     )
@@ -588,12 +588,12 @@ def _facing_within_cone(
 
 
 def _staging_cone_for_frame(
-    scene: SceneNode,
+    scene: BeatNode,
     frame_position_ratio: float,
 ) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]], str, str]:
     """Return (now_beat, next_beat, now_key, next_key) for a frame.
 
-    Operates on the already-loaded SceneNode so the validator does not need a
+    Operates on the already-loaded BeatNode so the validator does not need a
     separate staging-enrichment pass. Any beats absent from the authored plan
     fall through to whichever is present.
     """

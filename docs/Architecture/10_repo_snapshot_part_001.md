@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T03:42:13.589246+00:00`
+- Generated at: `2026-05-13T03:52:16.089315+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12391531`
+- Total bytes scanned: `12392312`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6729,7 +6729,7 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
 
 ### Cluster 4 — Scene/Beat Overlay
-- [ ] **3.13** Delete `SceneNode`, `StagingBeat`
+- [x] **3.13** Delete `SceneNode`, `StagingBeat`
 - [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
 - [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
 - [x] **3.16** Update parser regex/handlers
@@ -87597,7 +87597,7 @@ from .schema import (
     CastNode, FrameCastVisible,
     LocationNode,
     PropNode, FramePropVisible,
-    SceneNode, FrameNode, DialogueNode,
+    BeatNode, FrameNode, DialogueNode,
     StoryboardGrid, ShotMatchGroup,
     ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
@@ -88224,7 +88224,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 
     Returns a dict with:
         frame: the FrameNode
-        scene: the parent SceneNode
+        scene: the parent BeatNode
         cast: list of CastNode dicts for characters in this frame
         cast_states: list of frame-owned cast visibility/state records
         location: the LocationNode for this frame
@@ -89470,7 +89470,8 @@ def upsert_node(
         "cast": (CastNode, graph.cast, "cast_id"),
         "location": (LocationNode, graph.locations, "location_id"),
         "prop": (PropNode, graph.props, "prop_id"),
-        "scene": (SceneNode, graph.scenes, "scene_id"),
+        "beat": (BeatNode, graph.beats, "beat_id"),
+        "scene": (BeatNode, graph.beats, "beat_id"),
         "frame": (FrameNode, graph.frames, "frame_id"),
         "dialogue": (DialogueNode, graph.dialogue, "dialogue_id"),
         "storyboard_grid": (StoryboardGrid, graph.storyboard_grids, "grid_id"),
@@ -89478,6 +89479,12 @@ def upsert_node(
 
     if node_type not in type_to_model:
         raise ValueError(f"Unknown node_type for upsert: {node_type}")
+
+    if node_type in {"beat", "scene"}:
+        if not data.get("beat_id") and data.get("scene_id"):
+            data["beat_id"] = data["scene_id"]
+        if not data.get("primary_location") and data.get("location_id"):
+            data["primary_location"] = data["location_id"]
 
     model_cls, registry, id_field = type_to_model[node_type]
     node_id = data.get(id_field)
@@ -89507,8 +89514,8 @@ def upsert_node(
     # Track frame ordering
     if node_type == "frame" and node_id not in graph.frame_order:
         graph.frame_order.append(node_id)
-    elif node_type == "scene" and node_id not in graph.scene_order:
-        graph.scene_order.append(node_id)
+    elif node_type in {"beat", "scene"} and node_id not in graph.beat_order:
+        graph.beat_order.append(node_id)
     elif node_type == "dialogue" and node_id not in graph.dialogue_order:
         graph.dialogue_order.append(node_id)
 
@@ -90244,7 +90251,7 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
         ("cast", graph.cast),
         ("location", graph.locations),
         ("prop", graph.props),
-        ("scene", graph.scenes),
+        ("beat", graph.beats),
         ("frame", graph.frames),
         ("dialogue", graph.dialogue),
         ("storyboard_grid", graph.storyboard_grids),
@@ -90292,7 +90299,7 @@ def prune_and_revert(
         ("cast", graph.cast, "cast_id"),
         ("location", graph.locations, "location_id"),
         ("prop", graph.props, "prop_id"),
-        ("scene", graph.scenes, "scene_id"),
+        ("beat", graph.beats, "beat_id"),
         ("frame", graph.frames, "frame_id"),
         ("dialogue", graph.dialogue, "dialogue_id"),
     ]:
@@ -90340,8 +90347,8 @@ def prune_and_revert(
             # Remove from ordered lists
             if node_id in graph.frame_order:
                 graph.frame_order.remove(node_id)
-            if node_id in graph.scene_order:
-                graph.scene_order.remove(node_id)
+            if node_id in graph.beat_order:
+                graph.beat_order.remove(node_id)
             if node_id in graph.dialogue_order:
                 graph.dialogue_order.remove(node_id)
 
@@ -90989,7 +90996,6 @@ from .schema import (
     SubLocationNode,
     PropNode,
     BeatNode,
-    SceneNode,
     FrameNode,
     FrameCastVisible,
     FramePropVisible,
@@ -93717,9 +93723,9 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
 
 # ── Scene extraction ─────────────────────────────────────────────────────────
 
-def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneNode], list[str]]:
+def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, BeatNode], list[str]]:
     """Extract the compatibility scene map from ///BEAT or ///SCENE tags."""
-    scenes: dict[str, SceneNode] = {}
+    scenes: dict[str, BeatNode] = {}
     scene_order: list[str] = []
 
     for m in RE_SCENE_TAG.finditer(text):
@@ -93734,34 +93740,17 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, SceneN
         if scene_id in scenes:
             continue  # deduplicate; first occurrence wins
 
-        num_m = re.search(r'(?:scene|beat)_0*(\d+)', scene_id)
-        scene_number = int(num_m.group(1)) if num_m else 0
-
         location_id = fields.get('location', '').strip()
-        tod_str     = fields.get('time_of_day', '').strip()
-        tod         = _resolve_time_of_day(tod_str)
-        int_ext     = fields.get('int_ext', 'INT').upper()
-
-        # Placeholder heading — updated post-parse with real location name
-        scene_heading = f"{int_ext}. {location_id} — {tod_str.upper()}"
+        tod_str = (fields.get('time_of_day') or fields.get('time') or '').strip()
 
         # cast_states field → initial per-cast state defaults for the scene
         # Stored temporarily in provenance metadata; applied during frame extraction.
-        node = SceneNode(
-            scene_id=scene_id,
-            scene_number=scene_number,
-            title=fields.get('title', ''),
-            location_id=location_id or None,
-            time_of_day=tod,
-            explicit_time=tod_str or None,
-            int_ext=int_ext,
-            scene_heading=scene_heading,
+        node = BeatNode(
+            beat_id=scene_id,
+            time_of_day=tod_str.lower(),
+            primary_location=location_id,
             cast_present=_parse_csv(fields.get('cast', '')),
             props_present=_parse_csv(fields.get('props', '')),
-            mood_keywords=_parse_csv(fields.get('mood', '')),
-            pacing=fields.get('pacing') or None,
-            entry_conditions=fields.get('entry') or fields.get('entry_conditions') or None,
-            exit_conditions=fields.get('exit') or fields.get('exit_conditions') or None,
             provenance=_make_provenance(raw),
         )
         # Stash cast_states for frame extraction (not a schema field)
@@ -93884,10 +93873,10 @@ def _parse_staging_block(
 
 def _attach_staging_plans(
     skeleton_text: str,
-    scenes: dict[str, SceneNode],
+    scenes: dict[str, BeatNode],
     warnings: list[str],
 ) -> None:
-    """Parse all staging blocks and attach them to compatibility SceneNodes."""
+    """Parse all staging blocks and attach them to compatibility BeatNodes."""
     manifest_frame_language = bool(
         re.search(r"^(?:--Beat\b|///\s*Beats?\b)", skeleton_text, flags=re.MULTILINE)
         and re.search(r"^(?:---Frame\b|//:\s*Frames?\b)", skeleton_text, flags=re.MULTILINE)
@@ -93939,7 +93928,7 @@ def _parse_marker_fields(marker_content: str) -> dict[str, str]:
 
 def extract_frame_markers(
     creative_text: str,
-    scenes: dict[str, SceneNode],
+    scenes: dict[str, BeatNode],
     name_map: dict[str, str],
     warnings: list[str],
 ) -> tuple[list[FrameNode], list[FrameCastVisible]]:
@@ -94625,26 +94614,17 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             variant.use = variant.use or variant.operation
             variant.media_path = variant.media_path or variant.image_path
 
-    # Beats are the new story structure. Existing SceneNode values are
-    # projected here until the remaining scene consumers are retired.
-    graph.beats = {}
-    graph.beat_order = []
-    for scene_id in graph.scene_order or list((graph.scenes or {}).keys()):
-        scene = (graph.scenes or {}).get(scene_id)
-        if scene is None:
+    # Beats are the canonical story structure. Preserve parser order and
+    # normalize list fields without rebuilding from the legacy scene alias.
+    if not graph.beat_order:
+        graph.beat_order = list((graph.beats or {}).keys())
+    for beat_id in list(graph.beat_order):
+        beat = (graph.beats or {}).get(beat_id)
+        if beat is None:
             continue
-        beat = BeatNode(
-            beat_id=scene.scene_id,
-            time_of_day=scene.explicit_time or _scalar_text(scene.time_of_day),
-            cast_present=list(dict.fromkeys(scene.cast_present or [])),
-            primary_location=scene.location_id or "",
-            props_present=list(dict.fromkeys(scene.props_present or [])),
-            frame_ids=list(scene.frame_ids or []),
-            provenance=scene.provenance,
-            field_provenance=dict(scene.field_provenance or {}),
-        )
-        graph.beats[beat.beat_id] = beat
-        graph.beat_order.append(beat.beat_id)
+        beat.cast_present = list(dict.fromkeys(beat.cast_present or []))
+        beat.props_present = list(dict.fromkeys(beat.props_present or []))
+        beat.frame_ids = list(dict.fromkeys(beat.frame_ids or []))
 
     dialogue_by_frame: dict[str, list[DialogueNode]] = {}
     for node in (graph.dialogue or {}).values():
@@ -96165,7 +96145,7 @@ def parse_creative_output(
 
 def _reconcile_cast_entities_and_scene_presence(
     cast_nodes: list[CastNode],
-    scenes: dict[str, SceneNode],
+    scenes: dict[str, BeatNode],
     frames: list[FrameNode],
     cast_states: list[FrameCastVisible],
     dialogue_nodes: list[DialogueNode],
@@ -96576,7 +96556,7 @@ def parse_cc_output(
 
     # ── Step 2: Parse creative output ────────────────────────────────────────
     co_data = parse_creative_output(creative_text, skeleton_text, name_map, warnings)
-    scenes:         dict[str, SceneNode]     = co_data['scenes']
+    scenes:         dict[str, BeatNode]      = co_data['scenes']
     scene_order:    list[str]                = co_data['scene_order']
     frames:         list[FrameNode]          = co_data['frames']
     cast_states:    list[FrameCastVisible]     = co_data['cast_states']
@@ -96625,22 +96605,17 @@ def parse_cc_output(
             if record.cast_id in known_cast_ids
         ]
 
-    # ── Refine scene headings now that we have real location names ────────────
-    loc_name_map = {n.location_id: n.name for n in [*location_nodes, *sublocation_nodes]}
+    # ── Update location usage from beat/frame references ─────────────────────
     loc_by_id = {n.location_id: n for n in [*location_nodes, *sublocation_nodes]}
     scene_location_refs: dict[str, set[str]] = {}
     for frame in frames:
         if frame.scene_id and frame.location_id:
             scene_location_refs.setdefault(frame.scene_id, set()).add(frame.location_id)
     for scene in scenes.values():
-        if scene.location_id and scene.location_id in loc_name_map:
-            loc_name = loc_name_map[scene.location_id].upper()
-            tod = scene.time_of_day.value.upper() if scene.time_of_day else ''
-            scene.scene_heading = f"{scene.int_ext}. {loc_name} — {tod}"
         # Update location.scenes_used for every location referenced by any
-        # frame in this scene — scene headers carry a single primary location,
+        # frame in this beat — beat headers carry a single primary location,
         # but frames can pin their own via the `loc=` marker override so a
-        # scene can legitimately touch multiple locations.
+        # beat can legitimately touch multiple locations.
         referenced_locs = set(scene_location_refs.get(scene.scene_id, set()))
         if scene.location_id:
             referenced_locs.add(scene.location_id)
@@ -96660,13 +96635,13 @@ def parse_cc_output(
         locations={n.location_id: n for n in location_nodes},
         sublocations={n.location_id: n for n in sublocation_nodes},
         props={n.prop_id: n for n in prop_nodes},
-        scenes=scenes,
+        beats=scenes,
         frames={f.frame_id: f for f in frames},
         dialogue={d.dialogue_id: d for d in dialogue_nodes},
         world=world,
         visual=visual_direction,
         frame_order=frame_order,
-        scene_order=scene_order,
+        beat_order=scene_order,
         dialogue_order=dialogue_order,
         build_log=list(warnings),
     )
@@ -96689,6 +96664,7 @@ def parse_cc_output(
             )
         ),
         'visual_direction': bool(visual_direction.media_style or visual_direction.style_prefix),
+        'beats':            bool(scenes),
         'scenes':           bool(scenes),
         'frames':           bool(frames),
         'dialogue':         bool(dialogue_nodes),
@@ -96787,9 +96763,9 @@ if __package__:
         FrameCastVisible,
         CastFrameRole,
         EdgeType,
+        BeatNode,
         FrameNode,
         GraphEdge,
-        SceneNode,
         canonical_edge_id,
         Provenance,
     )
@@ -96803,9 +96779,9 @@ else:
         FrameCastVisible,
         CastFrameRole,
         EdgeType,
+        BeatNode,
         FrameNode,
         GraphEdge,
-        SceneNode,
         canonical_edge_id,
         Provenance,
     )
@@ -97330,12 +97306,12 @@ def _facing_within_cone(
 
 
 def _staging_cone_for_frame(
-    scene: SceneNode,
+    scene: BeatNode,
     frame_position_ratio: float,
 ) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]], str, str]:
     """Return (now_beat, next_beat, now_key, next_key) for a frame.
 
-    Operates on the already-loaded SceneNode so the validator does not need a
+    Operates on the already-loaded BeatNode so the validator does not need a
     separate staging-enrichment pass. Any beats absent from the authored plan
     fall through to whichever is present.
     """
@@ -108028,7 +108004,7 @@ from typing import Optional
 
 from .schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
-    LocationNode, SceneNode, DialogueNode, FramePropVisible,
+    LocationNode, DialogueNode, FramePropVisible,
     LightingDirection, LightingQuality,
     Posture, EmotionalArc, FrameComposition, FrameEnvironment,
     FramePromptNode,
@@ -119093,57 +119069,115 @@ class BeatNode(BaseModel):
     primary_location: str = ""
     props_present: list[str] = Field(default_factory=list)
     frame_ids: list[str] = Field(default_factory=list)
+    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict, exclude=True)
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_scene_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("beat_id") and migrated.get("scene_id"):
+            migrated["beat_id"] = migrated.get("scene_id")
+        if not migrated.get("primary_location") and migrated.get("location_id"):
+            migrated["primary_location"] = migrated.get("location_id")
+        time_value = (
+            migrated.get("time_of_day")
+            or migrated.get("explicit_time")
+            or ""
+        )
+        if hasattr(time_value, "value"):
+            time_value = time_value.value
+        migrated["time_of_day"] = str(time_value or "")
+        return migrated
 
-# ─── Scene ───────────────────────────────────────────────────────────────────
+    @property
+    def scene_id(self) -> str:
+        return self.beat_id
 
-class SceneNode(BaseModel):
-    """A scene — a contiguous sequence of frames at one location/time."""
+    @scene_id.setter
+    def scene_id(self, value: str) -> None:
+        self.beat_id = value
 
-    scene_id: str
-    scene_number: int
-    title: str = ""
-    location_id: Optional[str] = None
-    time_of_day: Optional[TimeOfDay] = None
-    explicit_time: Optional[str] = None     # "3:42 AM"
-    int_ext: str = ""                       # "INT", "EXT", "INT/EXT"
+    @property
+    def location_id(self) -> str:
+        return self.primary_location
 
-    # Narrative
-    scene_heading: str = ""
-    mood_keywords: list[str] = Field(default_factory=list)
-    pacing: Optional[str] = None            # "slow-burn", "tense", "frenetic", "measured"
-    emotional_arc: Optional[str] = None     # Overall arc of the scene
+    @location_id.setter
+    def location_id(self, value: str) -> None:
+        self.primary_location = value or ""
 
-    # Cast / entity presence
-    cast_present: list[str] = Field(default_factory=list)      # cast_ids
-    props_present: list[str] = Field(default_factory=list)     # prop_ids
+    @property
+    def explicit_time(self) -> str:
+        return self.time_of_day
 
-    # Continuity
-    entry_conditions: Optional[str] = None  # From CC skeleton — character states entering
-    exit_conditions: Optional[str] = None   # Character states exiting
-    continuity_notes: list[str] = Field(default_factory=list)
+    @explicit_time.setter
+    def explicit_time(self, value: str) -> None:
+        self.time_of_day = value or ""
 
-    # Tension (from Lucid Lines tension scoring)
-    tension_score: Optional[float] = None
-    tension_signals: Optional[dict] = None
+    @property
+    def scene_number(self) -> int:
+        import re
+        match = re.search(r"(?:scene|beat)_0*(\d+)", self.beat_id)
+        return int(match.group(1)) if match else 0
 
-    # Frame range
-    frame_ids: list[str] = Field(default_factory=list)
-    frame_count: int = 0
+    @property
+    def frame_count(self) -> int:
+        return len(self.frame_ids)
 
-    # Beat staging input is parsed as raw guidance until SceneNode is deleted.
-    staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    @frame_count.setter
+    def frame_count(self, _value: int) -> None:
+        return None
 
-    provenance: Provenance = Field(default_factory=Provenance)
+    @property
+    def title(self) -> str:
+        return ""
 
-    # Per-field provenance — sidecar map keyed by dotted field path
-    # (e.g. "identity.era", "voice.accent", "associated_cast"). Empty
-    # by default; writers stamp via graph.field_provenance.record_field_write
-    # / stamp_field_provenance. Reads bypass this and go straight to the
-    # field; provenance is metadata for forensics + targeted re-runs.
-    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+    @property
+    def int_ext(self) -> str:
+        return ""
+
+    @property
+    def scene_heading(self) -> str:
+        return ""
+
+    @scene_heading.setter
+    def scene_heading(self, _value: str) -> None:
+        return None
+
+    @property
+    def mood_keywords(self) -> list[str]:
+        return []
+
+    @property
+    def pacing(self) -> None:
+        return None
+
+    @property
+    def emotional_arc(self) -> None:
+        return None
+
+    @property
+    def entry_conditions(self) -> None:
+        return None
+
+    @property
+    def exit_conditions(self) -> None:
+        return None
+
+    @property
+    def continuity_notes(self) -> list[str]:
+        return []
+
+    @property
+    def tension_score(self) -> None:
+        return None
+
+    @property
+    def tension_signals(self) -> None:
+        return None
 
 
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
@@ -120014,6 +120048,24 @@ def _apply_frame_location_payload(frame: dict[str, Any], state: dict[str, Any]) 
     )
 
 
+def _coerce_beat_registry(value: Any) -> dict[str, BeatNode]:
+    if isinstance(value, dict):
+        raw_items = value.items()
+    elif isinstance(value, list):
+        raw_items = ((None, item) for item in value)
+    else:
+        raw_items = []
+
+    beats: dict[str, BeatNode] = {}
+    for raw_id, payload in raw_items:
+        data = _legacy_model_dict(payload)
+        if raw_id and not data.get("beat_id") and not data.get("scene_id"):
+            data["beat_id"] = str(raw_id)
+        beat = BeatNode.model_validate(data)
+        beats[beat.beat_id] = beat
+    return beats
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # THE GRAPH — Top-level container
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -120040,7 +120092,6 @@ class NarrativeGraph(BaseModel):
 
     # Story structure
     beats: dict[str, BeatNode] = Field(default_factory=dict)
-    scenes: dict[str, SceneNode] = Field(default_factory=dict)
     frames: dict[str, FrameNode] = Field(default_factory=dict)
     dialogue: dict[str, DialogueNode] = Field(default_factory=dict)
 
@@ -120061,7 +120112,6 @@ class NarrativeGraph(BaseModel):
     # Ordered sequences (for linear traversal)
     frame_order: list[str] = Field(default_factory=list)       # frame_ids in sequence
     beat_order: list[str] = Field(default_factory=list)        # beat_ids in sequence
-    scene_order: list[str] = Field(default_factory=list)       # scene_ids in sequence
     dialogue_order: list[str] = Field(default_factory=list)    # dialogue_ids in sequence
 
     # ─── Graph metadata ──────────────────────────────────────────────────
@@ -120093,6 +120143,42 @@ class NarrativeGraph(BaseModel):
     # Build stats
     total_tokens_used: int = 0
     build_log: list[str] = Field(default_factory=list)
+
+    @property
+    def scenes(self) -> dict[str, BeatNode]:
+        return self.beats
+
+    @scenes.setter
+    def scenes(self, value: Any) -> None:
+        self.beats = _coerce_beat_registry(value)
+
+    @property
+    def scene_order(self) -> list[str]:
+        return self.beat_order
+
+    @scene_order.setter
+    def scene_order(self, value: Any) -> None:
+        self.beat_order = list(value or [])
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_scenes_to_beats(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        scenes = migrated.pop("scenes", None)
+        if scenes and not migrated.get("beats"):
+            migrated["beats"] = {
+                beat_id: beat.model_dump(mode="json")
+                for beat_id, beat in _coerce_beat_registry(scenes).items()
+            }
+        scene_order = migrated.pop("scene_order", None)
+        if scene_order and not migrated.get("beat_order"):
+            migrated["beat_order"] = list(scene_order)
+        seeded = migrated.get("seeded_domains")
+        if isinstance(seeded, dict) and "scenes" in seeded and "beats" not in seeded:
+            seeded["beats"] = seeded["scenes"]
+        return migrated
 
     @model_validator(mode="before")
     @classmethod
@@ -195278,8 +195364,8 @@ def test_parse_scene_tag_basic(tmp_path: Path):
         tmp_path,
         "///SCENE:\n/:id=scene_1 | /:title=Opening | /:location=loc_base | /:time=night\n",
     )
-    assert "scene_1" in graph.scenes
-    assert graph.scenes["scene_1"].title == "Opening"
+    assert "scene_1" in graph.beats
+    assert graph.beats["scene_1"].primary_location == "loc_base"
 
 
 def test_parse_beat_tag_basic(tmp_path: Path):
@@ -195287,7 +195373,6 @@ def test_parse_beat_tag_basic(tmp_path: Path):
         tmp_path,
         "///BEAT:\n/:id=beat_1 | /:title=Opening | /:location=loc_base | /:time_of_day=night\n",
     )
-    assert "beat_1" in graph.scenes
     assert "beat_1" in graph.beats
     assert graph.beats["beat_1"].primary_location == "loc_base"
 
@@ -195305,8 +195390,8 @@ def test_parse_scene_staging_block(tmp_path: Path):
             "|:mid   | /:cast=cast_zane | /:position=left\n"
         ),
     )
-    # Staging input is parsed as raw beat guidance while SceneNode is retired.
-    assert "scene_1" in graph.scenes
+    # Staging input is parsed as raw beat guidance while the beat remains present.
+    assert "scene_1" in graph.beats
 
 
 def test_parse_beat_staging_block(tmp_path: Path):
@@ -195318,8 +195403,8 @@ def test_parse_beat_staging_block(tmp_path: Path):
             "| start: cast_zane=frame_center,camera,toward_camera,forward\n"
         ),
     )
-    assert "beat_1" in graph.scenes
-    assert graph.scenes["beat_1"].staging_plan["start"]["cast_positions"]["cast_zane"] == "frame_center"
+    assert "beat_1" in graph.beats
+    assert graph.beats["beat_1"].staging_plan["start"]["cast_positions"]["cast_zane"] == "frame_center"
 
 
 # ─── ///DLG ─────────────────────────────────────────────────────────────────
@@ -195351,7 +195436,7 @@ def test_parse_frame_contract_tag(tmp_path: Path):
     )
     # Frame contract may not generate frames in all parser versions;
     # at minimum the scene should be present
-    assert "scene_1" in graph.scenes
+    assert "scene_1" in graph.beats
 
 
 # ─── ///SETTING ─────────────────────────────────────────────────────────────
@@ -197139,7 +197224,7 @@ from graph.schema import (
     PropFrameRole,
     PropNode,
     Provenance,
-    SceneNode,
+    BeatNode,
     TimeOfDay,
     FrameCastVisible,
     FramePropVisible,
@@ -197313,25 +197398,21 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     graph.props[prop.prop_id] = prop
 
-    scene = SceneNode(
-        scene_id="scene_01",
-        scene_number=1,
-        title="Early Warning",
-        location_id=location.location_id,
-        time_of_day=TimeOfDay.NIGHT,
+    beat = BeatNode(
+        beat_id="scene_01",
+        primary_location=location.location_id,
+        time_of_day="night",
         cast_present=[cast.cast_id],
         props_present=[prop.prop_id],
-        mood_keywords=["tense", "watchful"],
         frame_ids=["f_001", "f_002"],
-        frame_count=2,
         provenance=_prov("Nova catches the warning before the contact arrives."),
     )
-    graph.scenes[scene.scene_id] = scene
-    graph.scene_order.append(scene.scene_id)
+    graph.beats[beat.beat_id] = beat
+    graph.beat_order.append(beat.beat_id)
 
     frame_1 = FrameNode(
         frame_id="f_001",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         sequence_index=1,
         narrative_beat="Nova scans the district from the rooftop ledge.",
         source_text="Nova holds the roofline and watches the district for movement.",
@@ -197379,7 +197460,7 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     frame_2 = FrameNode(
         frame_id="f_002",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         sequence_index=2,
         narrative_beat="The pager vibrates and Nova reads the warning.",
         source_text="The pager vibrates in Nova's hand and she mutters that they are early.",
@@ -197438,7 +197519,7 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
 
     graph.dialogue["dlg_001"] = DialogueNode(
         dialogue_id="dlg_001",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         order=1,
         speaker=cast.name,
         cast_id=cast.cast_id,

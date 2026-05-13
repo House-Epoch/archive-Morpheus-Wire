@@ -38,7 +38,7 @@ from .schema import (
     CastNode, FrameCastVisible,
     LocationNode,
     PropNode, FramePropVisible,
-    SceneNode, FrameNode, DialogueNode,
+    BeatNode, FrameNode, DialogueNode,
     StoryboardGrid, ShotMatchGroup,
     ShotPacket, ShotNeighborBeat, ShotAudioBeat, ShotAudioTurn, ShotIntent,
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
@@ -665,7 +665,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
 
     Returns a dict with:
         frame: the FrameNode
-        scene: the parent SceneNode
+        scene: the parent BeatNode
         cast: list of CastNode dicts for characters in this frame
         cast_states: list of frame-owned cast visibility/state records
         location: the LocationNode for this frame
@@ -1911,7 +1911,8 @@ def upsert_node(
         "cast": (CastNode, graph.cast, "cast_id"),
         "location": (LocationNode, graph.locations, "location_id"),
         "prop": (PropNode, graph.props, "prop_id"),
-        "scene": (SceneNode, graph.scenes, "scene_id"),
+        "beat": (BeatNode, graph.beats, "beat_id"),
+        "scene": (BeatNode, graph.beats, "beat_id"),
         "frame": (FrameNode, graph.frames, "frame_id"),
         "dialogue": (DialogueNode, graph.dialogue, "dialogue_id"),
         "storyboard_grid": (StoryboardGrid, graph.storyboard_grids, "grid_id"),
@@ -1919,6 +1920,12 @@ def upsert_node(
 
     if node_type not in type_to_model:
         raise ValueError(f"Unknown node_type for upsert: {node_type}")
+
+    if node_type in {"beat", "scene"}:
+        if not data.get("beat_id") and data.get("scene_id"):
+            data["beat_id"] = data["scene_id"]
+        if not data.get("primary_location") and data.get("location_id"):
+            data["primary_location"] = data["location_id"]
 
     model_cls, registry, id_field = type_to_model[node_type]
     node_id = data.get(id_field)
@@ -1948,8 +1955,8 @@ def upsert_node(
     # Track frame ordering
     if node_type == "frame" and node_id not in graph.frame_order:
         graph.frame_order.append(node_id)
-    elif node_type == "scene" and node_id not in graph.scene_order:
-        graph.scene_order.append(node_id)
+    elif node_type in {"beat", "scene"} and node_id not in graph.beat_order:
+        graph.beat_order.append(node_id)
     elif node_type == "dialogue" and node_id not in graph.dialogue_order:
         graph.dialogue_order.append(node_id)
 
@@ -2685,7 +2692,7 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
         ("cast", graph.cast),
         ("location", graph.locations),
         ("prop", graph.props),
-        ("scene", graph.scenes),
+        ("beat", graph.beats),
         ("frame", graph.frames),
         ("dialogue", graph.dialogue),
         ("storyboard_grid", graph.storyboard_grids),
@@ -2733,7 +2740,7 @@ def prune_and_revert(
         ("cast", graph.cast, "cast_id"),
         ("location", graph.locations, "location_id"),
         ("prop", graph.props, "prop_id"),
-        ("scene", graph.scenes, "scene_id"),
+        ("beat", graph.beats, "beat_id"),
         ("frame", graph.frames, "frame_id"),
         ("dialogue", graph.dialogue, "dialogue_id"),
     ]:
@@ -2781,8 +2788,8 @@ def prune_and_revert(
             # Remove from ordered lists
             if node_id in graph.frame_order:
                 graph.frame_order.remove(node_id)
-            if node_id in graph.scene_order:
-                graph.scene_order.remove(node_id)
+            if node_id in graph.beat_order:
+                graph.beat_order.remove(node_id)
             if node_id in graph.dialogue_order:
                 graph.dialogue_order.remove(node_id)
 

@@ -47,7 +47,7 @@ from graph.schema import (
     PropFrameRole,
     PropNode,
     Provenance,
-    SceneNode,
+    BeatNode,
     TimeOfDay,
     FrameCastVisible,
     FramePropVisible,
@@ -221,25 +221,21 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     graph.props[prop.prop_id] = prop
 
-    scene = SceneNode(
-        scene_id="scene_01",
-        scene_number=1,
-        title="Early Warning",
-        location_id=location.location_id,
-        time_of_day=TimeOfDay.NIGHT,
+    beat = BeatNode(
+        beat_id="scene_01",
+        primary_location=location.location_id,
+        time_of_day="night",
         cast_present=[cast.cast_id],
         props_present=[prop.prop_id],
-        mood_keywords=["tense", "watchful"],
         frame_ids=["f_001", "f_002"],
-        frame_count=2,
         provenance=_prov("Nova catches the warning before the contact arrives."),
     )
-    graph.scenes[scene.scene_id] = scene
-    graph.scene_order.append(scene.scene_id)
+    graph.beats[beat.beat_id] = beat
+    graph.beat_order.append(beat.beat_id)
 
     frame_1 = FrameNode(
         frame_id="f_001",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         sequence_index=1,
         narrative_beat="Nova scans the district from the rooftop ledge.",
         source_text="Nova holds the roofline and watches the district for movement.",
@@ -287,7 +283,7 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
     )
     frame_2 = FrameNode(
         frame_id="f_002",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         sequence_index=2,
         narrative_beat="The pager vibrates and Nova reads the warning.",
         source_text="The pager vibrates in Nova's hand and she mutters that they are early.",
@@ -346,7 +342,7 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
 
     graph.dialogue["dlg_001"] = DialogueNode(
         dialogue_id="dlg_001",
-        scene_id=scene.scene_id,
+        scene_id=beat.beat_id,
         order=1,
         speaker=cast.name,
         cast_id=cast.cast_id,

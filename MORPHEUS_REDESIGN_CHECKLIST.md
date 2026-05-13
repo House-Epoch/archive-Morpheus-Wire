@@ -146,7 +146,7 @@
 - [x] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
 
 ### Cluster 4 — Scene/Beat Overlay
-- [ ] **3.13** Delete `SceneNode`, `StagingBeat`
+- [x] **3.13** Delete `SceneNode`, `StagingBeat`
 - [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
 - [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
 - [x] **3.16** Update parser regex/handlers
