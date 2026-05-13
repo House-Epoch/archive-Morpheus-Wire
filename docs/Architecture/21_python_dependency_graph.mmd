@@ -251,6 +251,7 @@ graph TD
     tests_test_sidecar_graph_route["tests.test_sidecar_graph_route"]
     tests_test_sidecar_health_route["tests.test_sidecar_health_route"]
     tests_test_sidecar_image_routes["tests.test_sidecar_image_routes"]
+    tests_test_sidecar_internal_routes["tests.test_sidecar_internal_routes"]
     tests_test_sidecar_project_file_routes["tests.test_sidecar_project_file_routes"]
     tests_test_sidecar_project_ws_route["tests.test_sidecar_project_ws_route"]
     tests_test_sidecar_r2v_route["tests.test_sidecar_r2v_route"]
@@ -292,6 +293,7 @@ graph TD
     web_routes_graph["web.routes.graph"]
     web_routes_health["web.routes.health"]
     web_routes_images["web.routes.images"]
+    web_routes_internal["web.routes.internal"]
     web_routes_project_files["web.routes.project_files"]
     web_routes_project_ws["web.routes.project_ws"]
     web_routes_r2v["web.routes.r2v"]
@@ -658,6 +660,7 @@ graph TD
     server --> web_routes_graph
     server --> web_routes_health
     server --> web_routes_images
+    server --> web_routes_internal
     server --> web_routes_project_files
     server --> web_routes_project_ws
     server --> web_routes_r2v
@@ -840,6 +843,7 @@ graph TD
     tests_test_sidecar_graph_route --> web_routes_graph
     tests_test_sidecar_health_route --> web_routes_health
     tests_test_sidecar_image_routes --> web_routes_images
+    tests_test_sidecar_internal_routes --> web_routes_internal
     tests_test_sidecar_project_file_routes --> web_routes_project_files
     tests_test_sidecar_project_ws_route --> web_routes_project_ws
     tests_test_sidecar_r2v_route --> web_routes_r2v

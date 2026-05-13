@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+
+class GenerateImageRequest(BaseModel):
+    prompt: str
+    size: str = "landscape_16_9"
+    output_path: str
+    seed: Optional[int] = None
+    output_format: str = "png"
+    cast_id: Optional[str] = None
+    media_style: Optional[str] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class EditImageRequest(BaseModel):
+    input_path: str
+    prompt: str
+    size: str = "landscape_16_9"
+    output_path: str
+    seed: Optional[int] = None
+    output_format: str = "png"
+    image_search: bool = False
+    google_search: bool = False
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class FreshGenerationRequest(BaseModel):
+    prompt: str
+    size: str = "landscape_16_9"
+    output_path: str
+    seed: Optional[int] = None
+    output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
+    image_search: bool = False
+    google_search: bool = False
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class XAIImageRequest(BaseModel):
+    prompt: str
+    size: str = "auto"
+    output_path: str
+    output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
+    resolution: str = "1k"
+    model: Optional[str] = None
+    frame_id: Optional[str] = ""
+    asset_id: Optional[str] = ""
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+    rescue_reason: str = ""
+
+
+class GenerateVideoRequest(BaseModel):
+    prompt: str
+    image_path: Optional[str] = None
+    reference_images: list[str] = Field(default_factory=list)
+    prompt_sheet_video_text: str = ""
+    duration: float = 5
+    resolution: str = "720p"
+    output_path: str
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    frame_id: Optional[str] = None
+    dialogue_text: Optional[str] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class ExtendVideoRequest(BaseModel):
+    prompt: str = ""
+    video_path: str
+    duration: float = 5
+    output_path: str
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
+class UploadToReplicateRequest(BaseModel):
+    file_path: str
+
+
+class GenerateFrameRequest(BaseModel):
+    prompt: str
+    prompt_sheet_nodes_text: str = ""
+    size: str = "landscape_16_9"
+    output_path: str
+    seed: Optional[int] = None
+    output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
+    frame_id: Optional[str] = ""
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+
+
+class GenerateLocationGridRequest(BaseModel):
+    prompt: str
+    location_id: str
+    output_path: str
+    seed: Optional[int] = None
+    output_format: str = "png"
+    template_type: str = "exterior"
+    media_style: str = ""
+    run_id: Optional[str] = None
+    phase: str = ""
+    sensitive_context: bool = False
+
+
+class BatchGenerateImageRequest(BaseModel):
+    items: list[GenerateImageRequest]
+    max_concurrent: int = Field(default=10, ge=1, le=10)
+
+
+class BatchGenerateFrameRequest(BaseModel):
+    items: list[GenerateFrameRequest]
+    max_concurrent: int = Field(default=10, ge=1, le=10)
+
+
+class BatchGenerateVideoRequest(BaseModel):
+    items: list[GenerateVideoRequest]
+    max_concurrent: int = Field(default=10, ge=1, le=10)
+
+
+class BatchGenerateLocationGridRequest(BaseModel):
+    items: list[GenerateLocationGridRequest]
+    max_concurrent: int = Field(default=10, ge=1, le=10)
+
+
+class RefineVideoPromptsRequest(BaseModel):
+    frame_ids: Optional[list[str]] = None
+    concurrency: int = 3
+
+
+@dataclass(frozen=True)
+class InternalGenerationRouteDependencies:
+    generate_image: Callable[[GenerateImageRequest], Awaitable[Any]]
+    generate_frame: Callable[[GenerateFrameRequest], Awaitable[Any]]
+    edit_image: Callable[[EditImageRequest], Awaitable[Any]]
+    fresh_generation: Callable[[FreshGenerationRequest], Awaitable[Any]]
+    generate_image_xai: Callable[[XAIImageRequest], Awaitable[Any]]
+    generate_video: Callable[[GenerateVideoRequest], Awaitable[Any]]
+    extend_video: Callable[[ExtendVideoRequest], Awaitable[Any]]
+    generate_location_grid: Callable[[GenerateLocationGridRequest], Awaitable[Any]]
+    batch_generate_image: Callable[[BatchGenerateImageRequest], Awaitable[Any]]
+    batch_generate_frame: Callable[[BatchGenerateFrameRequest], Awaitable[Any]]
+    batch_generate_video: Callable[[BatchGenerateVideoRequest], Awaitable[Any]]
+    batch_generate_location_grid: Callable[[BatchGenerateLocationGridRequest], Awaitable[Any]]
+    upload_to_replicate: Callable[[UploadToReplicateRequest], Awaitable[Any]]
+    refine_video_prompts: Callable[[RefineVideoPromptsRequest], Awaitable[Any]]
+
+
+def create_internal_generation_router(deps: InternalGenerationRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/internal/generate-image")
+    async def generate_image(req: GenerateImageRequest) -> Any:
+        return await deps.generate_image(req)
+
+    @router.post("/internal/generate-frame")
+    async def generate_frame(req: GenerateFrameRequest) -> Any:
+        return await deps.generate_frame(req)
+
+    @router.post("/internal/edit-image")
+    async def edit_image(req: EditImageRequest) -> Any:
+        return await deps.edit_image(req)
+
+    @router.post("/internal/fresh-generation")
+    async def fresh_generation(req: FreshGenerationRequest) -> Any:
+        return await deps.fresh_generation(req)
+
+    @router.post("/internal/generate-image-xai")
+    async def generate_image_xai(req: XAIImageRequest) -> Any:
+        return await deps.generate_image_xai(req)
+
+    @router.post("/internal/generate-video")
+    async def generate_video(req: GenerateVideoRequest) -> Any:
+        return await deps.generate_video(req)
+
+    @router.post("/internal/extend-video")
+    async def extend_video(req: ExtendVideoRequest) -> Any:
+        return await deps.extend_video(req)
+
+    @router.post("/internal/generate-location-grid")
+    async def generate_location_grid(req: GenerateLocationGridRequest) -> Any:
+        return await deps.generate_location_grid(req)
+
+    @router.post("/internal/batch-generate-image")
+    async def batch_generate_image(req: BatchGenerateImageRequest) -> Any:
+        return await deps.batch_generate_image(req)
+
+    @router.post("/internal/batch-generate-frame")
+    async def batch_generate_frame(req: BatchGenerateFrameRequest) -> Any:
+        return await deps.batch_generate_frame(req)
+
+    @router.post("/internal/batch-generate-video")
+    async def batch_generate_video(req: BatchGenerateVideoRequest) -> Any:
+        return await deps.batch_generate_video(req)
+
+    @router.post("/internal/batch-generate-location-grid")
+    async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest) -> Any:
+        return await deps.batch_generate_location_grid(req)
+
+    @router.post("/internal/upload-to-replicate")
+    async def upload_to_replicate(req: UploadToReplicateRequest) -> Any:
+        return await deps.upload_to_replicate(req)
+
+    @router.post("/internal/refine-video-prompts")
+    async def refine_video_prompts(req: RefineVideoPromptsRequest) -> Any:
+        return await deps.refine_video_prompts(req)
+
+    return router
