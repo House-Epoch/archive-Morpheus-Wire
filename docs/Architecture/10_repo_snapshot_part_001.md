@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T19:45:30.943326+00:00`
+- Generated at: `2026-05-13T19:50:19.360313+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `646`
-- Text files embedded: `612`
+- Included files: `648`
+- Text files embedded: `614`
 - Binary files summarized: `34`
-- Total bytes scanned: `12515006`
+- Total bytes scanned: `12521032`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140555,6 +140555,7 @@ from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phas
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
+from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -149817,97 +149818,11 @@ async def _run_phase_2_rep_layer(
 
 
 def _graph_media_snapshot(graph: Any) -> dict[str, Any]:
-    def _variant_media(variants: Any) -> dict[str, dict[str, Any]]:
-        out: dict[str, dict[str, Any]] = {}
-        for tag, variant in (variants or {}).items():
-            out[str(tag)] = {
-                "image_path": getattr(variant, "image_path", None),
-                "media_path": getattr(variant, "media_path", None),
-                "storage_object_path": getattr(variant, "storage_object_path", None),
-                "storage_bucket": getattr(variant, "storage_bucket", None),
-            }
-        return out
-
-    return {
-        "cast": {
-            cast_id: {
-                "composite_path": getattr(node, "composite_path", None),
-                "composite_status": getattr(node, "composite_status", None),
-                "storage_object_path": getattr(node, "storage_object_path", None),
-                "storage_bucket": getattr(node, "storage_bucket", None),
-                "state_variants": _variant_media(getattr(node, "state_variants", None)),
-            }
-            for cast_id, node in (getattr(graph, "cast", None) or {}).items()
-        },
-        "locations": {
-            loc_id: {
-                "primary_image_path": getattr(node, "primary_image_path", None),
-                "image_status": getattr(node, "image_status", None),
-                "storage_object_path": getattr(node, "storage_object_path", None),
-                "storage_bucket": getattr(node, "storage_bucket", None),
-                "media_path": getattr(node, "media_path", None),
-            }
-            for loc_id, node in (getattr(graph, "locations", None) or {}).items()
-        },
-        "props": {
-            prop_id: {
-                "image_path": getattr(node, "image_path", None),
-                "image_status": getattr(node, "image_status", None),
-                "storage_object_path": getattr(node, "storage_object_path", None),
-                "storage_bucket": getattr(node, "storage_bucket", None),
-                "state_variants": _variant_media(getattr(node, "state_variants", None)),
-            }
-            for prop_id, node in (getattr(graph, "props", None) or {}).items()
-        },
-    }
+    return _phase3_media_snapshot.graph_media_snapshot(graph)
 
 
 def _apply_graph_media_snapshot(graph: Any, snapshot: dict[str, Any]) -> int:
-    if not snapshot:
-        return 0
-    applied = 0
-
-    def _set_if_present(node: Any, field: str, value: Any) -> None:
-        nonlocal applied
-        if value not in (None, "", [], {}) and hasattr(node, field):
-            if getattr(node, field, None) != value:
-                setattr(node, field, value)
-                applied += 1
-
-    for cast_id, data in (snapshot.get("cast") or {}).items():
-        node = (getattr(graph, "cast", None) or {}).get(cast_id)
-        if node is None:
-            continue
-        for field in ("composite_path", "composite_status", "storage_object_path", "storage_bucket"):
-            _set_if_present(node, field, data.get(field))
-        for tag, variant_data in (data.get("state_variants") or {}).items():
-            variant = (getattr(node, "state_variants", None) or {}).get(tag)
-            if variant is None:
-                continue
-            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
-                _set_if_present(variant, field, variant_data.get(field))
-
-    for loc_id, data in (snapshot.get("locations") or {}).items():
-        node = (getattr(graph, "locations", None) or {}).get(loc_id)
-        if node is None:
-            continue
-        for field in ("primary_image_path", "image_status", "storage_object_path", "storage_bucket", "media_path"):
-            _set_if_present(node, field, data.get(field))
-
-    for prop_id, data in (snapshot.get("props") or {}).items():
-        node = (getattr(graph, "props", None) or {}).get(prop_id)
-        if node is None:
-            continue
-        for field in ("image_path", "image_status", "storage_object_path", "storage_bucket"):
-            _set_if_present(node, field, data.get(field))
-        for tag, variant_data in (data.get("state_variants") or {}).items():
-            variant = (getattr(node, "state_variants", None) or {}).get(tag)
-            if variant is None:
-                continue
-            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
-                _set_if_present(variant, field, variant_data.get(field))
-
-    return applied
+    return _phase3_media_snapshot.apply_graph_media_snapshot(graph, snapshot)
 
 
 def _phase_3a_build_or_resume_graph(
@@ -159229,6 +159144,110 @@ def auto_coerce_phase_2_schema_misses(
                 pass
 
     return notes
+```
+
+## `pipeline/phase3_media_snapshot.py`
+
+```python
+"""Preserve entity media fields across Phase 3 graph rebuilds."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def graph_media_snapshot(graph: Any) -> dict[str, Any]:
+    def variant_media(variants: Any) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for tag, variant in (variants or {}).items():
+            out[str(tag)] = {
+                "image_path": getattr(variant, "image_path", None),
+                "media_path": getattr(variant, "media_path", None),
+                "storage_object_path": getattr(variant, "storage_object_path", None),
+                "storage_bucket": getattr(variant, "storage_bucket", None),
+            }
+        return out
+
+    return {
+        "cast": {
+            cast_id: {
+                "composite_path": getattr(node, "composite_path", None),
+                "composite_status": getattr(node, "composite_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "state_variants": variant_media(getattr(node, "state_variants", None)),
+            }
+            for cast_id, node in (getattr(graph, "cast", None) or {}).items()
+        },
+        "locations": {
+            loc_id: {
+                "primary_image_path": getattr(node, "primary_image_path", None),
+                "image_status": getattr(node, "image_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "media_path": getattr(node, "media_path", None),
+            }
+            for loc_id, node in (getattr(graph, "locations", None) or {}).items()
+        },
+        "props": {
+            prop_id: {
+                "image_path": getattr(node, "image_path", None),
+                "image_status": getattr(node, "image_status", None),
+                "storage_object_path": getattr(node, "storage_object_path", None),
+                "storage_bucket": getattr(node, "storage_bucket", None),
+                "state_variants": variant_media(getattr(node, "state_variants", None)),
+            }
+            for prop_id, node in (getattr(graph, "props", None) or {}).items()
+        },
+    }
+
+
+def apply_graph_media_snapshot(graph: Any, snapshot: dict[str, Any]) -> int:
+    if not snapshot:
+        return 0
+    applied = 0
+
+    def set_if_present(node: Any, field: str, value: Any) -> None:
+        nonlocal applied
+        if value not in (None, "", [], {}) and hasattr(node, field):
+            if getattr(node, field, None) != value:
+                setattr(node, field, value)
+                applied += 1
+
+    for cast_id, data in (snapshot.get("cast") or {}).items():
+        node = (getattr(graph, "cast", None) or {}).get(cast_id)
+        if node is None:
+            continue
+        for field in ("composite_path", "composite_status", "storage_object_path", "storage_bucket"):
+            set_if_present(node, field, data.get(field))
+        for tag, variant_data in (data.get("state_variants") or {}).items():
+            variant = (getattr(node, "state_variants", None) or {}).get(tag)
+            if variant is None:
+                continue
+            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                set_if_present(variant, field, variant_data.get(field))
+
+    for loc_id, data in (snapshot.get("locations") or {}).items():
+        node = (getattr(graph, "locations", None) or {}).get(loc_id)
+        if node is None:
+            continue
+        for field in ("primary_image_path", "image_status", "storage_object_path", "storage_bucket", "media_path"):
+            set_if_present(node, field, data.get(field))
+
+    for prop_id, data in (snapshot.get("props") or {}).items():
+        node = (getattr(graph, "props", None) or {}).get(prop_id)
+        if node is None:
+            continue
+        for field in ("image_path", "image_status", "storage_object_path", "storage_bucket"):
+            set_if_present(node, field, data.get(field))
+        for tag, variant_data in (data.get("state_variants") or {}).items():
+            variant = (getattr(node, "state_variants", None) or {}).get(tag)
+            if variant is None:
+                continue
+            for field in ("image_path", "media_path", "storage_object_path", "storage_bucket"):
+                set_if_present(variant, field, variant_data.get(field))
+
+    return applied
 ```
 
 ## `pipeline/phases/__init__.py`
@@ -200324,6 +200343,158 @@ def test_auto_coerce_phase2_schema_misses_reassembles_after_draft_patch(tmp_path
     assert "| dialogue.coverage: reaction" in draft_path.read_text(encoding="utf-8")
     creative_output = (tmp_path / "creative_output" / "creative_output.md").read_text(encoding="utf-8")
     assert "| dialogue.coverage: reaction" in creative_output
+```
+
+## `tests/test_phase3_media_snapshot.py`
+
+```python
+from types import SimpleNamespace
+
+from pipeline.phase3_media_snapshot import apply_graph_media_snapshot, graph_media_snapshot
+
+
+def test_graph_media_snapshot_captures_entity_and_variant_media_fields():
+    graph = SimpleNamespace(
+        cast={
+            "cast_mei": SimpleNamespace(
+                composite_path="media/cast/mei.png",
+                composite_status="ready",
+                storage_object_path="cast/mei.png",
+                storage_bucket="assets",
+                state_variants={
+                    "default": SimpleNamespace(
+                        image_path="media/cast/mei_default.png",
+                        media_path="media/cast/mei_default_media.png",
+                        storage_object_path="cast/mei_default.png",
+                        storage_bucket="assets",
+                    )
+                },
+            )
+        },
+        locations={
+            "loc_shop": SimpleNamespace(
+                primary_image_path="media/locations/shop.png",
+                image_status="ready",
+                storage_object_path="locations/shop.png",
+                storage_bucket="assets",
+                media_path="media/locations/shop_media.png",
+            )
+        },
+        props={
+            "prop_flower": SimpleNamespace(
+                image_path="media/props/flower.png",
+                image_status="ready",
+                storage_object_path="props/flower.png",
+                storage_bucket="assets",
+                state_variants={
+                    "held": SimpleNamespace(
+                        image_path="media/props/flower_held.png",
+                        media_path="media/props/flower_held_media.png",
+                        storage_object_path="props/flower_held.png",
+                        storage_bucket="assets",
+                    )
+                },
+            )
+        },
+    )
+
+    snapshot = graph_media_snapshot(graph)
+
+    assert snapshot["cast"]["cast_mei"]["composite_path"] == "media/cast/mei.png"
+    assert snapshot["cast"]["cast_mei"]["state_variants"]["default"]["media_path"] == (
+        "media/cast/mei_default_media.png"
+    )
+    assert snapshot["locations"]["loc_shop"]["primary_image_path"] == "media/locations/shop.png"
+    assert snapshot["props"]["prop_flower"]["state_variants"]["held"]["image_path"] == (
+        "media/props/flower_held.png"
+    )
+
+
+def test_apply_graph_media_snapshot_restores_present_non_empty_fields_only():
+    graph = SimpleNamespace(
+        cast={
+            "cast_mei": SimpleNamespace(
+                composite_path="",
+                composite_status="pending",
+                storage_object_path="",
+                storage_bucket="",
+                state_variants={
+                    "default": SimpleNamespace(
+                        image_path="",
+                        media_path="",
+                        storage_object_path="",
+                        storage_bucket="",
+                    )
+                },
+            )
+        },
+        locations={
+            "loc_shop": SimpleNamespace(
+                primary_image_path="",
+                image_status="pending",
+                storage_object_path="",
+                storage_bucket="",
+                media_path="",
+            )
+        },
+        props={
+            "prop_flower": SimpleNamespace(
+                image_path="",
+                image_status="pending",
+                storage_object_path="",
+                storage_bucket="",
+                state_variants={},
+            )
+        },
+    )
+    snapshot = {
+        "cast": {
+            "cast_mei": {
+                "composite_path": "media/cast/mei.png",
+                "composite_status": "ready",
+                "storage_object_path": "",
+                "storage_bucket": "assets",
+                "state_variants": {
+                    "default": {
+                        "image_path": "media/cast/mei_default.png",
+                        "media_path": "",
+                        "storage_object_path": "cast/mei_default.png",
+                        "storage_bucket": "assets",
+                    },
+                    "missing": {"image_path": "ignored.png"},
+                },
+            },
+            "missing_cast": {"composite_path": "ignored.png"},
+        },
+        "locations": {
+            "loc_shop": {
+                "primary_image_path": "media/locations/shop.png",
+                "image_status": "ready",
+                "storage_object_path": "locations/shop.png",
+                "storage_bucket": "assets",
+                "media_path": "media/locations/shop_media.png",
+            }
+        },
+        "props": {
+            "prop_flower": {
+                "image_path": "media/props/flower.png",
+                "image_status": "ready",
+                "storage_object_path": "props/flower.png",
+                "storage_bucket": "assets",
+                "state_variants": {"missing": {"image_path": "ignored.png"}},
+            }
+        },
+    }
+
+    applied = apply_graph_media_snapshot(graph, snapshot)
+
+    assert applied == 15
+    assert graph.cast["cast_mei"].composite_path == "media/cast/mei.png"
+    assert graph.cast["cast_mei"].storage_object_path == ""
+    assert graph.cast["cast_mei"].state_variants["default"].image_path == "media/cast/mei_default.png"
+    assert graph.cast["cast_mei"].state_variants["default"].media_path == ""
+    assert graph.locations["loc_shop"].primary_image_path == "media/locations/shop.png"
+    assert graph.props["prop_flower"].image_path == "media/props/flower.png"
 ```
 
 ## `tests/test_phase6_export_readiness.py`
