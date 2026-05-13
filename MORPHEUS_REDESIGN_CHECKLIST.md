@@ -205,13 +205,18 @@
 
 **Entry criteria:** Phase 3 complete; §3.3 schema in place.
 
-- [ ] **4.1** Side-by-side diff doc: map every public function/class in `rep_coordinator.py` + `prose_rep_coordinator.py`
-- [ ] **4.2** Record callers, inputs, outputs for each function
-- [ ] **4.3** Design merged `graph/coordinator.py` targeting §3.3 fields directly
-- [ ] **4.4** Build merged `graph/coordinator.py`
-- [ ] **4.5** Swap call sites one by one
-- [ ] **4.6** Delete `graph/rep_coordinator.py` and `graph/prose_rep_coordinator.py`
-- [ ] **4.7** Tests green
+- [x] **4.1** Side-by-side diff doc: map every public function/class in `rep_coordinator.py` + `prose_rep_coordinator.py`
+- [x] **4.2** Record callers, inputs, outputs for each function
+  - Added `docs/phase4_coordinator_inventory.md`. Trace result: `graph/rep_coordinator.py` has no live external callers; `graph/prose_rep_coordinator.py` is active only through `run_pipeline.py` Phase 2 integrated REP, and the hot path imports five helper functions while leaving `rep_prose_loop` unused.
+- [x] **4.3** Design merged `graph/coordinator.py` targeting §3.3 fields directly
+  - Design captured in `docs/phase4_coordinator_inventory.md`: keep only active Phase 2 prose coordination helpers, isolate the scene-shaped writer contract at the coordinator boundary, and do not carry forward unused frame-REP or duplicate loop-wrapper APIs.
+- [x] **4.4** Build merged `graph/coordinator.py`
+- [x] **4.5** Swap call sites one by one
+- [x] **4.6** Delete `graph/rep_coordinator.py` and `graph/prose_rep_coordinator.py`
+- [x] **4.7** Tests green
+  - `python3 -m py_compile graph/coordinator.py graph/schema_keeper_sensitivities.py run_pipeline.py tests/test_scene_beat_compatibility_allowlist.py`
+  - `pytest tests/test_scene_beat_compatibility_allowlist.py tests/test_pipeline_smoke_e2e.py -q` passed: 1 passed, 3 skipped.
+  - `pytest -q` passed: 287 passed, 3 skipped. The existing background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
 - [ ] **4.8** Smoke run produces mp4
 
 **Exit criteria:** Single `coordinator.py`; tests green; smoke run produces mp4.

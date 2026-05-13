@@ -9468,7 +9468,7 @@ def phase_2_creative_writer_rep(dry_run: bool, phase_timers: dict) -> None:
             "scene-chunk pass so Phase 3 remains mechanical"
         )
 
-    from graph.prose_rep_coordinator import (
+    from graph.coordinator import (
         build_story_coordination_state,
         compute_continuity_drift,
         extract_prose_decision,

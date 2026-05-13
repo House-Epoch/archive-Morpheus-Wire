@@ -813,7 +813,7 @@ Then stop. The pipeline runner will build Bible and Scene Pack artifacts from th
 
 ### Phase 2: PROSE — REP-Aware Parallel Grok Scene Writing
 
-Once the skeleton is complete, prose is written by **REP-aware parallel Grok workers** — one per scene. The pipeline runner handles dispatching through `graph/prose_rep_coordinator.py`. You do NOT write prose yourself unless invoked in a legacy/manual assembly-only mode.
+Once the skeleton is complete, prose is written by **REP-aware parallel Grok workers** — one per scene. The pipeline runner handles dispatching through `graph/coordinator.py`. You do NOT write prose yourself unless invoked in a legacy/manual assembly-only mode.
 
 **The skeleton is authoritative.** Prose workers execute the specs — they do not invent new plot points, add characters not in the skeleton, or introduce story developments not established in the skeleton. Expand within the spec's intent; do not rewrite it.
 

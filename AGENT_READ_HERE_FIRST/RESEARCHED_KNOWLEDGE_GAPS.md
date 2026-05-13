@@ -77,7 +77,7 @@ MIT paper and which we coined.
 
 | Module | Status |
 |---|---|
-| `graph/prose_rep_coordinator.py` | **On-spec.** Faithful four-step round loop. `ProseDecision` + `ProseSensitivity` map directly to MIT's `(d_i, s_i)` message schema. |
+| `graph/coordinator.py` | **On-spec.** Phase 2 prose coordination helpers. `ProseDecision` + `ProseSensitivity` map directly to MIT's `(d_i, s_i)` message schema; `run_pipeline.py` owns worker fan-out. |
 | `graph/schema_keeper_sensitivities.py` | **On-spec extension.** Schema keepers are deterministic agents whose π is rule-based and whose sensitivity is an invariant violation. The MIT spec permits non-LLM agents; the **name** "schema keeper" is ours, not MIT's. |
 | `graph/prose_schema_counterwave.py` | **Naming drift.** "Counter-wave" is not in the MIT paper. REP has rounds + sensitivities, no wave/counter-wave duality. The implementation is fine engineering but the name implies authority it does not have. Treat as a Morpheus-Wire-specific class of deterministic sensitivity emitter. |
 | `graph/guiding_agents.py` | **Naming drift.** Functionally these are content-aware sensitivity emitters that diff seed-expectation vs. current graph state — perfectly valid REP agents. The name "guiding agent" is ours. Future rename candidate: `content_sensitivity_agents.py`. |

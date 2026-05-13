@@ -15,6 +15,7 @@ graph TD
     graph_bible_builder["graph.bible_builder"]
     graph_cc_parser["graph.cc_parser"]
     graph_continuity_validator["graph.continuity_validator"]
+    graph_coordinator["graph.coordinator"]
     graph_dialogue_validator["graph.dialogue_validator"]
     graph_entity_enricher["graph.entity_enricher"]
     graph_entity_rep["graph.entity_rep"]
@@ -32,11 +33,9 @@ graph TD
     graph_progress_markers["graph.progress_markers"]
     graph_prompt_assembler["graph.prompt_assembler"]
     graph_prompt_pair_validator["graph.prompt_pair_validator"]
-    graph_prose_rep_coordinator["graph.prose_rep_coordinator"]
     graph_prose_schema_counterwave["graph.prose_schema_counterwave"]
     graph_qa_agent["graph.qa_agent"]
     graph_reference_collector["graph.reference_collector"]
-    graph_rep_coordinator["graph.rep_coordinator"]
     graph_runtime_state["graph.runtime_state"]
     graph_scene_mapper["graph.scene_mapper"]
     graph_scene_pack_builder["graph.scene_pack_builder"]
@@ -320,6 +319,7 @@ graph TD
     run_pipeline --> graph_bible_builder
     run_pipeline --> graph_cc_parser
     run_pipeline --> graph_continuity_validator
+    run_pipeline --> graph_coordinator
     run_pipeline --> graph_entity_enricher
     run_pipeline --> graph_entity_rep
     run_pipeline --> graph_frame_dialogue
@@ -329,7 +329,6 @@ graph TD
     run_pipeline --> graph_phase2_node_rep
     run_pipeline --> graph_prompt_assembler
     run_pipeline --> graph_prompt_pair_validator
-    run_pipeline --> graph_prose_rep_coordinator
     run_pipeline --> graph_prose_schema_counterwave
     run_pipeline --> graph_qa_agent
     run_pipeline --> graph_reference_collector

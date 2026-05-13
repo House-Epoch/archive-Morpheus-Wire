@@ -128,7 +128,7 @@ rounds.
 
 ## Implementation
 
-`graph/prose_rep_coordinator.py` owns:
+`graph/coordinator.py` owns the active Phase 2 prose coordination surface:
 
 - `ProseDecision`
 - `ProseSensitivity`
@@ -136,14 +136,12 @@ rounds.
 - `extract_prose_decision`
 - `extract_prose_sensitivity`
 - `build_story_coordination_state`
-- `aggregate_neighbor_sensitivities`
 - `inject_prose_coordination_context`
 - `compute_continuity_drift`
-- `rep_prose_loop`
 
-The loop is intentionally runner-agnostic. `run_pipeline.phase_2_creative_writer_rep`
-passes a worker callback that launches the actual scene writer. This keeps REP
-coordination testable without invoking the agent runtime.
+`run_pipeline.py` owns the active worker loop and passes coordinator output into
+the prose worker prompt prefix. The older runner-agnostic loop wrapper was
+removed during the coordinator merge because it had no live callers.
 
 ## Morpheus Action Rule
 

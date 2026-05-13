@@ -29,12 +29,11 @@ SCAN_TARGETS = (
 # deletion/migration targets from the redesign plan:
 # - schema aliases and serialized compatibility fields
 # - scene/shot payload compatibility until 3.18, 3.27, 3.35, 3.36
-# - Phase 2 prose/REP contracts until the coordinated Phase 4 merge
+# - Phase 2 prose contracts remain scene-shaped at the coordinator boundary
 ALLOWED_DIRECT_LEGACY_PATHS = {
+    Path("graph/coordinator.py"),
     Path("graph/materializer.py"),
-    Path("graph/prose_rep_coordinator.py"),
     Path("graph/prose_schema_counterwave.py"),
-    Path("graph/rep_coordinator.py"),
     Path("graph/schema.py"),
 }
 

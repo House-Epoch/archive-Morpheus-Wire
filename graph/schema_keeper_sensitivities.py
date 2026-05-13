@@ -39,8 +39,8 @@ class SchemaKeeperSensitivity:
     """One schema invariant, formatted as a REP-shaped sensitivity message.
 
     The fields mirror the structure of an LLM-synthesized prose
-    sensitivity (see ``ProseSensitivity`` in
-    ``graph/prose_rep_coordinator.py``) so prose workers can read both
+    sensitivity (see ``ProseSensitivity`` in ``graph/coordinator.py``)
+    so prose workers can read both
     kinds of signals through the same parsing template.
 
     - ``agent_id`` — stable identity (``schema_keeper.<topic>``). Used

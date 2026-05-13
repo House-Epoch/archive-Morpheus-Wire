@@ -1,22 +1,17 @@
-"""REP-style coordination for parallel prose workers.
+"""Coordination helpers for Phase 2 prose REP.
 
-The existing pipeline already runs prose workers in parallel. This module adds
-the coordination layer: each round extracts a scene decision, parses sensitivity
-signals, builds story-wide coordination variables, and injects neighbor context
-into the next round.
+The active pipeline owns worker fan-out in ``run_pipeline.py``. This module
+keeps the deterministic coordination data model and prompt-context assembly
+used between prose-worker rounds.
 """
 
 from __future__ import annotations
 
 import copy
-import logging
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
-
-logger = logging.getLogger(__name__)
+from typing import Any
 
 
 @dataclass
@@ -65,9 +60,6 @@ class StoryCoordinationState:
     open_threads: list[str] = field(default_factory=list)
     resolved_threads: list[str] = field(default_factory=list)
     round_number: int = 0
-
-
-WorkerRunner = Callable[[int, str, int], Any]
 
 
 def _scene_id(scene_number: int) -> str:
@@ -135,11 +127,7 @@ def _parse_float(value: Any, default: float = 0.5) -> float:
 
 
 def extract_prose_decision(scene_draft_path: str | Path, scene_id: str | None = None) -> ProseDecision:
-    """Extract a scene decision from a draft file.
-
-    The parser prefers the authored ``///CONTRACT`` block and falls back to
-    counting frame/dialogue tags when the block is missing or partial.
-    """
+    """Extract a prose decision from a scene draft file."""
     path = Path(scene_draft_path)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     number_match = re.search(r"scene_(\d+)_draft", path.name)
@@ -186,7 +174,7 @@ def extract_prose_decision(scene_draft_path: str | Path, scene_id: str | None = 
 
 
 def extract_prose_sensitivity(agent_output: str, scene_id: str | None = None, scene_number: int = 0) -> ProseSensitivity:
-    """Parse a prose worker ``///SENSITIVITY`` block from stdout or draft text."""
+    """Parse a prose worker ``///SENSITIVITY`` block from worker or draft text."""
     block = _parse_key_value_block(agent_output or "", "SENSITIVITY", scene_number or None)
     header = block.get("__header__", "")
     header_scene_id = scene_id or ""
@@ -245,22 +233,6 @@ def build_story_coordination_state(
     )
 
 
-def aggregate_neighbor_sensitivities(
-    scene_id: str,
-    story_state: StoryCoordinationState,
-    neighbor_decisions: dict[str, ProseDecision | None],
-    neighbor_sensitivities: dict[str, ProseSensitivity | None],
-) -> dict[str, Any]:
-    return {
-        "scene_id": scene_id,
-        "story_state": copy.deepcopy(story_state.__dict__),
-        "prev_scene": _decision_payload(neighbor_decisions.get("prev")),
-        "next_scene": _decision_payload(neighbor_decisions.get("next")),
-        "prev_sensitivity": _sensitivity_payload(neighbor_sensitivities.get("prev")),
-        "next_sensitivity": _sensitivity_payload(neighbor_sensitivities.get("next")),
-    }
-
-
 def _decision_payload(decision: ProseDecision | None) -> dict[str, Any] | None:
     if decision is None:
         return None
@@ -294,6 +266,22 @@ def _sensitivity_payload(sensitivity: ProseSensitivity | None) -> dict[str, Any]
     }
 
 
+def _aggregate_prose_neighbors(
+    scene_id: str,
+    story_state: StoryCoordinationState,
+    neighbor_decisions: dict[str, ProseDecision | None],
+    neighbor_sensitivities: dict[str, ProseSensitivity | None],
+) -> dict[str, Any]:
+    return {
+        "scene_id": scene_id,
+        "story_state": copy.deepcopy(story_state.__dict__),
+        "prev_scene": _decision_payload(neighbor_decisions.get("prev")),
+        "next_scene": _decision_payload(neighbor_decisions.get("next")),
+        "prev_sensitivity": _sensitivity_payload(neighbor_sensitivities.get("prev")),
+        "next_sensitivity": _sensitivity_payload(neighbor_sensitivities.get("next")),
+    }
+
+
 def inject_prose_coordination_context(
     prose_prefix: str,
     story_state: StoryCoordinationState,
@@ -303,7 +291,7 @@ def inject_prose_coordination_context(
     next_sensitivity: ProseSensitivity | None,
     round_number: int,
 ) -> str:
-    context = aggregate_neighbor_sensitivities(
+    context = _aggregate_prose_neighbors(
         "",
         story_state,
         {"prev": prev_decision, "next": next_decision},
@@ -344,220 +332,13 @@ def compute_continuity_drift(
     return drift
 
 
-def _draft_path_for(skeleton_path: str | Path, scene_number: int) -> Path:
-    creative_dir = Path(skeleton_path).parent
-    return creative_dir / "scenes" / f"scene_{scene_number:02d}_draft.md"
-
-
-def _worker_output_text(result: Any) -> str:
-    chunks: list[str] = []
-    for attr in ("stdout", "stderr"):
-        value = getattr(result, attr, "")
-        if value:
-            chunks.append(str(value))
-    if isinstance(result, str):
-        chunks.append(result)
-    return "\n".join(chunks)
-
-
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-
-
-def _clean_worker_output_line(line: str) -> str:
-    cleaned = _ANSI_RE.sub("", line.rstrip())
-    cleaned = re.sub(r"\[prose_worker_scene_\d+\]\s*", "", cleaned)
-    return cleaned
-
-
-def _recover_draft_from_worker_output(scene_number: int, draft_path: Path, result: Any) -> bool:
-    """Persist a draft if a worker printed valid scene text instead of writing it."""
-    if draft_path.exists() and draft_path.stat().st_size >= 200:
-        return False
-    expected_scene_id = _scene_id(scene_number)
-    lines = [_clean_worker_output_line(line) for line in _worker_output_text(result).splitlines()]
-    start_index: int | None = None
-    for index, line in enumerate(lines):
-        if line.startswith("///SCENE:") and re.search(
-            rf"\bid\s*=\s*{re.escape(expected_scene_id)}\b",
-            line,
-            flags=re.IGNORECASE,
-        ):
-            start_index = index
-            break
-    if start_index is None:
-        return False
-    captured: list[str] = []
-    for line in lines[start_index:]:
-        if re.fullmatch(rf"Scene\s+0*{scene_number}\s+complete\.?", line.strip(), flags=re.IGNORECASE):
-            break
-        captured.append(line)
-    text = "\n".join(captured).strip()
-    if not text.startswith("///SCENE:"):
-        return False
-    if "///FRAME_CONTRACT:" not in text or "///CONTRACT:" not in text or "///SENSITIVITY:" not in text:
-        return False
-    draft_path.parent.mkdir(parents=True, exist_ok=True)
-    draft_path.write_text(text + "\n", encoding="utf-8")
-    logger.info("Recovered scene %02d draft from prose worker stdout", scene_number)
-    return True
-
-
-def _neighbor_numbers(scene_numbers: list[int], scene_number: int) -> tuple[int | None, int | None]:
-    try:
-        index = scene_numbers.index(scene_number)
-    except ValueError:
-        return None, None
-    prev_num = scene_numbers[index - 1] if index > 0 else None
-    next_num = scene_numbers[index + 1] if index + 1 < len(scene_numbers) else None
-    return prev_num, next_num
-
-
-def _changed_or_neighbor_changed(
-    scene_number: int,
-    prev_round: dict[int, ProseDecision],
-    current: dict[int, ProseDecision],
-    scene_numbers: list[int],
-) -> bool:
-    if scene_number not in prev_round:
-        return True
-    before = prev_round.get(scene_number)
-    after = current.get(scene_number)
-    if before is None or after is None:
-        return True
-    if before.entry_state != after.entry_state or before.exit_state != after.exit_state:
-        return True
-    prev_num, next_num = _neighbor_numbers(scene_numbers, scene_number)
-    for neighbor in (prev_num, next_num):
-        if neighbor is None:
-            continue
-        n_before = prev_round.get(neighbor)
-        n_after = current.get(neighbor)
-        if n_before is None or n_after is None:
-            return True
-        if n_before.entry_state != n_after.entry_state or n_before.exit_state != n_after.exit_state:
-            return True
-    return False
-
-
-def rep_prose_loop(
-    scene_numbers: list[int],
-    skeleton_path: str | Path,
-    prompt_file: str | Path,
-    *,
-    worker_runner: WorkerRunner | None = None,
-    max_rounds: int = 2,
-    max_concurrent: int = 10,
-    convergence_threshold: int = 0,
-    frame_budget: int | None = None,
-) -> list[Any]:
-    """Run REP coordination rounds for prose workers.
-
-    ``worker_runner(scene_number, coordination_context, round_number)`` is the
-    transport hook. The pipeline supplies a runner backed by ``run_agent``.
-    """
-    del prompt_file
-    if worker_runner is None:
-        raise ValueError("rep_prose_loop requires worker_runner")
-    ordered_scenes = sorted(int(num) for num in scene_numbers)
-    if not ordered_scenes:
-        return []
-
-    decisions: dict[int, ProseDecision] = {}
-    sensitivities: dict[int, ProseSensitivity] = {}
-    prev_round_decisions: dict[int, ProseDecision] = {}
-    pending = list(ordered_scenes)
-    final_results: dict[int, Any] = {}
-    last_drift = 0
-    converged = False
-
-    for round_number in range(1, max(1, int(max_rounds)) + 1):
-        story_state = build_story_coordination_state(
-            decisions,
-            frame_budget=frame_budget,
-            round_number=round_number,
-        )
-        logger.info(
-            "REP prose round %d/%d: writing %d scene(s)",
-            round_number,
-            max_rounds,
-            len(pending),
-        )
-        round_results: dict[int, Any] = {}
-        with ThreadPoolExecutor(max_workers=max(1, min(int(max_concurrent), len(pending)))) as executor:
-            futures = {}
-            for scene_number in pending:
-                prev_num, next_num = _neighbor_numbers(ordered_scenes, scene_number)
-                context = ""
-                if round_number > 1:
-                    context = inject_prose_coordination_context(
-                        "",
-                        story_state,
-                        decisions.get(prev_num or -1),
-                        decisions.get(next_num or -1),
-                        sensitivities.get(prev_num or -1),
-                        sensitivities.get(next_num or -1),
-                        round_number,
-                    )
-                futures[executor.submit(worker_runner, scene_number, context, round_number)] = scene_number
-            for future in as_completed(futures):
-                scene_number = futures[future]
-                result = future.result()
-                round_results[scene_number] = result
-                final_results[scene_number] = result
-
-        for scene_number in pending:
-            draft_path = _draft_path_for(skeleton_path, scene_number)
-            _recover_draft_from_worker_output(scene_number, draft_path, round_results.get(scene_number))
-            decision = extract_prose_decision(draft_path, _scene_id(scene_number))
-            decisions[scene_number] = decision
-            output_text = _worker_output_text(round_results.get(scene_number))
-            if draft_path.exists():
-                output_text += "\n" + draft_path.read_text(encoding="utf-8", errors="replace")
-            sensitivities[scene_number] = extract_prose_sensitivity(
-                output_text,
-                scene_id=decision.scene_id,
-                scene_number=scene_number,
-            )
-
-        drift = compute_continuity_drift(prev_round_decisions, decisions)
-        last_drift = drift
-        logger.info("REP prose round %d drift=%d", round_number, drift)
-        if round_number > 1 and drift <= convergence_threshold:
-            converged = True
-            break
-        if round_number == 1:
-            pending = list(ordered_scenes)
-        else:
-            pending = [
-                scene_number
-                for scene_number in ordered_scenes
-                if _changed_or_neighbor_changed(scene_number, prev_round_decisions, decisions, ordered_scenes)
-            ]
-        if not pending:
-            converged = True
-            break
-        prev_round_decisions = copy.deepcopy(decisions)
-
-    if not converged and last_drift > convergence_threshold:
-        logger.warning(
-            "rep_coordination_stall: prose REP exhausted max rounds with drift=%d threshold=%d",
-            last_drift,
-            convergence_threshold,
-            extra={"event": "rep_coordination_stall", "drift": last_drift, "threshold": convergence_threshold},
-        )
-
-    return [final_results.get(scene_number) for scene_number in ordered_scenes]
-
-
 __all__ = [
     "ProseDecision",
     "ProseSensitivity",
     "StoryCoordinationState",
-    "aggregate_neighbor_sensitivities",
     "build_story_coordination_state",
     "compute_continuity_drift",
     "extract_prose_decision",
     "extract_prose_sensitivity",
     "inject_prose_coordination_context",
-    "rep_prose_loop",
 ]

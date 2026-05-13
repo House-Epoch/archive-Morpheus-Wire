@@ -195,9 +195,8 @@ New module: `graph/scene_pack_builder.py`
   owns frame-level composition, lighting, directing, cast state, prop state, and
   location state before graph construction.
 
-New module: `graph/prose_rep_coordinator.py`
+Module: `graph/coordinator.py`
 
-- [ ] Model the implementation after `graph/rep_coordinator.py`.
 - [ ] Add data structures:
   - `ProseDecision`
   - `ProseSensitivity`
@@ -206,10 +205,10 @@ New module: `graph/prose_rep_coordinator.py`
   - `extract_prose_decision(scene_draft_path, scene_id)`
   - `extract_prose_sensitivity(agent_output)`
 - [ ] Add coordination functions:
-  - `aggregate_neighbor_sensitivities(...)`
   - `inject_prose_coordination_context(...)`
   - `compute_continuity_drift(...)`
-  - `rep_prose_loop(...)`
+- [ ] Keep the worker loop in `run_pipeline.py`; the coordinator module owns
+  deterministic data extraction and context assembly only.
 - [ ] Round 1: fan out all prose workers with no coordination context.
 - [ ] Round 2: re-run workers with prev/next decisions, sensitivities, and
   aggregate story state.
