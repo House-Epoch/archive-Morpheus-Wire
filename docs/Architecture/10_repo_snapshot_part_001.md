@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:46:47.249947+00:00`
+- Generated at: `2026-05-13T22:48:28.338068+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `730`
-- Text files embedded: `696`
+- Included files: `732`
+- Text files embedded: `698`
 - Binary files summarized: `34`
-- Total bytes scanned: `12788403`
+- Total bytes scanned: `12790498`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168015,7 +168015,6 @@ import httpx
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from tenacity import (
     retry,
@@ -168151,6 +168150,7 @@ from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
+from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
@@ -176129,32 +176129,7 @@ async def _download_file(url: str, output: Path) -> None:
     log("Download", f"Saved {output}")
 
 
-# ---------------------------------------------------------------------------
-# Static web hosting
-# ---------------------------------------------------------------------------
-
-if WEB_DIST_DIR.exists():
-    assets_dir = WEB_DIST_DIR / "assets"
-    if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
-
-    @app.get("/", include_in_schema=False)
-    async def serve_root_index():
-        return FileResponse(WEB_DIST_DIR / "index.html")
-
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_web_app(full_path: str):
-        normalized = str(full_path or "").lstrip("/")
-        if (
-            normalized.startswith(("api/", "internal/", "ws/", "health"))
-            or normalized == "health"
-        ):
-            raise HTTPException(status_code=404, detail="Route not found")
-        candidate = (WEB_DIST_DIR / normalized).resolve()
-        if str(candidate).startswith(str(WEB_DIST_DIR)) and candidate.exists() and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(WEB_DIST_DIR / "index.html")
+mount_static_web(app, WEB_DIST_DIR)
 
 
 # ---------------------------------------------------------------------------
@@ -208111,6 +208086,67 @@ def test_skeleton_edit_request_appends_feedback_and_returns_plan(tmp_path: Path)
     assert "timestamp" in logged[1]
 ```
 
+## `tests/test_sidecar_static_route.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.static import mount_static_web
+
+
+def _client_for(dist_dir: Path) -> TestClient:
+    app = FastAPI()
+    mounted = mount_static_web(app, dist_dir)
+    assert mounted is True
+    return TestClient(app)
+
+
+def test_static_web_mount_serves_assets_files_and_spa_fallback(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text("<main>Morpheus</main>", encoding="utf-8")
+    (dist / "robots.txt").write_text("User-agent: *", encoding="utf-8")
+    (assets / "app.js").write_text("console.log('ok')", encoding="utf-8")
+    client = _client_for(dist)
+
+    root_response = client.get("/")
+    file_response = client.get("/robots.txt")
+    asset_response = client.get("/assets/app.js")
+    fallback_response = client.get("/projects/project-a")
+
+    assert root_response.status_code == 200
+    assert "<main>Morpheus</main>" in root_response.text
+    assert file_response.text == "User-agent: *"
+    assert asset_response.text == "console.log('ok')"
+    assert "<main>Morpheus</main>" in fallback_response.text
+
+
+def test_static_web_fallback_does_not_swallow_api_internal_ws_or_health(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<main>Morpheus</main>", encoding="utf-8")
+    client = _client_for(dist)
+
+    assert client.get("/api/projects").status_code == 404
+    assert client.get("/internal/generate-frame").status_code == 404
+    assert client.get("/ws/projects/project-a").status_code == 404
+    assert client.get("/health").status_code == 404
+
+
+def test_static_web_mount_noops_without_dist_dir(tmp_path: Path) -> None:
+    app = FastAPI()
+
+    mounted = mount_static_web(app, tmp_path / "missing-dist")
+
+    assert mounted is False
+```
+
 ## `tests/test_sidecar_timeline_route.py`
 
 ```python
@@ -215595,6 +215631,43 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         return deps.workspace_snapshot(project_id)["skeletonPlan"]
 
     return router
+```
+
+## `web/routes/static.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+
+def mount_static_web(app: FastAPI, web_dist_dir: Path) -> bool:
+    if not web_dist_dir.exists():
+        return False
+
+    assets_dir = web_dist_dir / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
+
+    @app.get("/", include_in_schema=False)
+    async def serve_root_index() -> FileResponse:
+        return FileResponse(web_dist_dir / "index.html")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_web_app(full_path: str) -> FileResponse:
+        normalized = str(full_path or "").lstrip("/")
+        if normalized.startswith(("api/", "internal/", "ws/", "health")) or normalized == "health":
+            raise HTTPException(status_code=404, detail="Route not found")
+        candidate = (web_dist_dir / normalized).resolve()
+        if str(candidate).startswith(str(web_dist_dir)) and candidate.exists() and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(web_dist_dir / "index.html")
+
+    return True
 ```
 
 ## `web/routes/timeline.py`

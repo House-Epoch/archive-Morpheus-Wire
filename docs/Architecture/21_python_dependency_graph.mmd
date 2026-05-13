@@ -258,6 +258,7 @@ graph TD
     tests_test_sidecar_report_routes["tests.test_sidecar_report_routes"]
     tests_test_sidecar_schema_routes["tests.test_sidecar_schema_routes"]
     tests_test_sidecar_skeleton_route["tests.test_sidecar_skeleton_route"]
+    tests_test_sidecar_static_route["tests.test_sidecar_static_route"]
     tests_test_sidecar_timeline_route["tests.test_sidecar_timeline_route"]
     tests_test_sidecar_workers_route["tests.test_sidecar_workers_route"]
     tests_test_sidecar_workspace_route["tests.test_sidecar_workspace_route"]
@@ -300,6 +301,7 @@ graph TD
     web_routes_reports["web.routes.reports"]
     web_routes_schema["web.routes.schema"]
     web_routes_skeleton["web.routes.skeleton"]
+    web_routes_static["web.routes.static"]
     web_routes_timeline["web.routes.timeline"]
     web_routes_workers["web.routes.workers"]
     web_routes_workspace["web.routes.workspace"]
@@ -667,6 +669,7 @@ graph TD
     server --> web_routes_reports
     server --> web_routes_schema
     server --> web_routes_skeleton
+    server --> web_routes_static
     server --> web_routes_timeline
     server --> web_routes_workers
     server --> web_routes_workspace
@@ -850,6 +853,7 @@ graph TD
     tests_test_sidecar_report_routes --> web_routes_reports
     tests_test_sidecar_schema_routes --> web_routes_schema
     tests_test_sidecar_skeleton_route --> web_routes_skeleton
+    tests_test_sidecar_static_route --> web_routes_static
     tests_test_sidecar_timeline_route --> web_routes_timeline
     tests_test_sidecar_workers_route --> web_routes_workers
     tests_test_sidecar_workspace_route --> web_routes_workspace

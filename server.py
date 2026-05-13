@@ -32,7 +32,6 @@ import httpx
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from tenacity import (
     retry,
@@ -168,6 +167,7 @@ from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
+from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
@@ -8146,32 +8146,7 @@ async def _download_file(url: str, output: Path) -> None:
     log("Download", f"Saved {output}")
 
 
-# ---------------------------------------------------------------------------
-# Static web hosting
-# ---------------------------------------------------------------------------
-
-if WEB_DIST_DIR.exists():
-    assets_dir = WEB_DIST_DIR / "assets"
-    if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
-
-    @app.get("/", include_in_schema=False)
-    async def serve_root_index():
-        return FileResponse(WEB_DIST_DIR / "index.html")
-
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_web_app(full_path: str):
-        normalized = str(full_path or "").lstrip("/")
-        if (
-            normalized.startswith(("api/", "internal/", "ws/", "health"))
-            or normalized == "health"
-        ):
-            raise HTTPException(status_code=404, detail="Route not found")
-        candidate = (WEB_DIST_DIR / normalized).resolve()
-        if str(candidate).startswith(str(WEB_DIST_DIR)) and candidate.exists() and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(WEB_DIST_DIR / "index.html")
+mount_static_web(app, WEB_DIST_DIR)
 
 
 # ---------------------------------------------------------------------------
