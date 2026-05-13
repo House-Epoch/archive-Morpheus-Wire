@@ -185,7 +185,7 @@ def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatc
 
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
     monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda _client: FakePersistence())
 
     result = asyncio.run(
         web_gateway.bridge_media_signed_url(

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:00:49.785049+00:00`
+- Generated at: `2026-05-13T11:05:06.989403+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `604`
 - Text files embedded: `570`
 - Binary files summarized: `34`
-- Total bytes scanned: `12414453`
+- Total bytes scanned: `12415543`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6839,6 +6839,7 @@ CMD ["/app/bin/start-service.sh"]
   - Added `PersistenceBundle` / `bundle_from_client()` as a typed domain view over one configured Supabase persistence client, exposing projects, graph snapshots, pipeline jobs/events/reports, grants, teams, usage, assets, and alpha-access domains for the 5.1m caller migration.
 - [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
   - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
+  - Continued by migrating `web_gateway.py` to project/assets/pipeline job/event domain accessors; project listing renames now live on `persistence.projects.Projects`.
 - [ ] **5.1n** Delete `supabase_persistence.py`
 
 ### Directory Moves & Restructuring
@@ -138032,6 +138033,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -138107,6 +138109,10 @@ def stable_project_slug(base_slug: str, project_id: str) -> str:
     if scoped.startswith(f"{base}-"):
         return scoped
     return f"{base}-{scoped}"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
@@ -138208,6 +138214,37 @@ class Projects(SupabaseClient):
             params={"id": f"eq.{project_id_clean}"},
             headers=self._headers({"Prefer": "return=minimal"}),
             json=row,
+        )
+
+    async def update_project_listing_fields(
+        self,
+        project_id: str,
+        fields: dict[str, Any],
+    ) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            raise ValueError("project_id is required")
+        patch = dict(fields or {})
+        if not patch:
+            return
+        patch["updated_at"] = _utc_now()
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=representation", "Content-Type": "application/json"}
+            ),
+            json=patch,
+        )
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=minimal", "Content-Type": "application/json"}
+            ),
+            json=patch,
         )
 
 
@@ -194498,7 +194535,7 @@ def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatc
 
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
     monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _client: FakePersistence())
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda _client: FakePersistence())
 
     result = asyncio.run(
         web_gateway.bridge_media_signed_url(
@@ -196278,6 +196315,28 @@ def test_update_user_project_checkpoint_state_patches_user_project_row():
     assert kwargs["params"] == {"id": "eq.project_123"}
     assert kwargs["json"]["skeleton_approved_at"] == "2026-01-02T03:04:05Z"
     assert kwargs["json"]["current_gate"] == "references"
+
+
+def test_update_project_listing_fields_patches_project_and_user_rows():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+
+    asyncio.run(client.update_project_listing_fields("project_123", {"name": "New Name"}))
+
+    assert [call[1] for call in calls] == [
+        f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+        f"/rest/v1/{USER_PROJECTS_TABLE}",
+    ]
+    for method, _path, kwargs in calls:
+        assert method == "PATCH"
+        assert kwargs["params"] == {"id": "eq.project_123"}
+        assert kwargs["json"]["name"] == "New Name"
+        assert "updated_at" in kwargs["json"]
 ```
 
 ## `tests/test_persistence_teams.py`
@@ -199197,7 +199256,7 @@ def test_bridge_cover_heal_waits_for_reference_phase(tmp_path: Path, monkeypatch
     async def noop_touch(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
 
     healed = asyncio.run(
@@ -199244,7 +199303,7 @@ def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Pa
     async def noop_touch(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
 
     healed = asyncio.run(
@@ -205225,13 +205284,16 @@ from graph.api import (
     new_correlation_id,
     reset_correlation_id,
 )
-from runtime_logging import configure_logging, log_event
-from supabase_persistence import (
-    SCREENWIRE_PIPELINE_EVENTS_TABLE,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    get_supabase_persistence,
-    install_pipeline_event_sink,
+from persistence import (
+    get_assets_persistence,
+    get_pipeline_events_persistence,
+    get_pipeline_jobs_persistence,
+    get_projects_persistence,
 )
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from runtime_logging import configure_logging, log_event
+from supabase_persistence import install_pipeline_event_sink
 from workspace_api import (
     _normalize_pipeline_invalidations,
     phase_completion_state,
@@ -207175,7 +207237,7 @@ async def _hydrate_project_assets_for_replica(
     guaranteed fresh hydrate (e.g., /select endpoint on first project
     open) can pass `force=True`.
     """
-    persistence = get_supabase_persistence(None)
+    persistence = get_assets_persistence(None)
     if persistence is None:
         return
     now = time.monotonic()
@@ -207285,7 +207347,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
     """Return ``screenwire_pipeline_jobs`` rows that have been in
     ``status='running'`` for longer than ``threshold_minutes``. Silently
     returns ``[]`` on any Supabase failure."""
-    persistence = get_supabase_persistence(None)
+    persistence = get_pipeline_jobs_persistence(None)
     if persistence is None:
         return []
     cutoff = (
@@ -207327,7 +207389,7 @@ async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | N
     """Return the newest ``screenwire_pipeline_events`` row for the
     project. Caller inspects ``level`` to decide whether the project is
     stuck-after-error (the sweep's target condition)."""
-    persistence = get_supabase_persistence(None)
+    persistence = get_pipeline_events_persistence(None)
     if persistence is None or not project_id:
         return None
     try:
@@ -208880,7 +208942,7 @@ async def bridge_create_project(
     # Ensure the required files land in the logical-asset table too so the
     # worker's hydrate_project_tree finds them with a non-null
     # storage_object_path instead of silently skipping them.
-    _pers = get_supabase_persistence(None)
+    _pers = get_assets_persistence(None)
     if _pers is not None:
         for _rel in sorted(required_rel_paths):
             _local = project_dir / _rel
@@ -209077,7 +209139,7 @@ async def bridge_media_signed_url(
     indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
     indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
     if indexed_asset_kind and indexed_candidates:
-        persistence = get_supabase_persistence(None)
+        persistence = get_assets_persistence(None)
         if persistence is not None:
             row = None
             for candidate in indexed_candidates:
@@ -209608,33 +209670,12 @@ async def bridge_update_project(project_id: str, request: Request) -> dict[str, 
     if not patch:
         raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(ALLOWED)})")
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_projects_persistence(http_client)
     if persistence is None:
         raise HTTPException(status_code=503, detail="Supabase persistence not configured")
 
-    # Push the rename to both screenwire_projects (the home page reads from
-    # this) AND user_projects (auth/ownership table — keeps the join'd name
-    # consistent with the auth list).
-    updated = {**patch, "updated_at": now_utc().isoformat()}
-    # Convention is `json=` (forwarded to httpx.client.request) and the
-    # auth headers must come from persistence._headers — _request does not
-    # auto-attach them. Earlier draft used `json_payload=` and an empty
-    # headers dict, which produced a successful PATCH against zero columns
-    # (only updated_at moved via the row's auto-update trigger) so renames
-    # appeared to work but silently no-op'd.
     try:
-        await persistence._request(
-            "PATCH",
-            f"/rest/v1/screenwire_projects?id=eq.{project_id}",
-            headers=persistence._headers({"Prefer": "return=representation", "Content-Type": "application/json"}),
-            json=updated,
-        )
-        await persistence._request(
-            "PATCH",
-            f"/rest/v1/user_projects?id=eq.{project_id}",
-            headers=persistence._headers({"Prefer": "return=minimal", "Content-Type": "application/json"}),
-            json=updated,
-        )
+        await persistence.update_project_listing_fields(project_id, patch)
     except Exception as exc:
         gateway_log(
             logging.WARNING,
@@ -210116,7 +210157,7 @@ async def _ensure_bridge_project_cover(
         if isinstance(cover_meta, dict):
             sync_status = str(cover_meta.get("generationStatus") or sync_status).strip() or sync_status
 
-    persistence = get_supabase_persistence(None)
+    persistence = get_assets_persistence(None)
     if persistence is not None:
         for rel in (
             "reports/project_cover.png",
@@ -210171,7 +210212,7 @@ async def bridge_project_cover(project_id: str, request: Request):
     # Cloud-first: always resolve the cover from Supabase Storage so
     # local dev matches the Railway web deployment exactly. The browser
     # follows the 307 redirect to the Supabase CDN signed URL.
-    persistence = get_supabase_persistence(None)
+    persistence = get_assets_persistence(None)
     if persistence is not None:
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(

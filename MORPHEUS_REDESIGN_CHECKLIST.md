@@ -255,6 +255,7 @@
   - Added `PersistenceBundle` / `bundle_from_client()` as a typed domain view over one configured Supabase persistence client, exposing projects, graph snapshots, pipeline jobs/events/reports, grants, teams, usage, assets, and alpha-access domains for the 5.1m caller migration.
 - [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
   - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
+  - Continued by migrating `web_gateway.py` to project/assets/pipeline job/event domain accessors; project listing renames now live on `persistence.projects.Projects`.
 - [ ] **5.1n** Delete `supabase_persistence.py`
 
 ### Directory Moves & Restructuring

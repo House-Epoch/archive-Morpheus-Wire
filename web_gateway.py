@@ -51,13 +51,16 @@ from graph.api import (
     new_correlation_id,
     reset_correlation_id,
 )
-from runtime_logging import configure_logging, log_event
-from supabase_persistence import (
-    SCREENWIRE_PIPELINE_EVENTS_TABLE,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    get_supabase_persistence,
-    install_pipeline_event_sink,
+from persistence import (
+    get_assets_persistence,
+    get_pipeline_events_persistence,
+    get_pipeline_jobs_persistence,
+    get_projects_persistence,
 )
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from runtime_logging import configure_logging, log_event
+from supabase_persistence import install_pipeline_event_sink
 from workspace_api import (
     _normalize_pipeline_invalidations,
     phase_completion_state,
@@ -2001,7 +2004,7 @@ async def _hydrate_project_assets_for_replica(
     guaranteed fresh hydrate (e.g., /select endpoint on first project
     open) can pass `force=True`.
     """
-    persistence = get_supabase_persistence(None)
+    persistence = get_assets_persistence(None)
     if persistence is None:
         return
     now = time.monotonic()
@@ -2111,7 +2114,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
     """Return ``screenwire_pipeline_jobs`` rows that have been in
     ``status='running'`` for longer than ``threshold_minutes``. Silently
     returns ``[]`` on any Supabase failure."""
-    persistence = get_supabase_persistence(None)
+    persistence = get_pipeline_jobs_persistence(None)
     if persistence is None:
         return []
     cutoff = (
@@ -2153,7 +2156,7 @@ async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | N
     """Return the newest ``screenwire_pipeline_events`` row for the
     project. Caller inspects ``level`` to decide whether the project is
     stuck-after-error (the sweep's target condition)."""
-    persistence = get_supabase_persistence(None)
+    persistence = get_pipeline_events_persistence(None)
     if persistence is None or not project_id:
         return None
     try:
@@ -3706,7 +3709,7 @@ async def bridge_create_project(
     # Ensure the required files land in the logical-asset table too so the
     # worker's hydrate_project_tree finds them with a non-null
     # storage_object_path instead of silently skipping them.
-    _pers = get_supabase_persistence(None)
+    _pers = get_assets_persistence(None)
     if _pers is not None:
         for _rel in sorted(required_rel_paths):
             _local = project_dir / _rel
@@ -3903,7 +3906,7 @@ async def bridge_media_signed_url(
     indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
     indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
     if indexed_asset_kind and indexed_candidates:
-        persistence = get_supabase_persistence(None)
+        persistence = get_assets_persistence(None)
         if persistence is not None:
             row = None
             for candidate in indexed_candidates:
@@ -4434,33 +4437,12 @@ async def bridge_update_project(project_id: str, request: Request) -> dict[str, 
     if not patch:
         raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(ALLOWED)})")
 
-    persistence = get_supabase_persistence(http_client)
+    persistence = get_projects_persistence(http_client)
     if persistence is None:
         raise HTTPException(status_code=503, detail="Supabase persistence not configured")
 
-    # Push the rename to both screenwire_projects (the home page reads from
-    # this) AND user_projects (auth/ownership table — keeps the join'd name
-    # consistent with the auth list).
-    updated = {**patch, "updated_at": now_utc().isoformat()}
-    # Convention is `json=` (forwarded to httpx.client.request) and the
-    # auth headers must come from persistence._headers — _request does not
-    # auto-attach them. Earlier draft used `json_payload=` and an empty
-    # headers dict, which produced a successful PATCH against zero columns
-    # (only updated_at moved via the row's auto-update trigger) so renames
-    # appeared to work but silently no-op'd.
     try:
-        await persistence._request(
-            "PATCH",
-            f"/rest/v1/screenwire_projects?id=eq.{project_id}",
-            headers=persistence._headers({"Prefer": "return=representation", "Content-Type": "application/json"}),
-            json=updated,
-        )
-        await persistence._request(
-            "PATCH",
-            f"/rest/v1/user_projects?id=eq.{project_id}",
-            headers=persistence._headers({"Prefer": "return=minimal", "Content-Type": "application/json"}),
-            json=updated,
-        )
+        await persistence.update_project_listing_fields(project_id, patch)
     except Exception as exc:
         gateway_log(
             logging.WARNING,
@@ -4942,7 +4924,7 @@ async def _ensure_bridge_project_cover(
         if isinstance(cover_meta, dict):
             sync_status = str(cover_meta.get("generationStatus") or sync_status).strip() or sync_status
 
-    persistence = get_supabase_persistence(None)
+    persistence = get_assets_persistence(None)
     if persistence is not None:
         for rel in (
             "reports/project_cover.png",
@@ -4997,7 +4979,7 @@ async def bridge_project_cover(project_id: str, request: Request):
     # Cloud-first: always resolve the cover from Supabase Storage so
     # local dev matches the Railway web deployment exactly. The browser
     # follows the 307 redirect to the Supabase CDN signed URL.
-    persistence = get_supabase_persistence(None)
+    persistence = get_assets_persistence(None)
     if persistence is not None:
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(

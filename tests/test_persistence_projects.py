@@ -83,3 +83,25 @@ def test_update_user_project_checkpoint_state_patches_user_project_row():
     assert kwargs["params"] == {"id": "eq.project_123"}
     assert kwargs["json"]["skeleton_approved_at"] == "2026-01-02T03:04:05Z"
     assert kwargs["json"]["current_gate"] == "references"
+
+
+def test_update_project_listing_fields_patches_project_and_user_rows():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+
+    asyncio.run(client.update_project_listing_fields("project_123", {"name": "New Name"}))
+
+    assert [call[1] for call in calls] == [
+        f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+        f"/rest/v1/{USER_PROJECTS_TABLE}",
+    ]
+    for method, _path, kwargs in calls:
+        assert method == "PATCH"
+        assert kwargs["params"] == {"id": "eq.project_123"}
+        assert kwargs["json"]["name"] == "New Name"
+        assert "updated_at" in kwargs["json"]

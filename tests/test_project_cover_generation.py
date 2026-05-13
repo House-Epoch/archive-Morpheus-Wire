@@ -206,7 +206,7 @@ def test_bridge_cover_heal_waits_for_reference_phase(tmp_path: Path, monkeypatch
     async def noop_touch(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
 
     healed = asyncio.run(
@@ -253,7 +253,7 @@ def test_bridge_cover_heal_writes_valid_cover_after_reference_phase(tmp_path: Pa
     async def noop_touch(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(web_gateway, "get_assets_persistence", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(web_gateway, "touch_user_project_row", noop_touch)
 
     healed = asyncio.run(

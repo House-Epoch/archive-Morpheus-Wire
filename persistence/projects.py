@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,10 @@ def stable_project_slug(base_slug: str, project_id: str) -> str:
     if scoped.startswith(f"{base}-"):
         return scoped
     return f"{base}-{scoped}"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
@@ -179,6 +184,37 @@ class Projects(SupabaseClient):
             params={"id": f"eq.{project_id_clean}"},
             headers=self._headers({"Prefer": "return=minimal"}),
             json=row,
+        )
+
+    async def update_project_listing_fields(
+        self,
+        project_id: str,
+        fields: dict[str, Any],
+    ) -> None:
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            raise ValueError("project_id is required")
+        patch = dict(fields or {})
+        if not patch:
+            return
+        patch["updated_at"] = _utc_now()
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=representation", "Content-Type": "application/json"}
+            ),
+            json=patch,
+        )
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=minimal", "Content-Type": "application/json"}
+            ),
+            json=patch,
         )
 
 
