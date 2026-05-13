@@ -42,7 +42,7 @@ def main():
 
     print(f"SUCCESS: Merged {len(overlays)} overlay(s) into base graph.")
     print(f"  Graph: {len(graph.cast)} cast, {len(graph.locations)} locations, "
-          f"{len(graph.props)} props, {len(graph.scenes)} scenes, "
+          f"{len(graph.props)} props, {len(graph.beats)} beats, "
           f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, "
           f"{len(graph.edges)} edges")
     cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())

@@ -142,8 +142,9 @@ def _build_prompt(
     ]
     scene_lines = []
     for s in referencing_scenes[:8]:
+        beat_id = s.get("beat_id") or s.get("scene_id") or ""
         scene_lines.append(
-            f"  - scene_id={s.get('scene_id','')} | title={s.get('title','')[:60]} | "
+            f"  - beat_id={beat_id} | title={s.get('title','')[:60]} | "
             f"mood={s.get('mood','')[:60]}"
         )
     return (

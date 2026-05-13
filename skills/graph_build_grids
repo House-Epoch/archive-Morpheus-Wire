@@ -31,9 +31,9 @@ def main():
     store.save(graph)
     print(f"SUCCESS: Built {len(grids)} storyboard grids")
     for grid in grids:
-        scenes = ", ".join(grid.scene_ids)
+        beats = ", ".join(grid.scene_ids)
         print(f"  {grid.grid_id}: {grid.frame_count} frames ({grid.cols}x{grid.rows}) "
-              f"scenes=[{scenes}] break={grid.break_reason}")
+              f"beats=[{beats}] break={grid.break_reason}")
 
 
 if __name__ == "__main__":

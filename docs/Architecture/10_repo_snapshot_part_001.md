@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T04:17:31.240761+00:00`
+- Generated at: `2026-05-13T04:19:37.528843+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `572`
 - Text files embedded: `538`
 - Binary files summarized: `34`
-- Total bytes scanned: `12398479`
+- Total bytes scanned: `12398724`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -88017,7 +88017,7 @@ def query_graph(
         "location": graph.locations,
         "prop": graph.props,
         "beat": graph.beats,
-        "scene": graph.scenes,
+        "scene": graph.beats,
         "frame": graph.frames,
         "dialogue": graph.dialogue,
         "storyboard_grid": graph.storyboard_grids,
@@ -117138,7 +117138,13 @@ def _frame_id(result_or_input: dict[str, Any]) -> str:
 
 def _scene_id(payload: dict[str, Any]) -> str:
     scene_context = payload.get("scene_context") or {}
-    return str(payload.get("scene_id") or scene_context.get("scene_id") or "").strip()
+    return str(
+        payload.get("beat_id")
+        or scene_context.get("beat_id")
+        or payload.get("scene_id")
+        or scene_context.get("scene_id")
+        or ""
+    ).strip()
 
 
 def _cast_state_by_id(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -117171,7 +117177,7 @@ def extract_sensitivity(result: dict[str, Any]) -> FrameSensitivity:
 
     frame_sensitivity = FrameSensitivity(
         frame_id=str(result.get("frame_id") or ""),
-        scene_id=str(result.get("scene_id") or ""),
+        scene_id=str(result.get("beat_id") or result.get("scene_id") or ""),
         emotional_arc=str(result.get("emotional_arc") or ""),
         emotional_arc_reasoning=str(sensitivity_payload.get("emotional_arc_reasoning") or ""),
         lighting_sensitivity=LightingSensitivity(
@@ -120958,8 +120964,9 @@ def _build_prompt(
     ]
     scene_lines = []
     for s in referencing_scenes[:8]:
+        beat_id = s.get("beat_id") or s.get("scene_id") or ""
         scene_lines.append(
-            f"  - scene_id={s.get('scene_id','')} | title={s.get('title','')[:60]} | "
+            f"  - beat_id={beat_id} | title={s.get('title','')[:60]} | "
             f"mood={s.get('mood','')[:60]}"
         )
     return (
@@ -149491,7 +149498,7 @@ def _frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: 
         score += 120
     if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
         score += 80
-    if _field_text(frame, "scene_id") and _field_text(frame, "scene_id") == _field_text(candidate, "scene_id"):
+    if _field_text(frame, "beat_id") and _field_text(frame, "beat_id") == _field_text(candidate, "beat_id"):
         score += 50
     current_cast = _frame_visible_cast_ids(graph, frame_id)
     candidate_cast = _frame_visible_cast_ids(graph, candidate_id)
@@ -149652,6 +149659,7 @@ def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
         str(prompt_data.get("prompt", "")),
         str(prompt_data.get("prompt_sheet_nodes_text", "")),
         str(prompt_data.get("negative_prompt", "")),
+        str(prompt_data.get("beat_id", "")),
         str(prompt_data.get("scene_id", "")),
     ]
     haystack = " ".join(parts).lower()
@@ -167578,9 +167586,9 @@ def main():
     store.save(graph)
     print(f"SUCCESS: Built {len(grids)} storyboard grids")
     for grid in grids:
-        scenes = ", ".join(grid.scene_ids)
+        beats = ", ".join(grid.scene_ids)
         print(f"  {grid.grid_id}: {grid.frame_count} frames ({grid.cols}x{grid.rows}) "
-              f"scenes=[{scenes}] break={grid.break_reason}")
+              f"beats=[{beats}] break={grid.break_reason}")
 
 
 if __name__ == "__main__":
@@ -169084,7 +169092,7 @@ def main():
 
     print(f"SUCCESS: Merged {len(overlays)} overlay(s) into base graph.")
     print(f"  Graph: {len(graph.cast)} cast, {len(graph.locations)} locations, "
-          f"{len(graph.props)} props, {len(graph.scenes)} scenes, "
+          f"{len(graph.props)} props, {len(graph.beats)} beats, "
           f"{len(graph.frames)} frames, {len(graph.dialogue)} dialogue, "
           f"{len(graph.edges)} edges")
     cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
@@ -169142,7 +169150,7 @@ def main():
         print(f"  cast: {len(graph.cast)}")
         print(f"  locations: {len(graph.locations)}")
         print(f"  props: {len(graph.props)}")
-        print(f"  scenes: {len(graph.scenes)}")
+        print(f"  beats: {len(graph.beats)}")
         print(f"  frames: {len(graph.frames)}")
         print(f"  dialogue: {len(graph.dialogue)}")
         cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())
@@ -169365,6 +169373,7 @@ def main():
             "frameCount": grid.frame_count,
             "rows": grid.rows,
             "cols": grid.cols,
+            "beatIds": grid.scene_ids,
             "sceneIds": grid.scene_ids,
             "breakReason": grid.break_reason,
             "previousGridId": grid.previous_grid_id,
@@ -170006,7 +170015,7 @@ def main():
 
         ct = frame.cinematic_tag
         family = (ct.family if ct else "") or ""
-        scene_sequences.setdefault(frame.scene_id, []).append(frame)
+        scene_sequences.setdefault(frame.beat_id, []).append(frame)
         ctx = get_frame_context(graph, frame_id)
         dialogue_nodes = ctx.get("dialogue", [])
         dialogue_lines = [d.get("raw_line", "").strip() for d in dialogue_nodes if d.get("raw_line", "").strip()]
@@ -170120,7 +170129,7 @@ def main():
                     if not nfid:
                         break
                     nframe = graph.frames.get(nfid)
-                    if not nframe or nframe.scene_id != frame.scene_id:
+                    if not nframe or nframe.beat_id != frame.beat_id:
                         break
                     chain.append(nfid)
                     cursor = nframe
@@ -170318,7 +170327,7 @@ def main():
 
     # Scene-level monotony checks
     for scene_id, frames in scene_sequences.items():
-        scene = graph.scenes.get(scene_id)
+        scene = graph.beats.get(scene_id)
         high_tension = _is_high_tension_scene(scene) if scene else False
         if args.fix and high_tension:
             scene_diversity_fixes += _auto_diversify_high_tension_scene(graph, scene_id, frames)

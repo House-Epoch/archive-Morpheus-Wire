@@ -12193,7 +12193,7 @@ def _frame_ladder_score(graph: Any, frame_id: str, candidate_id: str, distance: 
         score += 120
     if bool(getattr(frame, "continuity_chain", False)) and distance == 1:
         score += 80
-    if _field_text(frame, "scene_id") and _field_text(frame, "scene_id") == _field_text(candidate, "scene_id"):
+    if _field_text(frame, "beat_id") and _field_text(frame, "beat_id") == _field_text(candidate, "beat_id"):
         score += 50
     current_cast = _frame_visible_cast_ids(graph, frame_id)
     candidate_cast = _frame_visible_cast_ids(graph, candidate_id)
@@ -12354,6 +12354,7 @@ def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
         str(prompt_data.get("prompt", "")),
         str(prompt_data.get("prompt_sheet_nodes_text", "")),
         str(prompt_data.get("negative_prompt", "")),
+        str(prompt_data.get("beat_id", "")),
         str(prompt_data.get("scene_id", "")),
     ]
     haystack = " ".join(parts).lower()

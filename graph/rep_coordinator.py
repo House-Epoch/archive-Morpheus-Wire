@@ -76,7 +76,13 @@ def _frame_id(result_or_input: dict[str, Any]) -> str:
 
 def _scene_id(payload: dict[str, Any]) -> str:
     scene_context = payload.get("scene_context") or {}
-    return str(payload.get("scene_id") or scene_context.get("scene_id") or "").strip()
+    return str(
+        payload.get("beat_id")
+        or scene_context.get("beat_id")
+        or payload.get("scene_id")
+        or scene_context.get("scene_id")
+        or ""
+    ).strip()
 
 
 def _cast_state_by_id(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -109,7 +115,7 @@ def extract_sensitivity(result: dict[str, Any]) -> FrameSensitivity:
 
     frame_sensitivity = FrameSensitivity(
         frame_id=str(result.get("frame_id") or ""),
-        scene_id=str(result.get("scene_id") or ""),
+        scene_id=str(result.get("beat_id") or result.get("scene_id") or ""),
         emotional_arc=str(result.get("emotional_arc") or ""),
         emotional_arc_reasoning=str(sensitivity_payload.get("emotional_arc_reasoning") or ""),
         lighting_sensitivity=LightingSensitivity(
@@ -316,5 +322,4 @@ def _changed_or_neighbor_changed(
         ):
             return True
     return False
-
 

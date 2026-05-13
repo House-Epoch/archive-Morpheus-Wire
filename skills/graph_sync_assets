@@ -181,6 +181,7 @@ def main():
             "frameCount": grid.frame_count,
             "rows": grid.rows,
             "cols": grid.cols,
+            "beatIds": grid.scene_ids,
             "sceneIds": grid.scene_ids,
             "breakReason": grid.break_reason,
             "previousGridId": grid.previous_grid_id,

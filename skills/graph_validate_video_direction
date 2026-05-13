@@ -425,7 +425,7 @@ def main():
 
         ct = frame.cinematic_tag
         family = (ct.family if ct else "") or ""
-        scene_sequences.setdefault(frame.scene_id, []).append(frame)
+        scene_sequences.setdefault(frame.beat_id, []).append(frame)
         ctx = get_frame_context(graph, frame_id)
         dialogue_nodes = ctx.get("dialogue", [])
         dialogue_lines = [d.get("raw_line", "").strip() for d in dialogue_nodes if d.get("raw_line", "").strip()]
@@ -539,7 +539,7 @@ def main():
                     if not nfid:
                         break
                     nframe = graph.frames.get(nfid)
-                    if not nframe or nframe.scene_id != frame.scene_id:
+                    if not nframe or nframe.beat_id != frame.beat_id:
                         break
                     chain.append(nfid)
                     cursor = nframe
@@ -737,7 +737,7 @@ def main():
 
     # Scene-level monotony checks
     for scene_id, frames in scene_sequences.items():
-        scene = graph.scenes.get(scene_id)
+        scene = graph.beats.get(scene_id)
         high_tension = _is_high_tension_scene(scene) if scene else False
         if args.fix and high_tension:
             scene_diversity_fixes += _auto_diversify_high_tension_scene(graph, scene_id, frames)

@@ -40,7 +40,7 @@ def main():
         print(f"  cast: {len(graph.cast)}")
         print(f"  locations: {len(graph.locations)}")
         print(f"  props: {len(graph.props)}")
-        print(f"  scenes: {len(graph.scenes)}")
+        print(f"  beats: {len(graph.beats)}")
         print(f"  frames: {len(graph.frames)}")
         print(f"  dialogue: {len(graph.dialogue)}")
         cast_records = sum(len(getattr(frame, "cast_visible", []) or []) for frame in graph.frames.values())

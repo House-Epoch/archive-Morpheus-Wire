@@ -458,7 +458,7 @@ def query_graph(
         "location": graph.locations,
         "prop": graph.props,
         "beat": graph.beats,
-        "scene": graph.scenes,
+        "scene": graph.beats,
         "frame": graph.frames,
         "dialogue": graph.dialogue,
         "storyboard_grid": graph.storyboard_grids,
