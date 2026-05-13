@@ -183,7 +183,8 @@
   - Legacy nested frame payloads migrate into `shot_description`, `background_visual_description`, `sfx_description`, `atmospheric_sound_description`, and `lighting`; parser and prompt assembly now emit/read the flat fields.
 
 ### Schema Collapse Verification
-- [ ] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
+- [x] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
+  - `graph/schema.py` now defines only the §3.3 node/prompt-node classes. Support enums, nested payload models, graph-container logic, and legacy migration loaders moved to `graph/schema_enums.py`, `graph/schema_support.py`, `graph/narrative_graph.py`, and `graph/schema_migrations.py` while preserving `from graph.schema import ...` compatibility. Guarded by `tests/test_schema_canonical_surface.py`.
 - [ ] **3.32** Smoke run between each cluster
 - [ ] **3.33** Final smoke run produces mp4
 - [ ] **3.34** CI green
@@ -388,10 +389,10 @@ Run at the end of EVERY phase:
 | Phase | Status | Notes |
 |-------|--------|-------|
 | Phase 0 | `[x]` Complete | Verified by existing checklist; manual walkthrough remains environment-dependent |
-| Phase 0b | `[x]` Complete | Backend suite currently 260 passed, 3 skipped |
+| Phase 0b | `[x]` Complete | Backend suite currently 285 passed, 3 skipped |
 | Phase 1 | `[x]` Complete | Repo hygiene already landed before this pass |
 | Phase 2 | `[x]` Complete | Residual env/script/doc references removed in this pass; mp4 smoke still not run |
-| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, and 4 complete; next cluster is Dialogue Collapse |
+| Phase 3 | `[~]` In progress | Clusters 7, 5, 6, 4, 3, 1, and 2 complete; schema surface verification 3.31 complete; next gates are smoke/CI/frontend/WebSocket verification |
 | Phase 4 | `[ ]` Not started | |
 | Phase 5 | `[ ]` Not started | |
 | Phase 6 | `[ ]` Not started | |

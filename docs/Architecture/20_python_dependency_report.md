@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T06:57:13.857952+00:00`
+- Generated at: `2026-05-13T07:17:08.583499+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `156`
-- Internal dependency edges: `377`
+- Python modules indexed: `161`
+- Internal dependency edges: `387`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -14,54 +14,54 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `run_pipeline` -> `41` internal imports
-- `web_gateway` -> `19` internal imports
 - `server` -> `19` internal imports
+- `web_gateway` -> `19` internal imports
 - `workers.supabase_pipeline_worker` -> `9` internal imports
 - `llm.project_tools` -> `9` internal imports
-- `handlers` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `8` internal imports
 - `handlers.base` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
-- `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `tests.test_manifest_language_parser` -> `7` internal imports
+- `handlers` -> `8` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.api` -> `7` internal imports
 - `graph.continuity_validator` -> `7` internal imports
-- `team_console_api` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
+- `graph.api` -> `7` internal imports
+- `tests.test_manifest_language_parser` -> `7` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `tests.test_validators_unit` -> `5` internal imports
-- `graph.runtime_state` -> `5` internal imports
-- `handlers.frame` -> `5` internal imports
+- `workspace_api` -> `6` internal imports
+- `tests.test_media_content_types` -> `5` internal imports
+- `handlers.xai_image` -> `5` internal imports
+- `graph.schema` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
-- `graph.schema` <- `26` internal dependents
+- `graph.schema` <- `28` internal dependents
 - `media_paths` <- `19` internal dependents
+- `supabase_persistence` <- `18` internal dependents
 - `graph.api` <- `18` internal dependents
 - `graph.store` <- `18` internal dependents
-- `supabase_persistence` <- `18` internal dependents
 - `run_pipeline` <- `15` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `llm.xai_client` <- `13` internal dependents
 - `graph.prompt_assembler` <- `11` internal dependents
-- `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
+- `usage_tracking` <- `10` internal dependents
 - `graph.cc_parser` <- `9` internal dependents
 - `handlers.models` <- `8` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
 - `graph.materializer` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
-- `graph.field_provenance` <- `6` internal dependents
-- `graph.reference_collector` <- `6` internal dependents
 - `server` <- `6` internal dependents
+- `tests.test_pipeline_smoke_e2e` <- `6` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `131` time(s)
-- `pathlib` referenced `95` time(s)
-- `typing` referenced `85` time(s)
+- `__future__` referenced `136` time(s)
+- `pathlib` referenced `96` time(s)
+- `typing` referenced `88` time(s)
 - `json` referenced `67` time(s)
 - `os` referenced `62` time(s)
 - `logging` referenced `55` time(s)
@@ -87,9 +87,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `io` referenced `5` time(s)
 - `contextvars` referenced `4` time(s)
 - `importlib` referenced `4` time(s)
+- `ast` referenced `3` time(s)
+- `enum` referenced `3` time(s)
 - `copy` referenced `3` time(s)
-- `ast` referenced `2` time(s)
-- `enum` referenced `2` time(s)
 - `concurrent` referenced `2` time(s)
 - `textwrap` referenced `2` time(s)
 - `secrets` referenced `2` time(s)
@@ -105,9 +105,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `PIL` referenced `24` time(s)
 - `httpx` referenced `19` time(s)
 - `fastapi` referenced `12` time(s)
+- `pydantic` referenced `10` time(s)
 - `starlette` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
-- `pydantic` referenced `8` time(s)
 - `dotenv` referenced `7` time(s)
 - `opentelemetry` referenced `7` time(s)
 - `pytest` referenced `7` time(s)
@@ -154,6 +154,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.guiding_agents` -> `graph/guiding_agents.py`
 - `graph.manifest_parser_v3` -> `graph/manifest_parser_v3.py`
 - `graph.materializer` -> `graph/materializer.py`
+- `graph.narrative_graph` -> `graph/narrative_graph.py`
 - `graph.phase2_node_rep` -> `graph/phase2_node_rep.py`
 - `graph.progress_markers` -> `graph/progress_markers.py`
 - `graph.prompt_assembler` -> `graph/prompt_assembler.py`
@@ -167,7 +168,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.scene_mapper` -> `graph/scene_mapper.py`
 - `graph.scene_pack_builder` -> `graph/scene_pack_builder.py`
 - `graph.schema` -> `graph/schema.py`
+- `graph.schema_enums` -> `graph/schema_enums.py`
 - `graph.schema_keeper_sensitivities` -> `graph/schema_keeper_sensitivities.py`
+- `graph.schema_migrations` -> `graph/schema_migrations.py`
+- `graph.schema_support` -> `graph/schema_support.py`
 - `graph.state_variant_rep` -> `graph/state_variant_rep.py`
 - `graph.store` -> `graph/store.py`
 - `graph.video_bundle_planner` -> `graph/video_bundle_planner.py`
@@ -257,6 +261,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_rep_video_prompt` -> `tests/test_rep_video_prompt.py`
 - `tests.test_run_pipeline_prerequisites` -> `tests/test_run_pipeline_prerequisites.py`
 - `tests.test_scene_beat_compatibility_allowlist` -> `tests/test_scene_beat_compatibility_allowlist.py`
+- `tests.test_schema_canonical_surface` -> `tests/test_schema_canonical_surface.py`
 - `tests.test_schema_roundtrip` -> `tests/test_schema_roundtrip.py`
 - `tests.test_server_phase_gate_routing` -> `tests/test_server_phase_gate_routing.py`
 - `tests.test_slash_outline_parser` -> `tests/test_slash_outline_parser.py`
@@ -327,6 +332,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.materializer` -> `graph.reference_collector`
 - `graph.materializer` -> `graph.schema`
 - `graph.materializer` -> `graph.store`
+- `graph.narrative_graph` -> `graph.schema`
+- `graph.narrative_graph` -> `graph.schema_migrations`
+- `graph.narrative_graph` -> `graph.schema_support`
 - `graph.phase2_node_rep` -> `agent_prompts`
 - `graph.phase2_node_rep` -> `graph.prompt_assembler`
 - `graph.phase2_node_rep` -> `screenwire_contracts`
@@ -362,7 +370,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.scene_pack_builder` -> `graph.cc_parser`
 - `graph.scene_pack_builder` -> `screenwire_contracts`
 - `graph.schema` -> `graph.field_provenance`
+- `graph.schema` -> `graph.narrative_graph`
+- `graph.schema` -> `graph.schema_enums`
+- `graph.schema` -> `graph.schema_migrations`
+- `graph.schema` -> `graph.schema_support`
 - `graph.schema_keeper_sensitivities` -> `graph.prose_schema_counterwave`
+- `graph.schema_support` -> `graph.field_provenance`
+- `graph.schema_support` -> `graph.schema_enums`
 - `graph.state_variant_rep` -> `agent_prompts`
 - `graph.state_variant_rep` -> `graph.field_provenance`
 - `graph.store` -> `graph.errors`
@@ -591,6 +605,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_rep_video_prompt` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_rep_video_prompt` -> `video_prompt_projection`
 - `tests.test_run_pipeline_prerequisites` -> `run_pipeline`
+- `tests.test_schema_canonical_surface` -> `graph.schema`
 - `tests.test_schema_roundtrip` -> `graph.frame_prompt_packet`
 - `tests.test_schema_roundtrip` -> `graph.schema`
 - `tests.test_schema_roundtrip` -> `graph.store`
