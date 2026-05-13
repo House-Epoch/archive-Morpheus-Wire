@@ -23,7 +23,7 @@ re-enrichment passes, the pipeline:
    and `severity='critical'`, capturing the top 10 unresolved issues.
 2. Exits with code 87 (`EXIT_CODE_CONTINUITY_HALTED`). This signals to
    orchestrators and CI that a continuity gate failed, not a generic crash.
-3. The operator sees the quarantine alert in `#morpheus-ops` (via `alerts.py`
+3. The operator sees the quarantine alert in `#morpheus-ops` (via `core/alerts.py`
    webhook) and follows the runbook at `docs/runbooks/phase_2c_halt_response.md`.
 
 **Rationale.** The media-generation pipeline (Replicate frames + xAI Grok video)
@@ -55,7 +55,7 @@ Both `continuity_halt` and `continuity_score_below_threshold` alerts are
 visible in:
 
 - `screenwire_usage_alerts` table (queryable via SQL)
-- Slack `#morpheus-ops` (via the `alerts.py` webhook, triggered on
+- Slack `#morpheus-ops` (via the `core/alerts.py` webhook, triggered on
   `severity >= 'critical'`)
 - Operator dashboard (`apps/morpheus-studio/src/pages/OpsConsole.tsx`)
   showing alert severity, project_id, timestamp, and issue summary.
@@ -101,7 +101,7 @@ work begins.
 |---|---|---|
 | `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` | `95.0` | Score floor for Phase 3 entry.  Scores below this value block the pipeline (exit 88). |
 | `MORPHEUSWIRE_COST_PER_UNIT_JSON` | see defaults below | JSON object overriding per-unit costs for the cost estimator. |
-| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `alerts.dispatch_alert`.  No channel is hardcoded. |
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `core.alerts.dispatch_alert`.  No channel is hardcoded. |
 
 Default per-unit costs (USD):
 

@@ -83,9 +83,9 @@ from web import ws as _gateway_ws
 from web.routes import gateway_health as _gateway_health
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
-# from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
+# from core.alerts are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
 # unset; dispatch_alert() no-ops silently in that case.
-from alerts import (
+from core.alerts import (
     dispatch_alert,
     register_circuit_breaker_alerts,
     stalled_sweep_interval_seconds,

@@ -36,7 +36,7 @@ from core.usage_tracking import get_usage_tracker
 # is unset or the HTTP call fails, dispatch_alert silently returns and
 # the quota decision proceeds unaffected. We NEVER change threshold
 # logic here; only add a hook at the existing trip sites.
-from alerts import dispatch_alert
+from core.alerts import dispatch_alert
 
 logger = logging.getLogger("core.quotas")
 

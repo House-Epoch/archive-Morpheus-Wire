@@ -311,7 +311,7 @@
   - [x] `core/gateway_metrics.py`
   - [x] `core/telemetry.py`
   - [x] `core/logging.py`
-  - [ ] `alerts.py`
+  - [x] `core/alerts.py`
   - [x] `core/trace_cache.py`
 
 ### Cost Tracking Consolidation (§10.1)

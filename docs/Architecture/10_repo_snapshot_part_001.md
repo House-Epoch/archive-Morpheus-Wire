@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:56:22.292880+00:00`
+- Generated at: `2026-05-13T23:58:28.888097+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `765`
-- Text files embedded: `731`
+- Included files: `766`
+- Text files embedded: `732`
 - Binary files summarized: `34`
-- Total bytes scanned: `12836049`
+- Total bytes scanned: `12838272`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1916,7 +1916,7 @@ re-enrichment passes, the pipeline:
    and `severity='critical'`, capturing the top 10 unresolved issues.
 2. Exits with code 87 (`EXIT_CODE_CONTINUITY_HALTED`). This signals to
    orchestrators and CI that a continuity gate failed, not a generic crash.
-3. The operator sees the quarantine alert in `#morpheus-ops` (via `alerts.py`
+3. The operator sees the quarantine alert in `#morpheus-ops` (via `core/alerts.py`
    webhook) and follows the runbook at `docs/runbooks/phase_2c_halt_response.md`.
 
 **Rationale.** The media-generation pipeline (Replicate frames + xAI Grok video)
@@ -1948,7 +1948,7 @@ Both `continuity_halt` and `continuity_score_below_threshold` alerts are
 visible in:
 
 - `screenwire_usage_alerts` table (queryable via SQL)
-- Slack `#morpheus-ops` (via the `alerts.py` webhook, triggered on
+- Slack `#morpheus-ops` (via the `core/alerts.py` webhook, triggered on
   `severity >= 'critical'`)
 - Operator dashboard (`apps/morpheus-studio/src/pages/OpsConsole.tsx`)
   showing alert severity, project_id, timestamp, and issue summary.
@@ -1994,7 +1994,7 @@ work begins.
 |---|---|---|
 | `MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD` | `95.0` | Score floor for Phase 3 entry.  Scores below this value block the pipeline (exit 88). |
 | `MORPHEUSWIRE_COST_PER_UNIT_JSON` | see defaults below | JSON object overriding per-unit costs for the cost estimator. |
-| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `alerts.dispatch_alert`.  No channel is hardcoded. |
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` | `""` | Slack/Discord webhook URL read by `core.alerts.dispatch_alert`.  No channel is hardcoded. |
 
 Default per-unit costs (USD):
 
@@ -3317,10 +3317,10 @@ sink: every alert-firing site still writes its normal event row (for
 SQL post-mortems), and **additionally** posts a one-line Slack-style
 message so on-call sees the incident in real time.
 
-### The dispatcher — `alerts.dispatch_alert`
+### The dispatcher — `core.alerts.dispatch_alert`
 
 ```python
-from alerts import dispatch_alert
+from core.alerts import dispatch_alert
 
 await dispatch_alert(
     "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
@@ -3444,7 +3444,7 @@ so the next claim can hydrate and resume missing work.
 
 ### Adding a new alert site
 
-1. `from alerts import dispatch_alert` at module top.
+1. `from core.alerts import dispatch_alert` at module top.
 2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
    **do not** wrap in `try/except`; the dispatcher is fail-open by
    contract.
@@ -6899,7 +6899,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `core/gateway_metrics.py`
   - [x] `core/telemetry.py`
   - [x] `core/logging.py`
-  - [ ] `alerts.py`
+  - [x] `core/alerts.py`
   - [x] `core/trace_cache.py`
 
 ### Cost Tracking Consolidation (§10.1)
@@ -13612,170 +13612,6 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 - [ ] Backgrounds contain at least one element of motion or life
 - [ ] Frame density sanity check: speaker turns ≈ minimum dialogue-frame count for the scene
 - [ ] Every sentence earns its place (frameable moment, plot advancement, or dialogue delivery)
-```
-
-## `alerts.py`
-
-```python
-"""Application-level webhook alert dispatcher.
-
-Pillar 2.2B — fires alert payloads to MORPHEUSWIRE_ALERTS_WEBHOOK_URL.
-When the env var is unset, every public function no-ops silently so callers
-never need to guard on availability.
-
-Features:
-- Fire-and-forget: callers are never blocked by alert delivery.
-- Dedup TTL: identical (level, alert_type) pairs are suppressed for a
-  configurable window (default 15 min) so a tight retry loop doesn't
-  flood the channel.
-- Fail-open: delivery errors are logged at DEBUG and swallowed.
-
-Environment variable names match the documented operator surface in
-``.env.example`` and ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md``.
-"""
-
-from __future__ import annotations
-
-import hashlib
-import logging
-import os
-import time
-from datetime import datetime, timezone
-from typing import Any
-
-import httpx
-
-logger = logging.getLogger("alerts")
-
-_WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
-_DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
-_MAX_DEDUP_ENTRIES = 500
-_recent_hashes: dict[str, float] = {}
-
-
-def stalled_sweep_interval_seconds() -> int:
-    """Sweep cadence for the stalled-project detection loop."""
-    return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC", "300"))
-
-
-def stalled_threshold_minutes() -> int:
-    """Stall threshold for the stalled-project detection loop."""
-    return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN", "10"))
-
-
-def _is_duplicate(key: str) -> bool:
-    """Return True if this key was seen within the dedup window."""
-    now = time.monotonic()
-    last_seen = _recent_hashes.get(key)
-    if last_seen is not None and (now - last_seen) < _DEDUP_TTL_SECONDS:
-        return True
-    # Prune stale entries when the cache grows large
-    if len(_recent_hashes) >= _MAX_DEDUP_ENTRIES:
-        stale = [k for k, t in _recent_hashes.items() if (now - t) >= _DEDUP_TTL_SECONDS]
-        for k in stale:
-            _recent_hashes.pop(k, None)
-    _recent_hashes[key] = now
-    return False
-
-
-async def dispatch_alert(
-    level: str,
-    alert_type: str,
-    *,
-    source: str | None = None,
-    **kwargs: Any,
-) -> None:
-    """Dispatch an alert to the configured webhook, if any.
-
-    Parameters match the existing call sites throughout the codebase
-    (web_gateway.py, core/quotas.py). Extra keyword arguments are
-    included in the JSON payload under ``details``.
-    """
-    if not _WEBHOOK_URL:
-        return
-
-    dedup_key = hashlib.sha256(f"{level}:{alert_type}".encode()).hexdigest()[:16]
-    if _is_duplicate(dedup_key):
-        return
-
-    payload: dict[str, Any] = {
-        "level": level,
-        "alert_type": alert_type,
-        "source": source or os.getenv("SCREENWIRE_SERVICE_ROLE", "web"),
-        "host": os.getenv("HOSTNAME") or os.getenv("RAILWAY_REPLICA_ID") or "unknown",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-    if kwargs:
-        payload["details"] = {k: _safe_str(v) for k, v in kwargs.items()}
-
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as client:
-            response = await client.post(
-                _WEBHOOK_URL,
-                json=payload,
-                headers={"Content-Type": "application/json"},
-            )
-            if response.status_code >= 400:
-                logger.debug(
-                    "alert_webhook_non_2xx status=%d body=%s",
-                    response.status_code,
-                    response.text[:200],
-                )
-    except Exception as exc:
-        logger.debug("alert_webhook_failed error=%s", str(exc)[:200])
-
-
-def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str = "web") -> None:
-    """Register open/close alert hooks on a circuit breaker instance.
-
-    When the breaker transitions to ``open``, fires an ERROR-level alert.
-    When it closes again, fires an INFO-level recovery alert. Both are
-    deduped by the standard TTL so rapid open/close oscillation doesn't
-    flood the channel.
-    """
-    if breaker is None or not _WEBHOOK_URL:
-        return
-
-    import asyncio
-
-    def _on_open(name: str) -> None:
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        loop.create_task(
-            dispatch_alert(
-                "ERROR",
-                "circuit_breaker_open",
-                source=service_origin,
-                breaker_name=name,
-            )
-        )
-
-    def _on_close(name: str) -> None:
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        loop.create_task(
-            dispatch_alert(
-                "INFO",
-                "circuit_breaker_closed",
-                source=service_origin,
-                breaker_name=name,
-            )
-        )
-
-    if hasattr(breaker, "on_open"):
-        breaker.on_open = _on_open
-    if hasattr(breaker, "on_close"):
-        breaker.on_close = _on_close
-
-
-def _safe_str(value: Any, *, limit: int = 500) -> str:
-    """Coerce to string, truncating long values to keep payloads bounded."""
-    text = str(value) if value is not None else ""
-    return text[:limit] if len(text) > limit else text
 ```
 
 ## `alpha_gating/__init__.py`
@@ -87273,6 +87109,170 @@ Modify `workers/supabase_pipeline_worker.py` to:
 """Cross-cutting core infrastructure."""
 ```
 
+## `core/alerts.py`
+
+```python
+"""Application-level webhook alert dispatcher.
+
+Pillar 2.2B — fires alert payloads to MORPHEUSWIRE_ALERTS_WEBHOOK_URL.
+When the env var is unset, every public function no-ops silently so callers
+never need to guard on availability.
+
+Features:
+- Fire-and-forget: callers are never blocked by alert delivery.
+- Dedup TTL: identical (level, alert_type) pairs are suppressed for a
+  configurable window (default 15 min) so a tight retry loop doesn't
+  flood the channel.
+- Fail-open: delivery errors are logged at DEBUG and swallowed.
+
+Environment variable names match the documented operator surface in
+``.env.example`` and ``AGENT_READ_HERE_FIRST/OBSERVABILITY.md``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+logger = logging.getLogger("core.alerts")
+
+_WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
+_DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
+_MAX_DEDUP_ENTRIES = 500
+_recent_hashes: dict[str, float] = {}
+
+
+def stalled_sweep_interval_seconds() -> int:
+    """Sweep cadence for the stalled-project detection loop."""
+    return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC", "300"))
+
+
+def stalled_threshold_minutes() -> int:
+    """Stall threshold for the stalled-project detection loop."""
+    return int(os.getenv("MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN", "10"))
+
+
+def _is_duplicate(key: str) -> bool:
+    """Return True if this key was seen within the dedup window."""
+    now = time.monotonic()
+    last_seen = _recent_hashes.get(key)
+    if last_seen is not None and (now - last_seen) < _DEDUP_TTL_SECONDS:
+        return True
+    # Prune stale entries when the cache grows large
+    if len(_recent_hashes) >= _MAX_DEDUP_ENTRIES:
+        stale = [k for k, t in _recent_hashes.items() if (now - t) >= _DEDUP_TTL_SECONDS]
+        for k in stale:
+            _recent_hashes.pop(k, None)
+    _recent_hashes[key] = now
+    return False
+
+
+async def dispatch_alert(
+    level: str,
+    alert_type: str,
+    *,
+    source: str | None = None,
+    **kwargs: Any,
+) -> None:
+    """Dispatch an alert to the configured webhook, if any.
+
+    Parameters match the existing call sites throughout the codebase
+    (web_gateway.py, core/quotas.py). Extra keyword arguments are
+    included in the JSON payload under ``details``.
+    """
+    if not _WEBHOOK_URL:
+        return
+
+    dedup_key = hashlib.sha256(f"{level}:{alert_type}".encode()).hexdigest()[:16]
+    if _is_duplicate(dedup_key):
+        return
+
+    payload: dict[str, Any] = {
+        "level": level,
+        "alert_type": alert_type,
+        "source": source or os.getenv("SCREENWIRE_SERVICE_ROLE", "web"),
+        "host": os.getenv("HOSTNAME") or os.getenv("RAILWAY_REPLICA_ID") or "unknown",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    if kwargs:
+        payload["details"] = {k: _safe_str(v) for k, v in kwargs.items()}
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as client:
+            response = await client.post(
+                _WEBHOOK_URL,
+                json=payload,
+                headers={"Content-Type": "application/json"},
+            )
+            if response.status_code >= 400:
+                logger.debug(
+                    "alert_webhook_non_2xx status=%d body=%s",
+                    response.status_code,
+                    response.text[:200],
+                )
+    except Exception as exc:
+        logger.debug("alert_webhook_failed error=%s", str(exc)[:200])
+
+
+def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str = "web") -> None:
+    """Register open/close alert hooks on a circuit breaker instance.
+
+    When the breaker transitions to ``open``, fires an ERROR-level alert.
+    When it closes again, fires an INFO-level recovery alert. Both are
+    deduped by the standard TTL so rapid open/close oscillation doesn't
+    flood the channel.
+    """
+    if breaker is None or not _WEBHOOK_URL:
+        return
+
+    import asyncio
+
+    def _on_open(name: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(
+            dispatch_alert(
+                "ERROR",
+                "circuit_breaker_open",
+                source=service_origin,
+                breaker_name=name,
+            )
+        )
+
+    def _on_close(name: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(
+            dispatch_alert(
+                "INFO",
+                "circuit_breaker_closed",
+                source=service_origin,
+                breaker_name=name,
+            )
+        )
+
+    if hasattr(breaker, "on_open"):
+        breaker.on_open = _on_open
+    if hasattr(breaker, "on_close"):
+        breaker.on_close = _on_close
+
+
+def _safe_str(value: Any, *, limit: int = 500) -> str:
+    """Coerce to string, truncating long values to keep payloads bounded."""
+    text = str(value) if value is not None else ""
+    return text[:limit] if len(text) > limit else text
+```
+
 ## `core/circuit_breaker.py`
 
 ```python
@@ -88761,7 +88761,7 @@ from core.usage_tracking import get_usage_tracker
 # is unset or the HTTP call fails, dispatch_alert silently returns and
 # the quota decision proceeds unaffected. We NEVER change threshold
 # logic here; only add a hook at the existing trip sites.
-from alerts import dispatch_alert
+from core.alerts import dispatch_alert
 
 logger = logging.getLogger("core.quotas")
 
@@ -194267,6 +194267,82 @@ def test_legacy_runner_keeps_compatibility_wrappers() -> None:
     assert legacy_runner._suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
 ```
 
+## `tests/test_core_alerts.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from core import alerts
+
+
+def test_dispatch_alert_noops_without_webhook(monkeypatch) -> None:
+    monkeypatch.setattr(alerts, "_WEBHOOK_URL", "")
+
+    asyncio.run(alerts.dispatch_alert("ERROR", "test_alert"))
+
+
+def test_dispatch_alert_posts_bounded_payload_and_dedupes(monkeypatch) -> None:
+    sent: list[dict[str, Any]] = []
+
+    class FakeResponse:
+        status_code = 200
+        text = "ok"
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *_args: Any) -> None:
+            return None
+
+        async def post(
+            self,
+            url: str,
+            *,
+            json: dict[str, Any],
+            headers: dict[str, str],
+        ) -> FakeResponse:
+            sent.append({"url": url, "json": json, "headers": headers})
+            return FakeResponse()
+
+    monkeypatch.setattr(alerts, "_WEBHOOK_URL", "https://example.test/webhook")
+    monkeypatch.setattr(alerts, "_recent_hashes", {})
+    monkeypatch.setattr(alerts.httpx, "AsyncClient", FakeAsyncClient)
+
+    asyncio.run(
+        alerts.dispatch_alert(
+            "ERROR",
+            "test_alert",
+            source="unit",
+            message="x" * 600,
+        )
+    )
+    asyncio.run(alerts.dispatch_alert("ERROR", "test_alert", source="unit"))
+
+    assert len(sent) == 1
+    assert sent[0]["url"] == "https://example.test/webhook"
+    assert sent[0]["headers"] == {"Content-Type": "application/json"}
+    payload = sent[0]["json"]
+    assert payload["level"] == "ERROR"
+    assert payload["alert_type"] == "test_alert"
+    assert payload["source"] == "unit"
+    assert payload["details"]["message"] == "x" * 500
+
+
+def test_stalled_alert_settings_read_environment(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC", "42")
+    monkeypatch.setenv("MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN", "7")
+
+    assert alerts.stalled_sweep_interval_seconds() == 42
+    assert alerts.stalled_threshold_minutes() == 7
+```
+
 ## `tests/test_core_circuit_breaker.py`
 
 ```python
@@ -218884,9 +218960,9 @@ from web import ws as _gateway_ws
 from web.routes import gateway_health as _gateway_health
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
-# from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
+# from core.alerts are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
 # unset; dispatch_alert() no-ops silently in that case.
-from alerts import (
+from core.alerts import (
     dispatch_alert,
     register_circuit_breaker_alerts,
     stalled_sweep_interval_seconds,

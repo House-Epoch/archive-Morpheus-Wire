@@ -483,10 +483,10 @@ sink: every alert-firing site still writes its normal event row (for
 SQL post-mortems), and **additionally** posts a one-line Slack-style
 message so on-call sees the incident in real time.
 
-### The dispatcher — `alerts.dispatch_alert`
+### The dispatcher — `core.alerts.dispatch_alert`
 
 ```python
-from alerts import dispatch_alert
+from core.alerts import dispatch_alert
 
 await dispatch_alert(
     "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
@@ -610,7 +610,7 @@ so the next claim can hydrate and resume missing work.
 
 ### Adding a new alert site
 
-1. `from alerts import dispatch_alert` at module top.
+1. `from core.alerts import dispatch_alert` at module top.
 2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
    **do not** wrap in `try/except`; the dispatcher is fail-open by
    contract.

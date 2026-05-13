@@ -26,7 +26,7 @@ from typing import Any
 
 import httpx
 
-logger = logging.getLogger("alerts")
+logger = logging.getLogger("core.alerts")
 
 _WEBHOOK_URL = (os.getenv("MORPHEUSWIRE_ALERTS_WEBHOOK_URL") or "").strip()
 _DEDUP_TTL_SECONDS = int(os.getenv("MORPHEUSWIRE_ALERTS_DEDUP_TTL_SECONDS", "900"))
