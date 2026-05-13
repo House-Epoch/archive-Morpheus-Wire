@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T05:58:18.388990+00:00`
+- Generated at: `2026-05-13T06:01:08.431012+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `576`
 - Text files embedded: `542`
 - Binary files summarized: `34`
-- Total bytes scanned: `12460420`
+- Total bytes scanned: `12460744`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -150933,6 +150933,7 @@ def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
 
 
 _VIDEO_EXTENSION_TAIL_SECONDS = 3.0
+_VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0
 _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
     os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
@@ -151140,8 +151141,10 @@ def _build_transcript_dialogue_extension_plan(
         "dialogue_text": clean_dialogue,
         "speaker": "",
         "extension_count": _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-        "extension_total_duration_sec": float(_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS * max(2, min(10, int(duration or 4)))),
-        "extension_segment_duration_sec": max(2, min(10, int(duration or 4))),
+        "extension_total_duration_sec": float(
+            _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS * _VIDEO_EXTENSION_SEGMENT_SECONDS
+        ),
+        "extension_segment_duration_sec": int(_VIDEO_EXTENSION_SEGMENT_SECONDS),
         "extension_prompt": fallback_prompt,
         "ending_phrase": _default_dialogue_ending_phrase(clean_dialogue),
         "extension_reason": "whisper_dialogue_completion_check",
@@ -152055,7 +152058,10 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
                             f"  {fid}: dialogue extension needs {requested_count} segment(s); "
                             f"capping chained extension at {_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}"
                         )
-                    extension_duration = int(dialogue_completion_plan.get("extension_segment_duration_sec") or 10)
+                    extension_duration = int(
+                        dialogue_completion_plan.get("extension_segment_duration_sec")
+                        or _VIDEO_EXTENSION_SEGMENT_SECONDS
+                    )
                     extension_prompt = str(dialogue_completion_plan.get("extension_prompt") or video_prompt).strip()
                     extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
                     log(f"  [{idx}/{total}] {fid} (+{max(2, min(10, extension_duration))}s) → verifying/extending dialogue clip")
@@ -192536,6 +192542,8 @@ def test_transcript_extension_plan_derives_ending_phrase() -> None:
     assert plan is not None
     assert plan["ending_phrase"] == "will pick up the dry cleaning"
     assert plan["extension_count"] == run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+    assert plan["extension_segment_duration_sec"] == 7
+    assert plan["extension_total_duration_sec"] == 7.0 * run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
 
 
 def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:

@@ -62,6 +62,8 @@ def test_transcript_extension_plan_derives_ending_phrase() -> None:
     assert plan is not None
     assert plan["ending_phrase"] == "will pick up the dry cleaning"
     assert plan["extension_count"] == run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+    assert plan["extension_segment_duration_sec"] == 7
+    assert plan["extension_total_duration_sec"] == 7.0 * run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
 
 
 def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:
