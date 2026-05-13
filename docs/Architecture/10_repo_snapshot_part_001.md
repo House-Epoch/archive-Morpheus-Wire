@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:21:10.488599+00:00`
+- Generated at: `2026-05-13T20:23:24.265739+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `657`
-- Text files embedded: `623`
+- Included files: `659`
+- Text files embedded: `625`
 - Binary files summarized: `34`
-- Total bytes scanned: `12542998`
+- Total bytes scanned: `12546666`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140557,6 +140557,7 @@ from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
+from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -150292,52 +150293,17 @@ def _run_final_frame_worker(
     prompt_data: dict,
     out_rel: str,
 ) -> dict:
-    """Generate one final frame and return structured result data."""
-    out_path = PROJECT_DIR / out_rel
-    reference_images = list(prompt_data.get("reference_images") or [])
-    cmd = [
-        sys.executable, str(SKILLS_DIR / "sw_generate_frame"),
-        "--prompt", prompt_data["prompt"],
-        "--out", out_rel,
-        "--size", prompt_data.get("size", "landscape_16_9"),
-        "--frame-id", frame_id,
-    ]
-    if prompt_data.get("prompt_sheet_nodes_text"):
-        cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
-    if reference_images:
-        cmd.extend(["--ref-images", ",".join(reference_images)])
-    if _frame_prompt_requires_sensitive_context(prompt_data):
-        cmd.append("--sensitive-context")
-
-    result = _stream_subprocess(
-        cmd,
-        cwd=PROJECT_DIR,
-        label=f"frame_{frame_id}",
-        env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
-    )
-    stdout_text = result.stdout or ""
-    stderr_text = result.stderr or ""
-
-    if result.returncode != 0 and "failure_type: UPSTREAM_TRANSIENT" in stdout_text:
-        retry_result = _stream_subprocess(
-            cmd,
-            cwd=PROJECT_DIR,
-            label=f"frame_{frame_id}_retry",
+    return _phase5_frame_worker.run_final_frame_worker(
+        frame_id,
+        prompt_data,
+        out_rel,
+        _phase5_frame_worker.FinalFrameWorkerContext(
+            project_dir=PROJECT_DIR,
+            skills_dir=SKILLS_DIR,
             env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
-        )
-        result = retry_result
-        stdout_text = retry_result.stdout or ""
-        stderr_text = retry_result.stderr or ""
-
-    return {
-        "frame_id": frame_id,
-        "out_rel": out_rel,
-        "out_path": out_path,
-        "reference_images": reference_images,
-        "returncode": result.returncode,
-        "stdout": stdout_text,
-        "stderr": stderr_text,
-    }
+            stream_subprocess=_stream_subprocess,
+        ),
+    )
 
 
 def _select_frame_ladder_reference(
@@ -150355,30 +150321,10 @@ def _select_frame_ladder_reference(
 
 
 _SENSITIVE_FRAME_TOKENS = [REDACTED]
-    "vial",
-    "dropper",
-    "administers",
-    "administering",
-    "drops into",
-    "open wide",
-    "mouth open",
-    "forced to open",
-    "peer pressure",
-    "drugged",
-    "intimate coercion",
-)
 
 
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
-    parts = [
-        str(prompt_data.get("prompt", "")),
-        str(prompt_data.get("prompt_sheet_nodes_text", "")),
-        str(prompt_data.get("negative_prompt", "")),
-        str(prompt_data.get("beat_id", "")),
-        str(prompt_data.get("scene_id", "")),
-    ]
-    haystack = " ".join(parts).lower()
-    return any(token in haystack for token in _SENSITIVE_FRAME_TOKENS)
+    return _phase5_frame_worker.frame_prompt_requires_sensitive_context(prompt_data)
 
 
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
@@ -159465,6 +159411,113 @@ def audit_phase4_assets(project_dir: Path, *, graph_store_factory: Callable[[str
         "missing_locations": missing_locations,
         "missing_props": missing_props,
         "total_missing": total,
+    }
+```
+
+## `pipeline/phase5_frame_worker.py`
+
+```python
+"""Phase 5 final-frame worker helpers."""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+SENSITIVE_FRAME_TOKENS = [REDACTED]
+    "vial",
+    "dropper",
+    "administers",
+    "administering",
+    "drops into",
+    "open wide",
+    "mouth open",
+    "forced to open",
+    "peer pressure",
+    "drugged",
+    "intimate coercion",
+)
+
+
+@dataclass(frozen=True)
+class FinalFrameWorkerContext:
+    project_dir: Path
+    skills_dir: Path
+    env: dict[str, str]
+    stream_subprocess: Callable[..., Any]
+    python_executable: str = sys.executable
+
+
+def frame_prompt_requires_sensitive_context(prompt_data: dict[str, Any]) -> bool:
+    parts = [
+        str(prompt_data.get("prompt", "")),
+        str(prompt_data.get("prompt_sheet_nodes_text", "")),
+        str(prompt_data.get("negative_prompt", "")),
+        str(prompt_data.get("beat_id", "")),
+        str(prompt_data.get("scene_id", "")),
+    ]
+    haystack = " ".join(parts).lower()
+    return any(token in haystack for token in SENSITIVE_FRAME_TOKENS)
+
+
+def run_final_frame_worker(
+    frame_id: str,
+    prompt_data: dict[str, Any],
+    out_rel: str,
+    context: FinalFrameWorkerContext,
+) -> dict[str, Any]:
+    """Generate one final frame and return structured result data."""
+    out_path = context.project_dir / out_rel
+    reference_images = list(prompt_data.get("reference_images") or [])
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_generate_frame"),
+        "--prompt",
+        prompt_data["prompt"],
+        "--out",
+        out_rel,
+        "--size",
+        prompt_data.get("size", "landscape_16_9"),
+        "--frame-id",
+        frame_id,
+    ]
+    if prompt_data.get("prompt_sheet_nodes_text"):
+        cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
+    if reference_images:
+        cmd.extend(["--ref-images", ",".join(reference_images)])
+    if frame_prompt_requires_sensitive_context(prompt_data):
+        cmd.append("--sensitive-context")
+
+    result = context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        label=f"frame_{frame_id}",
+        env=context.env,
+    )
+    stdout_text = result.stdout or ""
+    stderr_text = result.stderr or ""
+
+    if result.returncode != 0 and "failure_type: UPSTREAM_TRANSIENT" in stdout_text:
+        retry_result = context.stream_subprocess(
+            cmd,
+            cwd=context.project_dir,
+            label=f"frame_{frame_id}_retry",
+            env=context.env,
+        )
+        result = retry_result
+        stdout_text = retry_result.stdout or ""
+        stderr_text = retry_result.stderr or ""
+
+    return {
+        "frame_id": frame_id,
+        "out_rel": out_rel,
+        "out_path": out_path,
+        "reference_images": reference_images,
+        "returncode": result.returncode,
+        "stdout": stdout_text,
+        "stderr": stderr_text,
     }
 ```
 
@@ -201220,6 +201273,80 @@ def test_audit_phase4_assets_reports_missing_defaults(tmp_path: Path) -> None:
         "missing_props": ["prop_a"],
         "total_missing": 2,
     }
+```
+
+## `tests/test_phase5_frame_worker.py`
+
+```python
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from pipeline.phase5_frame_worker import (
+    FinalFrameWorkerContext,
+    frame_prompt_requires_sensitive_context,
+    run_final_frame_worker,
+)
+
+
+def test_frame_prompt_requires_sensitive_context_detects_prompt_tokens() -> None:
+    assert frame_prompt_requires_sensitive_context({"prompt": "A vial rests on the table"})
+    assert frame_prompt_requires_sensitive_context({"prompt_sheet_nodes_text": "peer pressure beat"})
+    assert not frame_prompt_requires_sensitive_context({"prompt": "A calm wide shot"})
+
+
+def test_run_final_frame_worker_builds_command_and_retries_transient_failure(tmp_path) -> None:
+    calls: list[dict] = []
+
+    def stream_subprocess(cmd, *, cwd, label, env):
+        calls.append({"cmd": cmd, "cwd": cwd, "label": label, "env": env})
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout="failure_type: UPSTREAM_TRANSIENT", stderr="")
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    context = FinalFrameWorkerContext(
+        project_dir=tmp_path,
+        skills_dir=tmp_path / "skills",
+        env={"PROJECT_DIR": str(tmp_path), "SKILLS_DIR": str(tmp_path / "skills")},
+        stream_subprocess=stream_subprocess,
+        python_executable="python",
+    )
+
+    result = run_final_frame_worker(
+        "f_001",
+        {
+            "prompt": "A vial rests beside the hero",
+            "out_path": "frames/f_001.png",
+            "size": "portrait_9_16",
+            "reference_images": ["cast/a.png", "locations/b.png"],
+            "prompt_sheet_nodes_text": "sheet text",
+        },
+        "frames/f_001.png",
+        context,
+    )
+
+    assert [call["label"] for call in calls] == ["frame_f_001", "frame_f_001_retry"]
+    assert calls[0]["cmd"] == [
+        "python",
+        str(tmp_path / "skills" / "sw_generate_frame"),
+        "--prompt",
+        "A vial rests beside the hero",
+        "--out",
+        "frames/f_001.png",
+        "--size",
+        "portrait_9_16",
+        "--frame-id",
+        "f_001",
+        "--prompt-sheet-nodes-text",
+        "sheet text",
+        "--ref-images",
+        "cast/a.png,locations/b.png",
+        "--sensitive-context",
+    ]
+    assert result["returncode"] == 0
+    assert result["stdout"] == "ok"
+    assert result["out_path"] == tmp_path / "frames" / "f_001.png"
+    assert result["reference_images"] == ["cast/a.png", "locations/b.png"]
 ```
 
 ## `tests/test_phase6_export_readiness.py`

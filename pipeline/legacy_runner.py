@@ -76,6 +76,7 @@ from pipeline import phase3_graph_staleness as _phase3_graph_staleness
 from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
+from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -9811,52 +9812,17 @@ def _run_final_frame_worker(
     prompt_data: dict,
     out_rel: str,
 ) -> dict:
-    """Generate one final frame and return structured result data."""
-    out_path = PROJECT_DIR / out_rel
-    reference_images = list(prompt_data.get("reference_images") or [])
-    cmd = [
-        sys.executable, str(SKILLS_DIR / "sw_generate_frame"),
-        "--prompt", prompt_data["prompt"],
-        "--out", out_rel,
-        "--size", prompt_data.get("size", "landscape_16_9"),
-        "--frame-id", frame_id,
-    ]
-    if prompt_data.get("prompt_sheet_nodes_text"):
-        cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
-    if reference_images:
-        cmd.extend(["--ref-images", ",".join(reference_images)])
-    if _frame_prompt_requires_sensitive_context(prompt_data):
-        cmd.append("--sensitive-context")
-
-    result = _stream_subprocess(
-        cmd,
-        cwd=PROJECT_DIR,
-        label=f"frame_{frame_id}",
-        env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
-    )
-    stdout_text = result.stdout or ""
-    stderr_text = result.stderr or ""
-
-    if result.returncode != 0 and "failure_type: UPSTREAM_TRANSIENT" in stdout_text:
-        retry_result = _stream_subprocess(
-            cmd,
-            cwd=PROJECT_DIR,
-            label=f"frame_{frame_id}_retry",
+    return _phase5_frame_worker.run_final_frame_worker(
+        frame_id,
+        prompt_data,
+        out_rel,
+        _phase5_frame_worker.FinalFrameWorkerContext(
+            project_dir=PROJECT_DIR,
+            skills_dir=SKILLS_DIR,
             env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
-        )
-        result = retry_result
-        stdout_text = retry_result.stdout or ""
-        stderr_text = retry_result.stderr or ""
-
-    return {
-        "frame_id": frame_id,
-        "out_rel": out_rel,
-        "out_path": out_path,
-        "reference_images": reference_images,
-        "returncode": result.returncode,
-        "stdout": stdout_text,
-        "stderr": stderr_text,
-    }
+            stream_subprocess=_stream_subprocess,
+        ),
+    )
 
 
 def _select_frame_ladder_reference(
@@ -9873,31 +9839,11 @@ def _select_frame_ladder_reference(
     )
 
 
-_SENSITIVE_FRAME_TOKENS = (
-    "vial",
-    "dropper",
-    "administers",
-    "administering",
-    "drops into",
-    "open wide",
-    "mouth open",
-    "forced to open",
-    "peer pressure",
-    "drugged",
-    "intimate coercion",
-)
+_SENSITIVE_FRAME_TOKENS = _phase5_frame_worker.SENSITIVE_FRAME_TOKENS
 
 
 def _frame_prompt_requires_sensitive_context(prompt_data: dict) -> bool:
-    parts = [
-        str(prompt_data.get("prompt", "")),
-        str(prompt_data.get("prompt_sheet_nodes_text", "")),
-        str(prompt_data.get("negative_prompt", "")),
-        str(prompt_data.get("beat_id", "")),
-        str(prompt_data.get("scene_id", "")),
-    ]
-    haystack = " ".join(parts).lower()
-    return any(token in haystack for token in _SENSITIVE_FRAME_TOKENS)
+    return _phase5_frame_worker.frame_prompt_requires_sensitive_context(prompt_data)
 
 
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
