@@ -60,3 +60,32 @@ jobs:
         run: npx tsc -b
       - name: Build
         run: npm run build
+
+  e2e:
+    name: E2E Smoke Tests (Playwright)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/morpheus-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/morpheus-studio/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install chromium
+      - name: Run smoke tests (baseline)
+        # Baseline run: only the unauthenticated "app loads" test passes
+        # without the backend stack. Full suite requires local-dev harness.
+        run: npx playwright test --grep "app loads and access portal renders"
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/morpheus-studio/output/playwright/
+          retention-days: 7

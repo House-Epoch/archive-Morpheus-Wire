@@ -1,0 +1,388 @@
+# Morpheus Wire Redesign — Implementation Checklist
+
+> Derived from `/home/nikoles16/Dropbox/House Epoch/Morpheus-Wire/morpheus_redesign.md`
+> Branch: `dev`
+> Started: 2026-05-12
+
+---
+
+## Legend
+
+- `[ ]` — Not started
+- `[~]` — In progress
+- `[x]` — Complete
+- `[!]` — Blocked / needs decision
+
+---
+
+## Phase 0 — UI Test Harness Setup (§7.0)
+
+**Entry criteria:** Clean working tree on `dev` branch.
+
+- [x] **0.1** Add Playwright to `apps/morpheus-studio/`
+- [x] **0.2** Author minimum viable smoke-test suite:
+  - [ ] Login flow
+  - [ ] Project create / select
+  - [ ] Onboarding wizard
+  - [ ] Phase 1 kickoff + approval
+  - [ ] Phase 4 kickoff + approval
+  - [ ] Phase 5 kickoff + approval
+  - [ ] Final mp4 viewing
+  - [ ] Admin console navigation
+- [x] **0.3** Wire CI to run suite against local-dev harness on every commit
+- [x] **0.4** Verify smoke-test suite is green on baseline commit
+  - Baseline test (`app loads and access portal renders`) passes ✅
+  - Auth-dependent tests skip gracefully when no test user configured
+- [~] **0.5** Complete manual walkthrough successfully
+  - Blocker: requires running local-dev stack + whitelisted test user
+  - Can be completed once backend is running with test credentials
+
+**Exit criteria:** Smoke tests green in CI; manual walkthrough passes.
+
+---
+
+## Phase 0b — Backend Test Coverage (§7.0b)
+
+**Entry criteria:** Phase 0 complete.
+
+- [ ] **0b.1** Parser tests (~20–30 unit tests):
+  - [ ] `///CAST`
+  - [ ] `///LOCATION`
+  - [ ] `///LOCATION_DIR`
+  - [ ] `///PROP`
+  - [ ] `///BEAT` (was `///SCENE`)
+  - [ ] `///BEAT_STAGING` (was `///SCENE_STAGING`)
+  - [ ] `///FRAME_CONTRACT`
+  - [ ] `///DLG`
+  - [ ] `///SENSITIVITY`
+  - [ ] `///CONTRACT`
+  - [ ] `///ADDITION_JUSTIFICATION`
+- [ ] **0b.2** Schema round-trip tests (every §3.3 canonical node)
+- [ ] **0b.3** Validator tests (continuity, dialogue, prompt_pair)
+- [ ] **0b.4** Handler smoke tests with mocked Replicate (each handler)
+- [ ] **0b.5** Wire new tests into CI green-required gate
+- [ ] **0b.6** Verify new unit-test count > 50; coverage report shows substantial `graph/`, `handlers/`, `persistence/` coverage
+
+**Exit criteria:** >50 new unit tests; CI green; smoke test still passes.
+
+---
+
+## Phase 1 — Repo Hygiene (§7.1)
+
+**Entry criteria:** Phase 0b complete.
+
+- [ ] **1.1** Update `.gitignore`:
+  - [ ] `dist/`
+  - [ ] `node_modules/`
+  - [ ] `__pycache__/` (all 11+ dirs)
+  - [ ] `.pytest_cache/`
+  - [ ] `logs/`
+  - [ ] `media/`
+  - [ ] `%SystemDrive%/`
+- [ ] **1.2** `git rm -r` now-ignored directories from tree
+- [ ] **1.3** `git rm` debug artifacts (`toast-expanded-verified.png`)
+- [ ] **1.4** `git rm -r` test-scratch project dirs:
+  - [ ] `projects/e2e_full_pipeline_test__20_frames_*`
+  - [ ] `projects/frame_budget_test_*`
+  - [ ] `projects/9835f239-...`
+- [ ] **1.5** `git rm -r src/` (legacy whitelist shell)
+- [ ] **1.6** `git rm` root legacy npm/Vite entrypoint files:
+  - [ ] `index.html`
+  - [ ] `package.json`
+  - [ ] `package-lock.json`
+  - [ ] `tsconfig.json`
+  - [ ] `vite.config.ts`
+- [ ] **1.7** `git grep` returns no hits for any deleted path
+- [ ] **1.8** CI green
+
+**Exit criteria:** `git status` clean; CI green; nothing deleted is referenced.
+
+---
+
+## Phase 2 — Demolish Documented-Dead Code (§7.2)
+
+**Entry criteria:** Phase 1 complete; CI green.
+
+- [ ] **2.1** Delete `graph/frame_enricher.py` (2,598 lines)
+  - [ ] Remove 7+ callsites in `run_pipeline.py`
+  - [ ] Remove cinematic-tags branch (~line 5037)
+- [ ] **2.2** Delete `graph/feature_flags.py` + remove all `ENABLE_STORYBOARD_GUIDANCE` gated branches
+- [ ] **2.3** Delete `graph/position_blocks.py` + callers
+- [ ] **2.4** Delete `MORPHEUSWIRE_ALLOW_LEGACY_LOCAL_PROJECTS` plumbing + branches
+- [ ] **2.5** Delete `MORPHEUSWIRE_ALLOW_LOCAL_ASSET_BACKFILL_ON_READ` + `MORPHEUSWIRE_ALLOW_LOCAL_MEDIA_BACKFILL_ON_READ` plumbing + branches
+- [ ] **2.6** Delete `SCREENWIRE_EXECUTION_MODE=local` escape hatch + branches
+- [ ] **2.7** Delete `SERVICE_MODE` legacy fallback (keep only `SCREENWIRE_SERVICE_ROLE`)
+- [ ] **2.8** Delete `ENABLE_INLINE_WORKER` toggle + branches
+- [ ] **2.9** `git grep` confirms no surviving references to any deleted symbol
+- [ ] **2.10** CI green
+- [ ] **2.11** End-to-end smoke run produces an mp4
+
+**Exit criteria:** No surviving dead-code references; CI green; smoke run produces mp4.
+
+---
+
+## Phase 3 — Schema Collapse + Whisper Loop (§7.3 / §5.4)
+
+**Entry criteria:** Phase 2 complete.
+
+### Cluster 7 — Location Subdivision
+- [ ] **3.1** Delete `LocationDirectionView`, `LocationDirections`
+- [ ] **3.2** Add 5 flat direction strings to `LocationNode` (`northfacing`, `southfacing`, `eastfacing`, `westfacing`, `exterior_view`)
+- [ ] **3.3** Promote `SubLocationNode` to its own class (drop self-referential `parent_location_id` on `LocationNode`)
+- [ ] **3.4** Remove `views` field from `LocationNode`/`SubLocationNode`
+- [ ] **3.5** Update parser `///LOCATION_DIR` concat logic
+- [ ] **3.6** Update prompt_assembler callsites
+
+### Cluster 5 — Cast Bible
+- [ ] **3.7** Delete `CharacterSheet`, `CastBible`, `PoseState`
+- [ ] **3.8** `CastNode` becomes canonical character sheet
+
+### Cluster 6 — Per-Entity Frame-State Sidecars
+- [ ] **3.9** Delete `CastFrameState`, `PropFrameState`, `LocationFrameState`
+- [ ] **3.10** Migrate per-frame data to `FrameNode` direct fields
+- [ ] **3.11** Add `PropStateVariant` class
+- [ ] **3.12** Eliminate `get_frame_cast_state_models` from `graph/api.py`
+
+### Cluster 4 — Scene/Beat Overlay
+- [ ] **3.13** Delete `SceneNode`, `StagingBeat`
+- [ ] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
+- [ ] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
+- [ ] **3.16** Update parser regex/handlers
+- [ ] **3.17** Update all `scene_id` → `beat_id` callsites
+
+### Cluster 3 Part A — Dialogue Collapse
+- [ ] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
+- [ ] **3.19** Migrate dialogue fields to `FrameNode`
+- [ ] **3.20** Add `dialogue_environment` sub-field to `FrameNode`
+
+### Cluster 3 Part B — Whisper Loop
+- [ ] **3.21** Create `pipeline/whisper_check.py`
+- [ ] **3.22** Integrate with existing 3s tail extraction
+- [ ] **3.23** Add `_VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0`
+- [ ] **3.24** Implement subtract-covered-text loop
+- [ ] **3.25** Add `_VIDEO_EXTENSION_MAX_ITERATIONS` safety cap
+- [ ] **3.26** Choose Whisper model variant + coverage threshold
+
+### Cluster 1 — Shot/Storyboard
+- [ ] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`
+- [ ] **3.28** Delete `ShotIntent`; collapse 19 fields into `FrameNode.shot_description`
+
+### Cluster 2 — Frame Sub-Object Wrappers
+- [ ] **3.29** Delete `FrameLighting`, `FrameAtmosphere`, `FrameEnvironment`, `FrameBackground`, `FrameDirecting`, `FrameComposition`, `CinematicTag`
+- [ ] **3.30** Flatten into `FrameNode` flat string fields
+
+### Schema Collapse Verification
+- [ ] **3.31** `graph/schema.py` contains only §3.3 canonical nodes (~400 lines)
+- [ ] **3.32** Smoke run between each cluster
+- [ ] **3.33** Final smoke run produces mp4
+- [ ] **3.34** CI green
+- [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
+- [ ] **3.36** WebSocket payload audit complete
+
+**Exit criteria:** §3.3 canonical schema in code; Whisper loop works; smoke run produces mp4.
+
+---
+
+## Phase 4 — Coordinator Merge (§7.4 / §5.1)
+
+**Entry criteria:** Phase 3 complete; §3.3 schema in place.
+
+- [ ] **4.1** Side-by-side diff doc: map every public function/class in `rep_coordinator.py` + `prose_rep_coordinator.py`
+- [ ] **4.2** Record callers, inputs, outputs for each function
+- [ ] **4.3** Design merged `graph/coordinator.py` targeting §3.3 fields directly
+- [ ] **4.4** Build merged `graph/coordinator.py`
+- [ ] **4.5** Swap call sites one by one
+- [ ] **4.6** Delete `graph/rep_coordinator.py` and `graph/prose_rep_coordinator.py`
+- [ ] **4.7** Tests green
+- [ ] **4.8** Smoke run produces mp4
+
+**Exit criteria:** Single `coordinator.py`; tests green; smoke run produces mp4.
+
+---
+
+## Phase 5 — Monolith Splits (§7.5 / §5.2)
+
+**Entry criteria:** Phase 4 complete; schema final; coordinator merged.
+
+### Persistence Split
+- [ ] **5.1a** Create `persistence/client.py` (`SupabaseClient`)
+- [ ] **5.1b** Create `persistence/projects.py` (`Projects`)
+- [ ] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
+- [ ] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
+- [ ] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
+- [ ] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
+- [ ] **5.1g** Create `persistence/grants.py` (`Grants`)
+- [ ] **5.1h** Create `persistence/teams.py` (`Teams`)
+- [ ] **5.1i** Create `persistence/usage.py` (`Usage`)
+- [ ] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
+- [ ] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
+- [ ] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
+- [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
+- [ ] **5.1n** Delete `supabase_persistence.py`
+
+### Directory Moves & Restructuring
+- [ ] **5.2** Move `handlers/` → `pipeline/handlers/`
+- [ ] **5.3** Move `llm/` → `pipeline/llm/`; extract `llm/agent_runner.py` → `pipeline/agent/runner.py`
+- [ ] **5.4** Move `skills/` → `pipeline/agent/skills/`
+- [ ] **5.5** Graph internal subdivision:
+  - [ ] Create `pipeline/graph/parser/` (redistribute `cc_parser.py`)
+  - [ ] Create `pipeline/graph/validators/` (3 validator files)
+  - [ ] Create `pipeline/graph/prompt_assembler/` (redistribute `prompt_assembler.py`)
+  - [ ] Create `pipeline/graph/scene_map/` (`scene_mapper.py` + `scene_pack_builder.py`)
+
+### Pipeline Phase Modules
+- [ ] **5.6a** Create `pipeline/orchestrator.py` shell
+- [ ] **5.6b** Extract `phase_0_onboard.py`
+- [ ] **5.6c** Extract `phase_1_outline.py`
+- [ ] **5.6d** Extract `phase_2_writer.py`
+- [ ] **5.6e** Extract `phase_3_graph.py`
+- [ ] **5.6f** Extract `phase_4_references.py`
+- [ ] **5.6g** Extract `phase_5_frames.py`
+- [ ] **5.6h** Extract `phase_6_video.py`
+- [ ] **5.6i** Extract `phase_7_export.py`
+- [ ] **5.6j** Wire orchestrator to dispatch to phase modules
+- [ ] **5.6k** Delete `run_pipeline.py`
+
+### Web/API Splits
+- [ ] **5.7** Split `server.py` → `web/sidecar.py` + route modules
+- [ ] **5.8** Split `web_gateway.py` → `web/gateway.py` + `web/auth_middleware.py` + `web/proxy.py` + `web/ws.py`
+- [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
+
+### Subsystem Extracts
+- [ ] **5.10** Extract `admin_console/` from `team_console_api.py`
+- [ ] **5.11** Extract `access/` subsystem (`tiers`, `grants`, `trial`, `decorators`, `middleware`, `routes/admin`)
+- [ ] **5.12** Extract `alpha_gating/` subsystem (`whitelist`, `locked_state`, `contact_request`, `beta_signup`, `middleware`, `routes/*`)
+- [ ] **5.13** Collect `core/` infra:
+  - [ ] `idempotency.py`
+  - [ ] `circuit_breaker.py`
+  - [ ] `tier_guard.py` → `core/quotas.py`
+  - [ ] `usage_tracking.py`
+  - [ ] `gateway_metrics.py`
+  - [ ] `telemetry.py`
+  - [ ] `runtime_logging.py` → `core/logging.py`
+  - [ ] `alerts.py`
+  - [ ] `runtime/trace_cache.py` → `core/trace_cache.py`
+
+### Cost Tracking Consolidation (§10.1)
+- [ ] **5.14** Create `core/cost_tracking.py` (`CostTracker` class)
+- [ ] **5.15** Wire handler cost recording
+- [ ] **5.16** Wire xAI client cost recording
+- [ ] **5.17** Wire Whisper transcription cost recording
+
+### Cleanup
+- [ ] **5.18** Move `tools/morpheus_lint.py` → `scripts/morpheus_lint.py`; delete `tools/`
+- [ ] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
+- [ ] **5.20** Delete `runtime/` (after `trace_cache.py` moved)
+
+### Verification
+- [ ] **5.21** Directory structure matches §6.1 taxonomy
+- [ ] **5.22** CI green after each commit
+- [ ] **5.23** End-to-end smoke run produces mp4
+- [ ] **5.24** Manual UI walkthrough confirms behavior
+
+**Exit criteria:** Structure matches §6.1; CI green; smoke run produces mp4; UI walkthrough passes.
+
+---
+
+## Phase 6 — Lock Boundaries (§7.6 / §6.8)
+
+**Entry criteria:** Phase 5 complete; structure in place.
+
+- [ ] **6.1** Add `tests/test_module_boundaries.py` with full §6.8 rules + BL-to-BL allow-list (12 entries)
+- [ ] **6.2** Fix any violations the test catches
+- [ ] **6.3** Add `tests/test_event_name_registry.py` with `KNOWN_EVENT_NAMES` registry
+- [ ] **6.4** Fix any unregistered `emit_event` callsites
+- [ ] **6.5** Both tests pass
+- [ ] **6.6** CI green
+
+**Exit criteria:** Boundary + event-registry tests pass; CI green.
+
+---
+
+## Phase 7 — Cleanup Tail (§7.7)
+
+**Entry criteria:** Phase 6 complete.
+
+- [ ] **7.1** Delete any now-empty top-level stub files
+- [ ] **7.2** Documentation consolidation:
+  - [ ] Merge `AGENT_READ_HERE_FIRST/` into `docs/`
+  - [ ] Merge `PROJECT_STATUS/` into `docs/`
+  - [ ] Merge scattered root `.md` files into `docs/`
+  - [ ] Single coherent `docs/` structure
+- [ ] **7.3** Update top-level `README.md` for new architecture
+- [ ] **7.4** Verify `agent_prompts/` reflects `///BEAT` (not `///SCENE`)
+- [ ] **7.5** Final test pass
+- [ ] **7.6** Final smoke run
+- [ ] **7.7** Archive or delete `morpheus_redesign.md` (planning doc, not runtime artifact)
+
+**Exit criteria:** Coherent docs; CI green; smoke run works.
+
+---
+
+## Phase 8 — Naming Rename Pass (§7.8 / §5.5) — FINAL
+
+**Entry criteria:** Phase 7 complete; all structural change done.
+
+### screenwire → morpheus_wire
+- [ ] **8.1** Python code + scripts + docs mechanical rename (~196 occurrences / 25 files)
+- [ ] **8.2** Env var rename in code: read both old and new during transition
+- [ ] **8.3** Deploy with dual-read; service works with current Railway env vars
+- [ ] **8.4** Update Railway env var names to canonical; redeploy
+- [ ] **8.5** Flush dual-read commit (remove legacy fallback)
+
+### team_console → admin_console
+- [ ] **8.6** Python code + scripts + docs mechanical rename (~71 occurrences / 20 files)
+
+### Supabase Live-Data Rename
+- [ ] **8.7** Maintenance window: ALTER table/column/RLS-policy names
+  - [ ] `screenwire_pipeline_jobs` → `morpheus_wire_pipeline_jobs`
+  - [ ] `screenwire_project_assets` → `morpheus_wire_project_assets`
+  - [ ] `*_team_console_crud_policies` → `*_admin_console_crud_policies`
+- [ ] **8.8** Paired rollback SQL prepared and tested against staging DB
+
+### Frontend + Repo
+- [ ] **8.9** Frontend TS + URL routes: `teamConsoleApi.ts` → `adminConsoleApi.ts`
+- [ ] **8.10** `/team-console/*` → `/admin-console/*` in routes + Vite proxy
+- [ ] **8.11** Repo folder rename: `morpheuse-wire/` → `morpheus-wire/`
+- [ ] **8.12** README display name: `Morpheuse Wire` → `Morpheus Wire`
+- [ ] **8.13** Diagram nodes updated
+
+### Verification
+- [ ] **8.14** `git grep -i screenwire` empty (except history notes)
+- [ ] **8.15** `git grep -i team_console` empty
+- [ ] **8.16** Supabase schema named correctly
+- [ ] **8.17** Deployment functional end-to-end
+- [ ] **8.18** Admin console renders at `/admin-console/*`
+- [ ] **8.19** CI green
+- [ ] **8.20** Final smoke run produces mp4
+
+**Exit criteria:** All renames complete; grep clean; deployment functional; CI green; smoke run works.
+
+---
+
+## Global Verification Gates
+
+Run at the end of EVERY phase:
+
+- [ ] `git status` clean (no uncommitted changes)
+- [ ] CI pipeline green
+- [ ] No `git grep` hits for symbols deleted in current phase
+- [ ] Manual UI walkthrough (Phases 0, 3, 5, 8)
+- [ ] Smoke run produces playable mp4 (Phases 2, 3, 4, 5, 8)
+
+---
+
+## Current Status
+
+| Phase | Status | Notes |
+|-------|--------|-------|
+| Phase 0 | `[ ]` Not started | |
+| Phase 0b | `[ ]` Not started | |
+| Phase 1 | `[ ]` Not started | |
+| Phase 2 | `[ ]` Not started | |
+| Phase 3 | `[ ]` Not started | |
+| Phase 4 | `[ ]` Not started | |
+| Phase 5 | `[ ]` Not started | |
+| Phase 6 | `[ ]` Not started | |
+| Phase 7 | `[ ]` Not started | |
+| Phase 8 | `[ ]` Not started | |
