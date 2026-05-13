@@ -75,6 +75,7 @@ from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_fram
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import phase2_contract_healer as _phase2_contract_healer
+from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
@@ -8502,113 +8503,27 @@ def _phase2_deterministic_pose_healer(project_dir: Path, issues: list[str]) -> d
 
 
 def _phase2_healer_context(project_dir: Path, issues: list[str]) -> str:
-    creative_output_path = project_dir / "creative_output" / "creative_output.md"
-    if not creative_output_path.exists():
-        return ""
-    issue_scenes = _phase2_issue_scene_ids(issues)
-    text = creative_output_path.read_text(encoding="utf-8", errors="replace")
-    blocks = _phase2_contract_blocks_from_text(text)
-
-    skeleton_context: list[str] = []
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if skeleton_path.exists():
-        skeleton_text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-        for line in skeleton_text.splitlines():
-            if line.startswith(("///CAST:", "///LOCATION:", "///PROP:")):
-                skeleton_context.append(line)
-                continue
-            if line.startswith(("///BEAT:", "///SCENE:")):
-                fields = _parse_pipe_tag_fields(line.split(":", 1)[1].strip())
-                scene_id = _phase2_normalize_scene_id(fields.get("id"))
-                if not issue_scenes or scene_id in issue_scenes:
-                    skeleton_context.append(line)
-                continue
-            if line.startswith("///FRAME:"):
-                fields = _parse_pipe_tag_fields(line.removeprefix("///FRAME:").strip())
-                scene_id = _phase2_normalize_scene_id(fields.get("scene"))
-                if not issue_scenes or scene_id in issue_scenes:
-                    skeleton_context.append(line)
-
-    excerpts: list[str] = []
-    if skeleton_context:
-        excerpts.append("SKELETON / CANONICAL ENTITY CONTEXT:\n" + "\n".join(skeleton_context[:120]))
-    for block in blocks:
-        if issue_scenes and block["scene_id"] not in issue_scenes:
-            continue
-        marker = block.get("marker") or ""
-        if marker:
-            excerpts.append(marker)
-        excerpts.append(block["text"])
-    return "\n\n".join(excerpts[:80])
+    return _phase2_graph_healer.healer_context(
+        project_dir,
+        issues,
+        parse_pipe_tag_fields=_parse_pipe_tag_fields,
+    )
 
 
 def _phase2_run_graph_healer(project_dir: Path, issues: list[str]) -> dict[str, Any]:
-    context = _phase2_healer_context(project_dir, issues)
-    if not context:
-        return {"applied": False, "reason": "no_healer_context", "patches_applied": 0}
+    def _generate_multi_agent(**kwargs: Any) -> tuple[str, Any]:
+        return SyncXAIClient().generate_multi_agent(**kwargs)
 
-    system_prompt = (
-        "You are the Stage 2 Graph Healer for MorpheusWire. "
-        "You only correct reported, flagged, null, or missing FRAME_CONTRACT data. "
-        "Do not rewrite story prose, dialogue, scene order, frame count, cast ids, prop ids, or location ids. "
-        "Return JSON only."
+    return _phase2_graph_healer.run_graph_healer(
+        project_dir,
+        issues,
+        phase_2_healer_model=PHASE_2_HEALER_MODEL,
+        parse_pipe_tag_fields=_parse_pipe_tag_fields,
+        generate_multi_agent=_generate_multi_agent,
+        parse_healer_json=_phase1_parse_healer_json,
+        build_prompt_cache_key=build_prompt_cache_key,
+        apply_graph_healer_payload=_phase2_apply_graph_healer_payload,
     )
-    prompt = (
-        "Patch only the exact Phase 2 quality-gate failures below.\n\n"
-        "Allowed output schema:\n"
-        "{ \"patches\": [ { \"scene\": \"scene_02\", \"local_frame\": 3, "
-        "\"fields\": { \"cast.cast_mei.facing_direction\": \"profile_left\", "
-        "\"shot_description\": \"low-angle reaction frame on Mei\" } } ], \"notes\": [\"short optional note\"] }\n\n"
-        "General graph-healing method:\n"
-        "- Treat the skeleton tags and neighboring FRAME_CONTRACT blocks as the canonical graph shape.\n"
-        "- For missing/null/malformed fields, infer the smallest valid value from sibling fields on the same node, "
-        "the previous/next frame in the same scene, and the semantic meaning of the field.\n"
-        "- Preserve continuity: character positions, gaze, posture, prop ownership, background sound, and movement "
-        "should match surrounding frames unless the reported issue requires a small variation.\n"
-        "- Keep canonical ids exactly as authored in ///CAST, ///LOCATION, and ///PROP tags.\n"
-        "- Use controlled vocabularies for enum fields; use short natural language for freeform direction fields.\n"
-        "- If a field is reported as repeated, vary only the least disruptive state field needed to satisfy the gate.\n"
-        "- If a field is reported as null/missing, populate it with patterned data that matches the same field on "
-        "nearby nodes, then specialize it to this frame's action and emotional beat.\n\n"
-        "Hard limits:\n"
-        "- Only include fields inside ///FRAME_CONTRACT blocks for scenes named by the failures.\n"
-        "- Never include description/dialogue/screenplay_dialogue/frame_text/summary fields.\n"
-        "- Prefer the smallest patch that satisfies the reported gate.\n\n"
-        "Controlled vocabularies:\n"
-        f"- cast.*.posture: {', '.join(sorted(_PHASE2_POSTURE_VALUES))}\n"
-        f"- cast.*.facing_direction: {', '.join(sorted(_PHASE2_FACING_VALUES))}\n"
-        f"- cast.*.eye_direction: {', '.join(sorted(_PHASE2_EYE_DIRECTION_VALUES))}\n"
-        f"- cast.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n"
-        f"- cast.*.frame_role: {', '.join(sorted(_PHASE2_CAST_FRAME_ROLE_VALUES))}\n"
-        f"- prop.*.frame_role: {', '.join(sorted(_PHASE2_PROP_FRAME_ROLE_VALUES))}\n"
-        f"- prop.*.screen_position: {', '.join(sorted(_PHASE2_SCREEN_POSITION_VALUES))}\n\n"
-        "Failure report:\n"
-        + "\n".join(f"- {issue}" for issue in issues[:50])
-        + "\n\nTarget FRAME_CONTRACT context:\n"
-        + context
-    )
-    cache_key = build_prompt_cache_key(
-        "phase2-graph-healer",
-        project_dir.resolve().name,
-        PHASE_2_HEALER_MODEL,
-        hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-    )
-    try:
-        raw, _response_id = SyncXAIClient().generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_2_HEALER_MODEL,
-            cache_key=cache_key,
-        )
-    except Exception as exc:
-        return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
-
-    payload = _phase1_parse_healer_json(raw)
-    if not payload:
-        return {"applied": False, "reason": "healer_returned_non_json"}
-    result = _phase2_apply_graph_healer_payload(project_dir, payload, issues)
-    result["model"] = PHASE_2_HEALER_MODEL
-    return result
 
 
 def _stamp_phase2_auto_resolved(kind: str, issues: list[str], result: dict[str, Any]) -> None:
