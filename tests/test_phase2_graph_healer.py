@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pipeline import legacy_runner as run_pipeline
+from pipeline.phase2_contract_healer import apply_graph_healer_payload, drop_removed_pose_issues
 from graph.prose_schema_counterwave import collect_phase2_schema_counter_signals
 
 
@@ -106,7 +106,7 @@ def test_phase2_pose_repetition_gate_stays_disabled_when_env_requests_legacy_mod
 
 
 def test_phase2_removed_pose_issue_filter_drops_legacy_counterwave_failures():
-    issues = run_pipeline._phase2_drop_removed_pose_issues(
+    issues = drop_removed_pose_issues(
         [
             "HARD scene_02 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction",
             "FRAME_CONTRACT #1 missing required key(s): sfx_description",
@@ -133,7 +133,7 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
     )
     _write_phase2_project(tmp_path, scene_text + "\n")
 
-    result = run_pipeline._phase2_apply_graph_healer_payload(
+    result = apply_graph_healer_payload(
         tmp_path,
         {
             "patches": [
@@ -162,3 +162,48 @@ def test_phase2_graph_healer_payload_patches_only_allowed_contract_fields(tmp_pa
     assert "| shot_description: low-angle frame on Mei" in text
     assert "do not rewrite prose" not in text
     assert "dutch" not in text
+
+
+def test_phase2_graph_healer_payload_uses_reassemble_callbacks(tmp_path):
+    scene_text = "\n".join(
+        [
+            "///SCENE: id=scene_01 | title=Doorway Reveal | mood=tense,revealing | pacing=slow",
+            "/// cast:Mei | cam:medium",
+            "Mei waits at the doorway.",
+            "///FRAME_CONTRACT: scene_id=scene_01 | local_frame=1",
+            "| cast.cast_mei.frame_role: subject",
+            "| cast.cast_mei.posture: standing",
+            "| cast.cast_mei.facing_direction: forward",
+        ]
+    )
+    _write_phase2_project(tmp_path, scene_text + "\n")
+
+    def scan_phase_1_state(_project_dir: Path) -> dict:
+        return {"expected_scene_numbers": [1], "missing_scene_numbers": []}
+
+    def assemble_creative_output_from_drafts(project_dir: Path, _scene_numbers: list[int]) -> Path:
+        output_path = project_dir / "creative_output" / "creative_output.md"
+        draft_path = project_dir / "creative_output" / "scenes" / "scene_01_draft.md"
+        output_path.write_text(draft_path.read_text(encoding="utf-8"), encoding="utf-8")
+        return output_path
+
+    result = apply_graph_healer_payload(
+        tmp_path,
+        {
+            "patches": [
+                {
+                    "scene": "scene_01",
+                    "local_frame": 1,
+                    "fields": {"cast.cast_mei.facing_direction": "profile_left"},
+                },
+            ]
+        },
+        ["HARD scene_01 high_tension_pose_repetition at cast.*.posture/cast.*.facing_direction"],
+        scan_phase_1_state=scan_phase_1_state,
+        assemble_creative_output_from_drafts=assemble_creative_output_from_drafts,
+    )
+
+    assert result["applied"] is True
+    assert "creative_output/creative_output.md" in result["files_changed"]
+    creative_output = (tmp_path / "creative_output" / "creative_output.md").read_text(encoding="utf-8")
+    assert "| cast.cast_mei.facing_direction: profile_left" in creative_output
