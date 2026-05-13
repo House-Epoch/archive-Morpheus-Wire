@@ -48,6 +48,7 @@ def test_project_file_route_delegates_under_project_context(tmp_path: Path) -> N
     client = _client_for(
         ProjectFileRouteDependencies(
             ensure_default_project_dir=ensure_default_project_dir,
+            assert_project=lambda _project_id: tmp_path,
             set_project_context=set_context,
             reset_project_context=reset_context,
             project_file_response=project_file_response,
@@ -81,6 +82,7 @@ def test_project_thumbnail_route_uses_local_thumbnail_target(tmp_path: Path) -> 
     client = _client_for(
         ProjectFileRouteDependencies(
             ensure_default_project_dir=ensure_default_project_dir,
+            assert_project=lambda _project_id: tmp_path,
             set_project_context=lambda _path: "token",
             reset_project_context=lambda _token: None,
             project_file_response=lambda _dir, _path: None,
@@ -122,6 +124,7 @@ def test_project_thumbnail_route_mirrors_remote_asset(tmp_path: Path) -> None:
     client = _client_for(
         ProjectFileRouteDependencies(
             ensure_default_project_dir=ensure_default_project_dir,
+            assert_project=lambda _project_id: tmp_path,
             set_project_context=lambda _path: "token",
             reset_project_context=lambda _token: None,
             project_file_response=lambda _dir, _path: None,
@@ -137,3 +140,71 @@ def test_project_thumbnail_route_mirrors_remote_asset(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert persistence.calls == [(tmp_path, normalized)]
     assert thumbnail_calls == [(tmp_path / ".cache" / "supabase_mirror", normalized)]
+
+
+def test_project_scoped_file_route_uses_asserted_project(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    file_calls: list[tuple[Path, str]] = []
+    asserted_ids: list[str] = []
+
+    async def ensure_default_project_dir() -> Path:
+        raise AssertionError("scoped route should not resolve the default project")
+
+    async def project_file_response(path: Path, requested_path: str) -> JSONResponse:
+        file_calls.append((path, requested_path))
+        return JSONResponse({"scoped": True})
+
+    client = _client_for(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=ensure_default_project_dir,
+            assert_project=lambda project_id: asserted_ids.append(project_id) or project_dir,
+            set_project_context=lambda _path: "token",
+            reset_project_context=lambda _token: None,
+            project_file_response=project_file_response,
+            get_assets_persistence=lambda _client: None,
+            get_http_client=lambda: None,
+            should_persist_rel_path=lambda _path: False,
+            thumbnail_response=lambda *_args, **_kwargs: JSONResponse({"unexpected": True}),
+        )
+    )
+
+    response = client.get("/api/projects/project-a/file/frames/f_001.png")
+
+    assert response.status_code == 200
+    assert response.json() == {"scoped": True}
+    assert asserted_ids == ["project-a"]
+    assert file_calls == [(project_dir, "frames/f_001.png")]
+
+
+def test_project_scoped_thumbnail_route_uses_asserted_project(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    (project_dir / "frames").mkdir(parents=True)
+    (project_dir / "frames" / "f_001.png").write_bytes(b"png")
+    thumbnail_calls: list[tuple[Path, str]] = []
+
+    async def ensure_default_project_dir() -> Path:
+        raise AssertionError("scoped route should not resolve the default project")
+
+    def thumbnail_response(path: Path, rel_path: str, **_kwargs: Any) -> JSONResponse:
+        thumbnail_calls.append((path, rel_path))
+        return JSONResponse({"thumbnail": True})
+
+    client = _client_for(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=ensure_default_project_dir,
+            assert_project=lambda _project_id: project_dir,
+            set_project_context=lambda _path: "token",
+            reset_project_context=lambda _token: None,
+            project_file_response=lambda _dir, _path: None,
+            get_assets_persistence=lambda _client: None,
+            get_http_client=lambda: None,
+            should_persist_rel_path=lambda _path: False,
+            thumbnail_response=thumbnail_response,
+        )
+    )
+
+    response = client.get("/api/projects/project-a/thumbnail/frames/f_001.png")
+
+    assert response.status_code == 200
+    assert response.json() == {"thumbnail": True}
+    assert thumbnail_calls == [(project_dir, "frames/f_001.png")]

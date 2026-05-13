@@ -2767,6 +2767,7 @@ app.include_router(
     create_project_file_router(
         ProjectFileRouteDependencies(
             ensure_default_project_dir=_ensure_default_project_dir_async,
+            assert_project=_assert_project,
             set_project_context=_set_project_context,
             reset_project_context=_project_dir_var.reset,
             project_file_response=_project_file_response,
@@ -6455,46 +6456,6 @@ async def _spawn_pipeline_phase_job(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/file/{requested_path:path}")
-async def get_project_scoped_file(project_id: str, requested_path: str):
-    project_dir = _assert_project(project_id)
-    return await _project_file_response(project_dir, requested_path)
-
-
-@app.get("/api/projects/{project_id}/thumbnail/{requested_path:path}")
-async def get_project_scoped_thumbnail(
-    project_id: str,
-    requested_path: str,
-    w: int | None = Query(default=None),
-    h: int | None = Query(default=None),
-    fit: str = Query(default="cover"),
-    format: str = Query(default="webp"),
-    q: int | None = Query(default=None),
-):
-    project_dir = _assert_project(project_id)
-    normalized = Path(requested_path).as_posix().lstrip("./")
-    target = (project_dir / normalized).resolve()
-    persistence = get_assets_persistence(http_client)
-    if (
-        not target.exists()
-        and persistence is not None
-        and should_persist_rel_path(normalized)
-    ):
-        try:
-            target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
-        except FileNotFoundError:
-            pass
-    return _thumbnail_response(
-        project_dir if target == (project_dir / normalized).resolve() else project_dir / ".cache" / "supabase_mirror",
-        normalized if target == (project_dir / normalized).resolve() else normalized,
-        width=w,
-        height=h,
-        fit=fit,
-        fmt=format,
-        quality=q,
-    )
-
 
 @app.get("/api/projects/{project_id}/workspace")
 async def get_workspace(project_id: str):
