@@ -511,6 +511,7 @@ graph TD
     server --> pipeline_handlers
     server --> pipeline_llm_morpheus_agent
     server --> pipeline_llm_xai_client
+    server --> pipeline_orchestrator
     server --> runtime_logging
     server --> screenwire_contracts
     server --> telemetry
@@ -698,6 +699,7 @@ graph TD
     workers_supabase_pipeline_worker --> persistence
     workers_supabase_pipeline_worker --> persistence_pipeline_jobs
     workers_supabase_pipeline_worker --> persistence_runtime
+    workers_supabase_pipeline_worker --> pipeline_orchestrator
     workers_supabase_pipeline_worker --> rep_health_coordinator
     workers_supabase_pipeline_worker --> runtime_logging
     workers_supabase_pipeline_worker --> screenwire_contracts

@@ -48,6 +48,7 @@ from rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
+from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
 from screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
@@ -807,7 +808,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
 
 def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
-    cmd = [sys.executable, str(APP_DIR / "run_pipeline.py"), "--project", project_id]
+    cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 3:

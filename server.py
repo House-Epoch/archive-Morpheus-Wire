@@ -48,6 +48,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
+from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
@@ -3560,7 +3561,7 @@ def _next_pipeline_target(
 def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
     cmd = [
         sys.executable,
-        str(APP_DIR / "run_pipeline.py"),
+        str(ORCHESTRATOR_PATH),
         "--project",
         _current_project_id(),
     ]

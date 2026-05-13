@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T17:52:05.661437+00:00`
+- Generated at: `2026-05-13T17:54:45.372159+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `637`
 - Text files embedded: `603`
 - Binary files summarized: `34`
-- Total bytes scanned: `12492903`
+- Total bytes scanned: `12493818`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -3905,6 +3905,10 @@ Phase 5  Frame Generation                per-frame nano-banana-pro composition
 Phase 6  Video Generation                REP visual-push bundles -> grok-imagine-video clips/extensions
 Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
 ```
+
+Server and worker subprocesses enter through `pipeline/orchestrator.py`.
+`run_pipeline.py` remains a legacy compatibility runner while the phase split
+finishes and should not be introduced as a new dispatch target.
 
 REMEMBER.md notes the architecture decisions behind each phase.
 
@@ -144890,6 +144894,7 @@ from pathlib import Path
 from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+ORCHESTRATOR_PATH = Path(__file__).resolve()
 LEGACY_RUNNER_PATH = REPO_ROOT / "run_pipeline.py"
 
 
@@ -144920,7 +144925,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.argv = original_argv
 
 
-__all__ = ["LEGACY_RUNNER_PATH", "REPO_ROOT", "main"]
+__all__ = ["LEGACY_RUNNER_PATH", "ORCHESTRATOR_PATH", "REPO_ROOT", "main"]
 
 
 if __name__ == "__main__":
@@ -166431,6 +166436,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
+from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media_paths import (
     cast_composites_dir,
@@ -169943,7 +169949,7 @@ def _next_pipeline_target(
 def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
     cmd = [
         sys.executable,
-        str(APP_DIR / "run_pipeline.py"),
+        str(ORCHESTRATOR_PATH),
         "--project",
         _current_project_id(),
     ]
@@ -200697,6 +200703,11 @@ from types import SimpleNamespace
 from pipeline import orchestrator
 
 
+def test_orchestrator_path_points_to_package_entrypoint() -> None:
+    assert orchestrator.ORCHESTRATOR_PATH.name == "orchestrator.py"
+    assert orchestrator.ORCHESTRATOR_PATH.parent.name == "pipeline"
+
+
 def test_orchestrator_delegates_explicit_argv(monkeypatch) -> None:
     calls: list[list[str]] = []
 
@@ -202755,6 +202766,7 @@ def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(4)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "4"
     assert "--resume" not in command
@@ -202765,6 +202777,7 @@ def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(3)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "3"
     assert "--resume" not in command
@@ -202775,6 +202788,7 @@ def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(1, skeleton_only=True)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "1"
     assert "--skeleton-only" in command
@@ -203937,6 +203951,7 @@ from workers import supabase_pipeline_worker as worker
 def test_worker_skeleton_command_runs_phase_1_directly() -> None:
     command = worker._build_pipeline_command("project-test", 1, skeleton_only=True)
 
+    assert command[1] == str(worker.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "1"
     assert "--skeleton-only" in command
@@ -203946,6 +203961,7 @@ def test_worker_skeleton_command_runs_phase_1_directly() -> None:
 def test_worker_preproduction_command_runs_phase_3_directly() -> None:
     command = worker._build_pipeline_command("project-test", 3)
 
+    assert command[1] == str(worker.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "3"
     assert "--resume" not in command
@@ -203954,6 +203970,7 @@ def test_worker_preproduction_command_runs_phase_3_directly() -> None:
 def test_worker_reference_command_runs_phase_4_directly() -> None:
     command = worker._build_pipeline_command("project-test", 4)
 
+    assert command[1] == str(worker.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "4"
     assert "--resume" not in command
@@ -212845,6 +212862,7 @@ from rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
+from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
 from screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
@@ -213604,7 +213622,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
 
 def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
-    cmd = [sys.executable, str(APP_DIR / "run_pipeline.py"), "--project", project_id]
+    cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--phase", "1", "--skeleton-only"])
     elif target_phase == 3:

@@ -81,6 +81,7 @@ def test_reference_build_command_runs_phase_4_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(4)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "4"
     assert "--resume" not in command
@@ -91,6 +92,7 @@ def test_preproduction_build_command_runs_phase_3_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(3)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "3"
     assert "--resume" not in command
@@ -101,6 +103,7 @@ def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
 
     command = server._build_pipeline_job_command(1, skeleton_only=True)
 
+    assert command[1] == str(server.ORCHESTRATOR_PATH)
     assert "--phase" in command
     assert command[command.index("--phase") + 1] == "1"
     assert "--skeleton-only" in command

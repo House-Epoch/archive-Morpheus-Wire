@@ -105,6 +105,10 @@ Phase 6  Video Generation                REP visual-push bundles -> grok-imagine
 Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
 ```
 
+Server and worker subprocesses enter through `pipeline/orchestrator.py`.
+`run_pipeline.py` remains a legacy compatibility runner while the phase split
+finishes and should not be introduced as a new dispatch target.
+
 REMEMBER.md notes the architecture decisions behind each phase.
 
 All normal-path LLM interpretation happens in the Phase 1 hermetic manifest

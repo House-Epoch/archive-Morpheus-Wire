@@ -14,6 +14,7 @@ from pathlib import Path
 from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+ORCHESTRATOR_PATH = Path(__file__).resolve()
 LEGACY_RUNNER_PATH = REPO_ROOT / "run_pipeline.py"
 
 
@@ -44,7 +45,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.argv = original_argv
 
 
-__all__ = ["LEGACY_RUNNER_PATH", "REPO_ROOT", "main"]
+__all__ = ["LEGACY_RUNNER_PATH", "ORCHESTRATOR_PATH", "REPO_ROOT", "main"]
 
 
 if __name__ == "__main__":
