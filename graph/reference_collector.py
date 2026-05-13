@@ -6,11 +6,6 @@ Centralizes resolution and validation of reference images needed for frame
 generation. Replaces ad-hoc path construction scattered across prompt_assembler
 and other modules.
 
-Storyboard cell inputs are retired. The `storyboard_cell` field remains in
-FrameReferences/reference manifests as a null compatibility slot for older
-consumers, but active frame generation does not resolve or consume storyboard
-cells.
-
 Reference priority order within FrameReferences:
   previous_frame(1) → cast(≤5) → location(1) → props(≤3)
   Total cap: 10 images
@@ -327,9 +322,6 @@ class FrameReferences:
     surface missing-file warnings explicitly.
     """
 
-    storyboard_cell: Optional[Path] = None
-    """Retired compatibility slot. Active generation keeps this as None."""
-
     previous_frame: Optional[Path] = None
     """Composed output of the immediately preceding frame (FOLLOWS chain).
     Provides temporal continuity for image generation."""
@@ -384,7 +376,6 @@ class ReferenceImageCollector:
             return FrameReferences()
 
         return FrameReferences(
-            storyboard_cell=None,
             previous_frame=self._resolve_previous_frame(frame_id),
             cast_composites=self._resolve_cast_composites(frame_id),
             location_primary=self._resolve_location(frame_id),
@@ -477,7 +468,6 @@ class ReferenceImageCollector:
             if path is not None and not path.exists():
                 warnings.append(f"[{frame_id}] {label}: {path} not found")
 
-        _check("storyboard_cell", refs.storyboard_cell)
         _check("previous_frame", refs.previous_frame)
         for i, p in enumerate(refs.cast_composites):
             _check(f"cast_composite[{i}]", p)
@@ -514,7 +504,6 @@ class ReferenceImageCollector:
 
         return {
             "frame_id": frame_id,
-            "storyboard_cell": _entry(refs.storyboard_cell),
             "previous_frame": _entry(refs.previous_frame),
             "cast_composites": [_entry(p) for p in refs.cast_composites],
             "location_primary": _entry(refs.location_primary),

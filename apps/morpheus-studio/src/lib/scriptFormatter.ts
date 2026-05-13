@@ -97,13 +97,13 @@ export function denoiseScript(
     prose = injectDialogue(prose, dialogueByScene);
   }
 
-  // Mirror the storyboard tab: every frame's sequence + shot type +
+  // Mirror the frame tab: every frame's sequence + shot type +
   // description belongs in the script too. The user reads this surface
   // as the canonical "what does this scene look like" — withholding
   // the per-frame beats here would force them to flip tabs to follow
   // the action.
   if (storyboardFrames.length > 0) {
-    prose = injectStoryboard(prose, storyboardFrames);
+    prose = injectFrameReferences(prose, storyboardFrames);
   }
 
   return prose;
@@ -152,11 +152,10 @@ function injectDialogue(
   return `${prose}\n\n## Dialogue\n${dialogueText}`;
 }
 
-function injectStoryboard(prose: string, frames: StoryboardFrame[]): string {
+function injectFrameReferences(prose: string, frames: StoryboardFrame[]): string {
   // Group frames by scene id so the script reads scene-by-scene the
-  // same way the storyboard tab presents them. Within each scene the
-  // frames are ordered by sequence number — same ordering the
-  // storyboard grid uses.
+  // same way the frame tab presents them. Within each scene the
+  // frames are ordered by sequence number.
   const byScene = new Map<string, StoryboardFrame[]>();
   for (const frame of frames) {
     const key = frame.sceneId || '__unsorted__';
@@ -179,7 +178,7 @@ function injectStoryboard(prose: string, frames: StoryboardFrame[]): string {
     if (list.length === 0) continue;
     const sceneHeading =
       sceneId === '__unsorted__'
-        ? 'Storyboard frames'
+        ? 'Frames'
         : `Scene ${sceneId.replace(/^scene_?/i, '').replace(/_/g, ' ')}`;
     const frameLines = list.map((frame) => {
       const shot = (frame.shotType || '').replace(/_/g, ' ').trim();
@@ -192,5 +191,5 @@ function injectStoryboard(prose: string, frames: StoryboardFrame[]): string {
   }
 
   if (sceneBlocks.length === 0) return prose;
-  return `${prose}\n\n## Storyboard\n\n${sceneBlocks.join('\n\n')}`;
+  return `${prose}\n\n## Frames\n\n${sceneBlocks.join('\n\n')}`;
 }

@@ -48,7 +48,7 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
     kicker: 'Trust your eye',
     text: 'Approve what works. Regenerate what misses.',
   },
-  { kind: 'snippet', kicker: 'Storyboard', text: 'Scan, reorder, and refine every frame.' },
+  { kind: 'snippet', kicker: 'Frames', text: 'Scan and refine every composed frame.' },
   {
     kind: 'tip',
     kicker: 'Control',

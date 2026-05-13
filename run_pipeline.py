@@ -11637,8 +11637,7 @@ def _run_final_frame_worker(
 ) -> dict:
     """Generate one final frame and return structured result data."""
     out_path = PROJECT_DIR / out_rel
-    storyboard_ref = prompt_data.get("storyboard_image")
-    other_refs = list(prompt_data.get("reference_images") or [])
+    reference_images = list(prompt_data.get("reference_images") or [])
     cmd = [
         sys.executable, str(SKILLS_DIR / "sw_generate_frame"),
         "--prompt", prompt_data["prompt"],
@@ -11648,10 +11647,8 @@ def _run_final_frame_worker(
     ]
     if prompt_data.get("prompt_sheet_nodes_text"):
         cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
-    if storyboard_ref:
-        cmd.extend(["--storyboard-image", storyboard_ref])
-    if other_refs:
-        cmd.extend(["--ref-images", ",".join(other_refs)])
+    if reference_images:
+        cmd.extend(["--ref-images", ",".join(reference_images)])
     if _frame_prompt_requires_sensitive_context(prompt_data):
         cmd.append("--sensitive-context")
 
@@ -11679,8 +11676,7 @@ def _run_final_frame_worker(
         "frame_id": frame_id,
         "out_rel": out_rel,
         "out_path": out_path,
-        "storyboard_ref": storyboard_ref,
-        "other_refs": other_refs,
+        "reference_images": reference_images,
         "returncode": result.returncode,
         "stdout": stdout_text,
         "stderr": stderr_text,
@@ -11802,22 +11798,19 @@ def _apply_frame_continuity_ladder(
     previous_rel: str,
 ) -> dict:
     updated = dict(prompt_data)
-    original_storyboard = str(updated.get("storyboard_image") or "").strip()
     refs: list[str] = []
     seen: set[str] = set()
 
     def add_ref(rel: str) -> None:
         normalized = str(rel or "").strip()
-        if normalized and normalized != previous_rel and normalized not in seen:
+        if normalized and normalized not in seen:
             refs.append(normalized)
             seen.add(normalized)
 
-    if original_storyboard:
-        add_ref(original_storyboard)
+    add_ref(previous_rel)
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
 
-    updated["storyboard_image"] = previous_rel
     updated["reference_images"] = refs
     updated["continuity_ladder_reference"] = {
         "frame_id": previous_frame_id,
@@ -11941,14 +11934,9 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         assert worker_result is not None
         worker_out_path = worker_result["out_path"]
         if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
-            storyboard_ref = worker_result["storyboard_ref"]
-            other_refs = worker_result["other_refs"]
             normalized_refs = [
-                ref for ref in (
-                    [project_relative_path(PROJECT_DIR, storyboard_ref)] if storyboard_ref else []
-                ) + [
-                    project_relative_path(PROJECT_DIR, ref) for ref in other_refs
-                ]
+                project_relative_path(PROJECT_DIR, ref)
+                for ref in worker_result["reference_images"]
                 if ref
             ]
             mark_frame_composed(
@@ -12045,8 +12033,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             ladder_text = f", ladder={ladder_ref[0]}" if ladder_ref else ""
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
-                f"{'with storyboard + ' if prompt_data.get('storyboard_image') else 'with '}"
-                f"{len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
+                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
                 YELLOW,
             )
             generated += 1
@@ -12056,8 +12043,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             ladder_text = f" · continuity input {ladder_ref[0]}" if ladder_ref else " · no same-location continuity input"
             log(
                 f"  [{i}/{total}] {frame_id}: generating final frame sequentially "
-                f"{'storyboard+' if prompt_data.get('storyboard_image') else ''}"
-                f"{len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
+                f"with {len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
             )
             try:
                 worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
@@ -12079,8 +12065,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
-            f"{'storyboard+' if prompt_data.get('storyboard_image') else ''}"
-            f"{len(list(prompt_data.get('reference_images') or []))} refs"
+            f"with {len(list(prompt_data.get('reference_images') or []))} refs"
         )
         pending_jobs.append((i, frame_id, out_rel, prompt_data))
 

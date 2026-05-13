@@ -217,14 +217,8 @@ def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> No
     )
 
 
-def test_assemble_all_prompts_ignores_legacy_storyboard_grid_payloads(tmp_path: Path) -> None:
+def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
-    graph.storyboard_grids["grid_legacy"] = {
-        "grid_id": "grid_legacy",
-        "frame_ids": ["f_001", "f_002"],
-        "rows": 1,
-        "cols": 2,
-    }
 
     counts = assemble_all_prompts(graph, tmp_path)
 

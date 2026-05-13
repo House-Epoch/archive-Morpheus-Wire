@@ -36,7 +36,6 @@ import type {
   GraphCastFrameState,
   GraphPropFrameState,
   GraphLocationFrameState,
-  StagingBeatData,
 } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
@@ -65,45 +64,6 @@ function TabWaitSurface({ message }: { message: string }) {
 interface DragState {
   isDragging: boolean;
   entityId: string | null;
-}
-
-interface SceneStagingPhase {
-  cast_positions?: unknown;
-  cast_looking_at?: unknown;
-  cast_facing?: unknown;
-  cast_eye_direction?: unknown;
-  prop_positions?: unknown;
-  prop_cast_relations?: unknown;
-}
-
-interface SceneStagingPlan {
-  start?: SceneStagingPhase;
-  mid?: SceneStagingPhase;
-  end?: SceneStagingPhase;
-}
-
-function formatJsonMap(value: unknown): string {
-  try {
-    return JSON.stringify(value || {}, null, 2);
-  } catch {
-    return '{}';
-  }
-}
-
-function parseJsonMap(value: string): Record<string, string> {
-  if (!value.trim()) {
-    return {};
-  }
-  const parsed = JSON.parse(value);
-  return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};
-}
-
-function parseJsonMapSafe(value: string): Record<string, string> {
-  try {
-    return parseJsonMap(value);
-  } catch {
-    return {};
-  }
 }
 
 const CARD_PRELOAD_LIMIT = 25;
@@ -576,41 +536,26 @@ export function DetailPanel() {
   }, [selectedEntity, selectedScene?.id]);
 
   useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedScene) {
+    if (!selectedScene) {
       return;
     }
-    void API.graph
-      .getNode(currentProject.id, 'scene', selectedScene.id)
-      .then((node) => {
-        if (cancelled) {
-          return;
-        }
-        setEditorTitle(String(node.scene_heading || node.title || selectedScene.heading || ''));
-        setEditorDescription(String(node.emotional_arc || selectedScene.description || ''));
-        setEditorLocation(String(node.location_id || selectedScene.location || ''));
-        setEditorCharacters(((node.cast_present as string[] | undefined) || selectedScene.characters || []).join(', '));
-        const staging = (node.staging_plan || {}) as SceneStagingPlan;
-        setSceneStartPositions(formatJsonMap(staging.start?.cast_positions));
-        setSceneStartLooking(formatJsonMap(staging.start?.cast_looking_at));
-        setSceneStartFacing(formatJsonMap(staging.start?.cast_facing));
-        setSceneStartEyes(formatJsonMap(staging.start?.cast_eye_direction));
-        setSceneMidPositions(formatJsonMap(staging.mid?.cast_positions));
-        setSceneMidLooking(formatJsonMap(staging.mid?.cast_looking_at));
-        setSceneMidFacing(formatJsonMap(staging.mid?.cast_facing));
-        setSceneMidEyes(formatJsonMap(staging.mid?.cast_eye_direction));
-        setSceneEndPositions(formatJsonMap(staging.end?.cast_positions));
-        setSceneEndLooking(formatJsonMap(staging.end?.cast_looking_at));
-        setSceneEndFacing(formatJsonMap(staging.end?.cast_facing));
-        setSceneEndEyes(formatJsonMap(staging.end?.cast_eye_direction));
-      })
-      .catch((error) => {
-        console.error('Failed to load scene graph node:', error);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedScene]);
+    setEditorTitle(String(selectedScene.heading || selectedScene.title || ''));
+    setEditorDescription(String(selectedScene.description || ''));
+    setEditorLocation(String(selectedScene.locationId || selectedScene.location || ''));
+    setEditorCharacters((selectedScene.characters || []).join(', '));
+    setSceneStartPositions('{}');
+    setSceneStartLooking('{}');
+    setSceneStartFacing('{}');
+    setSceneStartEyes('{}');
+    setSceneMidPositions('{}');
+    setSceneMidLooking('{}');
+    setSceneMidFacing('{}');
+    setSceneMidEyes('{}');
+    setSceneEndPositions('{}');
+    setSceneEndLooking('{}');
+    setSceneEndFacing('{}');
+    setSceneEndEyes('{}');
+  }, [selectedScene]);
 
   useEffect(() => {
     let cancelled = false;
@@ -638,12 +583,12 @@ export function DetailPanel() {
         setFrameContext(context);
         setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));
         setFrameActionSummary(String(context.frame.action_summary || ''));
-        setFrameCameraFacing(String(context.frame.background?.camera_facing || ''));
-        setFrameShot(String(context.frame.composition?.shot || ''));
-        setFrameAngle(String(context.frame.composition?.angle || ''));
-        setFrameBlocking(String(context.frame.composition?.blocking || ''));
-        setFrameMovementPath(String(context.frame.directing?.movement_path || ''));
-        setFrameReactionTarget(String(context.frame.directing?.reaction_target || ''));
+        setFrameCameraFacing(String(context.frame.shot_description || ''));
+        setFrameShot(String(context.frame.shot_description || ''));
+        setFrameAngle(String(context.frame.lighting || ''));
+        setFrameBlocking(String(context.frame.background_visual_description || ''));
+        setFrameMovementPath(String(context.frame.sfx_description || ''));
+        setFrameReactionTarget(String(context.frame.atmospheric_sound_description || ''));
         setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));
         setFramePropStates((context.propStates || []).map((state) => ({ ...state })));
         setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));
@@ -659,8 +604,8 @@ export function DetailPanel() {
     };
   }, [currentProject, selectedFrame]);
 
-  // Lightbox state — opened by regular click on a media card (cast,
-  // location, prop, storyboard). Hosts a list of items + the active
+  // Lightbox state - opened by regular click on a media card (cast,
+  // location, prop, frame). Hosts a list of items + the active
   // index so chevron / arrow / swipe nav can step through siblings
   // in the same tab.
   const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);
@@ -1185,9 +1130,9 @@ export function DetailPanel() {
       case 'storyboard': {
         const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({
           id: frame.id,
-          name: `Storyboard ${frame.sequence}`,
+          name: `Frame ${frame.sequence}`,
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
-          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',
+          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
         const storyboardZipUrl = currentProject
           ? API.storyboard.downloadImagesZipUrl(currentProject.id)
@@ -1196,7 +1141,7 @@ export function DetailPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="storyboard-toolbar">
               <span className="storyboard-toolbar-count">
-                {storyboardFrames.length} panel{storyboardFrames.length === 1 ? '' : 's'}
+                {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
               </span>
               <a
                 className={`storyboard-download-link${!currentProject || storyboardFrames.length === 0 ? ' is-disabled' : ''}`.trim()}
@@ -1226,7 +1171,7 @@ export function DetailPanel() {
                       const item: SelectedItem = {
                         type: 'storyboard',
                         id: frame.id,
-                        name: `Storyboard ${frame.sequence}`,
+                        name: `Frame ${frame.sequence}`,
                       };
                       if (e.shiftKey) {
                         handleHighlightClick(item, e);

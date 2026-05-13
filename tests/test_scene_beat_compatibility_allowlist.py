@@ -28,7 +28,7 @@ SCAN_TARGETS = (
 # Remaining direct accesses are explicit compatibility surfaces or deferred
 # deletion/migration targets from the redesign plan:
 # - schema aliases and serialized compatibility fields
-# - scene/shot/storyboard payload compatibility until 3.18, 3.27, 3.35, 3.36
+# - scene/shot payload compatibility until 3.18, 3.27, 3.35, 3.36
 # - Phase 2 prose/REP contracts until the coordinated Phase 4 merge
 ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("graph/materializer.py"),
@@ -36,8 +36,6 @@ ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("graph/prose_schema_counterwave.py"),
     Path("graph/rep_coordinator.py"),
     Path("graph/schema.py"),
-    Path("skills/graph_build_grids"),
-    Path("skills/graph_sync_assets"),
 }
 
 

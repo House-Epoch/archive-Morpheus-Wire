@@ -234,7 +234,7 @@ function StoryboardFocusCard({
   eager?: boolean;
 }) {
   const { handlers, isPressing } = useLongPress({
-    onLongPress: () => onFocus({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }),
+    onLongPress: () => onFocus({ type: 'storyboard', id: frame.id, name: `Frame ${frame.sequence}` }),
     ms: 600,
   });
 

@@ -3,7 +3,7 @@ Morpheus Wire Narrative Graph — Schema Definition
 =================================================
 
 The active Stage 1 contract is the simplified manifest graph plus PromptNodes.
-PromptNodes are the handoff surface for image, storyboard, and video prompts.
+PromptNodes are the handoff surface for image and video prompts.
 Older classes remain import-compatible while the pipeline migrates, but removed
 legacy fields are marked excluded so fresh graph JSON is driven by the
 canonical manifest fields.
@@ -50,7 +50,6 @@ from graph.schema_enums import (
 from graph.schema_migrations import (
     _coerce_beat_registry,
     _migrate_legacy_frame_wrappers,
-    migrate_chained_frame_groups,
     migrate_dialogue_registry_to_frames,
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
@@ -700,7 +699,7 @@ class FrameNode(BaseModel):
     composed_image_path: Optional[str] = None
     video_path: Optional[str] = None
     status: str = "pending"
-    refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation (storyboard first)
+    refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation
 
     # Supabase Storage pointers — written by sync_project_tree after the local
     # file is unlinked. The web pod (scaffold_only hydration) uses these to

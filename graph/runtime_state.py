@@ -53,7 +53,6 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         graph.beats,
         graph.frames,
         graph.dialogue,
-        graph.storyboard_grids,
     ):
         for node in registry.values():
             if hasattr(node, "provenance"):
@@ -191,34 +190,6 @@ def mark_prop_asset(
     if storage_bucket:
         prop.storage_bucket = str(storage_bucket).strip()
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
-
-
-def mark_storyboard_asset(
-    graph: NarrativeGraph,
-    grid_id: str,
-    *,
-    composite_path: str | Path | None = None,
-    cell_image_dir: str | Path | None = None,
-    run_id: str = "",
-    actor: str = "",
-    phase: str = "",
-) -> None:
-    grid = graph.storyboard_grids.get(grid_id)
-    if grid is None:
-        return
-    if composite_path:
-        existing_path = str(grid.get("composite_image_path") or "")
-        if existing_path and existing_path != str(composite_path):
-            history = list(grid.get("storyboard_history") or [])
-            history.append(existing_path)
-            grid["storyboard_history"] = history
-        grid["composite_image_path"] = str(composite_path)
-    if cell_image_dir:
-        grid["cell_image_dir"] = str(cell_image_dir)
-    grid["storyboard_status"] = "generated"
-    provenance = Provenance.model_validate(grid.get("provenance") or {})
-    touch_provenance(provenance, run_id=run_id, actor=actor, phase=phase)
-    grid["provenance"] = provenance.model_dump(mode="json")
 
 
 def mark_frame_composed(

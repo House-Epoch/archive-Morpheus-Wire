@@ -40,15 +40,12 @@ from .models import (
     LocationGridOutput,
     ModelRoute,
     ResolutionSpec,
-    StoryboardInput,
-    StoryboardOutput,
     VideoClipInput,
     VideoClipOutput,
     XAIImageInput,
     XAIImageOutput,
     is_live_action,
 )
-from .storyboard import StoryboardHandler
 from .video_clip import VideoClipHandler
 from .xai_image import XAIImageHandler
 
@@ -57,7 +54,6 @@ from .xai_image import XAIImageHandler
 HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
     "cast_image": CastImageHandler,
     "location_grid": LocationGridHandler,
-    "storyboard": StoryboardHandler,
     "frame": FrameHandler,
     "video_clip": VideoClipHandler,
     "xai_image": XAIImageHandler,
@@ -75,8 +71,8 @@ def get_handler(
     Factory: instantiate a handler by name.
 
     Args:
-        name: One of ``"cast_image"``, ``"location_grid"``, ``"storyboard"``,
-              ``"frame"``, ``"video_clip"``, ``"xai_image"``.
+        name: One of ``"cast_image"``, ``"location_grid"``, ``"frame"``,
+              ``"video_clip"``, ``"xai_image"``.
         replicate_token: Replicate API bearer token.
         xai_key: xAI API key (needed for video refinement and xAI image flows).
         http_client: Optional shared ``httpx.AsyncClient``. If ``None``,
@@ -108,7 +104,6 @@ __all__ = [
     # Handlers
     "CastImageHandler",
     "LocationGridHandler",
-    "StoryboardHandler",
     "FrameHandler",
     "VideoClipHandler",
     "XAIImageHandler",
@@ -120,8 +115,6 @@ __all__ = [
     "CastImageOutput",
     "LocationGridInput",
     "LocationGridOutput",
-    "StoryboardInput",
-    "StoryboardOutput",
     "FrameInput",
     "FrameOutput",
     "VideoClipInput",

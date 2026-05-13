@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 /**
- * Full-screen media viewer modal — used by Storyboard, Cast, Location,
+ * Full-screen media viewer modal — used by Frames, Cast, Location,
  * and Props tabs.
  *
  * Behavior:

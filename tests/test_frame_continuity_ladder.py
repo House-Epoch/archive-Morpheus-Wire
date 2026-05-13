@@ -38,7 +38,6 @@ def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path
 def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
-        "storyboard_image": "frames/storyboards/grid_01/f_002.png",
         "reference_images": [
             "cast/composites/cast_nova_ref.png",
             "frames/composed/f_001_gen.png",
@@ -51,9 +50,8 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
         previous_rel="frames/composed/f_001_gen.png",
     )
 
-    assert updated["storyboard_image"] == "frames/composed/f_001_gen.png"
     assert updated["reference_images"] == [
-        "frames/storyboards/grid_01/f_002.png",
+        "frames/composed/f_001_gen.png",
         "cast/composites/cast_nova_ref.png",
     ]
     assert "CONTINUITY LADDER" in updated["prompt"]

@@ -41,10 +41,6 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
         primary="google/nano-banana-pro",
         # No fallback — direct to Pro per spec
     ),
-    "storyboard": ModelRoute(
-        primary="google/nano-banana-2",
-        fallback=["google/nano-banana-pro"],
-    ),
     "frame": ModelRoute(
         primary="google/nano-banana-2",
         fallback=["google/nano-banana-pro"],
@@ -74,7 +70,7 @@ class ResolutionSpec(BaseModel):
 # ~5504×3072) blew the Replicate gRPC payload limit when sent to
 # downstream r2v as conditioning images and contributed to E9243
 # "Director: unexpected error handling prediction" failures. 1K is
-# more than enough for r2v conditioning and storyboard/location
+# more than enough for r2v conditioning and location
 # preview, and downstream frame compositing/upscaling can still
 # bump quality post-hoc when needed.
 #
@@ -86,7 +82,6 @@ class ResolutionSpec(BaseModel):
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
     "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
-    "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
@@ -210,40 +205,7 @@ class LocationGridOutput(HandlerOutput):
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  3. Storyboard
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class StoryboardInput(HandlerInput):
-    """
-    Input for storyboard composite generation with cell extraction.
-
-    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-    Aspect: 1:1 | Resolution: 2K.
-    Reference images: ALL present cast composites, prop images, location
-    images for frames in the storyboard — sent as image_input[].
-    """
-
-    grid_id: str
-    prompt: str
-    prompt_sheet_nodes_text: str = ""
-    reference_images: list[Path] = Field(default_factory=list)
-    layout: str = "2x2"  # "2x2", "3x3", etc.
-    frame_ids: list[str] = Field(default_factory=list)  # For cell naming
-    output_dir: Path
-
-
-class StoryboardOutput(HandlerOutput):
-    """Output from storyboard generation."""
-
-    grid_id: str = ""
-    composite_path: Optional[Path] = None
-    cell_paths: list[Path] = Field(default_factory=list)
-    resolution: str = ""
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  4. Frame
+#  3. Frame
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
@@ -254,14 +216,13 @@ class FrameInput(HandlerInput):
     Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
     Aspect: 16:9 | Resolution: 4K.
     Reference images: ALL cast/prop/location reference images relevant
-    to the frame, plus the storyboard image as composition reference.
+    to the frame.
     """
 
     frame_id: str
     prompt: str
     prompt_sheet_nodes_text: str = ""
     reference_images: list[Path] = Field(default_factory=list)
-    storyboard_image: Optional[Path] = None  # Composition reference
     output_dir: Path
 
 
@@ -272,11 +233,11 @@ class FrameOutput(HandlerOutput):
     image_path: Optional[Path] = None  # frames/composed/{frame_id}_gen.png
     resolution: str = ""
     downshifted: bool = False  # True if 4K->2K capacity rescue was used
-    refs_used: Optional[list[str]] = None  # Relative paths of all refs sent (storyboard first)
+    refs_used: Optional[list[str]] = None  # Relative paths of all refs sent
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  5. xAI Image
+#  4. xAI Image
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 

@@ -355,7 +355,7 @@ export function LeftPanel() {
                 <Package size={32} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
                 <p>No props generated yet.</p>
                 <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                  Props will be identified during storyboard generation.
+                  Props will be identified during the script and frame-planning pass.
                 </p>
               </div>
             )}
@@ -383,7 +383,7 @@ export function LeftPanel() {
                   )}
                   <div className="storyboard-panel-caption">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>{frame.shotType}:</span>
+                      <span>Frame {frame.sequence}</span>
                       <span style={{ color: 'var(--text-secondary)' }}>{frame.description}</span>
                     </div>
                   </div>

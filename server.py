@@ -131,8 +131,6 @@ from handlers import (
     XAIImageInput,
     LocationGridInput,
     LocationGridOutput,
-    StoryboardInput,
-    StoryboardOutput,
 )
 
 # ---------------------------------------------------------------------------
@@ -705,7 +703,7 @@ def _parse_asset_event(path: Path) -> dict[str, Any] | None:
         return {"type": "entity_image_generated", "data": {"entityId": path.stem, "imageUrl": url}}
     if rel_path.startswith(f"{video_clips_dir()}/"):
         frame_id = frame_id_from_frame_video_path(rel_path)
-        return {"type": "storyboard_generated", "data": {"frameId": frame_id, "imageUrl": url}}
+        return {"type": "video_complete", "data": {"jobId": frame_id, "url": url}}
     return None
 
 
@@ -1669,8 +1667,6 @@ def _infer_xai_image_aspect_ratio(
         return "16:9"
     if asset_kind in {"location_asset", "prop_asset"} or target_id.startswith(("loc_", "prop_")):
         return project_ar or "16:9"
-    if "storyboard" in str(output).replace("\\", "/").lower() or target_id.startswith(("storyboard", "grid_")):
-        return "1:1"
     return project_ar or "16:9"
 
 
@@ -7516,8 +7512,8 @@ async def _read_project_export_asset(
         return await persistence.download_storage_object(bucket, object_path)
     except Exception as exc:  # noqa: BLE001
         log_exception_with_context(
-            "StoryboardExport",
-            "storyboard_export_asset_read_failed",
+            "FrameExport",
+            "frame_export_asset_read_failed",
             exc,
             level=logging.WARNING,
             project_id=project_dir.name,
@@ -7527,7 +7523,7 @@ async def _read_project_export_asset(
 
 
 @app.get("/api/projects/{project_id}/storyboard/images.zip")
-async def download_project_storyboard_images(project_id: str):
+async def download_project_frame_images(project_id: str):
     project_dir = _assert_project(project_id)
     await _refresh_project_scaffold(project_id, force=True)
     snapshot = _workspace_snapshot(project_id)
@@ -7541,7 +7537,7 @@ async def download_project_storyboard_images(project_id: str):
     )
     persistence = get_supabase_persistence(http_client)
     tmp = tempfile.NamedTemporaryFile(
-        prefix=f"{_zip_safe_name(project_id, 'project')}_storyboard_",
+        prefix=f"{_zip_safe_name(project_id, 'project')}_frames_",
         suffix=".zip",
         delete=False,
     )
@@ -7559,7 +7555,7 @@ async def download_project_storyboard_images(project_id: str):
             ext = Path(image_rel or "").suffix.lower()
             if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
                 ext = ".png"
-            entry_name = f"storyboard/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+            entry_name = f"frames/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
             row = {
                 "sequence": frame.get("sequence") or idx,
                 "frameId": frame_id,
@@ -7577,7 +7573,7 @@ async def download_project_storyboard_images(project_id: str):
             image_count += 1
 
         archive.writestr(
-            "storyboard_index.json",
+            "frame_index.json",
             json.dumps(
                 {
                     "projectId": project_id,
@@ -7596,13 +7592,13 @@ async def download_project_storyboard_images(project_id: str):
 
     if image_count <= 0:
         _cleanup_temp_file(tmp_path)
-        raise HTTPException(status_code=404, detail="No storyboard images are available to export yet.")
+        raise HTTPException(status_code=404, detail="No frame images are available to export yet.")
 
     project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
     return FileResponse(
         tmp_path,
         media_type="application/zip",
-        filename=f"{project_name}_storyboard_images.zip",
+        filename=f"{project_name}_frame_images.zip",
         background=BackgroundTask(_cleanup_temp_file, tmp_path),
         headers={"Cache-Control": "no-store"},
     )
@@ -7628,7 +7624,7 @@ async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadF
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    await _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
+    await _mark_frame_regeneration_dirty("frame_reference_uploaded", source="ui_frame_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -7742,7 +7738,6 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         output_path=output_rel,
         output_format="png",
         reference_images=list(prompt_data.get("reference_images") or prompt_data.get("ref_images") or []),
-        storyboard_image=prompt_data.get("storyboard_image"),
         frame_id=frame_id,
         phase="ui_regenerate_frame",
     )
@@ -8856,7 +8851,6 @@ class GenerateFrameRequest(BaseModel):
     seed: Optional[int] = None
     output_format: str = "png"
     reference_images: list[str] = Field(default_factory=list)  # paths to cast/location/prop ref images
-    storyboard_image: Optional[str] = None  # explicit storyboard cell path (PRIMARY composition ref)
     frame_id: Optional[str] = ""  # handler: identifies frame for output naming and ledger
     run_id: Optional[str] = None
     phase: str = ""
@@ -8875,24 +8869,8 @@ async def generate_frame(req: GenerateFrameRequest):
             p = PROJECT_DIR / p
         return p if p.exists() else None
 
-    # Separate storyboard cell from generic reference images.
-    # Priority: explicit storyboard_image field > auto-detect from reference_images[0]
-    # (resolve_ref_images always puts the storyboard cell/composite first).
-    storyboard_path: Path | None = None
-    remaining_refs: list[str] = list(req.reference_images)
-
-    if req.storyboard_image:
-        storyboard_path = _resolve_ref_path(req.storyboard_image)
-        if not storyboard_path:
-            log("FrameGen", f"WARNING: Storyboard image not found: {req.storyboard_image}")
-    elif remaining_refs and "storyboards/" in remaining_refs[0].replace("\\", "/"):
-        # Auto-extract: first ref is a storyboard cell/composite
-        storyboard_path = _resolve_ref_path(remaining_refs.pop(0))
-        if not storyboard_path:
-            log("FrameGen", "WARNING: Auto-detected storyboard ref not found on disk")
-
     ref_paths: list[Path] = []
-    for ref in remaining_refs:
+    for ref in req.reference_images:
         p = _resolve_ref_path(ref)
         if p:
             ref_paths.append(p)
@@ -8912,7 +8890,6 @@ async def generate_frame(req: GenerateFrameRequest):
                 prompt=req.prompt,
                 prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
-                storyboard_image=storyboard_path,
                 output_dir=_current_project_dir(),
                 seed=req.seed,
                 output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
@@ -8950,7 +8927,7 @@ async def generate_frame(req: GenerateFrameRequest):
             "path": str(output),
             "model": result.model_used,
             "downshifted": result.downshifted,
-            "reference_count": len(ref_paths) + (1 if storyboard_path else 0),
+            "reference_count": len(ref_paths),
         },
     )
     return {
@@ -9497,103 +9474,6 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
     }
 
 
-# ---------------------------------------------------------------------------
-# Layer 1: POST /internal/generate-storyboard
-# ---------------------------------------------------------------------------
-
-class GenerateStoryboardRequest(BaseModel):
-    prompt: str
-    prompt_sheet_nodes_text: str = ""
-    grid_id: str
-    layout: str = "2x2"
-    output_path: str
-    reference_images: list[str] = Field(default_factory=list)
-    frame_ids: list[str] = Field(default_factory=list)
-    seed: Optional[int] = None
-    output_format: str = "png"
-    run_id: Optional[str] = None
-    phase: str = ""
-    sensitive_context: bool = False
-
-
-@app.post("/internal/generate-storyboard")
-async def generate_storyboard(req: GenerateStoryboardRequest):
-    """Storyboard composite via storyboard handler (nano-banana-2 → pro, cell extraction)."""
-    output = _resolve_output(req.output_path)
-
-    # Resolve reference image paths
-    ref_paths: list[Path] = []
-    for ref in req.reference_images:
-        p = Path(ref)
-        if not p.is_absolute():
-            p = PROJECT_DIR / p
-        if p.exists():
-            ref_paths.append(p)
-
-    handler = get_handler(
-        "storyboard",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
-    )
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(StoryboardInput(
-                grid_id=req.grid_id,
-                prompt=req.prompt,
-                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                layout=req.layout,
-                frame_ids=req.frame_ids,
-                output_dir=_current_project_dir(),
-                seed=req.seed,
-                output_format=req.output_format,
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        emit_event(
-            PROJECT_DIR,
-            event="storyboard_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            asset_id=req.grid_id,
-            handler="storyboard",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=req.grid_id)
-
-    emit_event(
-        PROJECT_DIR,
-        event="storyboard_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        asset_id=req.grid_id,
-        handler="storyboard",
-        details={
-            "composite_path": str(output),
-            "cell_count": len(result.cell_paths),
-            "model": result.model_used,
-        },
-    )
-    return {
-        "success": True,
-        "composite_path": str(output),
-        "cell_paths": [str(p) for p in result.cell_paths],
-        "grid_id": result.grid_id,
-        "model": result.model_used,
-        "resolution": result.resolution,
-    }
-
-
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Batch Generation Endpoints
 #  Semaphore-capped at 10 concurrent. Individual failures are graceful.
@@ -9617,11 +9497,6 @@ class BatchGenerateVideoRequest(BaseModel):
 
 class BatchGenerateLocationGridRequest(BaseModel):
     items: list[GenerateLocationGridRequest]
-    max_concurrent: int = Field(default=10, ge=1, le=10)
-
-
-class BatchGenerateStoryboardRequest(BaseModel):
-    items: list[GenerateStoryboardRequest]
     max_concurrent: int = Field(default=10, ge=1, le=10)
 
 
@@ -9687,21 +9562,12 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
             output = _resolve_output(item.output_path)
             frame_id = item.frame_id or frame_id_from_frame_image_path(output)
 
-            # Separate storyboard from generic refs (mirrors single-frame logic)
-            item_storyboard: Path | None = None
-            remaining: list[str] = list(item.reference_images)
-            if item.storyboard_image:
-                item_storyboard = _resolve_batch_ref(item.storyboard_image)
-            elif remaining and "storyboards/" in remaining[0].replace("\\", "/"):
-                item_storyboard = _resolve_batch_ref(remaining.pop(0))
-
-            ref_paths: list[Path] = [p for ref in remaining if (p := _resolve_batch_ref(ref))]
+            ref_paths: list[Path] = [p for ref in item.reference_images if (p := _resolve_batch_ref(ref))]
             inputs.append(FrameInput(
                 frame_id=frame_id,
                 prompt=item.prompt,
                 prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
-                storyboard_image=item_storyboard,
                 output_dir=_current_project_dir(),
                 seed=item.seed,
                 output_format=item.output_format if item.output_format in ("jpg", "png") else "png",
@@ -9832,63 +9698,6 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
                 handler="location_grid",
                 asset_id=item.location_id,
             ):
-                entry["model"] = result.model_used
-                entry["resolution"] = getattr(result, "resolution", "")
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
-
-
-@app.post("/internal/batch-generate-storyboard")
-async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
-    """Batch storyboard generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "storyboard", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
-    )
-    try:
-        inputs = []
-        for item in req.items:
-            ref_paths: list[Path] = []
-            for ref in item.reference_images:
-                p = Path(ref)
-                if not p.is_absolute():
-                    p = PROJECT_DIR / p
-                if p.exists():
-                    ref_paths.append(p)
-            inputs.append(StoryboardInput(
-                grid_id=item.grid_id,
-                prompt=item.prompt,
-                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                layout=item.layout,
-                frame_ids=item.frame_ids,
-                output_dir=_current_project_dir(),
-                seed=item.seed,
-                output_format=item.output_format,
-                run_id=item.run_id,
-                phase=item.phase,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "composite_path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.composite_path,
-                output,
-                handler="storyboard",
-                asset_id=item.grid_id,
-            ):
-                entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
-                entry["grid_id"] = getattr(result, "grid_id", "")
                 entry["model"] = result.model_used
                 entry["resolution"] = getattr(result, "resolution", "")
         else:

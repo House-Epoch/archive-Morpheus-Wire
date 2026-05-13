@@ -30,7 +30,6 @@ SHEET_GAP = 20
 
 @dataclass
 class PackedReferenceSet:
-    storyboard_image: Path | None
     reference_images: list[Path]
     prompt_text: str
     prompt_sheet_image: Path | None = None
@@ -139,7 +138,6 @@ def build_reference_pack(
     prompt_text: str,
     reference_images: list[Path],
     prompt_sheet_nodes_text: str = "",
-    storyboard_image: Path | None = None,
     include_prompt_image: bool = False,
 ) -> PackedReferenceSet:
     pack_dir.mkdir(parents=True, exist_ok=True)
@@ -162,27 +160,6 @@ def build_reference_pack(
         )
     elif use_prompt_image:
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
-
-    packed_storyboard: Path | None = None
-    if storyboard_image:
-        if storyboard_image.exists():
-            packed_storyboard = _resize_to_box(
-                storyboard_image,
-                pack_dir / "storyboard.jpg",
-                PREVIOUS_MAX,
-                PREVIOUS_MAX,
-            )
-        else:
-            # Pillar 1.2 B — structurally log missing storyboard refs
-            # through the universal placeholder helper so every 404-on-
-            # cache-miss surfaces in the same log event, with the
-            # correlation_id auto-stamped by the runtime_logging shadow.
-            log_missing_reference(
-                "storyboard",
-                storyboard_image,
-                reason="storyboard_image_absent_in_pack",
-                extra_meta={"pack_dir": str(pack_dir)},
-            )
 
     buckets: dict[str, list[Path]] = {
         "previous": [],
@@ -276,21 +253,18 @@ def build_reference_pack(
     # don't have ip-adapter slots on this model — the next-best lever
     # is a short prompt-text preamble that names the role of each
     # image in the order they're passed. The order matches packed_refs
-    # construction above: previous (storyboard composition guide) →
-    # cast (identity) → location → prop → misc → prompt sheets.
+    # construction above: previous frame → cast (identity) → location →
+    # prop → misc → prompt sheets.
     #
     # Operators can disable the preamble by setting
     # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
     preamble_enabled = os.getenv(
         "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
     ).strip().lower() not in {"0", "false", "no", "off"}
-    if preamble_enabled and (packed_storyboard or packed_refs):
+    if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        if packed_storyboard:
-            protocol_lines.append(f"  {idx}. previous-frame composition guide")
-            idx += 1
-        if buckets["previous"] and not packed_storyboard:
+        if buckets["previous"]:
             protocol_lines.append(f"  {idx}. previous-frame composition guide")
             idx += 1
         if buckets["cast"]:
@@ -309,7 +283,6 @@ def build_reference_pack(
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
 
     return PackedReferenceSet(
-        storyboard_image=packed_storyboard,
         reference_images=packed_refs,
         prompt_text=truncated_prompt,
         prompt_sheet_image=prompt_sheet_image,
@@ -321,20 +294,15 @@ def build_xai_rescue_sheet(
     *,
     pack_dir: Path,
     reference_images: list[Path],
-    storyboard_image: Path | None = None,
 ) -> Path | None:
     """Collapse all rescue refs into one compact sheet for xAI image edit calls."""
     packed = build_reference_pack(
         pack_dir=pack_dir / "packed",
         prompt_text="",
         reference_images=reference_images,
-        storyboard_image=storyboard_image,
         include_prompt_image=False,
     )
-    tiles: list[Path] = []
-    if packed.storyboard_image and packed.storyboard_image.exists():
-        tiles.append(packed.storyboard_image)
-    tiles.extend(path for path in packed.reference_images if path.exists())
+    tiles: list[Path] = [path for path in packed.reference_images if path.exists()]
     if not tiles:
         return None
 

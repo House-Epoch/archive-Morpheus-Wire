@@ -39,12 +39,12 @@ const valueProps = [
   {
     number: '02',
     title: 'Build with your references.',
-    body: 'Upload character looks, locations and mood images so generated boards keep continuity with the world you are directing.',
+    body: 'Upload character looks, locations and mood images so generated frames keep continuity with the world you are directing.',
   },
   {
     number: '03',
     title: 'See the cut form.',
-    body: 'Move from script to storyboard to timeline in one web studio, with every approved frame connected to the project.',
+    body: 'Move from script to composed frames to timeline in one web studio, with every approved frame connected to the project.',
   },
 ];
 
@@ -62,12 +62,12 @@ const pipelineSteps = [
     body: 'Characters and settings become reference packs you can approve, revise or regenerate.',
   },
   {
-    label: 'Storyboard',
-    body: 'Approved references become shot-by-shot boards with framing, action and mood.',
+    label: 'Frames',
+    body: 'Approved references become composed frames with framing, action and mood.',
   },
   {
     label: 'Timeline',
-    body: 'Panels land on a timeline with pacing and story beats preserved for review.',
+    body: 'Frames land on a timeline with pacing and story beats preserved for review.',
   },
   {
     label: 'Export',
@@ -268,7 +268,7 @@ export function AccessPortal({
             </h2>
             <p className="access-section-lede">
               The studio turns creative direction into a clean web workflow: ingest, extract,
-              reference, storyboard, timeline and export.
+              reference, frames, timeline and export.
             </p>
 
             <div className="access-valueprops">
@@ -304,7 +304,7 @@ export function AccessPortal({
               Prompt to film and <em>script to visuals</em> in one room.
             </h2>
             <p className="access-section-lede">
-              Build with references, audit the agent output and watch boards populate into a
+              Build with references, audit the agent output and watch frames populate into a
               production timeline without losing the project connection.
             </p>
 
@@ -314,7 +314,7 @@ export function AccessPortal({
                 <span />
                 <span />
                 <p>
-                  project / <strong>dream</strong> / storyboard
+                  project / <strong>dream</strong> / frames
                 </p>
               </div>
               <div className="access-studio-body">

@@ -192,8 +192,10 @@
   - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable no-storyboard smoke-fixture harness passed with `3 passed`.
 - [x] **3.34** CI green
   - `pytest -q` passes: 287 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
-- [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
-- [ ] **3.36** WebSocket payload audit complete
+- [x] **3.35** Frontend components re-routed (§6.9.4 cascade)
+  - Studio frame-review compatibility still uses `storyboardFrames` / the `storyboard` tab id internally, but user-facing labels now present the surface as Frames. Scene outline/detail/staging views read frame-owned flat fields and outline frame placement, while reference review shows asset cards instead of storyboard guidance. Active storyboard composite/grid/cell generation, prompt payloads, handler registry entries, and CLI/server request channels were removed.
+- [x] **3.36** WebSocket payload audit complete
+  - `workspace_update` remains the only full workspace payload and is normalized before store hydration. Worker/media/video events carry scalar IDs, URLs, or worker summaries only; the legacy `storyboard_generated` runtime event was removed from server/frontend handling, and no raw graph nodes, storyboard grids, or shot-packet payloads are consumed over WS.
 
 **Exit criteria:** §3.3 canonical schema in code; Whisper loop works; smoke run produces mp4.
 

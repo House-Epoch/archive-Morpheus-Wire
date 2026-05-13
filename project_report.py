@@ -50,7 +50,6 @@ EXCLUDE_PARTS = {
     "export",
     "generated",
     "primary",
-    "storyboards",
 }
 
 GRAPH_REGISTRIES = [
@@ -60,7 +59,6 @@ GRAPH_REGISTRIES = [
     "scenes",
     "frames",
     "dialogue",
-    "storyboard_grids",
     "cast_frame_states",
     "prop_frame_states",
     "location_frame_states",

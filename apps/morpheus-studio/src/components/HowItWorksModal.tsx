@@ -28,14 +28,14 @@ const steps = [
   },
   {
     id: 4,
-    title: 'Storyboard',
-    description: 'Approved references become shot-by-shot boards: framing, action, mood. Reorder panels and re-render any frame in place.',
+    title: 'Frames',
+    description: 'Approved references become composed frames with framing, action, and mood preserved. Re-render any frame in place.',
     icon: LayoutGrid,
   },
   {
     id: 5,
     title: 'Timeline',
-    description: 'Panels land on a timeline with pacing and beats preserved. Trim, rearrange, and preview the cut without leaving the studio.',
+    description: 'Frames land on a timeline with pacing and beats preserved. Trim, rearrange, and preview the cut without leaving the studio.',
     icon: Image,
   },
   {

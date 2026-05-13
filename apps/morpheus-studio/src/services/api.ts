@@ -697,7 +697,7 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
 //   - Timeline frame tile      cap 200 wide, 16:9            (MAX 200 × 113)
 //   - Entity card (cast/prop)  cap 300 square                (MAX 300 × 300)
 //   - Entity card (location)   cap 300 wide, 16:9            (MAX 300 × 169)
-//   - Storyboard detail preview is NOT capped here — it feeds the detail
+//   - Frame detail preview is NOT capped here — it feeds the detail
 //     panel hero, which wants crisper pixels. Keeping 640x360 there.
 
 
@@ -796,7 +796,7 @@ export function preloadMediaWindow(
 }
 
 // Called right after hydrateWorkspace() commits. Fires a background
-// <img decoding=async> for every entity / storyboard / timeline thumb
+// <img decoding=async> for every entity / frame-review / timeline thumb
 // and a <video preload=metadata> for every clip poster. The browser's HTTP
 // cache keys on URL, so subsequent <img src=...> in LeftPanel / TimelineBar
 // / DetailPanel hit the same cached bytes without a network round trip.
@@ -1153,11 +1153,11 @@ export const GraphAPI = {
 };
 
 // ============================================================================
-// Storyboard API
+// Frame-review compatibility API
 // ============================================================================
 
 export const StoryboardAPI = {
-  // GET /api/projects/:id/storyboard - Get storyboard frames
+  // GET /api/projects/:id/storyboard - Get frame-review records
   //
   // Async normalizer resolves thumbnail URLs through the Supabase CDN
   // signed-URL path so the browser never hits /api/projects/:id/thumbnail
@@ -1165,12 +1165,12 @@ export const StoryboardAPI = {
   get: async (projectId: string): Promise<StoryboardFrame[]> =>
     Promise.all((await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrameAsync)),
 
-  // POST /api/projects/:id/storyboard/generate - Generate storyboard from skeleton
+  // POST /api/projects/:id/storyboard/generate - Ensure frame-review records exist
   generate: (projectId: string): Promise<StoryboardFrame[]> =>
     fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' })
       .then((frames) => Promise.all(frames.map(normalizeStoryboardFrameAsync))),
 
-  // POST /api/projects/:id/storyboard/approve - Approve storyboard
+  // POST /api/projects/:id/storyboard/approve - Approve reference assets and continue
   approve: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/storyboard/approve`, { method: 'POST' }),
 
@@ -1188,7 +1188,7 @@ export const StoryboardAPI = {
   regenerateFrame: (projectId: string, frameId: string): Promise<StoryboardFrame> =>
     fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrameAsync),
 
-  // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom storyboard
+  // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom frame reference
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
@@ -1222,7 +1222,7 @@ export const TimelineAPI = {
   getDialogue: (projectId: string): Promise<DialogueBlock[]> =>
     fetchApi(`/api/projects/${projectId}/timeline/dialogue`),
 
-  // POST /api/projects/:id/timeline/generate - Generate frames from storyboard
+  // POST /api/projects/:id/timeline/generate - Generate timeline frames
   generate: (projectId: string): Promise<TimelineFrame[]> =>
     fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' })
       .then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
@@ -1593,13 +1593,18 @@ export const WorkersAPI = {
 // ============================================================================
 
 export type WebSocketMessage =
+  // WS payload audit 2026-05-13:
+  // - workspace_update is the only full workspace payload and is normalized
+  //   through normalizeWorkspace before store hydration.
+  // - worker_* payloads are WorkerStatus summaries, not graph nodes.
+  // - media/progress events carry scalar ids and URLs only.
+  // - no Studio component consumes raw StoryboardGrid/ShotPacket payloads from WS.
   | { type: 'workspace_update'; data: WorkspaceSnapshot; seq?: number }
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }
   | { type: 'worker_complete'; data: { workerId: string; result: unknown } }
   | { type: 'frame_generated'; data: { frameId: string; imageUrl: string } }
   | { type: 'entity_image_generated'; data: { entityId: string; imageUrl: string } }
-  | { type: 'storyboard_generated'; data: { frameId: string; imageUrl: string } }
   | { type: 'video_progress'; data: { jobId: string; progress: number } }
   | { type: 'video_complete'; data: { jobId: string; url: string } }
   | { type: 'agent_typing'; data: { isTyping: boolean } }
@@ -1722,7 +1727,7 @@ export class WebSocketService {
             }
             return;
           }
-          if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
+          if (message.type === 'frame_generated' || message.type === 'entity_image_generated') {
             const resolved = {
               ...message.data,
               imageUrl: await resolveProjectMediaUrl(message.data.imageUrl),
@@ -1732,6 +1737,15 @@ export class WebSocketService {
             // frame_generated events for the same frameId arrive close
             // together, either is acceptable; we just need to make sure
             // we don't emit into a stale connection.
+            if (generation !== this.connectionGeneration) return;
+            this.emit(message.type, resolved);
+            return;
+          }
+          if (message.type === 'video_complete') {
+            const resolved = {
+              ...message.data,
+              url: await resolveProjectMediaUrl(message.data.url),
+            };
             if (generation !== this.connectionGeneration) return;
             this.emit(message.type, resolved);
             return;

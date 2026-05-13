@@ -149,61 +149,7 @@ def main():
                 graph.frames[frame_id].composed_image_path = img_path
                 synced += 1
 
-    # ── Storyboard grid composites + cells: scan artifact mirror ──────────────────
-    storyboard_dir = project_dir / "frames" / "storyboards"
-    if storyboard_dir.is_dir():
-        for grid_id, grid_node in graph.storyboard_grids.items():
-            grid_dir = storyboard_dir / grid_id
-            if not grid_dir.is_dir():
-                continue
-            # Composite
-            composite = grid_dir / "composite.png"
-            if composite.exists():
-                rel_path = f"frames/storyboards/{grid_id}/composite.png"
-                if grid_node.composite_image_path != rel_path:
-                    grid_node.composite_image_path = rel_path
-                    grid_node.storyboard_status = "generated"
-                    synced += 1
-                    print(f"  Synced grid composite (artifact): {grid_id} -> {rel_path}")
-            # Cell images directory
-            frames_subdir = grid_dir / "frames"
-            if frames_subdir.is_dir() and any(frames_subdir.glob("*.png")):
-                rel_cell_dir = f"frames/storyboards/{grid_id}/frames"
-                if grid_node.cell_image_dir != rel_cell_dir:
-                    grid_node.cell_image_dir = rel_cell_dir
-                    synced += 1
-                    print(f"  Synced grid cell dir (artifact): {grid_id} -> {rel_cell_dir}")
-
-    manifest["storyboardGrids"] = [
-        {
-            "gridId": grid.grid_id,
-            "frameIds": grid.frame_ids,
-            "frameCount": grid.frame_count,
-            "rows": grid.rows,
-            "cols": grid.cols,
-            "beatIds": grid.scene_ids,
-            "sceneIds": grid.scene_ids,
-            "breakReason": grid.break_reason,
-            "previousGridId": grid.previous_grid_id,
-            "nextGridId": grid.next_grid_id,
-            "compositeImagePath": grid.composite_image_path,
-            "cellImageDir": grid.cell_image_dir,
-            "cellMap": {str(k): v for k, v in grid.cell_map.items()},
-            "castPresent": grid.cast_present,
-            "propsPresent": grid.props_present,
-            "storyboardStatus": grid.storyboard_status,
-            "shotMatchGroups": [
-                {
-                    "groupId": group.group_id,
-                    "frameIds": group.frame_ids,
-                    "matchBasis": group.match_basis,
-                    "confidence": group.confidence,
-                }
-                for group in grid.shot_match_groups
-            ],
-        }
-        for grid in graph.storyboard_grids.values()
-    ]
+    manifest.pop("storyboardGrids", None)
 
     # ── Persist ──────────────────────────────────────────────────────────
     store.save(graph)

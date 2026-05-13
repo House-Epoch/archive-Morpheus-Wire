@@ -141,7 +141,7 @@ def _cast_bible_context(video_prompt: dict[str, Any]) -> str:
 
 REFINER_SYSTEM_PROMPT = """\
 You are a video prompt refiner for a cinematic AI pipeline. You receive:
-1. A rendered storyboard frame image
+1. A rendered composed frame image
 2. A graph-assembled video prompt containing narrative intent
 
 Your job: produce a REFINED video prompt that is grounded in what is \
@@ -175,7 +175,7 @@ REP_VIDEO_SYSTEM_PROMPT = """\
 You are the Phase 6 REP video-prompt agent for a cinematic generation
 pipeline. This is an exclusive video-generation wave. Do not rewrite,
 repair, summarize, or mutate stage 1, stage 2, stage 3, the graph, the
-manifest, image prompts, asset prompts, storyboard prompts, or final-frame
+manifest, image prompts, asset prompts, retired storyboard artifacts, or final-frame
 image outputs.
 
 You receive the full project manifest context, one frame's parsed fields,

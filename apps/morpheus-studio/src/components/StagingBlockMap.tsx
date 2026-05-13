@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play } from 'lucide-react';
-import type { StagingBeatData } from '../types';
-
-const BEAT_ORDER = ['start', 'mid', 'end'] as const;
-type BeatName = (typeof BEAT_ORDER)[number];
+import type { OutlineFrame } from '../types';
 
 const POSITION_X: Record<string, number> = {
   frame_left: 6,
@@ -40,22 +37,52 @@ const EYE_LABEL: Record<string, string> = {
   closed: 'Eyes closed',
 };
 
+type FrameStagingRecord = Record<string, unknown>;
+
+interface FrameSample {
+  key: string;
+  label: string;
+  frame: OutlineFrame;
+}
+
 interface LayoutPoint {
   id: string;
   x: number;
   y: number;
 }
 
-interface CastLayoutPoint extends LayoutPoint {
+interface CastFrameEntry {
+  id: string;
   position: string;
   facing: string;
   eyes: string;
   lookingAt?: string;
 }
 
+interface PropFrameEntry {
+  id: string;
+  position: string;
+  holderCastId?: string;
+  relationSummary?: string;
+}
+
+interface CastLayoutPoint extends LayoutPoint, CastFrameEntry {}
+
 interface PropLayoutPoint extends LayoutPoint {
   position: string;
   relationSummary?: string;
+}
+
+export function outlineFrameHasPlacement(frame: OutlineFrame | null | undefined): boolean {
+  if (!frame) {
+    return false;
+  }
+  return Boolean(
+    (Array.isArray(frame.castVisible) && frame.castVisible.length > 0) ||
+    (Array.isArray(frame.propVisible) && frame.propVisible.length > 0) ||
+    (Array.isArray(frame.cast) && frame.cast.length > 0) ||
+    (Array.isArray(frame.props) && frame.props.length > 0),
+  );
 }
 
 function labelFromId(id: string, names?: Record<string, string>): string {
@@ -71,12 +98,114 @@ function labelFromId(id: string, names?: Record<string, string>): string {
     .join(' ');
 }
 
+function textValue(record: FrameStagingRecord | undefined, ...keys: string[]): string {
+  if (!record) {
+    return '';
+  }
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+  return '';
+}
+
+function uniqueText(values: Array<string | null | undefined>): string[] {
+  return [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))];
+}
+
+function recordsById(records: FrameStagingRecord[], idKeys: string[]): Map<string, FrameStagingRecord> {
+  const out = new Map<string, FrameStagingRecord>();
+  for (const record of records) {
+    const id = textValue(record, ...idKeys);
+    if (id && !out.has(id)) {
+      out.set(id, record);
+    }
+  }
+  return out;
+}
+
+function normalizedToken(value: string): string {
+  return value.toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function positionToken(value: string | undefined): string {
+  const token = normalizedToken(value || '');
+  if (POSITION_X[token] !== undefined) {
+    return token;
+  }
+  if (token.includes('left') && token.includes('third')) {
+    return 'frame_left_third';
+  }
+  if (token.includes('right') && token.includes('third')) {
+    return 'frame_right_third';
+  }
+  if (token.includes('left')) {
+    return 'frame_left';
+  }
+  if (token.includes('right')) {
+    return 'frame_right';
+  }
+  if (token.includes('center') || token.includes('middle')) {
+    return 'frame_center';
+  }
+  return 'frame_center';
+}
+
+function normalizeFacing(value: string | undefined): string {
+  const token = normalizedToken(value || '');
+  if (!token) {
+    return 'toward_camera';
+  }
+  if (token.includes('away') || token.includes('back')) {
+    return 'away';
+  }
+  const isThreeQuarter = token.includes('three') || token.includes('3_4') || token.includes('quarter');
+  if (token.includes('left')) {
+    return isThreeQuarter ? 'three_quarter_left' : 'profile_left';
+  }
+  if (token.includes('right')) {
+    return isThreeQuarter ? 'three_quarter_right' : 'profile_right';
+  }
+  if (token.includes('camera') || token.includes('front') || token.includes('forward') || token.includes('toward')) {
+    return 'toward_camera';
+  }
+  return 'toward_camera';
+}
+
+function normalizeEyes(value: string | undefined): string {
+  const token = normalizedToken(value || '');
+  if (!token) {
+    return 'forward';
+  }
+  if (token.includes('closed')) {
+    return 'closed';
+  }
+  if (token.includes('up')) {
+    return 'upward';
+  }
+  if (token.includes('down')) {
+    return 'downward';
+  }
+  if (token.includes('left')) {
+    return 'glancing_left';
+  }
+  if (token.includes('right')) {
+    return 'glancing_right';
+  }
+  return 'forward';
+}
+
 function positionFor(value?: string): number {
   return POSITION_X[value || ''] ?? 50;
 }
 
-function compactLabel(beat: BeatName): string {
-  return beat.charAt(0).toUpperCase();
+function compactLabel(label: string): string {
+  return label;
 }
 
 function clusterOffset(index: number, compact: boolean): { x: number; y: number } {
@@ -86,6 +215,79 @@ function clusterOffset(index: number, compact: boolean): { x: number; y: number 
     x: xOffsets[index % xOffsets.length],
     y: yOffsets[index % yOffsets.length],
   };
+}
+
+function frameSamples(frames: OutlineFrame[] | undefined): FrameSample[] {
+  const usable = (frames || []).filter(outlineFrameHasPlacement);
+  if (usable.length === 0) {
+    return [];
+  }
+  const selected = usable.length <= 3
+    ? usable
+    : [usable[0], usable[Math.floor((usable.length - 1) / 2)], usable[usable.length - 1]];
+  return selected
+    .filter((frame, index, list) => list.findIndex((item) => item.frameId === frame.frameId && item.localFrame === frame.localFrame) === index)
+    .map((frame, index) => {
+      const localFrame = Number.isFinite(Number(frame.localFrame)) ? Number(frame.localFrame) : index + 1;
+      return {
+        key: frame.frameId || `frame-${localFrame}-${index}`,
+        label: `F${localFrame}`,
+        frame,
+      };
+    });
+}
+
+function buildCastEntries(frame: OutlineFrame, characters: string[]): CastFrameEntry[] {
+  const records = Array.isArray(frame.castVisible) ? frame.castVisible : [];
+  const byId = recordsById(records, ['cast_id', 'entity_id', 'id']);
+  const frameCast = Array.isArray(frame.cast) ? frame.cast : [];
+  const ids = uniqueText([
+    ...Array.from(byId.keys()),
+    ...frameCast,
+    ...(byId.size === 0 && frameCast.length === 0 ? characters : []),
+  ]);
+
+  return ids.map((id) => {
+    const record = byId.get(id);
+    return {
+      id,
+      position: positionToken(textValue(record, 'position', 'screen_position', 'spatial_position', 'position_block_token')),
+      facing: normalizeFacing(textValue(record, 'head_facing', 'body_facing', 'facing_direction', 'facing')),
+      eyes: normalizeEyes(textValue(record, 'eye_direction', 'eyes', 'gaze_direction')),
+      lookingAt: textValue(record, 'looking_at', 'look_target', 'target') || undefined,
+    };
+  });
+}
+
+function buildPropEntries(frame: OutlineFrame, propsPresent: string[]): PropFrameEntry[] {
+  const records = Array.isArray(frame.propVisible) ? frame.propVisible : [];
+  const byId = recordsById(records, ['prop_id', 'entity_id', 'id']);
+  const frameProps = Array.isArray(frame.props) ? frame.props : [];
+  const ids = uniqueText([
+    ...Array.from(byId.keys()),
+    ...frameProps,
+    ...(byId.size === 0 && frameProps.length === 0 ? propsPresent : []),
+  ]);
+
+  return ids.map((id) => {
+    const record = byId.get(id);
+    const holderCastId = textValue(record, 'holder_cast_id', 'held_by', 'cast_id') || undefined;
+    const relationSummary = textValue(
+      record,
+      'frame_role',
+      'condition_or_action',
+      'interaction_document',
+      'relation',
+      'relationship',
+      'condition',
+    ) || (holderCastId ? 'held' : undefined);
+    return {
+      id,
+      position: positionToken(textValue(record, 'position', 'screen_position', 'spatial_position', 'position_block_token')),
+      holderCastId,
+      relationSummary,
+    };
+  });
 }
 
 function gazeTargetX(castPoint: CastLayoutPoint, target?: string): number {
@@ -113,86 +315,80 @@ function relationLabel(value: string, castId: string): string {
   return value.replace(castId, '').replace(/[:=,|]/g, ' ').trim() || value || 'linked';
 }
 
-function propRelationEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
-  const relations = beat.propCastRelations || {};
+function propRelationEntries(props: PropFrameEntry[], castIds: string[]) {
   const entries: Array<{ propId: string; castId: string; label: string }> = [];
-  for (const propId of propIds) {
-    const relation = relations[propId];
-    if (typeof relation === 'string') {
-      const castId = castIds.find((id) => relation.includes(id)) || (castIds.length === 1 ? castIds[0] : '');
-      if (castId) {
-        entries.push({ propId, castId, label: relationLabel(relation, castId) });
-      }
+  for (const prop of props) {
+    if (prop.holderCastId && castIds.includes(prop.holderCastId)) {
+      entries.push({
+        propId: prop.id,
+        castId: prop.holderCastId,
+        label: prop.relationSummary || 'holds',
+      });
       continue;
     }
-    if (!relation || typeof relation !== 'object') {
-      continue;
-    }
-    for (const [castId, label] of Object.entries(relation)) {
-      if (castIds.includes(castId)) {
-        entries.push({ propId, castId, label: String(label || 'linked') });
-      }
+    const relatedCast = castIds.find((castId) => prop.relationSummary?.includes(castId));
+    if (relatedCast && prop.relationSummary) {
+      entries.push({
+        propId: prop.id,
+        castId: relatedCast,
+        label: relationLabel(prop.relationSummary, relatedCast),
+      });
     }
   }
   return entries;
 }
 
-function castGazeEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
-  return castIds
-    .map((castId) => {
-      const targetId = beat.castLookingAt?.[castId];
+function castGazeEntries(castEntries: CastFrameEntry[], propIds: string[]) {
+  const castIds = castEntries.map((entry) => entry.id);
+  return castEntries
+    .map((entry) => {
+      const targetId = entry.lookingAt;
       if (!targetId) return null;
       if (castIds.includes(targetId)) {
-        return { fromCastId: castId, toId: targetId, targetType: 'cast' as const, label: 'looks' };
+        return { fromCastId: entry.id, toId: targetId, targetType: 'cast' as const, label: 'looks' };
       }
       if (propIds.includes(targetId)) {
-        return { fromCastId: castId, toId: targetId, targetType: 'prop' as const, label: 'looks' };
+        return { fromCastId: entry.id, toId: targetId, targetType: 'prop' as const, label: 'looks' };
       }
-      if (['camera', 'distance', 'forward'].includes(targetId)) {
-        return { fromCastId: castId, toId: targetId, targetType: 'edge' as const, label: targetId };
+      const normalized = targetId.toLowerCase();
+      if (['camera', 'distance', 'forward'].includes(normalized) || normalized.includes('left') || normalized.includes('right')) {
+        return { fromCastId: entry.id, toId: targetId, targetType: 'edge' as const, label: normalized };
       }
       return null;
     })
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
 }
 
-function buildCastLayout(beat: StagingBeatData, castIds: string[], compact: boolean): CastLayoutPoint[] {
+function buildCastLayout(entries: CastFrameEntry[], compact: boolean): CastLayoutPoint[] {
   const positionCounts = new Map<string, number>();
-  return castIds.map((castId) => {
-    const position = beat.castPositions?.[castId] || 'frame_center';
-    const clusterIndex = positionCounts.get(position) || 0;
-    positionCounts.set(position, clusterIndex + 1);
+  return entries.map((entry) => {
+    const clusterIndex = positionCounts.get(entry.position) || 0;
+    positionCounts.set(entry.position, clusterIndex + 1);
     const offset = clusterOffset(clusterIndex, compact);
-    const lookingAt = beat.castLookingAt?.[castId];
-    const baseY = compact ? 36 : lookingAt?.startsWith('prop_') ? 42 : lookingAt === 'distance' ? 28 : 34;
+    const baseY = compact ? 36 : entry.lookingAt?.startsWith('prop_') ? 42 : entry.lookingAt === 'distance' ? 28 : 34;
     return {
-      id: castId,
-      position,
-      facing: beat.castFacing?.[castId] || 'toward_camera',
-      eyes: beat.castEyeDirection?.[castId] || 'forward',
-      lookingAt,
-      x: Math.max(4, Math.min(96, positionFor(position) + offset.x)),
+      ...entry,
+      x: Math.max(4, Math.min(96, positionFor(entry.position) + offset.x)),
       y: Math.max(18, Math.min(62, baseY + offset.y)),
     };
   });
 }
 
-function buildPropLayout(beat: StagingBeatData, propIds: string[], relations: ReturnType<typeof propRelationEntries>, compact: boolean): PropLayoutPoint[] {
+function buildPropLayout(entries: PropFrameEntry[], relations: ReturnType<typeof propRelationEntries>, compact: boolean): PropLayoutPoint[] {
   const positionCounts = new Map<string, number>();
-  return propIds.map((propId) => {
-    const position = beat.propPositions?.[propId] || 'frame_center';
-    const clusterIndex = positionCounts.get(position) || 0;
-    positionCounts.set(position, clusterIndex + 1);
+  return entries.map((entry) => {
+    const clusterIndex = positionCounts.get(entry.position) || 0;
+    positionCounts.set(entry.position, clusterIndex + 1);
     const offset = clusterOffset(clusterIndex, compact);
     const related = relations
-      .filter((entry) => entry.propId === propId)
-      .map((entry) => entry.label)
+      .filter((relation) => relation.propId === entry.id)
+      .map((relation) => relation.label)
       .filter(Boolean);
     return {
-      id: propId,
-      position,
-      relationSummary: related.length ? related.join(', ') : undefined,
-      x: Math.max(4, Math.min(96, positionFor(position) + offset.x)),
+      id: entry.id,
+      position: entry.position,
+      relationSummary: related.length ? related.join(', ') : entry.relationSummary,
+      x: Math.max(4, Math.min(96, positionFor(entry.position) + offset.x)),
       y: Math.max(64, Math.min(88, (compact ? 74 : 74) + offset.y * 0.45)),
     };
   });
@@ -217,7 +413,7 @@ function EyeIcon({ eyes }: { eyes: string }) {
 }
 
 interface StagingBlockMapProps {
-  stagingPlan?: Record<string, StagingBeatData> | null;
+  frames?: OutlineFrame[];
   characters: string[];
   propsPresent?: string[];
   locationName?: string;
@@ -227,7 +423,7 @@ interface StagingBlockMapProps {
 }
 
 export function StagingBlockMap({
-  stagingPlan,
+  frames,
   characters,
   propsPresent = [],
   locationName,
@@ -235,66 +431,61 @@ export function StagingBlockMap({
   positionBlockTokens = [],
   compact = false,
 }: StagingBlockMapProps) {
-  const beats = useMemo(
-    () => BEAT_ORDER.filter((beat) => stagingPlan?.[beat]),
-    [stagingPlan],
-  );
-  const [activeBeat, setActiveBeat] = useState<BeatName>('start');
+  const samples = useMemo(() => frameSamples(frames), [frames]);
+  const [activeKey, setActiveKey] = useState('');
   const [autoPlay, setAutoPlay] = useState(false);
-  const activeBeatName = beats.includes(activeBeat) ? activeBeat : beats[0];
+  const activeSampleKey = samples.some((sample) => sample.key === activeKey) ? activeKey : samples[0]?.key;
+  const activeSample = samples.find((sample) => sample.key === activeSampleKey) || samples[0];
 
   useEffect(() => {
-    if (!autoPlay || compact || beats.length < 2) {
+    if (samples.length > 0 && !samples.some((sample) => sample.key === activeKey)) {
+      setActiveKey(samples[0].key);
+    }
+  }, [activeKey, samples]);
+
+  useEffect(() => {
+    if (!autoPlay || compact || samples.length < 2) {
       return;
     }
     const timer = window.setInterval(() => {
-      setActiveBeat((current) => {
-        const index = beats.indexOf(current);
-        return beats[(index >= 0 ? index + 1 : 0) % beats.length];
+      setActiveKey((current) => {
+        const index = samples.findIndex((sample) => sample.key === current);
+        return samples[(index >= 0 ? index + 1 : 0) % samples.length].key;
       });
     }, 1800);
     return () => window.clearInterval(timer);
-  }, [autoPlay, beats, compact]);
+  }, [autoPlay, samples, compact]);
 
-  if (!stagingPlan || !beats.length) {
+  if (!activeSample) {
     return null;
   }
 
-  const beat = stagingPlan[activeBeatName] || stagingPlan[beats[0]];
-  if (!beat) {
-    return null;
-  }
-
-  const visibleCast = characters.filter((castId) => beat.castPositions?.[castId] || characters.length <= 8);
-  const propIdsFromRelations = Object.keys(beat.propCastRelations || {});
-  const visibleProps = [...new Set([
-    ...propsPresent.filter((propId) => beat.propPositions?.[propId]),
-    ...propIdsFromRelations,
-  ])];
-  const propRelations = propRelationEntries(beat, visibleCast, visibleProps);
-  const castLayout = buildCastLayout(beat, visibleCast, compact);
-  const propLayout = buildPropLayout(beat, visibleProps, propRelations, compact);
+  const visibleCast = buildCastEntries(activeSample.frame, characters);
+  const visibleProps = buildPropEntries(activeSample.frame, propsPresent);
+  const propRelations = propRelationEntries(visibleProps, visibleCast.map((entry) => entry.id));
+  const castLayout = buildCastLayout(visibleCast, compact);
+  const propLayout = buildPropLayout(visibleProps, propRelations, compact);
   const castById = Object.fromEntries(castLayout.map((point) => [point.id, point]));
   const propById = Object.fromEntries(propLayout.map((point) => [point.id, point]));
-  const gazeRelations = castGazeEntries(beat, visibleCast, visibleProps);
+  const gazeRelations = castGazeEntries(visibleCast, visibleProps.map((entry) => entry.id));
   const visiblePositionTokens = [...new Set(positionBlockTokens.map((token) => token.trim()).filter(Boolean))].slice(0, 8);
 
   return (
     <div className={`staging-block-map ${compact ? 'is-compact' : ''}`}>
       <div className="staging-map-toolbar">
         {!compact ? (
-          <div className="staging-beat-selector" aria-label="Scene staging beat">
-            {beats.map((beatName) => (
+          <div className="staging-beat-selector" aria-label="Frame staging sample">
+            {samples.map((sample) => (
               <button
-                key={beatName}
+                key={sample.key}
                 type="button"
-                className={`staging-beat-pill ${activeBeatName === beatName ? 'is-active' : ''}`}
-                onClick={() => setActiveBeat(beatName)}
+                className={`staging-beat-pill ${activeSample.key === sample.key ? 'is-active' : ''}`}
+                onClick={() => setActiveKey(sample.key)}
               >
-                {beatName}
+                {sample.label}
               </button>
             ))}
-            {beats.length > 1 && (
+            {samples.length > 1 && (
               <button
                 type="button"
                 className={`staging-beat-icon ${autoPlay ? 'is-active' : ''}`}
@@ -305,11 +496,11 @@ export function StagingBlockMap({
               </button>
             )}
           </div>
-        ) : beats.length > 1 ? (
-          <div className="staging-compact-beats" aria-label={`${beats.length} staging beats`}>
-            {beats.map((beatName) => (
-              <span key={beatName} className={activeBeatName === beatName ? 'is-active' : ''}>
-                {compactLabel(beatName)}
+        ) : samples.length > 1 ? (
+          <div className="staging-compact-beats" aria-label={`${samples.length} staged frames`}>
+            {samples.map((sample) => (
+              <span key={sample.key} className={activeSample.key === sample.key ? 'is-active' : ''}>
+                {compactLabel(sample.label)}
               </span>
             ))}
           </div>

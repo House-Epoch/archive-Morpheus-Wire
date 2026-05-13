@@ -77,9 +77,9 @@ export interface AboutConfig {
 export const aboutConfig: AboutConfig = {
   titleLine1: "The first natural-language",
   titleLine2: "video building engine",
-  description: "Morpheus Wire turns an idea, script, treatment, or reference image pack into a living production workspace: story logic, cast, locations, storyboard frames, timeline clips, and final delivery.",
+  description: "Morpheus Wire turns an idea, script, treatment, or reference image pack into a living production workspace: story logic, cast, locations, composed frames, timeline clips, and final delivery.",
   image1: "/storyboard-01.jpg",
-  image1Alt: "Storyboard frame generated from a natural language prompt",
+  image1Alt: "Composed frame generated from a natural language prompt",
   image2: "/timeline-01.jpg",
   image2Alt: "Timeline preview for prompt-to-film creation",
   authorImage: "/morpheus_single_line_loop_clean.svg",
@@ -109,7 +109,7 @@ export const worksConfig: WorksConfig = {
   subtitle: "Use your own references, share the concept, then watch Morpheus Wire build the visual path from script to frames.",
   projects: [
     { id: 1, title: "Prompt to Film", category: "Natural language build", image: "/storyboard-02.jpg" },
-    { id: 2, title: "Script to Visuals", category: "Scene and storyboard generation", image: "/storyboard-04.jpg" },
+    { id: 2, title: "Script to Visuals", category: "Scene and frame generation", image: "/storyboard-04.jpg" },
     { id: 3, title: "Reference-Guided Worlds", category: "Cast, locations, and props", image: "/timeline-02.jpg" },
   ],
 };
@@ -150,7 +150,7 @@ export const servicesConfig: ServicesConfig = {
     {
       id: "see",
       title: "See",
-      description: "Review visual references, storyboard images, generated timeline frames, clip previews, and the assembled film as the system builds.",
+      description: "Review visual references, generated frames, timeline frames, clip previews, and the assembled film as the system builds.",
       image: "/timeline-03.jpg",
     },
   ],
@@ -217,7 +217,7 @@ export const pricingConfig: PricingConfig = {
       price: 0,
       unit: "invite",
       featured: true,
-      features: ["Natural language project intake", "Reference image upload", "Storyboard and timeline review", "Prompt-to-film generation path"],
+      features: ["Natural language project intake", "Reference image upload", "Frame and timeline review", "Prompt-to-film generation path"],
     },
   ],
 };
@@ -241,7 +241,7 @@ export const faqConfig: FAQConfig = {
   faqs: [
     {
       question: "What is Morpheus Wire?",
-      answer: "Morpheus Wire is a natural-language video building engine: describe an idea, upload references, and move through script, storyboard, frame, clip, and export review.",
+      answer: "Morpheus Wire is a natural-language video building engine: describe an idea, upload references, and move through script, frame, clip, and export review.",
     },
     {
       question: "Can I use my own images?",

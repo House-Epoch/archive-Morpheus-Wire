@@ -131,7 +131,6 @@ def migrate_graph_payload(raw: dict) -> dict:
         "scenes",
         "frames",
         "dialogue",
-        "storyboard_grids",
         "cast_frame_states",
         "prop_frame_states",
         "location_frame_states",
@@ -279,7 +278,7 @@ class GraphStore:
         # validation (see graph_state_persistence_2026-04-23.md §Fix 3).
         for registry_name in (
             "cast", "locations", "props", "scenes", "frames",
-            "dialogue", "storyboard_grids",
+            "dialogue",
         ):
             registry = raw.get(registry_name)
             if not isinstance(registry, dict):
@@ -695,7 +694,6 @@ class GraphStore:
         _merge_dict(base.beats, overlay.beats)
         _merge_dict(base.frames, overlay.frames)
         _merge_dict(base.dialogue, overlay.dialogue)
-        _merge_dict(base.storyboard_grids, overlay.storyboard_grids)
 
         # Edges — list, keyed by canonical (source, target, edge_type)
         existing_edge_keys = {

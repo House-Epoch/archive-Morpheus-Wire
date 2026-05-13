@@ -134,23 +134,23 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 - **4K capacity rescue** in the frame handler downgrades to 2K + `allow_fallback_model=true` on nano-banana-pro. The `downshifted` flag in `FrameOutput` signals this happened.
 - **Grok video duration** is clamped 2-15s (pipeline constraint). Model supports 1-15s but <2s is unreliable.
 - **Location grid handler** has NO fallback chain — it goes direct to nano-banana-pro per design spec.
-- **Storyboard cell extraction** assumes the model generates a uniform grid. The layout string (e.g. "2x2") MUST match the prompt's grid instructions or cells will be mis-cropped.
+- **Storyboard composite/cell extraction is retired** — final frames are generated one frame at a time from prompt text plus cast/location/prop/previous-frame references.
 
 ## Batch Concurrency (2026-04-11)
 
 - **`BaseHandler.generate_batch(inputs, max_concurrent=10)`** runs up to 10 `generate()` calls concurrently via `asyncio.Semaphore(10) + asyncio.gather()`. Returns a `BatchResult` with per-item results + total/succeeded/failed counters.
 - **Individual failures are graceful** — each handler overrides `_make_error_output(inp, exc)` to return a typed error output (preserves ID fields like cast_id, frame_id, etc.). One failure does NOT kill the batch.
-- **5 batch endpoints** added to server.py: `POST /internal/batch-generate-{image,frame,video,location-grid,storyboard}`. Each accepts `{"items": [...], "max_concurrent": 1-10}` and returns `{"results": [...], "total": N, "succeeded": N, "failed": N}`.
+- **4 batch endpoints** added to server.py: `POST /internal/batch-generate-{image,frame,video,location-grid}`. Each accepts `{"items": [...], "max_concurrent": 1-10}` and returns `{"results": [...], "total": N, "succeeded": N, "failed": N}`.
 - **Shared http_client** — all concurrent requests in a batch share the same `http_client` instance from the handler constructor. The handler is created once, runs the batch, then closed.
 - **max_concurrent is clamped 1-10** by Pydantic `Field(ge=1, le=10)` on the batch request models.
 
 ## Handler Wiring (2026-04-11)
 
 - **3 endpoints rewritten** to delegate to handlers: `/internal/generate-image` → `cast_image`, `/internal/generate-frame` → `frame`, `/internal/generate-video` → `video_clip`. All pass `http_client` and `REPLICATE_API_TOKEN` from server globals.
-- **2 new endpoints added**: `/internal/generate-location-grid` (LocationGridHandler), `/internal/generate-storyboard` (StoryboardHandler).
+- **Location endpoint added**: `/internal/generate-location-grid` (LocationGridHandler). Storyboard composite generation endpoints were removed when the pipeline stopped generating multiple frames in one image.
 - **Handler output paths differ from endpoint output paths** — every rewritten endpoint uses `shutil.move()` to relocate the handler's output to the caller's requested `output_path`. The handler writes to its own directory structure (e.g. `frames/composed/`), then the endpoint moves the file.
 - **Shared helpers NOT deleted**: `_generate_with_fallback`, `_upload_to_replicate`, `_replicate_predict`, `_poll_replicate_prediction`, `_download_file`, `_classify_replicate_error`, `_log_composition`, `_build_prediction_error` are all still in server.py — used by `/internal/edit-image` and `/internal/fresh-generation`.
-- **grid_generate.py** delegates to `StoryboardHandler.generate()` for model chain + API + cell extraction. `split_grid()` has been removed — `StoryboardHandler._extract_cells()` is the sole cell-splitting path. The grid guide PNG is passed as the first reference image to the handler.
+- **Storyboard grid generation scripts/handler were removed** — there is no active grid guide, composite output, or cell-splitting path.
 - **Backward compat**: All new request model fields (cast_id, media_style, frame_id, dialogue_text) are Optional with defaults. Existing callers need no changes.
 - **generate-video now requires image_path** — the VideoClipHandler needs a frame image. Prompt-only video generation is no longer supported via this endpoint (was never used in practice).
 

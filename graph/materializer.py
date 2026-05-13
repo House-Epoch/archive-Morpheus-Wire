@@ -322,7 +322,7 @@ def materialize_visual_analysis(graph: NarrativeGraph, output_path: Path) -> int
 
 
 def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
-    """Update project_manifest.json with frames, cast, locations, props, and storyboard grids."""
+    """Update project_manifest.json with frames, cast, locations, and props."""
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Load existing manifest or create new — ALWAYS preserve phases and status
@@ -511,40 +511,6 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         }
         projected_frame.update(runtime_fields)
         manifest["frames"].append(projected_frame)
-
-    # Storyboard grids
-    manifest["storyboardGrids"] = [
-        {
-            "gridId": g.get("grid_id"),
-            "frameIds": g.get("frame_ids") or [],
-            "frameCount": g.get("frame_count") or len(g.get("frame_ids") or []),
-            "rows": g.get("rows") or 1,
-            "cols": g.get("cols") or 1,
-            "beatIds": g.get("scene_ids") or [],
-            "sceneIds": g.get("scene_ids") or [],
-            "breakReason": g.get("break_reason"),
-            "previousGridId": g.get("previous_grid_id"),
-            "nextGridId": g.get("next_grid_id"),
-            "compositeImagePath": g.get("composite_image_path"),
-            "cellImageDir": g.get("cell_image_dir"),
-            "cellMap": {str(k): v for k, v in (g.get("cell_map") or {}).items()},
-            "castPresent": g.get("cast_present") or [],
-            "propsPresent": g.get("props_present") or [],
-            "storyboardStatus": g.get("storyboard_status") or "pending",
-            "shotMatchGroups": [
-                {
-                    "groupId": smg.get("group_id"),
-                    "frameIds": smg.get("frame_ids") or [],
-                    "matchBasis": smg.get("match_basis"),
-                    "confidence": smg.get("confidence"),
-                }
-                for smg in (g.get("shot_match_groups") or [])
-                if isinstance(smg, dict)
-            ],
-        }
-        for g in graph.storyboard_grids.values()
-        if isinstance(g, dict)
-    ]
 
     manifest["dialoguePath"] = "dialogue.json"
 

@@ -1009,7 +1009,6 @@ def make_project_tool_executor(
             "cast_frame_state": graph.cast_frame_states,
             "prop_frame_state": graph.prop_frame_states,
             "location_frame_state": graph.location_frame_states,
-            "storyboard_grid": graph.storyboard_grids,
         }
 
     def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
@@ -1524,7 +1523,7 @@ def make_project_tool_executor(
                         "severity": "warn",
                         "frame_id": frame_id,
                         "type": "missing_shot_description",
-                        "detail": "Frame has no shot_description, so storyboard/video prompt intent may be underspecified.",
+                        "detail": "Frame has no shot_description, so frame/video prompt intent may be underspecified.",
                     }
                 )
 
@@ -2546,12 +2545,6 @@ def make_project_tool_executor(
             for path_value in (prompt_payload.get("reference_images") or [])
             if str(path_value or "").strip()
         ]
-        storyboard_image = prompt_payload.get("storyboard_image")
-        resolved_storyboard = (
-            str(_resolve_read_path(str(storyboard_image)))
-            if str(storyboard_image or "").strip()
-            else None
-        )
 
         if force and output_abs.exists():
             output_abs.unlink()
@@ -2566,7 +2559,6 @@ def make_project_tool_executor(
                     "output_path": str(output_abs),
                     "output_format": output_abs.suffix.lstrip(".") or "png",
                     "reference_images": reference_images,
-                    "storyboard_image": resolved_storyboard,
                     "frame_id": frame_id,
                 },
                 timeout=1800.0,

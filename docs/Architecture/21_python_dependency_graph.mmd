@@ -24,7 +24,6 @@ graph TD
     graph_frame_position_rep["graph.frame_position_rep"]
     graph_frame_prompt_packet["graph.frame_prompt_packet"]
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
-    graph_grid_generate["graph.grid_generate"]
     graph_guiding_agents["graph.guiding_agents"]
     graph_manifest_parser_v3["graph.manifest_parser_v3"]
     graph_materializer["graph.materializer"]
@@ -58,7 +57,6 @@ graph TD
     handlers_location_grid["handlers.location_grid"]
     handlers_models["handlers.models"]
     handlers_reference_pack["handlers.reference_pack"]
-    handlers_storyboard["handlers.storyboard"]
     handlers_video_clip["handlers.video_clip"]
     handlers_xai_image["handlers.xai_image"]
     idempotency["idempotency"]
@@ -196,8 +194,6 @@ graph TD
     graph_frame_position_rep --> agent_prompts
     graph_frame_position_rep --> graph_field_provenance
     graph_frame_prompt_refiner --> llm_xai_client
-    graph_grid_generate --> handlers
-    graph_grid_generate --> telemetry
     graph_materializer --> graph_api
     graph_materializer --> graph_frame_dialogue
     graph_materializer --> graph_reference_collector
@@ -265,7 +261,6 @@ graph TD
     handlers --> handlers_frame
     handlers --> handlers_location_grid
     handlers --> handlers_models
-    handlers --> handlers_storyboard
     handlers --> handlers_video_clip
     handlers --> handlers_xai_image
     handlers_base --> circuit_breaker
@@ -288,9 +283,6 @@ graph TD
     handlers_location_grid --> handlers_models
     handlers_reference_pack --> handlers__placeholders
     handlers_reference_pack --> media_paths
-    handlers_storyboard --> handlers_base
-    handlers_storyboard --> handlers_models
-    handlers_storyboard --> handlers_reference_pack
     handlers_video_clip --> handlers_base
     handlers_video_clip --> handlers_models
     handlers_video_clip --> handlers_reference_pack

@@ -50,11 +50,10 @@ TAGGED_DIRS = {
     "assets/active/mood": "mood",
 }
 
-# Directories that must NEVER be tagged (scene frames, storyboards, etc.)
+# Directories that must NEVER be tagged (scene frames, prompt files, etc.)
 NEVER_TAG_DIRS = {
     frame_composed_dir(),
     f"{cast_composites_dir()}/group_refs",
-    "frames/storyboards",
     "frames/prompts",
     "video/prompts",
     "video/rendered",

@@ -99,7 +99,7 @@ Phase 0  Onboard                         run_pipeline.phase_0_verify
 Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
 Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
-Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
+Phase 4  Reference Image Populate        cast composites, location grids, props, cover art
 Phase 5  Frame Generation                per-frame nano-banana-pro composition
 Phase 6  Video Generation                REP visual-push bundles -> grok-imagine-video clips/extensions
 Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4

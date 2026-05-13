@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T08:28:37.312039+00:00`
+- Generated at: `2026-05-13T09:33:11.205905+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `584`
-- Text files embedded: `550`
+- Included files: `581`
+- Text files embedded: `547`
 - Binary files summarized: `34`
-- Total bytes scanned: `12409311`
+- Total bytes scanned: `12353680`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1515,7 +1515,7 @@ Two reference collectors with different output is a silent quality hazard. The g
 - **Why transfer's video JSON ref-list dropped location+prop refs for f_001–f_008 then started attaching from f_009**. There's a behavior change inside one project run; could be a subprocess race, a cache miss, or an explicit gate. Cannot tell from artifacts.
 - **The actual content of the 4 video clips** (f_001, f_003, f_004, f_005 in flower). I confirmed file presence and sizes (3.0–4.2 MB each, plausible) but did not play them — so I cannot judge whether the directing's authored "static / slow_push / tracking" actually matches the rendered motion.
 - **Why orchid stopped at Phase 4 with 0 composed frames**. The autoResolved log only has a Phase-3 video_direction_fix entry; no Phase 4 row. Some explicit gate failed silently; the cause is in pipeline logs (`logs/`) which I did not pull.
-- **Whether the storyboard_grids field being empty `[]` for flower** is intentional (project skipped grid synthesis) or a phase failure.
+- **Whether the retired storyboard grid path had caused flower to skip composed frame generation**. The current pipeline no longer generates storyboard grids.
 - **Whether the wardrobe-description Walkman reference renders the Walkman in transfer scene_05 frames** despite no prop ref attached. Without viewing the four MP4s and the f_017–f_020 PNGs I cannot say if visual consistency held by prose alone or if it broke.
 - **Whether `dialogue.json` entries match the `dialogue_line` field in video JSONs frame-by-frame.** I sampled `dlg_001` ("I will wager my freedom...") which appears tagged to scene_01 / end_frame f_003 — but flower scene_01 outline says "Dialogue gists: None in this scene." So this dialogue is **inserted** by the dialogue extractor against the source's stated "no dialogue." Without checking other dialogue entries against scene-declared "None," I cannot quantify the scope of dialogue hallucination.
 ```
@@ -3900,7 +3900,7 @@ Phase 0  Onboard                         run_pipeline.phase_0_verify
 Phase 1  Hermetic Manifest               Grok 4.2 skeleton pass + per-beat frame waves → creative_output/manifest.md
 Phase 2  Manifest Reuse Gate             validate the single manifest document; no enrichment rewrite
 Phase 3  Graphing                        cc_parser → deterministic manifest tokens/tags → validators → prompt_assembler
-Phase 4  Reference Image Populate        cast composites, location grids, props, storyboards, cover art
+Phase 4  Reference Image Populate        cast composites, location grids, props, cover art
 Phase 5  Frame Generation                per-frame nano-banana-pro composition
 Phase 6  Video Generation                REP visual-push bundles -> grok-imagine-video clips/extensions
 Phase 7  Video Export                    ffmpeg stitch  →  video/export/*_final.mp4
@@ -4111,23 +4111,23 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 - **4K capacity rescue** in the frame handler downgrades to 2K + `allow_fallback_model=true` on nano-banana-pro. The `downshifted` flag in `FrameOutput` signals this happened.
 - **Grok video duration** is clamped 2-15s (pipeline constraint). Model supports 1-15s but <2s is unreliable.
 - **Location grid handler** has NO fallback chain — it goes direct to nano-banana-pro per design spec.
-- **Storyboard cell extraction** assumes the model generates a uniform grid. The layout string (e.g. "2x2") MUST match the prompt's grid instructions or cells will be mis-cropped.
+- **Storyboard composite/cell extraction is retired** — final frames are generated one frame at a time from prompt text plus cast/location/prop/previous-frame references.
 
 ## Batch Concurrency (2026-04-11)
 
 - **`BaseHandler.generate_batch(inputs, max_concurrent=10)`** runs up to 10 `generate()` calls concurrently via `asyncio.Semaphore(10) + asyncio.gather()`. Returns a `BatchResult` with per-item results + total/succeeded/failed counters.
 - **Individual failures are graceful** — each handler overrides `_make_error_output(inp, exc)` to return a typed error output (preserves ID fields like cast_id, frame_id, etc.). One failure does NOT kill the batch.
-- **5 batch endpoints** added to server.py: `POST /internal/batch-generate-{image,frame,video,location-grid,storyboard}`. Each accepts `{"items": [...], "max_concurrent": 1-10}` and returns `{"results": [...], "total": N, "succeeded": N, "failed": N}`.
+- **4 batch endpoints** added to server.py: `POST /internal/batch-generate-{image,frame,video,location-grid}`. Each accepts `{"items": [...], "max_concurrent": 1-10}` and returns `{"results": [...], "total": N, "succeeded": N, "failed": N}`.
 - **Shared http_client** — all concurrent requests in a batch share the same `http_client` instance from the handler constructor. The handler is created once, runs the batch, then closed.
 - **max_concurrent is clamped 1-10** by Pydantic `Field(ge=1, le=10)` on the batch request models.
 
 ## Handler Wiring (2026-04-11)
 
 - **3 endpoints rewritten** to delegate to handlers: `/internal/generate-image` → `cast_image`, `/internal/generate-frame` → `frame`, `/internal/generate-video` → `video_clip`. All pass `http_client` and `REPLICATE_API_TOKEN` from server globals.
-- **2 new endpoints added**: `/internal/generate-location-grid` (LocationGridHandler), `/internal/generate-storyboard` (StoryboardHandler).
+- **Location endpoint added**: `/internal/generate-location-grid` (LocationGridHandler). Storyboard composite generation endpoints were removed when the pipeline stopped generating multiple frames in one image.
 - **Handler output paths differ from endpoint output paths** — every rewritten endpoint uses `shutil.move()` to relocate the handler's output to the caller's requested `output_path`. The handler writes to its own directory structure (e.g. `frames/composed/`), then the endpoint moves the file.
 - **Shared helpers NOT deleted**: `_generate_with_fallback`, `_upload_to_replicate`, `_replicate_predict`, `_poll_replicate_prediction`, `_download_file`, `_classify_replicate_error`, `_log_composition`, `_build_prediction_error` are all still in server.py — used by `/internal/edit-image` and `/internal/fresh-generation`.
-- **grid_generate.py** delegates to `StoryboardHandler.generate()` for model chain + API + cell extraction. `split_grid()` has been removed — `StoryboardHandler._extract_cells()` is the sole cell-splitting path. The grid guide PNG is passed as the first reference image to the handler.
+- **Storyboard grid generation scripts/handler were removed** — there is no active grid guide, composite output, or cell-splitting path.
 - **Backward compat**: All new request model fields (cast_id, media_style, frame_id, dialogue_text) are Optional with defaults. Existing callers need no changes.
 - **generate-video now requires image_path** — the VideoClipHandler needs a frame image. Prompt-only video generation is no longer supported via this endpoint (was never used in practice).
 
@@ -6776,8 +6776,10 @@ CMD ["/app/bin/start-service.sh"]
   - Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` (2,681,521 bytes); reusable no-storyboard smoke-fixture harness passed with `3 passed`.
 - [x] **3.34** CI green
   - `pytest -q` passes: 287 passed, 3 skipped. Background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
-- [ ] **3.35** Frontend components re-routed (§6.9.4 cascade)
-- [ ] **3.36** WebSocket payload audit complete
+- [x] **3.35** Frontend components re-routed (§6.9.4 cascade)
+  - Studio frame-review compatibility still uses `storyboardFrames` / the `storyboard` tab id internally, but user-facing labels now present the surface as Frames. Scene outline/detail/staging views read frame-owned flat fields and outline frame placement, while reference review shows asset cards instead of storyboard guidance. Active storyboard composite/grid/cell generation, prompt payloads, handler registry entries, and CLI/server request channels were removed.
+- [x] **3.36** WebSocket payload audit complete
+  - `workspace_update` remains the only full workspace payload and is normalized before store hydration. Worker/media/video events carry scalar IDs, URLs, or worker summaries only; the legacy `storyboard_generated` runtime event was removed from server/frontend handling, and no raw graph nodes, storyboard grids, or shot-packet payloads are consumed over WS.
 
 **Exit criteria:** §3.3 canonical schema in code; Whisper loop works; smoke run produces mp4.
 
@@ -39049,12 +39051,12 @@ const valueProps = [
   {
     number: '02',
     title: 'Build with your references.',
-    body: 'Upload character looks, locations and mood images so generated boards keep continuity with the world you are directing.',
+    body: 'Upload character looks, locations and mood images so generated frames keep continuity with the world you are directing.',
   },
   {
     number: '03',
     title: 'See the cut form.',
-    body: 'Move from script to storyboard to timeline in one web studio, with every approved frame connected to the project.',
+    body: 'Move from script to composed frames to timeline in one web studio, with every approved frame connected to the project.',
   },
 ];
 
@@ -39072,12 +39074,12 @@ const pipelineSteps = [
     body: 'Characters and settings become reference packs you can approve, revise or regenerate.',
   },
   {
-    label: 'Storyboard',
-    body: 'Approved references become shot-by-shot boards with framing, action and mood.',
+    label: 'Frames',
+    body: 'Approved references become composed frames with framing, action and mood.',
   },
   {
     label: 'Timeline',
-    body: 'Panels land on a timeline with pacing and story beats preserved for review.',
+    body: 'Frames land on a timeline with pacing and story beats preserved for review.',
   },
   {
     label: 'Export',
@@ -39278,7 +39280,7 @@ export function AccessPortal({
             </h2>
             <p className="access-section-lede">
               The studio turns creative direction into a clean web workflow: ingest, extract,
-              reference, storyboard, timeline and export.
+              reference, frames, timeline and export.
             </p>
 
             <div className="access-valueprops">
@@ -39314,7 +39316,7 @@ export function AccessPortal({
               Prompt to film and <em>script to visuals</em> in one room.
             </h2>
             <p className="access-section-lede">
-              Build with references, audit the agent output and watch boards populate into a
+              Build with references, audit the agent output and watch frames populate into a
               production timeline without losing the project connection.
             </p>
 
@@ -39324,7 +39326,7 @@ export function AccessPortal({
                 <span />
                 <span />
                 <p>
-                  project / <strong>dream</strong> / storyboard
+                  project / <strong>dream</strong> / frames
                 </p>
               </div>
               <div className="access-studio-body">
@@ -40701,7 +40703,7 @@ const TYPE_LABEL: Record<AgentMessageAttachment['type'], string> = {
   location: 'Location',
   prop: 'Prop',
   scene: 'Scene',
-  storyboard: 'Storyboard',
+  storyboard: 'Frame',
   lighting: 'Lighting',
   blocking: 'Blocking',
 };
@@ -40923,7 +40925,6 @@ import type {
   GraphCastFrameState,
   GraphPropFrameState,
   GraphLocationFrameState,
-  StagingBeatData,
 } from '../types';
 import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
 
@@ -40952,45 +40953,6 @@ function TabWaitSurface({ message }: { message: string }) {
 interface DragState {
   isDragging: boolean;
   entityId: string | null;
-}
-
-interface SceneStagingPhase {
-  cast_positions?: unknown;
-  cast_looking_at?: unknown;
-  cast_facing?: unknown;
-  cast_eye_direction?: unknown;
-  prop_positions?: unknown;
-  prop_cast_relations?: unknown;
-}
-
-interface SceneStagingPlan {
-  start?: SceneStagingPhase;
-  mid?: SceneStagingPhase;
-  end?: SceneStagingPhase;
-}
-
-function formatJsonMap(value: unknown): string {
-  try {
-    return JSON.stringify(value || {}, null, 2);
-  } catch {
-    return '{}';
-  }
-}
-
-function parseJsonMap(value: string): Record<string, string> {
-  if (!value.trim()) {
-    return {};
-  }
-  const parsed = JSON.parse(value);
-  return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {};
-}
-
-function parseJsonMapSafe(value: string): Record<string, string> {
-  try {
-    return parseJsonMap(value);
-  } catch {
-    return {};
-  }
 }
 
 const CARD_PRELOAD_LIMIT = 25;
@@ -41463,41 +41425,26 @@ export function DetailPanel() {
   }, [selectedEntity, selectedScene?.id]);
 
   useEffect(() => {
-    let cancelled = false;
-    if (!currentProject || !selectedScene) {
+    if (!selectedScene) {
       return;
     }
-    void API.graph
-      .getNode(currentProject.id, 'scene', selectedScene.id)
-      .then((node) => {
-        if (cancelled) {
-          return;
-        }
-        setEditorTitle(String(node.scene_heading || node.title || selectedScene.heading || ''));
-        setEditorDescription(String(node.emotional_arc || selectedScene.description || ''));
-        setEditorLocation(String(node.location_id || selectedScene.location || ''));
-        setEditorCharacters(((node.cast_present as string[] | undefined) || selectedScene.characters || []).join(', '));
-        const staging = (node.staging_plan || {}) as SceneStagingPlan;
-        setSceneStartPositions(formatJsonMap(staging.start?.cast_positions));
-        setSceneStartLooking(formatJsonMap(staging.start?.cast_looking_at));
-        setSceneStartFacing(formatJsonMap(staging.start?.cast_facing));
-        setSceneStartEyes(formatJsonMap(staging.start?.cast_eye_direction));
-        setSceneMidPositions(formatJsonMap(staging.mid?.cast_positions));
-        setSceneMidLooking(formatJsonMap(staging.mid?.cast_looking_at));
-        setSceneMidFacing(formatJsonMap(staging.mid?.cast_facing));
-        setSceneMidEyes(formatJsonMap(staging.mid?.cast_eye_direction));
-        setSceneEndPositions(formatJsonMap(staging.end?.cast_positions));
-        setSceneEndLooking(formatJsonMap(staging.end?.cast_looking_at));
-        setSceneEndFacing(formatJsonMap(staging.end?.cast_facing));
-        setSceneEndEyes(formatJsonMap(staging.end?.cast_eye_direction));
-      })
-      .catch((error) => {
-        console.error('Failed to load scene graph node:', error);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProject, selectedScene]);
+    setEditorTitle(String(selectedScene.heading || selectedScene.title || ''));
+    setEditorDescription(String(selectedScene.description || ''));
+    setEditorLocation(String(selectedScene.locationId || selectedScene.location || ''));
+    setEditorCharacters((selectedScene.characters || []).join(', '));
+    setSceneStartPositions('{}');
+    setSceneStartLooking('{}');
+    setSceneStartFacing('{}');
+    setSceneStartEyes('{}');
+    setSceneMidPositions('{}');
+    setSceneMidLooking('{}');
+    setSceneMidFacing('{}');
+    setSceneMidEyes('{}');
+    setSceneEndPositions('{}');
+    setSceneEndLooking('{}');
+    setSceneEndFacing('{}');
+    setSceneEndEyes('{}');
+  }, [selectedScene]);
 
   useEffect(() => {
     let cancelled = false;
@@ -41525,12 +41472,12 @@ export function DetailPanel() {
         setFrameContext(context);
         setFrameNarrativeBeat(String(context.frame.narrative_beat || context.frame.source_text || ''));
         setFrameActionSummary(String(context.frame.action_summary || ''));
-        setFrameCameraFacing(String(context.frame.background?.camera_facing || ''));
-        setFrameShot(String(context.frame.composition?.shot || ''));
-        setFrameAngle(String(context.frame.composition?.angle || ''));
-        setFrameBlocking(String(context.frame.composition?.blocking || ''));
-        setFrameMovementPath(String(context.frame.directing?.movement_path || ''));
-        setFrameReactionTarget(String(context.frame.directing?.reaction_target || ''));
+        setFrameCameraFacing(String(context.frame.shot_description || ''));
+        setFrameShot(String(context.frame.shot_description || ''));
+        setFrameAngle(String(context.frame.lighting || ''));
+        setFrameBlocking(String(context.frame.background_visual_description || ''));
+        setFrameMovementPath(String(context.frame.sfx_description || ''));
+        setFrameReactionTarget(String(context.frame.atmospheric_sound_description || ''));
         setFrameCastStates((context.castStates || []).map((state) => ({ ...state })));
         setFramePropStates((context.propStates || []).map((state) => ({ ...state })));
         setFrameLocationStates((context.locationStates || []).map((state) => ({ ...state })));
@@ -41546,8 +41493,8 @@ export function DetailPanel() {
     };
   }, [currentProject, selectedFrame]);
 
-  // Lightbox state — opened by regular click on a media card (cast,
-  // location, prop, storyboard). Hosts a list of items + the active
+  // Lightbox state - opened by regular click on a media card (cast,
+  // location, prop, frame). Hosts a list of items + the active
   // index so chevron / arrow / swipe nav can step through siblings
   // in the same tab.
   const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);
@@ -42072,9 +42019,9 @@ export function DetailPanel() {
       case 'storyboard': {
         const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({
           id: frame.id,
-          name: `Storyboard ${frame.sequence}`,
+          name: `Frame ${frame.sequence}`,
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
-          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Storyboard',
+          subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
         const storyboardZipUrl = currentProject
           ? API.storyboard.downloadImagesZipUrl(currentProject.id)
@@ -42083,7 +42030,7 @@ export function DetailPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="storyboard-toolbar">
               <span className="storyboard-toolbar-count">
-                {storyboardFrames.length} panel{storyboardFrames.length === 1 ? '' : 's'}
+                {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
               </span>
               <a
                 className={`storyboard-download-link${!currentProject || storyboardFrames.length === 0 ? ' is-disabled' : ''}`.trim()}
@@ -42113,7 +42060,7 @@ export function DetailPanel() {
                       const item: SelectedItem = {
                         type: 'storyboard',
                         id: frame.id,
-                        name: `Storyboard ${frame.sequence}`,
+                        name: `Frame ${frame.sequence}`,
                       };
                       if (e.shiftKey) {
                         handleHighlightClick(item, e);
@@ -43786,14 +43733,14 @@ const steps = [
   },
   {
     id: 4,
-    title: 'Storyboard',
-    description: 'Approved references become shot-by-shot boards: framing, action, mood. Reorder panels and re-render any frame in place.',
+    title: 'Frames',
+    description: 'Approved references become composed frames with framing, action, and mood preserved. Re-render any frame in place.',
     icon: LayoutGrid,
   },
   {
     id: 5,
     title: 'Timeline',
-    description: 'Panels land on a timeline with pacing and beats preserved. Trim, rearrange, and preview the cut without leaving the studio.',
+    description: 'Frames land on a timeline with pacing and beats preserved. Trim, rearrange, and preview the cut without leaving the studio.',
     icon: Image,
   },
   {
@@ -44607,22 +44554,22 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
         id: 'references',
         title: 'Approve the reference pack',
         summary: 'Characters and settings render into a visual reference lane you can approve or regenerate.',
-        detail: 'Reviewing references as a set keeps continuity stable before storyboard and timeline generation begin.',
+        detail: 'Reviewing references as a set keeps continuity stable before frame and timeline generation begin.',
         target: 'references',
         cursor: { x: '84%', y: '23%' },
       },
       {
         id: 'storyboard',
-        title: 'Render the storyboard',
-        summary: 'Approved references become shot-by-shot boards: framing, action, and mood.',
+        title: 'Render the frames',
+        summary: 'Approved references become shot-by-shot frames: framing, action, and mood.',
         detail: 'Reorder panels and re-render any frame in place while the production context stays intact.',
         target: 'storyboard',
         cursor: { x: '17%', y: '69%' },
       },
       {
         id: 'timeline',
-        title: 'Shape boards into a timeline',
-        summary: 'Shot boards become a paced timeline with prompts, dialogue, and beats preserved.',
+        title: 'Shape frames into a timeline',
+        summary: 'Shot frames become a paced timeline with prompts, dialogue, and beats preserved.',
         detail: 'Trim, rearrange, preview, and refine without leaving the studio.',
         target: 'timeline',
         cursor: { x: '51%', y: '69%' },
@@ -44647,8 +44594,8 @@ export function InvitationPage({ email, supportEmail, onBack }: InvitationPagePr
       { id: 'brief', icon: FolderKanban, label: 'Upload', body: 'Script, treatment, outline, or sample page enters the wire.' },
       { id: 'world', icon: Sparkles, label: 'Extract', body: 'Cast, locations, scenes, and beats become an auditable brief.' },
       { id: 'references', icon: Layers3, label: 'Reference', body: 'Characters and settings render for approval or regeneration.' },
-      { id: 'storyboard', icon: Clapperboard, label: 'Storyboard', body: 'References become shot-by-shot boards you can reorder and re-render.' },
-      { id: 'timeline', icon: Film, label: 'Timeline', body: 'Boards become a paced cut you can trim and preview.' },
+      { id: 'storyboard', icon: Clapperboard, label: 'Frames', body: 'References become composed frames you can review and re-render.' },
+      { id: 'timeline', icon: Film, label: 'Timeline', body: 'Frames become a paced cut you can trim and preview.' },
       { id: 'delivery', icon: Wand2, label: 'Export', body: 'Video, lookbook, or production handoff leaves the studio.' },
     ],
     [],
@@ -45139,7 +45086,7 @@ export function LeftPanel() {
                 <Package size={32} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
                 <p>No props generated yet.</p>
                 <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                  Props will be identified during storyboard generation.
+                  Props will be identified during the script and frame-planning pass.
                 </p>
               </div>
             )}
@@ -45167,7 +45114,7 @@ export function LeftPanel() {
                   )}
                   <div className="storyboard-panel-caption">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>{frame.shotType}:</span>
+                      <span>Frame {frame.sequence}</span>
                       <span style={{ color: 'var(--text-secondary)' }}>{frame.description}</span>
                     </div>
                   </div>
@@ -45325,7 +45272,7 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
     kicker: 'Trust your eye',
     text: 'Approve what works. Regenerate what misses.',
   },
-  { kind: 'snippet', kicker: 'Storyboard', text: 'Scan, reorder, and refine every frame.' },
+  { kind: 'snippet', kicker: 'Frames', text: 'Scan and refine every composed frame.' },
   {
     kind: 'tip',
     kicker: 'Control',
@@ -45708,7 +45655,7 @@ function escapeHtml(s: string): string {
 ```tsx
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
-import type { TimelineFrame } from '../types';
+import type { Entity, TimelineFrame } from '../types';
 import {
   MapPin,
   Package,
@@ -45743,6 +45690,13 @@ function dialogueCount(dialogueBySpeaker: Record<string, string[]> | undefined):
   return Object.values(dialogueBySpeaker ?? {}).reduce((total, lines) => total + (Array.isArray(lines) ? lines.length : 0), 0);
 }
 
+function referenceAssetLabel(entity: Entity): string {
+  if (entity.type === 'cast_variant') {
+    return 'Cast Variant';
+  }
+  return entity.type.charAt(0).toUpperCase() + entity.type.slice(1);
+}
+
 export function MainStage() {
   const {
     currentProject,
@@ -45764,6 +45718,12 @@ export function MainStage() {
 	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
 	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
 	  const isReferenceUploadCheckpoint = status === 'entity_review';
+  const referenceAssets = entities.filter((entity) =>
+    entity.type === 'cast' ||
+    entity.type === 'cast_variant' ||
+    entity.type === 'location' ||
+    entity.type === 'prop',
+  );
 
 	  const renderReferenceUploadPrompt = () => {
 	    if (!isReferenceUploadCheckpoint) {
@@ -45991,7 +45951,7 @@ export function MainStage() {
     </div>
   );
 
-  const renderStoryboardApproval = () => (
+  const renderReferenceAssetApproval = () => (
     <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '32px' }}>
         <div 
@@ -46010,25 +45970,93 @@ export function MainStage() {
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Assets and Storyboard
+          Review Reference Assets
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          Check the generated cast, location, prop, and storyboard guidance before frame generation.
+          Check the generated cast, location, and prop references before frame generation.
         </p>
       </div>
 
-      <div className="storyboard-grid" style={{ marginBottom: '24px' }}>
-        {storyboardFrames.map((frame) => (
-          <div key={frame.id} className="storyboard-panel">
-            <img src={frame.thumbnailUrl || frame.imageUrl} alt={frame.description} loading="lazy" />
-            <div className="storyboard-panel-caption">
-              <span style={{ fontWeight: 500 }}>{frame.shotType}:</span>
-              <span style={{ color: 'var(--text-secondary)', marginLeft: '4px' }}>
-                {frame.description}
-              </span>
+      <div className="entity-grid entity-grid-cast" style={{ marginBottom: '24px' }}>
+        {referenceAssets.map((entity) => {
+          const imageUrl = entity.thumbnailUrl || entity.imageUrl;
+          const isLocation = entity.type === 'location';
+          const isCast = entity.type === 'cast' || entity.type === 'cast_variant';
+          const cardClassName = [
+            'entity-card',
+            isLocation ? 'entity-card-wide' : '',
+            isCast ? 'entity-card-cast' : '',
+            imageUrl ? 'has-image' : '',
+          ].filter(Boolean).join(' ');
+          const imageClassName = [
+            'entity-card-image',
+            isLocation ? 'wide' : '',
+            isCast ? 'cast' : '',
+          ].filter(Boolean).join(' ');
+          const tabTarget = entity.type === 'location'
+            ? 'locations'
+            : entity.type === 'prop'
+              ? 'props'
+              : 'cast';
+          return (
+            <div
+              key={entity.id}
+              className={cardClassName}
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveTab(tabTarget)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setActiveTab(tabTarget);
+                }
+              }}
+            >
+              {imageUrl ? (
+                <>
+                  <div className={imageClassName}>
+                    <img src={imageUrl} alt={entity.name} loading="lazy" />
+                  </div>
+                  <div className="entity-card-name-pill">
+                    <span>{entity.name}</span>
+                  </div>
+                  <div className="entity-card-overlay">
+                    <div className="entity-card-overlay-header">
+                      <strong className="entity-card-name-overlay">{entity.name}</strong>
+                      <span className="entity-card-type-overlay">{referenceAssetLabel(entity)}</span>
+                    </div>
+                    {entity.description && (
+                      <p className="entity-card-story-summary entity-card-story-summary-overlay">{entity.description}</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="entity-card-empty-state">
+                    <p className="entity-card-empty-copy">Image pending</p>
+                  </div>
+                  <div className="entity-card-info">
+                    <span className="entity-card-name">{entity.name}</span>
+                    <span className="entity-card-type">{referenceAssetLabel(entity)}</span>
+                  </div>
+                </>
+              )}
             </div>
+          );
+        })}
+        {referenceAssets.length === 0 && (
+          <div style={{
+            gridColumn: '1 / -1',
+            textAlign: 'center',
+            padding: '40px 20px',
+            color: 'var(--text-secondary)',
+            background: 'var(--bg-secondary)',
+            borderRadius: '12px',
+            border: '1px dashed var(--border-subtle)'
+          }}>
+            <p>Reference assets are still being prepared.</p>
           </div>
-        ))}
+        )}
       </div>
 
       <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>
@@ -46200,7 +46228,7 @@ export function MainStage() {
       case 'entity_review':
         return renderScriptApproval();
       case 'reference_review':
-        return renderStoryboardApproval();
+        return renderReferenceAssetApproval();
       case 'timeline_review':
         return renderTimelineReview();
       case 'complete':
@@ -46612,7 +46640,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 /**
- * Full-screen media viewer modal — used by Storyboard, Cast, Location,
+ * Full-screen media viewer modal — used by Frames, Cast, Location,
  * and Props tabs.
  *
  * Behavior:
@@ -47674,7 +47702,7 @@ function StoryboardFocusCard({
   eager?: boolean;
 }) {
   const { handlers, isPressing } = useLongPress({
-    onLongPress: () => onFocus({ type: 'storyboard', id: frame.id, name: `Storyboard ${frame.sequence}` }),
+    onLongPress: () => onFocus({ type: 'storyboard', id: frame.id, name: `Frame ${frame.sequence}` }),
     ms: 600,
   });
 
@@ -49325,7 +49353,7 @@ const creativityLevels: {
     description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
     icon: Lock,
     freedoms: [
-      'Exact shot composition matching storyboard',
+      'Exact shot composition matching the frame plan',
       'Precise color grading per scene',
       'Character continuity enforced',
     ],
@@ -51107,7 +51135,7 @@ export function ProjectWorkspace() {
 import { useMemo, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Focus } from 'lucide-react';
 import type { Entity, Scene } from '../types';
-import { StagingBlockMap } from './StagingBlockMap';
+import { StagingBlockMap, outlineFrameHasPlacement } from './StagingBlockMap';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id
@@ -51116,13 +51144,6 @@ function displayName(id: string, names: Record<string, string>): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
-}
-
-function clampTension(value: number | null | undefined): number | null {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return null;
-  }
-  return Math.max(0, Math.min(1, Number(value)));
 }
 
 interface SceneOutlineCardProps {
@@ -51154,17 +51175,14 @@ export function SceneOutlineCard({
     }
     return out;
   }, [entities]);
-  const tension = clampTension(scene.tensionScore);
+  const hasFramePlacement = Boolean(scene.frames?.some(outlineFrameHasPlacement));
   const hasExpandedData = Boolean(
-    scene.moodKeywords?.length ||
-    scene.pacing ||
     scene.frames?.length ||
     scene.propsPresent?.length ||
     scene.entryConditions ||
     scene.exitConditions ||
     scene.continuityNotes ||
-    tension !== null ||
-    scene.stagingPlan,
+    hasFramePlacement,
   );
   const isExpanded = expanded && hasExpandedData;
   const frameCountLabel = scene.frames?.length ? `${scene.frames.length} frames` : `~${scene.estimatedFrames} frames`;
@@ -51239,17 +51257,8 @@ export function SceneOutlineCard({
         </div>
       )}
 
-      {(isExpanded || (compact && scene.stagingPlan)) && (
+      {(isExpanded || (compact && hasFramePlacement)) && (
         <div className="skeleton-scene-expanded">
-          {(scene.moodKeywords?.length || scene.pacing) && !compact && (
-            <div className="scene-card-chip-row">
-              {scene.moodKeywords?.map((keyword) => (
-                <span key={keyword} className="scene-card-mood-chip">{keyword}</span>
-              ))}
-              {scene.pacing && <span className="scene-card-pacing-chip">{scene.pacing}</span>}
-            </div>
-          )}
-
           {scene.propsPresent?.length && !compact ? (
             <div className="scene-card-field">
               <span className="scene-card-label">Props</span>
@@ -51313,23 +51322,13 @@ export function SceneOutlineCard({
           )}
 
           <StagingBlockMap
-            stagingPlan={scene.stagingPlan}
+            frames={scene.frames}
             characters={scene.characters}
             propsPresent={scene.propsPresent}
             locationName={scene.location || scene.locationId}
             entityNames={names}
             compact={compact}
           />
-
-          {tension !== null && !compact && (
-            <div className="scene-card-tension">
-              <span className="scene-card-label">Tension</span>
-              <div className="scene-card-tension-bar">
-                <div className="scene-card-tension-fill" style={{ width: `${Math.round(tension * 100)}%` }} />
-              </div>
-              <span>{Math.round(tension * 100)}%</span>
-            </div>
-          )}
         </div>
       )}
       {overlay}
@@ -51586,10 +51585,7 @@ export function ShotListView({
 ```tsx
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pause, Play } from 'lucide-react';
-import type { StagingBeatData } from '../types';
-
-const BEAT_ORDER = ['start', 'mid', 'end'] as const;
-type BeatName = (typeof BEAT_ORDER)[number];
+import type { OutlineFrame } from '../types';
 
 const POSITION_X: Record<string, number> = {
   frame_left: 6,
@@ -51626,22 +51622,52 @@ const EYE_LABEL: Record<string, string> = {
   closed: 'Eyes closed',
 };
 
+type FrameStagingRecord = Record<string, unknown>;
+
+interface FrameSample {
+  key: string;
+  label: string;
+  frame: OutlineFrame;
+}
+
 interface LayoutPoint {
   id: string;
   x: number;
   y: number;
 }
 
-interface CastLayoutPoint extends LayoutPoint {
+interface CastFrameEntry {
+  id: string;
   position: string;
   facing: string;
   eyes: string;
   lookingAt?: string;
 }
 
+interface PropFrameEntry {
+  id: string;
+  position: string;
+  holderCastId?: string;
+  relationSummary?: string;
+}
+
+interface CastLayoutPoint extends LayoutPoint, CastFrameEntry {}
+
 interface PropLayoutPoint extends LayoutPoint {
   position: string;
   relationSummary?: string;
+}
+
+export function outlineFrameHasPlacement(frame: OutlineFrame | null | undefined): boolean {
+  if (!frame) {
+    return false;
+  }
+  return Boolean(
+    (Array.isArray(frame.castVisible) && frame.castVisible.length > 0) ||
+    (Array.isArray(frame.propVisible) && frame.propVisible.length > 0) ||
+    (Array.isArray(frame.cast) && frame.cast.length > 0) ||
+    (Array.isArray(frame.props) && frame.props.length > 0),
+  );
 }
 
 function labelFromId(id: string, names?: Record<string, string>): string {
@@ -51657,12 +51683,114 @@ function labelFromId(id: string, names?: Record<string, string>): string {
     .join(' ');
 }
 
+function textValue(record: FrameStagingRecord | undefined, ...keys: string[]): string {
+  if (!record) {
+    return '';
+  }
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+  return '';
+}
+
+function uniqueText(values: Array<string | null | undefined>): string[] {
+  return [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))];
+}
+
+function recordsById(records: FrameStagingRecord[], idKeys: string[]): Map<string, FrameStagingRecord> {
+  const out = new Map<string, FrameStagingRecord>();
+  for (const record of records) {
+    const id = textValue(record, ...idKeys);
+    if (id && !out.has(id)) {
+      out.set(id, record);
+    }
+  }
+  return out;
+}
+
+function normalizedToken(value: string): string {
+  return value.toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function positionToken(value: string | undefined): string {
+  const token = normalizedToken(value || '');
+  if (POSITION_X[token] !== undefined) {
+    return token;
+  }
+  if (token.includes('left') && token.includes('third')) {
+    return 'frame_left_third';
+  }
+  if (token.includes('right') && token.includes('third')) {
+    return 'frame_right_third';
+  }
+  if (token.includes('left')) {
+    return 'frame_left';
+  }
+  if (token.includes('right')) {
+    return 'frame_right';
+  }
+  if (token.includes('center') || token.includes('middle')) {
+    return 'frame_center';
+  }
+  return 'frame_center';
+}
+
+function normalizeFacing(value: string | undefined): string {
+  const token = normalizedToken(value || '');
+  if (!token) {
+    return 'toward_camera';
+  }
+  if (token.includes('away') || token.includes('back')) {
+    return 'away';
+  }
+  const isThreeQuarter = token.includes('three') || token.includes('3_4') || token.includes('quarter');
+  if (token.includes('left')) {
+    return isThreeQuarter ? 'three_quarter_left' : 'profile_left';
+  }
+  if (token.includes('right')) {
+    return isThreeQuarter ? 'three_quarter_right' : 'profile_right';
+  }
+  if (token.includes('camera') || token.includes('front') || token.includes('forward') || token.includes('toward')) {
+    return 'toward_camera';
+  }
+  return 'toward_camera';
+}
+
+function normalizeEyes(value: string | undefined): string {
+  const token = normalizedToken(value || '');
+  if (!token) {
+    return 'forward';
+  }
+  if (token.includes('closed')) {
+    return 'closed';
+  }
+  if (token.includes('up')) {
+    return 'upward';
+  }
+  if (token.includes('down')) {
+    return 'downward';
+  }
+  if (token.includes('left')) {
+    return 'glancing_left';
+  }
+  if (token.includes('right')) {
+    return 'glancing_right';
+  }
+  return 'forward';
+}
+
 function positionFor(value?: string): number {
   return POSITION_X[value || ''] ?? 50;
 }
 
-function compactLabel(beat: BeatName): string {
-  return beat.charAt(0).toUpperCase();
+function compactLabel(label: string): string {
+  return label;
 }
 
 function clusterOffset(index: number, compact: boolean): { x: number; y: number } {
@@ -51672,6 +51800,79 @@ function clusterOffset(index: number, compact: boolean): { x: number; y: number 
     x: xOffsets[index % xOffsets.length],
     y: yOffsets[index % yOffsets.length],
   };
+}
+
+function frameSamples(frames: OutlineFrame[] | undefined): FrameSample[] {
+  const usable = (frames || []).filter(outlineFrameHasPlacement);
+  if (usable.length === 0) {
+    return [];
+  }
+  const selected = usable.length <= 3
+    ? usable
+    : [usable[0], usable[Math.floor((usable.length - 1) / 2)], usable[usable.length - 1]];
+  return selected
+    .filter((frame, index, list) => list.findIndex((item) => item.frameId === frame.frameId && item.localFrame === frame.localFrame) === index)
+    .map((frame, index) => {
+      const localFrame = Number.isFinite(Number(frame.localFrame)) ? Number(frame.localFrame) : index + 1;
+      return {
+        key: frame.frameId || `frame-${localFrame}-${index}`,
+        label: `F${localFrame}`,
+        frame,
+      };
+    });
+}
+
+function buildCastEntries(frame: OutlineFrame, characters: string[]): CastFrameEntry[] {
+  const records = Array.isArray(frame.castVisible) ? frame.castVisible : [];
+  const byId = recordsById(records, ['cast_id', 'entity_id', 'id']);
+  const frameCast = Array.isArray(frame.cast) ? frame.cast : [];
+  const ids = uniqueText([
+    ...Array.from(byId.keys()),
+    ...frameCast,
+    ...(byId.size === 0 && frameCast.length === 0 ? characters : []),
+  ]);
+
+  return ids.map((id) => {
+    const record = byId.get(id);
+    return {
+      id,
+      position: positionToken(textValue(record, 'position', 'screen_position', 'spatial_position', 'position_block_token')),
+      facing: normalizeFacing(textValue(record, 'head_facing', 'body_facing', 'facing_direction', 'facing')),
+      eyes: normalizeEyes(textValue(record, 'eye_direction', 'eyes', 'gaze_direction')),
+      lookingAt: textValue(record, 'looking_at', 'look_target', 'target') || undefined,
+    };
+  });
+}
+
+function buildPropEntries(frame: OutlineFrame, propsPresent: string[]): PropFrameEntry[] {
+  const records = Array.isArray(frame.propVisible) ? frame.propVisible : [];
+  const byId = recordsById(records, ['prop_id', 'entity_id', 'id']);
+  const frameProps = Array.isArray(frame.props) ? frame.props : [];
+  const ids = uniqueText([
+    ...Array.from(byId.keys()),
+    ...frameProps,
+    ...(byId.size === 0 && frameProps.length === 0 ? propsPresent : []),
+  ]);
+
+  return ids.map((id) => {
+    const record = byId.get(id);
+    const holderCastId = textValue(record, 'holder_cast_id', 'held_by', 'cast_id') || undefined;
+    const relationSummary = textValue(
+      record,
+      'frame_role',
+      'condition_or_action',
+      'interaction_document',
+      'relation',
+      'relationship',
+      'condition',
+    ) || (holderCastId ? 'held' : undefined);
+    return {
+      id,
+      position: positionToken(textValue(record, 'position', 'screen_position', 'spatial_position', 'position_block_token')),
+      holderCastId,
+      relationSummary,
+    };
+  });
 }
 
 function gazeTargetX(castPoint: CastLayoutPoint, target?: string): number {
@@ -51699,86 +51900,80 @@ function relationLabel(value: string, castId: string): string {
   return value.replace(castId, '').replace(/[:=,|]/g, ' ').trim() || value || 'linked';
 }
 
-function propRelationEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
-  const relations = beat.propCastRelations || {};
+function propRelationEntries(props: PropFrameEntry[], castIds: string[]) {
   const entries: Array<{ propId: string; castId: string; label: string }> = [];
-  for (const propId of propIds) {
-    const relation = relations[propId];
-    if (typeof relation === 'string') {
-      const castId = castIds.find((id) => relation.includes(id)) || (castIds.length === 1 ? castIds[0] : '');
-      if (castId) {
-        entries.push({ propId, castId, label: relationLabel(relation, castId) });
-      }
+  for (const prop of props) {
+    if (prop.holderCastId && castIds.includes(prop.holderCastId)) {
+      entries.push({
+        propId: prop.id,
+        castId: prop.holderCastId,
+        label: prop.relationSummary || 'holds',
+      });
       continue;
     }
-    if (!relation || typeof relation !== 'object') {
-      continue;
-    }
-    for (const [castId, label] of Object.entries(relation)) {
-      if (castIds.includes(castId)) {
-        entries.push({ propId, castId, label: String(label || 'linked') });
-      }
+    const relatedCast = castIds.find((castId) => prop.relationSummary?.includes(castId));
+    if (relatedCast && prop.relationSummary) {
+      entries.push({
+        propId: prop.id,
+        castId: relatedCast,
+        label: relationLabel(prop.relationSummary, relatedCast),
+      });
     }
   }
   return entries;
 }
 
-function castGazeEntries(beat: StagingBeatData, castIds: string[], propIds: string[]) {
-  return castIds
-    .map((castId) => {
-      const targetId = beat.castLookingAt?.[castId];
+function castGazeEntries(castEntries: CastFrameEntry[], propIds: string[]) {
+  const castIds = castEntries.map((entry) => entry.id);
+  return castEntries
+    .map((entry) => {
+      const targetId = entry.lookingAt;
       if (!targetId) return null;
       if (castIds.includes(targetId)) {
-        return { fromCastId: castId, toId: targetId, targetType: 'cast' as const, label: 'looks' };
+        return { fromCastId: entry.id, toId: targetId, targetType: 'cast' as const, label: 'looks' };
       }
       if (propIds.includes(targetId)) {
-        return { fromCastId: castId, toId: targetId, targetType: 'prop' as const, label: 'looks' };
+        return { fromCastId: entry.id, toId: targetId, targetType: 'prop' as const, label: 'looks' };
       }
-      if (['camera', 'distance', 'forward'].includes(targetId)) {
-        return { fromCastId: castId, toId: targetId, targetType: 'edge' as const, label: targetId };
+      const normalized = targetId.toLowerCase();
+      if (['camera', 'distance', 'forward'].includes(normalized) || normalized.includes('left') || normalized.includes('right')) {
+        return { fromCastId: entry.id, toId: targetId, targetType: 'edge' as const, label: normalized };
       }
       return null;
     })
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
 }
 
-function buildCastLayout(beat: StagingBeatData, castIds: string[], compact: boolean): CastLayoutPoint[] {
+function buildCastLayout(entries: CastFrameEntry[], compact: boolean): CastLayoutPoint[] {
   const positionCounts = new Map<string, number>();
-  return castIds.map((castId) => {
-    const position = beat.castPositions?.[castId] || 'frame_center';
-    const clusterIndex = positionCounts.get(position) || 0;
-    positionCounts.set(position, clusterIndex + 1);
+  return entries.map((entry) => {
+    const clusterIndex = positionCounts.get(entry.position) || 0;
+    positionCounts.set(entry.position, clusterIndex + 1);
     const offset = clusterOffset(clusterIndex, compact);
-    const lookingAt = beat.castLookingAt?.[castId];
-    const baseY = compact ? 36 : lookingAt?.startsWith('prop_') ? 42 : lookingAt === 'distance' ? 28 : 34;
+    const baseY = compact ? 36 : entry.lookingAt?.startsWith('prop_') ? 42 : entry.lookingAt === 'distance' ? 28 : 34;
     return {
-      id: castId,
-      position,
-      facing: beat.castFacing?.[castId] || 'toward_camera',
-      eyes: beat.castEyeDirection?.[castId] || 'forward',
-      lookingAt,
-      x: Math.max(4, Math.min(96, positionFor(position) + offset.x)),
+      ...entry,
+      x: Math.max(4, Math.min(96, positionFor(entry.position) + offset.x)),
       y: Math.max(18, Math.min(62, baseY + offset.y)),
     };
   });
 }
 
-function buildPropLayout(beat: StagingBeatData, propIds: string[], relations: ReturnType<typeof propRelationEntries>, compact: boolean): PropLayoutPoint[] {
+function buildPropLayout(entries: PropFrameEntry[], relations: ReturnType<typeof propRelationEntries>, compact: boolean): PropLayoutPoint[] {
   const positionCounts = new Map<string, number>();
-  return propIds.map((propId) => {
-    const position = beat.propPositions?.[propId] || 'frame_center';
-    const clusterIndex = positionCounts.get(position) || 0;
-    positionCounts.set(position, clusterIndex + 1);
+  return entries.map((entry) => {
+    const clusterIndex = positionCounts.get(entry.position) || 0;
+    positionCounts.set(entry.position, clusterIndex + 1);
     const offset = clusterOffset(clusterIndex, compact);
     const related = relations
-      .filter((entry) => entry.propId === propId)
-      .map((entry) => entry.label)
+      .filter((relation) => relation.propId === entry.id)
+      .map((relation) => relation.label)
       .filter(Boolean);
     return {
-      id: propId,
-      position,
-      relationSummary: related.length ? related.join(', ') : undefined,
-      x: Math.max(4, Math.min(96, positionFor(position) + offset.x)),
+      id: entry.id,
+      position: entry.position,
+      relationSummary: related.length ? related.join(', ') : entry.relationSummary,
+      x: Math.max(4, Math.min(96, positionFor(entry.position) + offset.x)),
       y: Math.max(64, Math.min(88, (compact ? 74 : 74) + offset.y * 0.45)),
     };
   });
@@ -51803,7 +51998,7 @@ function EyeIcon({ eyes }: { eyes: string }) {
 }
 
 interface StagingBlockMapProps {
-  stagingPlan?: Record<string, StagingBeatData> | null;
+  frames?: OutlineFrame[];
   characters: string[];
   propsPresent?: string[];
   locationName?: string;
@@ -51813,7 +52008,7 @@ interface StagingBlockMapProps {
 }
 
 export function StagingBlockMap({
-  stagingPlan,
+  frames,
   characters,
   propsPresent = [],
   locationName,
@@ -51821,66 +52016,61 @@ export function StagingBlockMap({
   positionBlockTokens = [],
   compact = false,
 }: StagingBlockMapProps) {
-  const beats = useMemo(
-    () => BEAT_ORDER.filter((beat) => stagingPlan?.[beat]),
-    [stagingPlan],
-  );
-  const [activeBeat, setActiveBeat] = useState<BeatName>('start');
+  const samples = useMemo(() => frameSamples(frames), [frames]);
+  const [activeKey, setActiveKey] = useState('');
   const [autoPlay, setAutoPlay] = useState(false);
-  const activeBeatName = beats.includes(activeBeat) ? activeBeat : beats[0];
+  const activeSampleKey = samples.some((sample) => sample.key === activeKey) ? activeKey : samples[0]?.key;
+  const activeSample = samples.find((sample) => sample.key === activeSampleKey) || samples[0];
 
   useEffect(() => {
-    if (!autoPlay || compact || beats.length < 2) {
+    if (samples.length > 0 && !samples.some((sample) => sample.key === activeKey)) {
+      setActiveKey(samples[0].key);
+    }
+  }, [activeKey, samples]);
+
+  useEffect(() => {
+    if (!autoPlay || compact || samples.length < 2) {
       return;
     }
     const timer = window.setInterval(() => {
-      setActiveBeat((current) => {
-        const index = beats.indexOf(current);
-        return beats[(index >= 0 ? index + 1 : 0) % beats.length];
+      setActiveKey((current) => {
+        const index = samples.findIndex((sample) => sample.key === current);
+        return samples[(index >= 0 ? index + 1 : 0) % samples.length].key;
       });
     }, 1800);
     return () => window.clearInterval(timer);
-  }, [autoPlay, beats, compact]);
+  }, [autoPlay, samples, compact]);
 
-  if (!stagingPlan || !beats.length) {
+  if (!activeSample) {
     return null;
   }
 
-  const beat = stagingPlan[activeBeatName] || stagingPlan[beats[0]];
-  if (!beat) {
-    return null;
-  }
-
-  const visibleCast = characters.filter((castId) => beat.castPositions?.[castId] || characters.length <= 8);
-  const propIdsFromRelations = Object.keys(beat.propCastRelations || {});
-  const visibleProps = [...new Set([
-    ...propsPresent.filter((propId) => beat.propPositions?.[propId]),
-    ...propIdsFromRelations,
-  ])];
-  const propRelations = propRelationEntries(beat, visibleCast, visibleProps);
-  const castLayout = buildCastLayout(beat, visibleCast, compact);
-  const propLayout = buildPropLayout(beat, visibleProps, propRelations, compact);
+  const visibleCast = buildCastEntries(activeSample.frame, characters);
+  const visibleProps = buildPropEntries(activeSample.frame, propsPresent);
+  const propRelations = propRelationEntries(visibleProps, visibleCast.map((entry) => entry.id));
+  const castLayout = buildCastLayout(visibleCast, compact);
+  const propLayout = buildPropLayout(visibleProps, propRelations, compact);
   const castById = Object.fromEntries(castLayout.map((point) => [point.id, point]));
   const propById = Object.fromEntries(propLayout.map((point) => [point.id, point]));
-  const gazeRelations = castGazeEntries(beat, visibleCast, visibleProps);
+  const gazeRelations = castGazeEntries(visibleCast, visibleProps.map((entry) => entry.id));
   const visiblePositionTokens = [...new Set(positionBlockTokens.map((token) => token.trim()).filter(Boolean))].slice(0, 8);
 
   return (
     <div className={`staging-block-map ${compact ? 'is-compact' : ''}`}>
       <div className="staging-map-toolbar">
         {!compact ? (
-          <div className="staging-beat-selector" aria-label="Scene staging beat">
-            {beats.map((beatName) => (
+          <div className="staging-beat-selector" aria-label="Frame staging sample">
+            {samples.map((sample) => (
               <button
-                key={beatName}
+                key={sample.key}
                 type="button"
-                className={`staging-beat-pill ${activeBeatName === beatName ? 'is-active' : ''}`}
-                onClick={() => setActiveBeat(beatName)}
+                className={`staging-beat-pill ${activeSample.key === sample.key ? 'is-active' : ''}`}
+                onClick={() => setActiveKey(sample.key)}
               >
-                {beatName}
+                {sample.label}
               </button>
             ))}
-            {beats.length > 1 && (
+            {samples.length > 1 && (
               <button
                 type="button"
                 className={`staging-beat-icon ${autoPlay ? 'is-active' : ''}`}
@@ -51891,11 +52081,11 @@ export function StagingBlockMap({
               </button>
             )}
           </div>
-        ) : beats.length > 1 ? (
-          <div className="staging-compact-beats" aria-label={`${beats.length} staging beats`}>
-            {beats.map((beatName) => (
-              <span key={beatName} className={activeBeatName === beatName ? 'is-active' : ''}>
-                {compactLabel(beatName)}
+        ) : samples.length > 1 ? (
+          <div className="staging-compact-beats" aria-label={`${samples.length} staged frames`}>
+            {samples.map((sample) => (
+              <span key={sample.key} className={activeSample.key === sample.key ? 'is-active' : ''}>
+                {compactLabel(sample.label)}
               </span>
             ))}
           </div>
@@ -54525,7 +54715,7 @@ const PROJECT_STEPS: Step[] = [
   {
     target: '[data-tour="left-panel"]',
     content:
-      'The build flow lives on the left. Pick a tab to see the cast, locations, props, storyboard, or final video.',
+      'The build flow lives on the left. Pick a tab to see the cast, locations, props, frames, or final video.',
     skipBeacon: true,
   },
   {
@@ -54909,7 +55099,6 @@ import {
   FileText,
   Film,
   Image,
-  LayoutGrid,
   Loader2,
   MapPin,
   PauseCircle,
@@ -54952,9 +55141,6 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
   }
   if (id.includes('location') || name.includes('location')) {
     return <MapPin size={size} />;
-  }
-  if (id.includes('storyboard') || name.includes('storyboard')) {
-    return <LayoutGrid size={size} />;
   }
   if (id.includes('video') || name.includes('video')) {
     return <Film size={size} />;
@@ -55505,7 +55691,6 @@ import {
   FileText,
   Film,
   Image,
-  LayoutGrid,
   MapPin,
   X,
 } from 'lucide-react';
@@ -55813,9 +55998,6 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
   }
   if (id.includes('location') || name.includes('location')) {
     return <MapPin size={size} />;
-  }
-  if (id.includes('storyboard') || name.includes('storyboard')) {
-    return <LayoutGrid size={size} />;
   }
   if (id.includes('video') || name.includes('video')) {
     return <Film size={size} />;
@@ -69832,9 +70014,9 @@ export interface AboutConfig {
 export const aboutConfig: AboutConfig = {
   titleLine1: "The first natural-language",
   titleLine2: "video building engine",
-  description: "Morpheus Wire turns an idea, script, treatment, or reference image pack into a living production workspace: story logic, cast, locations, storyboard frames, timeline clips, and final delivery.",
+  description: "Morpheus Wire turns an idea, script, treatment, or reference image pack into a living production workspace: story logic, cast, locations, composed frames, timeline clips, and final delivery.",
   image1: "/storyboard-01.jpg",
-  image1Alt: "Storyboard frame generated from a natural language prompt",
+  image1Alt: "Composed frame generated from a natural language prompt",
   image2: "/timeline-01.jpg",
   image2Alt: "Timeline preview for prompt-to-film creation",
   authorImage: "/morpheus_single_line_loop_clean.svg",
@@ -69864,7 +70046,7 @@ export const worksConfig: WorksConfig = {
   subtitle: "Use your own references, share the concept, then watch Morpheus Wire build the visual path from script to frames.",
   projects: [
     { id: 1, title: "Prompt to Film", category: "Natural language build", image: "/storyboard-02.jpg" },
-    { id: 2, title: "Script to Visuals", category: "Scene and storyboard generation", image: "/storyboard-04.jpg" },
+    { id: 2, title: "Script to Visuals", category: "Scene and frame generation", image: "/storyboard-04.jpg" },
     { id: 3, title: "Reference-Guided Worlds", category: "Cast, locations, and props", image: "/timeline-02.jpg" },
   ],
 };
@@ -69905,7 +70087,7 @@ export const servicesConfig: ServicesConfig = {
     {
       id: "see",
       title: "See",
-      description: "Review visual references, storyboard images, generated timeline frames, clip previews, and the assembled film as the system builds.",
+      description: "Review visual references, generated frames, timeline frames, clip previews, and the assembled film as the system builds.",
       image: "/timeline-03.jpg",
     },
   ],
@@ -69972,7 +70154,7 @@ export const pricingConfig: PricingConfig = {
       price: 0,
       unit: "invite",
       featured: true,
-      features: ["Natural language project intake", "Reference image upload", "Storyboard and timeline review", "Prompt-to-film generation path"],
+      features: ["Natural language project intake", "Reference image upload", "Frame and timeline review", "Prompt-to-film generation path"],
     },
   ],
 };
@@ -69996,7 +70178,7 @@ export const faqConfig: FAQConfig = {
   faqs: [
     {
       question: "What is Morpheus Wire?",
-      answer: "Morpheus Wire is a natural-language video building engine: describe an idea, upload references, and move through script, storyboard, frame, clip, and export review.",
+      answer: "Morpheus Wire is a natural-language video building engine: describe an idea, upload references, and move through script, frame, clip, and export review.",
     },
     {
       question: "Can I use my own images?",
@@ -73123,7 +73305,7 @@ export function continueButtonLabelForGate(gate: WorkflowGate): string {
 ```typescript
 // Shared project-tab definitions and population predicate. Both
 // LeftPanel and DetailPanel render the same Idea / Script / Cast /
-// Locations / Props / Storyboard / Video tab strip; centralizing the
+// Locations / Props / Frames / Video tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
 // other.
@@ -73163,7 +73345,7 @@ export const PROJECT_TABS: ProjectTabDef[] = [
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
-  { id: 'storyboard', label: 'Storyboard', icon: LayoutGrid },
+  { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
   { id: 'video', label: 'Video', icon: Play },
 ];
 
@@ -73235,7 +73417,7 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'props':
       return 'Props unlocks after the script build, before reference assets are generated.';
     case 'storyboard':
-      return 'Storyboard unlocks once Phase 4 produces reference images.';
+      return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
       return 'Video unlocks once Phase 6 generates the first clip.';
     default:
@@ -73346,13 +73528,13 @@ export function denoiseScript(
     prose = injectDialogue(prose, dialogueByScene);
   }
 
-  // Mirror the storyboard tab: every frame's sequence + shot type +
+  // Mirror the frame tab: every frame's sequence + shot type +
   // description belongs in the script too. The user reads this surface
   // as the canonical "what does this scene look like" — withholding
   // the per-frame beats here would force them to flip tabs to follow
   // the action.
   if (storyboardFrames.length > 0) {
-    prose = injectStoryboard(prose, storyboardFrames);
+    prose = injectFrameReferences(prose, storyboardFrames);
   }
 
   return prose;
@@ -73401,11 +73583,10 @@ function injectDialogue(
   return `${prose}\n\n## Dialogue\n${dialogueText}`;
 }
 
-function injectStoryboard(prose: string, frames: StoryboardFrame[]): string {
+function injectFrameReferences(prose: string, frames: StoryboardFrame[]): string {
   // Group frames by scene id so the script reads scene-by-scene the
-  // same way the storyboard tab presents them. Within each scene the
-  // frames are ordered by sequence number — same ordering the
-  // storyboard grid uses.
+  // same way the frame tab presents them. Within each scene the
+  // frames are ordered by sequence number.
   const byScene = new Map<string, StoryboardFrame[]>();
   for (const frame of frames) {
     const key = frame.sceneId || '__unsorted__';
@@ -73428,7 +73609,7 @@ function injectStoryboard(prose: string, frames: StoryboardFrame[]): string {
     if (list.length === 0) continue;
     const sceneHeading =
       sceneId === '__unsorted__'
-        ? 'Storyboard frames'
+        ? 'Frames'
         : `Scene ${sceneId.replace(/^scene_?/i, '').replace(/_/g, ' ')}`;
     const frameLines = list.map((frame) => {
       const shot = (frame.shotType || '').replace(/_/g, ' ').trim();
@@ -73441,7 +73622,7 @@ function injectStoryboard(prose: string, frames: StoryboardFrame[]): string {
   }
 
   if (sceneBlocks.length === 0) return prose;
-  return `${prose}\n\n## Storyboard\n\n${sceneBlocks.join('\n\n')}`;
+  return `${prose}\n\n## Frames\n\n${sceneBlocks.join('\n\n')}`;
 }
 ```
 
@@ -78475,7 +78656,7 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
 //   - Timeline frame tile      cap 200 wide, 16:9            (MAX 200 × 113)
 //   - Entity card (cast/prop)  cap 300 square                (MAX 300 × 300)
 //   - Entity card (location)   cap 300 wide, 16:9            (MAX 300 × 169)
-//   - Storyboard detail preview is NOT capped here — it feeds the detail
+//   - Frame detail preview is NOT capped here — it feeds the detail
 //     panel hero, which wants crisper pixels. Keeping 640x360 there.
 
 
@@ -78574,7 +78755,7 @@ export function preloadMediaWindow(
 }
 
 // Called right after hydrateWorkspace() commits. Fires a background
-// <img decoding=async> for every entity / storyboard / timeline thumb
+// <img decoding=async> for every entity / frame-review / timeline thumb
 // and a <video preload=metadata> for every clip poster. The browser's HTTP
 // cache keys on URL, so subsequent <img src=...> in LeftPanel / TimelineBar
 // / DetailPanel hit the same cached bytes without a network round trip.
@@ -78931,11 +79112,11 @@ export const GraphAPI = {
 };
 
 // ============================================================================
-// Storyboard API
+// Frame-review compatibility API
 // ============================================================================
 
 export const StoryboardAPI = {
-  // GET /api/projects/:id/storyboard - Get storyboard frames
+  // GET /api/projects/:id/storyboard - Get frame-review records
   //
   // Async normalizer resolves thumbnail URLs through the Supabase CDN
   // signed-URL path so the browser never hits /api/projects/:id/thumbnail
@@ -78943,12 +79124,12 @@ export const StoryboardAPI = {
   get: async (projectId: string): Promise<StoryboardFrame[]> =>
     Promise.all((await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrameAsync)),
 
-  // POST /api/projects/:id/storyboard/generate - Generate storyboard from skeleton
+  // POST /api/projects/:id/storyboard/generate - Ensure frame-review records exist
   generate: (projectId: string): Promise<StoryboardFrame[]> =>
     fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' })
       .then((frames) => Promise.all(frames.map(normalizeStoryboardFrameAsync))),
 
-  // POST /api/projects/:id/storyboard/approve - Approve storyboard
+  // POST /api/projects/:id/storyboard/approve - Approve reference assets and continue
   approve: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/storyboard/approve`, { method: 'POST' }),
 
@@ -78966,7 +79147,7 @@ export const StoryboardAPI = {
   regenerateFrame: (projectId: string, frameId: string): Promise<StoryboardFrame> =>
     fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrameAsync),
 
-  // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom storyboard
+  // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom frame reference
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
@@ -79000,7 +79181,7 @@ export const TimelineAPI = {
   getDialogue: (projectId: string): Promise<DialogueBlock[]> =>
     fetchApi(`/api/projects/${projectId}/timeline/dialogue`),
 
-  // POST /api/projects/:id/timeline/generate - Generate frames from storyboard
+  // POST /api/projects/:id/timeline/generate - Generate timeline frames
   generate: (projectId: string): Promise<TimelineFrame[]> =>
     fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' })
       .then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
@@ -79371,13 +79552,18 @@ export const WorkersAPI = {
 // ============================================================================
 
 export type WebSocketMessage =
+  // WS payload audit 2026-05-13:
+  // - workspace_update is the only full workspace payload and is normalized
+  //   through normalizeWorkspace before store hydration.
+  // - worker_* payloads are WorkerStatus summaries, not graph nodes.
+  // - media/progress events carry scalar ids and URLs only.
+  // - no Studio component consumes raw StoryboardGrid/ShotPacket payloads from WS.
   | { type: 'workspace_update'; data: WorkspaceSnapshot; seq?: number }
   | { type: 'worker_snapshot'; data: WorkerStatus[] }
   | { type: 'worker_update'; data: WorkerStatus }
   | { type: 'worker_complete'; data: { workerId: string; result: unknown } }
   | { type: 'frame_generated'; data: { frameId: string; imageUrl: string } }
   | { type: 'entity_image_generated'; data: { entityId: string; imageUrl: string } }
-  | { type: 'storyboard_generated'; data: { frameId: string; imageUrl: string } }
   | { type: 'video_progress'; data: { jobId: string; progress: number } }
   | { type: 'video_complete'; data: { jobId: string; url: string } }
   | { type: 'agent_typing'; data: { isTyping: boolean } }
@@ -79500,7 +79686,7 @@ export class WebSocketService {
             }
             return;
           }
-          if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
+          if (message.type === 'frame_generated' || message.type === 'entity_image_generated') {
             const resolved = {
               ...message.data,
               imageUrl: await resolveProjectMediaUrl(message.data.imageUrl),
@@ -79510,6 +79696,15 @@ export class WebSocketService {
             // frame_generated events for the same frameId arrive close
             // together, either is acceptable; we just need to make sure
             // we don't emit into a stale connection.
+            if (generation !== this.connectionGeneration) return;
+            this.emit(message.type, resolved);
+            return;
+          }
+          if (message.type === 'video_complete') {
+            const resolved = {
+              ...message.data,
+              url: await resolveProjectMediaUrl(message.data.url),
+            };
             if (generation !== this.connectionGeneration) return;
             this.emit(message.type, resolved);
             return;
@@ -80941,15 +81136,6 @@ export interface OutlineSection {
   items: Record<string, unknown>[];
 }
 
-export interface StagingBeatData {
-  castPositions: Record<string, string>;
-  castLookingAt: Record<string, string>;
-  castFacing: Record<string, string>;
-  castEyeDirection: Record<string, string>;
-  propPositions?: Record<string, string>;
-  propCastRelations?: Record<string, Record<string, string> | string>;
-}
-
 export interface Scene {
   id: string;
   number: number;
@@ -80963,13 +81149,9 @@ export interface Scene {
   estimatedFrames: number;
   timeOfDay?: string | null;
   intExt?: string;
-  moodKeywords?: string[];
-  pacing?: string | null;
   entryConditions?: string | null;
   exitConditions?: string | null;
   continuityNotes?: string | null;
-  tensionScore?: number | null;
-  stagingPlan?: Record<string, StagingBeatData> | null;
   scenePack?: ScenePack | null;
   frames?: OutlineFrame[];
 }
@@ -81135,16 +81317,6 @@ export interface FrameGraphNode {
   shot_description?: string | null;
   lighting?: string | null;
   emotion?: string | null;
-  background?: ({ camera_facing?: string | null } & Record<string, unknown>) | null;
-  composition?: ({
-    shot?: string | null;
-    angle?: string | null;
-    blocking?: string | null;
-  } & Record<string, unknown>) | null;
-  directing?: ({
-    movement_path?: string | null;
-    reaction_target?: string | null;
-  } & Record<string, unknown>) | null;
   [key: string]: unknown;
 }
 
@@ -88028,8 +88200,7 @@ def query_graph(
 ) -> list[dict]:
     """Query graph nodes by type with optional field filters.
 
-    node_type: "cast", "location", "prop", "beat", "scene", "frame", "dialogue",
-               "storyboard_grid"
+    node_type: "cast", "location", "prop", "beat", "scene", "frame", "dialogue"
     filters: dict of field_name → value to match (exact match)
 
     Returns list of matching nodes as dicts.
@@ -88059,7 +88230,6 @@ def query_graph(
         "beat": graph.beats,
         "scene": graph.beats,
         "frame": graph.frames,
-        "storyboard_grid": graph.storyboard_grids,
     }
 
     registry = registry_map.get(node_type)
@@ -89769,15 +89939,6 @@ def upsert_node(
 
     if node_type == "dialogue":
         return _upsert_frame_dialogue_record(graph, data, prov)
-    if node_type == "storyboard_grid":
-        node_id = str(data.get("grid_id") or "").strip()
-        if not node_id:
-            raise ValueError("Missing required ID field: grid_id")
-        existing = graph.storyboard_grids.get(node_id)
-        merged = dict(existing or {})
-        merged.update(data)
-        graph.storyboard_grids[node_id] = merged
-        return merged
 
     type_to_model = {
         "cast": (CastNode, graph.cast, "cast_id"),
@@ -90633,7 +90794,6 @@ def trace_provenance(graph: NarrativeGraph, node_id: str) -> Optional[dict]:
         ("prop", graph.props),
         ("beat", graph.beats),
         ("frame", graph.frames),
-        ("storyboard_grid", graph.storyboard_grids),
     ]:
         if node_id in registry:
             node = registry[node_id]
@@ -90960,307 +91120,6 @@ def propagate_location_state(
                 continue
             new_data[field] = value
     return upsert_frame_location_state(graph, to_frame_id, location_id, new_data)
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# STORYBOARD GRID BUILDING
-# ═══════════════════════════════════════════════════════════════════════════════
-
-MAX_GRID_SIZE = 6
-MIN_GRID_SIZE = 2
-
-
-def is_large_shift(graph: NarrativeGraph, prev_frame_id: str, curr_frame_id: str) -> bool:
-    """Detect a major visual shift between two consecutive frames."""
-    prev = graph.frames.get(prev_frame_id)
-    curr = graph.frames.get(curr_frame_id)
-    if not prev or not curr:
-        return False
-
-    if prev.beat_id != curr.beat_id:
-        return True
-
-    if prev.location_id != curr.location_id:
-        return True
-
-    if prev.time_of_day and curr.time_of_day and prev.time_of_day != curr.time_of_day:
-        return True
-
-    if _camera_signature(prev) != _camera_signature(curr):
-        return True
-
-    if _background_signature(prev) != _background_signature(curr):
-        return True
-
-    return False
-
-
-def _grid_layout(n: int) -> tuple[int, int]:
-    """Return (rows, cols) for a grid holding n frames.
-
-    Guidance grids are intentionally small so they remain a continuity aid
-    instead of becoming the final frame source.
-    """
-    if n <= 1:
-        return 1, 1
-    if n <= 2:
-        return 1, 2
-    if n <= 4:
-        return 2, 2
-    return 2, 3
-
-
-def _visible_cast_signature(graph: NarrativeGraph, frame_id: str) -> tuple[str, ...]:
-    return tuple(sorted(
-        state.cast_id for state in get_frame_cast_records(graph, frame_id)
-        if getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) != "referenced"
-    ))
-
-
-def _prop_signature(graph: NarrativeGraph, frame_id: str) -> tuple[str, ...]:
-    states = get_frame_prop_records(graph, frame_id)
-    return tuple(sorted(
-        f"{state.prop_id}:{state.condition}:{state.holder_cast_id or ''}:{state.visibility}"
-        for state in states
-    ))
-
-
-def _dialogue_signature(frame: FrameNode) -> tuple[str, ...]:
-    return tuple(frame.dialogue_ids or [])
-
-
-def _camera_signature(frame: FrameNode) -> tuple[str, ...]:
-    return (
-        frame.shot_description or "",
-        frame.lighting or "",
-    )
-
-
-def _background_signature(frame: FrameNode) -> tuple[str, ...]:
-    return (
-        frame.background_visual_description or "",
-        frame.sfx_description or "",
-        frame.atmospheric_sound_description or "",
-        frame.lighting or "",
-    )
-
-
-def _storyboard_break_reason(
-    graph: NarrativeGraph,
-    prev_frame: FrameNode,
-    curr_frame: FrameNode,
-) -> Optional[str]:
-    if prev_frame.beat_id != curr_frame.beat_id:
-        return "scene_break"
-    if _dialogue_signature(prev_frame) != _dialogue_signature(curr_frame):
-        return "dialogue_turn_change"
-    if _visible_cast_signature(graph, prev_frame.frame_id) != _visible_cast_signature(graph, curr_frame.frame_id):
-        return "cast_set_change"
-    if _prop_signature(graph, prev_frame.frame_id) != _prop_signature(graph, curr_frame.frame_id):
-        return "prop_state_change"
-    if _camera_signature(prev_frame) != _camera_signature(curr_frame):
-        return "camera_shift"
-    if _background_signature(prev_frame) != _background_signature(curr_frame):
-        return "background_shift"
-    if is_large_shift(graph, prev_frame.frame_id, curr_frame.frame_id):
-        return "large_shift"
-    return None
-
-
-def _should_flush_storyboard_batch(
-    current_batch: list[str],
-    break_reason: Optional[str],
-) -> bool:
-    """Decide whether a batch should flush before appending the next frame.
-
-    Storyboard grids are meant to show short sequential progressions, not
-    collapse into one-frame pseudo-storyboards. Soft shifts are tolerated
-    until a batch holds at least two frames; hard breaks still flush
-    immediately.
-    """
-    if not current_batch or not break_reason:
-        return False
-
-    if break_reason in {"scene_break", "large_shift"}:
-        return True
-
-    return len(current_batch) >= MIN_GRID_SIZE
-
-
-def build_storyboard_grids(graph: NarrativeGraph) -> list[dict[str, Any]]:
-    """Partition frame_order into small sequential guidance grids.
-
-    Grids are capped at 6 frames and break early when a new frame changes the
-    scene or makes a major continuity jump. Softer beat/cast/camera changes
-    are tolerated until the current grid holds at least two frames so
-    storyboard guidance remains genuinely sequential instead of degenerating
-    into one-frame proxies. Storyboards stay a continuity-planning layer, not
-    a final render proxy.
-
-    Clears existing grids and rebuilds from scratch.
-    Returns the list of grids created.
-    """
-    graph.storyboard_grids.clear()
-    grids: list[dict[str, Any]] = []
-
-    if not graph.frame_order:
-        return grids
-
-    grid_idx = 0
-    current_batch: list[str] = []
-
-    def _flush_batch(reason: str) -> None:
-        nonlocal grid_idx
-        if not current_batch:
-            return
-
-        grid_id = f"grid_{grid_idx + 1:02d}"
-        rows, cols = _grid_layout(len(current_batch))
-
-        # Gather beat IDs, cast, props. Retired storyboard-guidance payloads
-        # stay as raw dicts for compatibility with old project manifests.
-        scene_ids: set[str] = set()
-        all_cast: set[str] = set()
-        all_props: set[str] = set()
-        for fid in current_batch:
-            frame = graph.frames.get(fid)
-            if frame:
-                scene_ids.add(frame.beat_id)
-                for cs in get_frame_cast_records(graph, fid):
-                    if cs.frame_role != "referenced":
-                        all_cast.add(cs.cast_id)
-                for ps in get_frame_prop_records(graph, fid):
-                    all_props.add(ps.prop_id)
-
-        cell_map = {i: fid for i, fid in enumerate(current_batch)}
-
-        grid = {
-            "grid_id": grid_id,
-            "frame_ids": list(current_batch),
-            "frame_count": len(current_batch),
-            "rows": rows,
-            "cols": cols,
-            "scene_ids": sorted(scene_ids),
-            "break_reason": reason,
-            "cast_present": sorted(all_cast),
-            "props_present": sorted(all_props),
-            "previous_grid_id": None,
-            "next_grid_id": None,
-            "storyboard_prompt_path": None,
-            "composite_image_path": None,
-            "cell_image_dir": None,
-            "storyboard_status": "pending",
-            "storyboard_history": [],
-            "cell_map": cell_map,
-            "shot_match_groups": [],
-            "shot_matching_status": "pending",
-            "provenance": Provenance(
-                source_prose_chunk=(
-                    f"Auto-built storyboard grid from sequential frames "
-                    f"{current_batch[0]} through {current_batch[-1]} "
-                    f"({reason})."
-                ),
-                generated_by="graph_build_grids",
-                confidence=1.0,
-            ).model_dump(mode="json"),
-        }
-        graph.storyboard_grids[grid_id] = grid
-        grids.append(grid)
-        grid_idx += 1
-
-    for fid in graph.frame_order:
-        frame = graph.frames.get(fid)
-        if not frame:
-            continue
-
-        break_reason = None
-        if current_batch:
-            prev_frame = graph.frames.get(current_batch[-1])
-            if prev_frame:
-                break_reason = _storyboard_break_reason(graph, prev_frame, frame)
-
-        if len(current_batch) >= MAX_GRID_SIZE:
-            _flush_batch("full")
-            current_batch = []
-        elif _should_flush_storyboard_batch(current_batch, break_reason):
-            _flush_batch(break_reason)
-            current_batch = []
-
-        current_batch.append(fid)
-
-    _flush_batch("end")
-
-    # Wire previous/next pointers
-    grid_ids = [str(g.get("grid_id") or "") for g in grids]
-    for i, g in enumerate(grids):
-        if i > 0:
-            g["previous_grid_id"] = grid_ids[i - 1]
-        if i < len(grids) - 1:
-            g["next_grid_id"] = grid_ids[i + 1]
-
-    graph.seeded_domains["storyboard_grids"] = True
-    return grids
-
-
-def get_frame_cell_image(graph: NarrativeGraph, frame_id: str) -> str | None:
-    """Resolve the grid cell image path for a given frame.
-
-    Finds which grid the frame belongs to and returns the path to the
-    split cell image. Checks for frame-ID-named files first ({frame_id}.png),
-    then falls back to legacy indexed naming (frame_NNN.png).
-    """
-    for grid in graph.storyboard_grids.values():
-        frame_ids = list(grid.get("frame_ids") or []) if isinstance(grid, dict) else []
-        if frame_id in frame_ids:
-            cell_image_dir = str(grid.get("cell_image_dir") or "") if isinstance(grid, dict) else ""
-            if not cell_image_dir:
-                return None
-            # Return frame-ID-named cell path (new naming convention)
-            return f"{cell_image_dir}/{frame_id}.png"
-    return None
-
-
-def match_shots_in_grid(graph: NarrativeGraph, grid: dict[str, Any]) -> list[dict[str, Any]]:
-    """Group frames in a grid by shared shot setup for visual consistency.
-
-    Groups by (shot_description, visible_cast_set).
-    Buckets with 2+ frames become raw match-group dictionaries.
-    """
-    from collections import defaultdict
-
-    buckets: dict[str, list[str]] = defaultdict(list)
-
-    frame_ids = list(grid.get("frame_ids") or [])
-    for fid in frame_ids:
-        frame = graph.frames.get(fid)
-        if not frame:
-            continue
-
-        cast_states = get_frame_cast_records(graph, fid)
-        visible_cast = tuple(sorted(
-            cs.cast_id for cs in cast_states if cs.frame_role != "referenced"
-        ))
-        shot = frame.shot_description or ""
-
-        key = f"{shot}_{','.join(visible_cast)}"
-        buckets[key].append(fid)
-
-    groups: list[dict[str, Any]] = []
-    group_idx = 0
-    for basis, frame_ids in buckets.items():
-        if len(frame_ids) >= 2:
-            smg = {
-                "group_id": f"smg_{grid.get('grid_id')}_{group_idx:02d}",
-                "frame_ids": frame_ids,
-                "match_basis": basis,
-                "confidence": 1.0,
-            }
-            groups.append(smg)
-            group_idx += 1
-
-    grid["shot_match_groups"] = groups
-    grid["shot_matching_status"] = "matched"
-    return groups
 ```
 
 ## `graph/bible_builder.py`
@@ -102167,7 +102026,7 @@ def _cast_bible_context(video_prompt: dict[str, Any]) -> str:
 
 REFINER_SYSTEM_PROMPT = """\
 You are a video prompt refiner for a cinematic AI pipeline. You receive:
-1. A rendered storyboard frame image
+1. A rendered composed frame image
 2. A graph-assembled video prompt containing narrative intent
 
 Your job: produce a REFINED video prompt that is grounded in what is \
@@ -102201,7 +102060,7 @@ REP_VIDEO_SYSTEM_PROMPT = """\
 You are the Phase 6 REP video-prompt agent for a cinematic generation
 pipeline. This is an exclusive video-generation wave. Do not rewrite,
 repair, summarize, or mutate stage 1, stage 2, stage 3, the graph, the
-manifest, image prompts, asset prompts, storyboard prompts, or final-frame
+manifest, image prompts, asset prompts, retired storyboard artifacts, or final-frame
 image outputs.
 
 You receive the full project manifest context, one frame's parsed fields,
@@ -103001,295 +102860,6 @@ async def refine_all_video_prompts(
     _log("Batch", f"Done: {results['refined']} refined, "
          f"{results['skipped']} skipped, {results['failed']} failed")
     return results
-```
-
-## `graph/grid_generate.py`
-
-```python
-"""
-Grid Frame Generator — Nano Banana Pro (Pipeline Utility)
-==========================================================
-
-Generates multiple frames in a single 1:1 square image using prompted grid
-specification via Replicate's nano-banana model chain, then splits into
-individual frame PNGs.
-
-Stripped from screenwire-cc-POWERED/experiments/grid-gen/grid_generate.py.
-Only the generate() async function and supporting helpers are kept.
-"""
-
-from __future__ import annotations
-
-import json
-import os
-import shutil
-import time
-from datetime import datetime
-from pathlib import Path
-from typing import Any
-
-from PIL import Image, ImageDraw
-from telemetry import current_phase, current_run_id
-
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
-
-REPLICATE_API_TOKEN = [REDACTED]
-
-# Model chain and error classification now live in handlers/base.py
-
-# ---------------------------------------------------------------------------
-# Grid specifications — guidance-only layouts sized for available ratios
-# ---------------------------------------------------------------------------
-
-GRID_SPECS = {
-    "1x1": {
-        "cols": 1, "rows": 1, "line_w": 2,
-        "canvas_w": 1024, "canvas_h": 576, "aspect_ratio": "16:9",
-        "canvas_label": "16:9 widescreen",
-    },
-    "2x1": {
-        "cols": 2, "rows": 1, "line_w": 2,
-        "canvas_w": 1024, "canvas_h": 576, "aspect_ratio": "16:9",
-        "canvas_label": "16:9 widescreen",
-    },
-    "2x2": {
-        "cols": 2, "rows": 2, "line_w": 2,
-        "canvas_w": 1024, "canvas_h": 1024, "aspect_ratio": "1:1",
-        "canvas_label": "square",
-    },
-    "3x2": {
-        "cols": 3, "rows": 2, "line_w": 2,
-        "canvas_w": 1152, "canvas_h": 768, "aspect_ratio": "3:2",
-        "canvas_label": "3:2 landscape",
-    },
-}
-
-# ---------------------------------------------------------------------------
-# Prompt template
-# ---------------------------------------------------------------------------
-
-PROMPT_TEMPLATE = (
-    "Create an image divided into a precise {cols}x{rows} grid "
-    "following the attached reference layout exactly. "
-    "Clean straight thin black dividing lines between cells. Equal cell sizes. "
-    "No text, no labels, no watermarks, no numbers. "
-    "{global_style}"
-    "Each cell is a sequential cinematic guidance frame used only for continuity planning. "
-    "Preserve cast identity, wardrobe, props, architecture, lighting direction, and staging from cell to cell. "
-    "Fill each cell exactly as described below (left-to-right, top-to-bottom):\n\n"
-    "{cell_prompts}"
-)
-
-
-def _log(tag: str, msg: str):
-    ts = datetime.now().strftime("%H:%M:%S")
-    print(f"  [{ts}] [{tag}] {msg}")
-
-
-# ---------------------------------------------------------------------------
-# Grid guide generator
-# ---------------------------------------------------------------------------
-
-def generate_grid_guide(grid: str, output_dir: Path | None = None) -> Path:
-    """Create a grid guide PNG — black canvas with white divider lines.
-
-    This is the first input image fed to nano-banana-pro so the model
-    understands the exact cell layout before filling in content.
-    """
-    spec = GRID_SPECS[grid]
-    cols, rows, line_w = spec["cols"], spec["rows"], spec["line_w"]
-    canvas_w, canvas_h = spec["canvas_w"], spec["canvas_h"]
-
-    img = Image.new("RGB", (canvas_w, canvas_h), "white")
-    draw = ImageDraw.Draw(img)
-
-    cell_w = canvas_w / cols
-    cell_h = canvas_h / rows
-
-    for c in range(1, cols):
-        x = round(c * cell_w)
-        draw.rectangle([x - line_w // 2, 0, x + line_w // 2, canvas_h], fill="black")
-
-    for r in range(1, rows):
-        y = round(r * cell_h)
-        draw.rectangle([0, y - line_w // 2, canvas_w, y + line_w // 2], fill="black")
-
-    draw.rectangle([0, 0, canvas_w - 1, canvas_h - 1], outline="black", width=line_w)
-
-    guides_dir = (output_dir or Path.cwd()) / "guides"
-    guides_dir.mkdir(parents=True, exist_ok=True)
-    out = guides_dir / f"guide_{grid}.png"
-    img.save(out, "PNG")
-    return out
-
-
-# Replicate API helpers removed — now handled by handlers/storyboard.py
-
-
-def _extract_shared_cell_style_prefix(cell_prompts: list[str]) -> tuple[str, list[str]]:
-    """Hoist a repeated leading style clause that appears in every cell prompt.
-
-    Legacy storyboard prompts often begin each cell with:
-        "<style clause>. . <cell-specific description>"
-    If that style clause is identical across all cells, include it once at the
-    grid level and strip it from each cell body.
-    """
-    if not cell_prompts:
-        return "", cell_prompts
-
-    separator = ". . "
-    prefixes = []
-    stripped = []
-    for prompt in cell_prompts:
-        if separator not in prompt:
-            return "", cell_prompts
-        prefix, remainder = prompt.split(separator, 1)
-        prefixes.append(prefix.strip())
-        stripped.append(remainder.strip())
-
-    shared = prefixes[0]
-    if len(shared) < 60 or any(p != shared for p in prefixes[1:]):
-        return "", cell_prompts
-
-    return shared, stripped
-
-
-# _download and _to_data_uri removed — now handled by handlers/base.py
-# split_grid() removed — StoryboardHandler._extract_cells() is the sole cell-splitting path.
-
-
-# ---------------------------------------------------------------------------
-# Core generate function
-# ---------------------------------------------------------------------------
-
-async def generate(grid: str, output_dir: Path,
-                   refs: list[str] | None = None,
-                   cell_prompts: list[str] | None = None,
-                   scene: str = "",
-                   frame_ids: list[str] | None = None,
-                   style_prefix: str = "",
-                   grid_id: str = "",
-                   run_id: str = "",
-                   phase: str = "") -> dict:
-    """Generate a grid storyboard image and extract individual cells.
-
-    Uses the StoryboardHandler for model chain execution (nano-banana-2 →
-    nano-banana-pro) and cell extraction via StoryboardHandler._extract_cells().
-
-    Args:
-        grid: Grid layout string ("1x1", "2x1", "2x2", or "3x2")
-        output_dir: Directory for output files
-        refs: Optional list of reference image paths
-        cell_prompts: List of per-cell prompt strings (one per frame).
-                      Stacked into the template as numbered cells.
-        scene: Legacy fallback — only used if cell_prompts is empty.
-        frame_ids: Optional list of frame IDs for naming extracted cells.
-                   When provided, cells are named {frame_id}.png instead of
-                   frame_NNN.png. Order: left-to-right, top-to-bottom.
-        style_prefix: Optional shared visual style description to apply once to
-                      the entire grid instead of repeating it per cell.
-
-    Returns:
-        dict with keys: composite, frames, grid, model, output_size,
-        cell_size, elapsed_s
-    """
-    from handlers import get_handler, StoryboardInput
-
-    if not REPLICATE_API_TOKEN:
-        raise RuntimeError("REPLICATE_API_TOKEN not set")
-
-    spec = GRID_SPECS[grid]
-    output_dir.mkdir(parents=True, exist_ok=True)
-    composite = output_dir / "composite.png"
-
-    guide = generate_grid_guide(grid, output_dir)
-
-    # Build numbered cell descriptions from individual frame prompts
-    shared_style = style_prefix.strip()
-    effective_cell_prompts = list(cell_prompts or [])
-    if effective_cell_prompts:
-        inferred_style, stripped_cells = _extract_shared_cell_style_prefix(effective_cell_prompts)
-        if inferred_style:
-            if not shared_style:
-                shared_style = inferred_style
-            effective_cell_prompts = stripped_cells
-
-    if effective_cell_prompts:
-        numbered = []
-        for i, cp in enumerate(effective_cell_prompts):
-            numbered.append(f"[Cell {i + 1}] {cp}")
-        cell_block = "\n".join(numbered)
-    else:
-        cell_block = scene
-
-    prompt = PROMPT_TEMPLATE.format(
-        cols=spec["cols"],
-        rows=spec["rows"],
-        canvas_label=spec["canvas_label"],
-        global_style=(f"Global visual style for all cells: {shared_style}. " if shared_style else ""),
-        cell_prompts=cell_block,
-    )
-
-    # Grid guide is the first reference — tells the model the exact layout
-    ref_paths: list[Path] = [guide]
-    if refs:
-        for r in refs:
-            p = Path(r)
-            if p.exists():
-                ref_paths.append(p)
-
-    t0 = time.monotonic()
-
-    # Delegate generation to StoryboardHandler (model chain + retry + API)
-    handler = get_handler("storyboard", replicate_token=REPLICATE_API_TOKEN)
-    try:
-        handler_result = await handler.generate(StoryboardInput(
-            grid_id=grid_id or grid,
-            prompt=prompt,
-            reference_images=ref_paths,
-            layout=grid,
-            frame_ids=frame_ids or [],
-            output_dir=output_dir,
-            run_id=run_id or current_run_id(),
-            phase=phase or current_phase(),
-        ))
-    finally:
-        await handler.close()
-
-    if not handler_result.success:
-        raise RuntimeError(f"All models failed. Last: {handler_result.error}")
-
-    # Move handler composite to the expected location
-    if handler_result.composite_path and handler_result.composite_path != composite:
-        shutil.move(str(handler_result.composite_path), str(composite))
-
-    elapsed = round(time.monotonic() - t0, 1)
-    img = Image.open(composite)
-    _log("Gen", f"Done — {handler_result.model_used} — {img.size[0]}x{img.size[1]} — {elapsed}s")
-
-    # Cell extraction is handled by StoryboardHandler._extract_cells (called above)
-    frames = handler_result.cell_paths
-    cell_size = ""
-    if frames:
-        cell_img = Image.open(frames[0])
-        cell_size = f"{cell_img.size[0]}x{cell_img.size[1]}"
-
-    result = {
-        "composite": str(composite),
-        "frames": [str(f) for f in frames],
-        "grid": grid,
-        "model": handler_result.model_used,
-        "output_size": f"{img.size[0]}x{img.size[1]}",
-        "cell_size": cell_size,
-        "elapsed_s": elapsed,
-    }
-
-    with open(output_dir / "result.json", "w") as f:
-        json.dump(result, f, indent=2)
-
-    return result
 ```
 
 ## `graph/guiding_agents.py`
@@ -104410,7 +103980,7 @@ def materialize_visual_analysis(graph: NarrativeGraph, output_path: Path) -> int
 
 
 def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
-    """Update project_manifest.json with frames, cast, locations, props, and storyboard grids."""
+    """Update project_manifest.json with frames, cast, locations, and props."""
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Load existing manifest or create new — ALWAYS preserve phases and status
@@ -104600,40 +104170,6 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         projected_frame.update(runtime_fields)
         manifest["frames"].append(projected_frame)
 
-    # Storyboard grids
-    manifest["storyboardGrids"] = [
-        {
-            "gridId": g.get("grid_id"),
-            "frameIds": g.get("frame_ids") or [],
-            "frameCount": g.get("frame_count") or len(g.get("frame_ids") or []),
-            "rows": g.get("rows") or 1,
-            "cols": g.get("cols") or 1,
-            "beatIds": g.get("scene_ids") or [],
-            "sceneIds": g.get("scene_ids") or [],
-            "breakReason": g.get("break_reason"),
-            "previousGridId": g.get("previous_grid_id"),
-            "nextGridId": g.get("next_grid_id"),
-            "compositeImagePath": g.get("composite_image_path"),
-            "cellImageDir": g.get("cell_image_dir"),
-            "cellMap": {str(k): v for k, v in (g.get("cell_map") or {}).items()},
-            "castPresent": g.get("cast_present") or [],
-            "propsPresent": g.get("props_present") or [],
-            "storyboardStatus": g.get("storyboard_status") or "pending",
-            "shotMatchGroups": [
-                {
-                    "groupId": smg.get("group_id"),
-                    "frameIds": smg.get("frame_ids") or [],
-                    "matchBasis": smg.get("match_basis"),
-                    "confidence": smg.get("confidence"),
-                }
-                for smg in (g.get("shot_match_groups") or [])
-                if isinstance(smg, dict)
-            ],
-        }
-        for g in graph.storyboard_grids.values()
-        if isinstance(g, dict)
-    ]
-
     manifest["dialoguePath"] = "dialogue.json"
 
     # Restore preserved fields that other processes own
@@ -104665,7 +104201,6 @@ from pydantic import BaseModel, Field, model_validator
 
 from graph.schema_migrations import (
     _coerce_beat_registry,
-    migrate_chained_frame_groups,
     migrate_dialogue_registry_to_frames,
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
@@ -104732,9 +104267,6 @@ class NarrativeGraph(BaseModel):
     frame_prompt_nodes: dict[str, FramePromptNode] = Field(default_factory=dict)
     video_prompt_nodes: dict[str, VideoPromptNode] = Field(default_factory=dict)
 
-    # Raw compatibility payloads for retired storyboard-guidance batches.
-    storyboard_grids: dict[str, dict[str, Any]] = Field(default_factory=dict)
-
     # Relationships
     edges: list[GraphEdge] = Field(default_factory=list)
 
@@ -104756,7 +104288,6 @@ class NarrativeGraph(BaseModel):
         "scenes": False,
         "frames": False,
         "dialogue": False,
-        "storyboard_grids": False,
         "frame_environments": False,
         "frame_compositions": False,
         "edges_relationships": False,
@@ -104796,11 +104327,6 @@ class NarrativeGraph(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _migrate_chained_frame_groups(cls, data: Any) -> Any:
-        return migrate_chained_frame_groups(data)
-
-    @model_validator(mode="before")
-    @classmethod
     def _migrate_legacy_frame_sidecars(cls, data: Any) -> Any:
         return migrate_legacy_frame_sidecars(data)
 
@@ -104816,7 +104342,6 @@ class NarrativeGraph(BaseModel):
             ("scene", self.scenes),
             ("frame", self.frames),
             ("dialogue", self.dialogue),
-            ("storyboard_grid", self.storyboard_grids),
         ]
         for registry_name, registry in node_registries:
             for node_id, node in registry.items():
@@ -109089,8 +108614,8 @@ Builds image generation prompts and video motion prompts directly
 from structured graph data. No LLM involved.
 
 Final image and video prompts are assembled from a frame prompt packet
-per frame. Legacy storyboard payloads may survive in older graph snapshots,
-but they are not active prompt-generation surfaces.
+per frame. Older graph snapshots may carry removed storyboard payload keys,
+but they are ignored by prompt generation.
 
 Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
 are built once by _build_core_sections() and consumed by both
@@ -111149,14 +110674,12 @@ def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) ->
 def _direct_prompt_reference_manifest(
     project_dir: str | Path | None,
     frame_id: str,
-    storyboard_image: str | None,
     cast_refs: list[str],
     location_refs: list[str],
     prop_refs: list[str],
 ) -> dict:
     return {
         "frame_id": frame_id,
-        "storyboard_cell": _direct_prompt_ref_entry(project_dir, storyboard_image),
         "previous_frame": {"path": None, "sha256": None},
         "cast_composites": [_direct_prompt_ref_entry(project_dir, path) for path in cast_refs],
         "location_primary": (
@@ -111266,8 +110789,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     if prompt_node is None or frame is None:
         return None
 
-    storyboard_image = None
-
     reference_images: list[str] = []
     cast_refs: list[str] = []
     location_refs: list[str] = []
@@ -111322,7 +110843,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
         frame_id,
-        storyboard_image,
         cast_refs,
         location_refs,
         prop_refs,
@@ -111366,7 +110886,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         if section
     ).strip()
     prompt_sheet_nodes_text = _frame_prompt_node_sheet_text(graph, prompt_node, frame)
-    ref_images = ([storyboard_image] if storyboard_image else []) + reference_images
+    ref_images = list(reference_images)
     beat_id = _frame_beat_id(frame)
     return {
         "frame_id": frame_id,
@@ -111376,7 +110896,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "prompt": prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
         "ref_images": ref_images,
-        "storyboard_image": storyboard_image,
         "reference_images": reference_images,
         "reference_manifest": reference_manifest,
         "cast_bible_snapshot": None,
@@ -111442,7 +110961,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
 
     style_prefix = _resolve_style_prefix(graph)
     collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
-    storyboard_image = None
     reference_images: list[str] = []
     reference_manifest = None
     cast_bible_snapshot = _load_cast_bible_snapshot(
@@ -111459,11 +110977,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         ]
         reference_manifest = collector.build_reference_manifest_entry(frame_id)
 
-    ref_images = (
-        ([storyboard_image] if storyboard_image else []) + reference_images
-        if collector is not None
-        else resolve_ref_images(graph, frame_id, project_dir=project_dir)
-    )
+    ref_images = reference_images if collector is not None else resolve_ref_images(graph, frame_id, project_dir=project_dir)
     size = SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9")
     dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
     prompt_mode = _classify_prompt_mode(packet, frame)
@@ -111601,7 +111115,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "prompt": full_prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
         "ref_images": ref_images,
-        "storyboard_image": storyboard_image,
         "reference_images": reference_images,
         "reference_manifest": reference_manifest,
         "cast_bible_snapshot": cast_bible_snapshot,
@@ -116534,11 +116047,6 @@ Centralizes resolution and validation of reference images needed for frame
 generation. Replaces ad-hoc path construction scattered across prompt_assembler
 and other modules.
 
-Storyboard cell inputs are retired. The `storyboard_cell` field remains in
-FrameReferences/reference manifests as a null compatibility slot for older
-consumers, but active frame generation does not resolve or consume storyboard
-cells.
-
 Reference priority order within FrameReferences:
   previous_frame(1) → cast(≤5) → location(1) → props(≤3)
   Total cap: 10 images
@@ -116855,9 +116363,6 @@ class FrameReferences:
     surface missing-file warnings explicitly.
     """
 
-    storyboard_cell: Optional[Path] = None
-    """Retired compatibility slot. Active generation keeps this as None."""
-
     previous_frame: Optional[Path] = None
     """Composed output of the immediately preceding frame (FOLLOWS chain).
     Provides temporal continuity for image generation."""
@@ -116912,7 +116417,6 @@ class ReferenceImageCollector:
             return FrameReferences()
 
         return FrameReferences(
-            storyboard_cell=None,
             previous_frame=self._resolve_previous_frame(frame_id),
             cast_composites=self._resolve_cast_composites(frame_id),
             location_primary=self._resolve_location(frame_id),
@@ -117005,7 +116509,6 @@ class ReferenceImageCollector:
             if path is not None and not path.exists():
                 warnings.append(f"[{frame_id}] {label}: {path} not found")
 
-        _check("storyboard_cell", refs.storyboard_cell)
         _check("previous_frame", refs.previous_frame)
         for i, p in enumerate(refs.cast_composites):
             _check(f"cast_composite[{i}]", p)
@@ -117042,7 +116545,6 @@ class ReferenceImageCollector:
 
         return {
             "frame_id": frame_id,
-            "storyboard_cell": _entry(refs.storyboard_cell),
             "previous_frame": _entry(refs.previous_frame),
             "cast_composites": [_entry(p) for p in refs.cast_composites],
             "location_primary": _entry(refs.location_primary),
@@ -117890,7 +117392,6 @@ def iter_graph_provenances(graph: NarrativeGraph) -> Iterable[Provenance]:
         graph.beats,
         graph.frames,
         graph.dialogue,
-        graph.storyboard_grids,
     ):
         for node in registry.values():
             if hasattr(node, "provenance"):
@@ -118028,34 +117529,6 @@ def mark_prop_asset(
     if storage_bucket:
         prop.storage_bucket = str(storage_bucket).strip()
     touch_provenance(prop.provenance, run_id=run_id, actor=actor, phase=phase)
-
-
-def mark_storyboard_asset(
-    graph: NarrativeGraph,
-    grid_id: str,
-    *,
-    composite_path: str | Path | None = None,
-    cell_image_dir: str | Path | None = None,
-    run_id: str = "",
-    actor: str = "",
-    phase: str = "",
-) -> None:
-    grid = graph.storyboard_grids.get(grid_id)
-    if grid is None:
-        return
-    if composite_path:
-        existing_path = str(grid.get("composite_image_path") or "")
-        if existing_path and existing_path != str(composite_path):
-            history = list(grid.get("storyboard_history") or [])
-            history.append(existing_path)
-            grid["storyboard_history"] = history
-        grid["composite_image_path"] = str(composite_path)
-    if cell_image_dir:
-        grid["cell_image_dir"] = str(cell_image_dir)
-    grid["storyboard_status"] = "generated"
-    provenance = Provenance.model_validate(grid.get("provenance") or {})
-    touch_provenance(provenance, run_id=run_id, actor=actor, phase=phase)
-    grid["provenance"] = provenance.model_dump(mode="json")
 
 
 def mark_frame_composed(
@@ -118832,7 +118305,7 @@ Morpheus Wire Narrative Graph — Schema Definition
 =================================================
 
 The active Stage 1 contract is the simplified manifest graph plus PromptNodes.
-PromptNodes are the handoff surface for image, storyboard, and video prompts.
+PromptNodes are the handoff surface for image and video prompts.
 Older classes remain import-compatible while the pipeline migrates, but removed
 legacy fields are marked excluded so fresh graph JSON is driven by the
 canonical manifest fields.
@@ -118879,7 +118352,6 @@ from graph.schema_enums import (
 from graph.schema_migrations import (
     _coerce_beat_registry,
     _migrate_legacy_frame_wrappers,
-    migrate_chained_frame_groups,
     migrate_dialogue_registry_to_frames,
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
@@ -119529,7 +119001,7 @@ class FrameNode(BaseModel):
     composed_image_path: Optional[str] = None
     video_path: Optional[str] = None
     status: str = "pending"
-    refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation (storyboard first)
+    refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation
 
     # Supabase Storage pointers — written by sync_project_tree after the local
     # file is unlinked. The web pod (scaffold_only hydration) uses these to
@@ -120633,56 +120105,6 @@ def migrate_legacy_scenes_to_beats(data: Any, beat_model_cls: Any) -> Any:
     return migrated
 
 
-def migrate_chained_frame_groups(data: Any) -> Any:
-    """Migrate legacy chained_frame_groups data to storyboard_grids."""
-    if not isinstance(data, dict):
-        return data
-    cfg = data.get("chained_frame_groups")
-    if cfg and "storyboard_grids" not in data:
-        grids: dict[str, dict] = {}
-        for chain_id, chain_data in cfg.items():
-            if isinstance(chain_data, dict):
-                cd = chain_data
-            else:
-                cd = chain_data.model_dump() if hasattr(chain_data, "model_dump") else dict(chain_data)
-            frame_ids = cd.get("frame_ids", [])
-            n = len(frame_ids)
-            if n <= 1:
-                rows, cols = 1, 1
-            elif n <= 2:
-                rows, cols = 1, 2
-            elif n <= 4:
-                rows, cols = 2, 2
-            elif n <= 6:
-                rows, cols = 2, 3
-            else:
-                rows, cols = 2, 3
-            grid_id = chain_id.replace("chain_", "grid_")
-            grids[grid_id] = {
-                "grid_id": grid_id,
-                "frame_ids": frame_ids,
-                "frame_count": cd.get("frame_count", n),
-                "rows": rows,
-                "cols": cols,
-                "scene_ids": [cd["scene_id"]] if cd.get("scene_id") else [],
-                "cast_present": cd.get("cast_present", []),
-                "props_present": cd.get("props_present", []),
-                "storyboard_prompt_path": cd.get("storyboard_prompt_path"),
-                "composite_image_path": cd.get("storyboard_image_path"),
-                "storyboard_status": cd.get("storyboard_status", "pending"),
-                "storyboard_history": cd.get("storyboard_history", []),
-                "cell_map": {i: fid for i, fid in enumerate(frame_ids)},
-                "provenance": cd.get("provenance", {}),
-            }
-        data["storyboard_grids"] = grids
-        del data["chained_frame_groups"]
-        # Migrate seeded_domains key
-        sd = data.get("seeded_domains", {})
-        if "chained_frame_groups" in sd:
-            sd["storyboard_grids"] = sd.pop("chained_frame_groups")
-    return data
-
-
 def migrate_legacy_frame_sidecars(data: Any) -> Any:
     """Fold legacy per-entity frame state payloads into FrameNode records."""
     if not isinstance(data, dict):
@@ -121513,7 +120935,6 @@ def migrate_graph_payload(raw: dict) -> dict:
         "scenes",
         "frames",
         "dialogue",
-        "storyboard_grids",
         "cast_frame_states",
         "prop_frame_states",
         "location_frame_states",
@@ -121661,7 +121082,7 @@ class GraphStore:
         # validation (see graph_state_persistence_2026-04-23.md §Fix 3).
         for registry_name in (
             "cast", "locations", "props", "scenes", "frames",
-            "dialogue", "storyboard_grids",
+            "dialogue",
         ):
             registry = raw.get(registry_name)
             if not isinstance(registry, dict):
@@ -122077,7 +121498,6 @@ class GraphStore:
         _merge_dict(base.beats, overlay.beats)
         _merge_dict(base.frames, overlay.frames)
         _merge_dict(base.dialogue, overlay.dialogue)
-        _merge_dict(base.storyboard_grids, overlay.storyboard_grids)
 
         # Edges — list, keyed by canonical (source, target, edge_type)
         existing_edge_keys = {
@@ -123379,15 +122799,12 @@ from .models import (
     LocationGridOutput,
     ModelRoute,
     ResolutionSpec,
-    StoryboardInput,
-    StoryboardOutput,
     VideoClipInput,
     VideoClipOutput,
     XAIImageInput,
     XAIImageOutput,
     is_live_action,
 )
-from .storyboard import StoryboardHandler
 from .video_clip import VideoClipHandler
 from .xai_image import XAIImageHandler
 
@@ -123396,7 +122813,6 @@ from .xai_image import XAIImageHandler
 HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
     "cast_image": CastImageHandler,
     "location_grid": LocationGridHandler,
-    "storyboard": StoryboardHandler,
     "frame": FrameHandler,
     "video_clip": VideoClipHandler,
     "xai_image": XAIImageHandler,
@@ -123414,8 +122830,8 @@ def get_handler(
     Factory: instantiate a handler by name.
 
     Args:
-        name: One of ``"cast_image"``, ``"location_grid"``, ``"storyboard"``,
-              ``"frame"``, ``"video_clip"``, ``"xai_image"``.
+        name: One of ``"cast_image"``, ``"location_grid"``, ``"frame"``,
+              ``"video_clip"``, ``"xai_image"``.
         replicate_token: Replicate API bearer token.
         xai_key: xAI API key (needed for video refinement and xAI image flows).
         http_client: Optional shared ``httpx.AsyncClient``. If ``None``,
@@ -123447,7 +122863,6 @@ __all__ = [
     # Handlers
     "CastImageHandler",
     "LocationGridHandler",
-    "StoryboardHandler",
     "FrameHandler",
     "VideoClipHandler",
     "XAIImageHandler",
@@ -123459,8 +122874,6 @@ __all__ = [
     "CastImageOutput",
     "LocationGridInput",
     "LocationGridOutput",
-    "StoryboardInput",
-    "StoryboardOutput",
     "FrameInput",
     "FrameOutput",
     "VideoClipInput",
@@ -124797,7 +124210,7 @@ Frame Handler — Generate composed frame images at 4K.
 Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
 Aspect: 16:9 | Resolution: 4K.
 Reference images: ALL cast/prop/location reference images relevant to the
-frame, PLUS the storyboard image as an image input (composition reference).
+frame.
 Capacity rescue: On transient 4K failure, downshift to 2K + allow_fallback.
 Output: frames/composed/{frame_id}_gen.png
 
@@ -124925,7 +124338,7 @@ class FrameHandler(BaseHandler):
     Generate composed frame images with reference-guided generation.
 
     Pipeline:
-    1. Upload all reference images (cast + prop + location + storyboard)
+    1. Upload all reference images (cast + prop + location)
     2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
     """
@@ -124958,24 +124371,13 @@ class FrameHandler(BaseHandler):
                 refs_used=[str(p) for p in inp.reference_images if p.exists()],
             )
 
-        # Collect reference images: storyboard cell FIRST (primary composition
-        # reference), then generic refs (cast, location, props, previous frame).
+        # Collect reference images (cast, location, props, previous frame).
         # Pillar 1.2 B — missing references are routed through the universal
         # placeholder helper: we log the drop structurally (with the frame_id
         # and expected path) instead of silently swallowing the absence. We
         # still drop them from the pack because injecting a placeholder image
         # into a reference bundle would confuse the generator.
         ref_paths: list[Path] = []
-        if inp.storyboard_image:
-            if inp.storyboard_image.exists():
-                ref_paths.append(inp.storyboard_image)
-            else:
-                log_missing_reference(
-                    "storyboard",
-                    inp.storyboard_image,
-                    reason="storyboard_image_absent",
-                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
-                )
         for p in inp.reference_images:
             if p.exists():
                 ref_paths.append(p)
@@ -124992,22 +124394,17 @@ class FrameHandler(BaseHandler):
             prompt_text=inp.prompt,
             reference_images=[p for p in inp.reference_images if p.exists()],
             prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-            storyboard_image=inp.storyboard_image if inp.storyboard_image and inp.storyboard_image.exists() else None,
         )
-        upload_paths: list[Path] = []
-        if packed_refs.storyboard_image:
-            upload_paths.append(packed_refs.storyboard_image)
-        upload_paths.extend(packed_refs.reference_images)
+        upload_paths: list[Path] = list(packed_refs.reference_images)
 
         # Upload references as data URIs
         image_uris: list[str] = []
         if upload_paths:
             image_uris = await self.upload_many(upload_paths)
             logger.info(
-                "Uploaded %d reference images for frame %s (%s storyboard)",
+                "Uploaded %d reference images for frame %s",
                 len(image_uris),
                 inp.frame_id,
-                "with" if packed_refs.storyboard_image else "without",
             )
 
         # Build prediction input
@@ -125064,13 +124461,9 @@ class FrameHandler(BaseHandler):
                     prompt_text=inp.prompt,
                     reference_images=[p for p in inp.reference_images if p.exists()],
                     prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-                    storyboard_image=inp.storyboard_image if inp.storyboard_image and inp.storyboard_image.exists() else None,
                     include_prompt_image=True,
                 )
-                retry_upload_paths: list[Path] = []
-                if retry_pack.storyboard_image:
-                    retry_upload_paths.append(retry_pack.storyboard_image)
-                retry_upload_paths.extend(retry_pack.reference_images)
+                retry_upload_paths: list[Path] = list(retry_pack.reference_images)
                 retry_image_uris = await self.upload_many(retry_upload_paths) if retry_upload_paths else []
                 retry_input = dict(full_prompt_input)
                 retry_input["prompt"] = retry_pack.prompt_text
@@ -125627,10 +125020,6 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
         primary="google/nano-banana-pro",
         # No fallback — direct to Pro per spec
     ),
-    "storyboard": ModelRoute(
-        primary="google/nano-banana-2",
-        fallback=["google/nano-banana-pro"],
-    ),
     "frame": ModelRoute(
         primary="google/nano-banana-2",
         fallback=["google/nano-banana-pro"],
@@ -125660,7 +125049,7 @@ class ResolutionSpec(BaseModel):
 # ~5504×3072) blew the Replicate gRPC payload limit when sent to
 # downstream r2v as conditioning images and contributed to E9243
 # "Director: unexpected error handling prediction" failures. 1K is
-# more than enough for r2v conditioning and storyboard/location
+# more than enough for r2v conditioning and location
 # preview, and downstream frame compositing/upscaling can still
 # bump quality post-hoc when needed.
 #
@@ -125672,7 +125061,6 @@ class ResolutionSpec(BaseModel):
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
     "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
-    "storyboard": ResolutionSpec(aspect_ratio="1:1", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
@@ -125796,40 +125184,7 @@ class LocationGridOutput(HandlerOutput):
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  3. Storyboard
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-
-class StoryboardInput(HandlerInput):
-    """
-    Input for storyboard composite generation with cell extraction.
-
-    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-    Aspect: 1:1 | Resolution: 2K.
-    Reference images: ALL present cast composites, prop images, location
-    images for frames in the storyboard — sent as image_input[].
-    """
-
-    grid_id: str
-    prompt: str
-    prompt_sheet_nodes_text: str = ""
-    reference_images: list[Path] = Field(default_factory=list)
-    layout: str = "2x2"  # "2x2", "3x3", etc.
-    frame_ids: list[str] = Field(default_factory=list)  # For cell naming
-    output_dir: Path
-
-
-class StoryboardOutput(HandlerOutput):
-    """Output from storyboard generation."""
-
-    grid_id: str = ""
-    composite_path: Optional[Path] = None
-    cell_paths: list[Path] = Field(default_factory=list)
-    resolution: str = ""
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  4. Frame
+#  3. Frame
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
@@ -125840,14 +125195,13 @@ class FrameInput(HandlerInput):
     Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
     Aspect: 16:9 | Resolution: 4K.
     Reference images: ALL cast/prop/location reference images relevant
-    to the frame, plus the storyboard image as composition reference.
+    to the frame.
     """
 
     frame_id: str
     prompt: str
     prompt_sheet_nodes_text: str = ""
     reference_images: list[Path] = Field(default_factory=list)
-    storyboard_image: Optional[Path] = None  # Composition reference
     output_dir: Path
 
 
@@ -125858,11 +125212,11 @@ class FrameOutput(HandlerOutput):
     image_path: Optional[Path] = None  # frames/composed/{frame_id}_gen.png
     resolution: str = ""
     downshifted: bool = False  # True if 4K->2K capacity rescue was used
-    refs_used: Optional[list[str]] = None  # Relative paths of all refs sent (storyboard first)
+    refs_used: Optional[list[str]] = None  # Relative paths of all refs sent
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  5. xAI Image
+#  4. xAI Image
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
@@ -125968,7 +125322,6 @@ SHEET_GAP = 20
 
 @dataclass
 class PackedReferenceSet:
-    storyboard_image: Path | None
     reference_images: list[Path]
     prompt_text: str
     prompt_sheet_image: Path | None = None
@@ -126077,7 +125430,6 @@ def build_reference_pack(
     prompt_text: str,
     reference_images: list[Path],
     prompt_sheet_nodes_text: str = "",
-    storyboard_image: Path | None = None,
     include_prompt_image: bool = False,
 ) -> PackedReferenceSet:
     pack_dir.mkdir(parents=True, exist_ok=True)
@@ -126100,27 +125452,6 @@ def build_reference_pack(
         )
     elif use_prompt_image:
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
-
-    packed_storyboard: Path | None = None
-    if storyboard_image:
-        if storyboard_image.exists():
-            packed_storyboard = _resize_to_box(
-                storyboard_image,
-                pack_dir / "storyboard.jpg",
-                PREVIOUS_MAX,
-                PREVIOUS_MAX,
-            )
-        else:
-            # Pillar 1.2 B — structurally log missing storyboard refs
-            # through the universal placeholder helper so every 404-on-
-            # cache-miss surfaces in the same log event, with the
-            # correlation_id auto-stamped by the runtime_logging shadow.
-            log_missing_reference(
-                "storyboard",
-                storyboard_image,
-                reason="storyboard_image_absent_in_pack",
-                extra_meta={"pack_dir": str(pack_dir)},
-            )
 
     buckets: dict[str, list[Path]] = {
         "previous": [],
@@ -126214,21 +125545,18 @@ def build_reference_pack(
     # don't have ip-adapter slots on this model — the next-best lever
     # is a short prompt-text preamble that names the role of each
     # image in the order they're passed. The order matches packed_refs
-    # construction above: previous (storyboard composition guide) →
-    # cast (identity) → location → prop → misc → prompt sheets.
+    # construction above: previous frame → cast (identity) → location →
+    # prop → misc → prompt sheets.
     #
     # Operators can disable the preamble by setting
     # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
     preamble_enabled = os.getenv(
         "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
     ).strip().lower() not in {"0", "false", "no", "off"}
-    if preamble_enabled and (packed_storyboard or packed_refs):
+    if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        if packed_storyboard:
-            protocol_lines.append(f"  {idx}. previous-frame composition guide")
-            idx += 1
-        if buckets["previous"] and not packed_storyboard:
+        if buckets["previous"]:
             protocol_lines.append(f"  {idx}. previous-frame composition guide")
             idx += 1
         if buckets["cast"]:
@@ -126247,7 +125575,6 @@ def build_reference_pack(
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
 
     return PackedReferenceSet(
-        storyboard_image=packed_storyboard,
         reference_images=packed_refs,
         prompt_text=truncated_prompt,
         prompt_sheet_image=prompt_sheet_image,
@@ -126259,20 +125586,15 @@ def build_xai_rescue_sheet(
     *,
     pack_dir: Path,
     reference_images: list[Path],
-    storyboard_image: Path | None = None,
 ) -> Path | None:
     """Collapse all rescue refs into one compact sheet for xAI image edit calls."""
     packed = build_reference_pack(
         pack_dir=pack_dir / "packed",
         prompt_text="",
         reference_images=reference_images,
-        storyboard_image=storyboard_image,
         include_prompt_image=False,
     )
-    tiles: list[Path] = []
-    if packed.storyboard_image and packed.storyboard_image.exists():
-        tiles.append(packed.storyboard_image)
-    tiles.extend(path for path in packed.reference_images if path.exists())
+    tiles: list[Path] = [path for path in packed.reference_images if path.exists()]
     if not tiles:
         return None
 
@@ -126290,288 +125612,6 @@ def build_xai_rescue_sheet(
         cell=XAI_RESCUE_CELL,
         columns=min(3, len(rescue_tiles)),
     )
-```
-
-## `handlers/storyboard.py`
-
-```python
-"""
-Storyboard Handler — Generate storyboard composites with cell extraction.
-
-Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-Aspect: 1:1 | Resolution: 2K.
-Reference images: ALL present cast composites, prop images, and location
-images for frames present in the storyboard — sent as image_input[].
-Output: storyboard composite + individual cell extraction via PIL.
-
-@AI_STATUS:COMPLETE
-@AI_DEPENDS: handlers/base.py:BaseHandler
-@AI_DEPENDS: handlers/models.py:StoryboardInput,StoryboardOutput
-@AI_WARN: Cell extraction assumes the generated image is a uniform grid.
-    If the model generates a non-grid composition, cells may be mis-cropped.
-    The layout string (e.g. "2x2") MUST match the prompt's grid instructions.
-"""
-
-from __future__ import annotations
-
-import logging
-import time
-from pathlib import Path
-
-from PIL import Image
-
-from .base import BaseHandler, classify_replicate_error
-from .models import (
-    RESOLUTION_SPECS,
-    StoryboardInput,
-    StoryboardOutput,
-)
-from .reference_pack import build_reference_pack, prompt_image_retry_threshold
-
-logger = logging.getLogger("handlers.storyboard")
-
-
-def _should_retry_with_prompt_image(prompt: str, detail: dict[str, object]) -> bool:
-    if len(prompt) < prompt_image_retry_threshold():
-        return False
-    return str(detail.get("failure_type", "")) in {"UPSTREAM_TRANSIENT", "MODEL_ERROR", "TIMEOUT"}
-
-
-class StoryboardHandler(BaseHandler):
-    """
-    Generate storyboard grid composites and extract individual cells.
-
-    Pipeline:
-    1. Upload all reference images (cast/prop/location) as image_input[]
-    2. Generate composite via nano-banana-2 (fallback: pro) at 1:1, 2K
-    3. Crop individual cells from the composite based on grid layout
-    """
-
-    handler_name = "storyboard"
-
-    async def generate(self, inp: StoryboardInput) -> StoryboardOutput:
-        t0 = time.monotonic()
-        spec = RESOLUTION_SPECS[self.handler_name]
-
-        # Build output paths
-        inp.output_dir.mkdir(parents=True, exist_ok=True)
-        composite_path = inp.output_dir / f"composite.{inp.output_format}"
-        cells_dir = inp.output_dir / "frames"
-        cells_dir.mkdir(parents=True, exist_ok=True)
-
-        # Upload reference images (cast composites, prop images, location images)
-        image_uris: list[str] = []
-        existing_refs: list[Path] = []
-        packed_refs = build_reference_pack(
-            pack_dir=inp.output_dir / "_packed_refs",
-            prompt_text=inp.prompt,
-            reference_images=[p for p in inp.reference_images if p.exists()],
-            prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-            storyboard_image=None,
-        )
-        existing_refs = list(packed_refs.reference_images)
-        if existing_refs:
-            image_uris = await self.upload_many(existing_refs)
-            logger.info(
-                "Uploaded %d/%d reference images for storyboard %s",
-                len(image_uris),
-                len(inp.reference_images),
-                inp.grid_id,
-            )
-
-        # Build prediction input
-        full_prompt_input: dict = {
-            "prompt": packed_refs.prompt_text,
-            "aspect_ratio": spec.aspect_ratio,  # "1:1"
-            "resolution": spec.resolution,  # "2K"
-            "output_format": inp.output_format,
-        }
-        pred_input: dict = dict(full_prompt_input)
-        if image_uris:
-            pred_input["image_input"] = image_uris
-        if inp.seed is not None:
-            full_prompt_input["seed"] = inp.seed
-            pred_input["seed"] = inp.seed
-        request_headers = self._build_request_headers(
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            asset_id=inp.grid_id,
-        )
-
-        # Run model chain: nano-banana-2 -> nano-banana-pro
-        try:
-            prediction, model_used = await self._run_model_chain(
-                self.handler_name,
-                pred_input,
-                extra_headers=request_headers,
-            )
-        except Exception as exc:
-            return StoryboardOutput(
-                success=False,
-                grid_id=inp.grid_id,
-                error=str(exc),
-                elapsed_s=time.monotonic() - t0,
-            )
-
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "Generation failed")
-            logs = prediction.get("logs", "") or ""
-            detail = classify_replicate_error(error_msg, logs)
-
-            if _should_retry_with_prompt_image(inp.prompt, detail):
-                logger.info(
-                    "Retrying storyboard %s with prompt-sheet overflow image (%d chars -> split)",
-                    inp.grid_id,
-                    len(inp.prompt),
-                )
-                retry_pack = build_reference_pack(
-                    pack_dir=inp.output_dir / "_packed_refs_prompt_image",
-                    prompt_text=inp.prompt,
-                    reference_images=[p for p in inp.reference_images if p.exists()],
-                    prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-                    storyboard_image=None,
-                    include_prompt_image=True,
-                )
-                existing_refs = list(retry_pack.reference_images)
-                retry_image_uris = await self.upload_many(existing_refs) if existing_refs else []
-                retry_input = dict(full_prompt_input)
-                retry_input["prompt"] = retry_pack.prompt_text
-                if retry_image_uris:
-                    retry_input["image_input"] = retry_image_uris
-                prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
-                    retry_input,
-                    extra_headers=request_headers,
-                )
-                pred_input = retry_input
-                error_msg = prediction.get("error", "Generation failed")
-                logs = prediction.get("logs", "") or ""
-                detail = classify_replicate_error(error_msg, logs)
-
-            xai_rescue = await self._try_xai_image_rescue(
-                full_prompt_input,
-                reference_paths=existing_refs,
-                output_path=composite_path,
-                error_detail=detail,
-                sensitive_context=inp.sensitive_context,
-                extra_headers=request_headers,
-            )
-            if xai_rescue:
-                prediction, model_used = xai_rescue
-            else:
-                return StoryboardOutput(
-                    success=False,
-                    grid_id=inp.grid_id,
-                    model_used=model_used,
-                    error=error_msg,
-                    error_detail=detail,
-                    elapsed_s=time.monotonic() - t0,
-                )
-
-        # Download composite
-        local_output_path = prediction.get("local_output_path")
-        if local_output_path:
-            composite_path = Path(local_output_path)
-        else:
-            output_url = self.extract_output_url(prediction)
-            if not output_url:
-                return StoryboardOutput(
-                    success=False,
-                    grid_id=inp.grid_id,
-                    model_used=model_used,
-                    error="No output URL in prediction response",
-                    elapsed_s=time.monotonic() - t0,
-                )
-
-            await self.download_output(output_url, composite_path)
-        logger.info(
-            "Storyboard composite generated for %s via %s", inp.grid_id, model_used
-        )
-
-        # Extract individual cells from composite
-        cell_paths = self._extract_cells(
-            composite_path, inp.layout, cells_dir, inp.frame_ids
-        )
-        logger.info(
-            "Extracted %d cells from storyboard %s (layout %s)",
-            len(cell_paths),
-            inp.grid_id,
-            inp.layout,
-        )
-
-        return StoryboardOutput(
-            success=True,
-            grid_id=inp.grid_id,
-            composite_path=composite_path,
-            cell_paths=cell_paths,
-            model_used=model_used,
-            resolution=spec.resolution or "",
-            elapsed_s=time.monotonic() - t0,
-        )
-
-    # ── Cell Extraction ────────────────────────────────────────
-
-    @staticmethod
-    def _extract_cells(
-        composite_path: Path,
-        layout: str,
-        output_dir: Path,
-        frame_ids: list[str],
-    ) -> list[Path]:
-        """
-        Crop individual cells from a storyboard composite image.
-
-        Divides the image into a ``cols x rows`` grid based on the layout
-        string (e.g. "2x2", "3x2", "3x3"). Each cell is saved as a
-        separate PNG file. If ``frame_ids`` are provided, cells are named
-        ``{frame_id}_cell.png``; otherwise ``cell_{row}_{col}.png``.
-        """
-        try:
-            parts = layout.lower().split("x")
-            cols, rows = int(parts[0]), int(parts[1])
-        except (ValueError, IndexError):
-            logger.error("Invalid layout format '%s' — expected 'CxR'", layout)
-            return []
-
-        try:
-            img = Image.open(composite_path)
-        except Exception:
-            logger.exception("Failed to open composite image %s", composite_path)
-            return []
-
-        w, h = img.size
-        cell_w = w // cols
-        cell_h = h // rows
-
-        paths: list[Path] = []
-        idx = 0
-        for r in range(rows):
-            for c in range(cols):
-                box = (c * cell_w, r * cell_h, (c + 1) * cell_w, (r + 1) * cell_h)
-                cell = img.crop(box)
-
-                # Name by frame_id when available, else by grid position
-                if idx < len(frame_ids):
-                    name = f"{frame_ids[idx]}.png"
-                else:
-                    name = f"cell_{r}_{c}.png"
-
-                cell_path = output_dir / name
-                cell.save(cell_path)
-                paths.append(cell_path)
-                idx += 1
-
-        return paths
-
-    def _make_error_output(
-        self, inp: StoryboardInput, exc: Exception,
-    ) -> StoryboardOutput:
-        """Return a typed error output for batch failure isolation."""
-        return StoryboardOutput(
-            success=False,
-            grid_id=getattr(inp, "grid_id", ""),
-            error=f"{type(exc).__name__}: {exc}",
-        )
 ```
 
 ## `handlers/video_clip.py`
@@ -127800,11 +126840,10 @@ TAGGED_DIRS = {
     "assets/active/mood": "mood",
 }
 
-# Directories that must NEVER be tagged (scene frames, storyboards, etc.)
+# Directories that must NEVER be tagged (scene frames, prompt files, etc.)
 NEVER_TAG_DIRS = {
     frame_composed_dir(),
     f"{cast_composites_dir()}/group_refs",
-    "frames/storyboards",
     "frames/prompts",
     "video/prompts",
     "video/rendered",
@@ -131121,7 +130160,6 @@ def make_project_tool_executor(
             "cast_frame_state": graph.cast_frame_states,
             "prop_frame_state": graph.prop_frame_states,
             "location_frame_state": graph.location_frame_states,
-            "storyboard_grid": graph.storyboard_grids,
         }
 
     def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
@@ -131636,7 +130674,7 @@ def make_project_tool_executor(
                         "severity": "warn",
                         "frame_id": frame_id,
                         "type": "missing_shot_description",
-                        "detail": "Frame has no shot_description, so storyboard/video prompt intent may be underspecified.",
+                        "detail": "Frame has no shot_description, so frame/video prompt intent may be underspecified.",
                     }
                 )
 
@@ -132658,12 +131696,6 @@ def make_project_tool_executor(
             for path_value in (prompt_payload.get("reference_images") or [])
             if str(path_value or "").strip()
         ]
-        storyboard_image = prompt_payload.get("storyboard_image")
-        resolved_storyboard = (
-            str(_resolve_read_path(str(storyboard_image)))
-            if str(storyboard_image or "").strip()
-            else None
-        )
 
         if force and output_abs.exists():
             output_abs.unlink()
@@ -132678,7 +131710,6 @@ def make_project_tool_executor(
                     "output_path": str(output_abs),
                     "output_format": output_abs.suffix.lstrip(".") or "png",
                     "reference_images": reference_images,
-                    "storyboard_image": resolved_storyboard,
                     "frame_id": frame_id,
                 },
                 timeout=1800.0,
@@ -137040,7 +136071,6 @@ EXCLUDE_PARTS = {
     "export",
     "generated",
     "primary",
-    "storyboards",
 }
 
 GRAPH_REGISTRIES = [
@@ -137050,7 +136080,6 @@ GRAPH_REGISTRIES = [
     "scenes",
     "frames",
     "dialogue",
-    "storyboard_grids",
     "cast_frame_states",
     "prop_frame_states",
     "location_frame_states",
@@ -149454,8 +148483,7 @@ def _run_final_frame_worker(
 ) -> dict:
     """Generate one final frame and return structured result data."""
     out_path = PROJECT_DIR / out_rel
-    storyboard_ref = prompt_data.get("storyboard_image")
-    other_refs = list(prompt_data.get("reference_images") or [])
+    reference_images = list(prompt_data.get("reference_images") or [])
     cmd = [
         sys.executable, str(SKILLS_DIR / "sw_generate_frame"),
         "--prompt", prompt_data["prompt"],
@@ -149465,10 +148493,8 @@ def _run_final_frame_worker(
     ]
     if prompt_data.get("prompt_sheet_nodes_text"):
         cmd.extend(["--prompt-sheet-nodes-text", str(prompt_data.get("prompt_sheet_nodes_text") or "")])
-    if storyboard_ref:
-        cmd.extend(["--storyboard-image", storyboard_ref])
-    if other_refs:
-        cmd.extend(["--ref-images", ",".join(other_refs)])
+    if reference_images:
+        cmd.extend(["--ref-images", ",".join(reference_images)])
     if _frame_prompt_requires_sensitive_context(prompt_data):
         cmd.append("--sensitive-context")
 
@@ -149496,8 +148522,7 @@ def _run_final_frame_worker(
         "frame_id": frame_id,
         "out_rel": out_rel,
         "out_path": out_path,
-        "storyboard_ref": storyboard_ref,
-        "other_refs": other_refs,
+        "reference_images": reference_images,
         "returncode": result.returncode,
         "stdout": stdout_text,
         "stderr": stderr_text,
@@ -149619,22 +148644,19 @@ def _apply_frame_continuity_ladder(
     previous_rel: str,
 ) -> dict:
     updated = dict(prompt_data)
-    original_storyboard = str(updated.get("storyboard_image") or "").strip()
     refs: list[str] = []
     seen: set[str] = set()
 
     def add_ref(rel: str) -> None:
         normalized = str(rel or "").strip()
-        if normalized and normalized != previous_rel and normalized not in seen:
+        if normalized and normalized not in seen:
             refs.append(normalized)
             seen.add(normalized)
 
-    if original_storyboard:
-        add_ref(original_storyboard)
+    add_ref(previous_rel)
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
 
-    updated["storyboard_image"] = previous_rel
     updated["reference_images"] = refs
     updated["continuity_ladder_reference"] = {
         "frame_id": previous_frame_id,
@@ -149758,14 +148780,9 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         assert worker_result is not None
         worker_out_path = worker_result["out_path"]
         if worker_result["returncode"] == 0 and worker_out_path.exists() and worker_out_path.stat().st_size > 1000:
-            storyboard_ref = worker_result["storyboard_ref"]
-            other_refs = worker_result["other_refs"]
             normalized_refs = [
-                ref for ref in (
-                    [project_relative_path(PROJECT_DIR, storyboard_ref)] if storyboard_ref else []
-                ) + [
-                    project_relative_path(PROJECT_DIR, ref) for ref in other_refs
-                ]
+                project_relative_path(PROJECT_DIR, ref)
+                for ref in worker_result["reference_images"]
                 if ref
             ]
             mark_frame_composed(
@@ -149862,8 +148879,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             ladder_text = f", ladder={ladder_ref[0]}" if ladder_ref else ""
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "
-                f"{'with storyboard + ' if prompt_data.get('storyboard_image') else 'with '}"
-                f"{len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
+                f"with {len(list(prompt_data.get('reference_images') or []))} ref(s){ladder_text}",
                 YELLOW,
             )
             generated += 1
@@ -149873,8 +148889,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             ladder_text = f" · continuity input {ladder_ref[0]}" if ladder_ref else " · no same-location continuity input"
             log(
                 f"  [{i}/{total}] {frame_id}: generating final frame sequentially "
-                f"{'storyboard+' if prompt_data.get('storyboard_image') else ''}"
-                f"{len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
+                f"with {len(list(prompt_data.get('reference_images') or []))} refs{ladder_text}"
             )
             try:
                 worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
@@ -149896,8 +148911,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
-            f"{'storyboard+' if prompt_data.get('storyboard_image') else ''}"
-            f"{len(list(prompt_data.get('reference_images') or []))} refs"
+            f"with {len(list(prompt_data.get('reference_images') or []))} refs"
         )
         pending_jobs.append((i, frame_id, out_rel, prompt_data))
 
@@ -156785,8 +155799,6 @@ from handlers import (
     XAIImageInput,
     LocationGridInput,
     LocationGridOutput,
-    StoryboardInput,
-    StoryboardOutput,
 )
 
 # ---------------------------------------------------------------------------
@@ -157359,7 +156371,7 @@ def _parse_asset_event(path: Path) -> dict[str, Any] | None:
         return {"type": "entity_image_generated", "data": {"entityId": path.stem, "imageUrl": url}}
     if rel_path.startswith(f"{video_clips_dir()}/"):
         frame_id = frame_id_from_frame_video_path(rel_path)
-        return {"type": "storyboard_generated", "data": {"frameId": frame_id, "imageUrl": url}}
+        return {"type": "video_complete", "data": {"jobId": frame_id, "url": url}}
     return None
 
 
@@ -158323,8 +157335,6 @@ def _infer_xai_image_aspect_ratio(
         return "16:9"
     if asset_kind in {"location_asset", "prop_asset"} or target_id.startswith(("loc_", "prop_")):
         return project_ar or "16:9"
-    if "storyboard" in str(output).replace("\\", "/").lower() or target_id.startswith(("storyboard", "grid_")):
-        return "1:1"
     return project_ar or "16:9"
 
 
@@ -164170,8 +163180,8 @@ async def _read_project_export_asset(
         return await persistence.download_storage_object(bucket, object_path)
     except Exception as exc:  # noqa: BLE001
         log_exception_with_context(
-            "StoryboardExport",
-            "storyboard_export_asset_read_failed",
+            "FrameExport",
+            "frame_export_asset_read_failed",
             exc,
             level=logging.WARNING,
             project_id=project_dir.name,
@@ -164181,7 +163191,7 @@ async def _read_project_export_asset(
 
 
 @app.get("/api/projects/{project_id}/storyboard/images.zip")
-async def download_project_storyboard_images(project_id: str):
+async def download_project_frame_images(project_id: str):
     project_dir = _assert_project(project_id)
     await _refresh_project_scaffold(project_id, force=True)
     snapshot = _workspace_snapshot(project_id)
@@ -164195,7 +163205,7 @@ async def download_project_storyboard_images(project_id: str):
     )
     persistence = get_supabase_persistence(http_client)
     tmp = tempfile.NamedTemporaryFile(
-        prefix=f"{_zip_safe_name(project_id, 'project')}_storyboard_",
+        prefix=f"{_zip_safe_name(project_id, 'project')}_frames_",
         suffix=".zip",
         delete=False,
     )
@@ -164213,7 +163223,7 @@ async def download_project_storyboard_images(project_id: str):
             ext = Path(image_rel or "").suffix.lower()
             if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
                 ext = ".png"
-            entry_name = f"storyboard/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+            entry_name = f"frames/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
             row = {
                 "sequence": frame.get("sequence") or idx,
                 "frameId": frame_id,
@@ -164231,7 +163241,7 @@ async def download_project_storyboard_images(project_id: str):
             image_count += 1
 
         archive.writestr(
-            "storyboard_index.json",
+            "frame_index.json",
             json.dumps(
                 {
                     "projectId": project_id,
@@ -164250,13 +163260,13 @@ async def download_project_storyboard_images(project_id: str):
 
     if image_count <= 0:
         _cleanup_temp_file(tmp_path)
-        raise HTTPException(status_code=404, detail="No storyboard images are available to export yet.")
+        raise HTTPException(status_code=404, detail="No frame images are available to export yet.")
 
     project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
     return FileResponse(
         tmp_path,
         media_type="application/zip",
-        filename=f"{project_name}_storyboard_images.zip",
+        filename=f"{project_name}_frame_images.zip",
         background=BackgroundTask(_cleanup_temp_file, tmp_path),
         headers={"Cache-Control": "no-store"},
     )
@@ -164282,7 +163292,7 @@ async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadF
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
-    await _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
+    await _mark_frame_regeneration_dirty("frame_reference_uploaded", source="ui_frame_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
 
@@ -164396,7 +163406,6 @@ async def regenerate_project_timeline_frame(project_id: str, frame_id: str):
         output_path=output_rel,
         output_format="png",
         reference_images=list(prompt_data.get("reference_images") or prompt_data.get("ref_images") or []),
-        storyboard_image=prompt_data.get("storyboard_image"),
         frame_id=frame_id,
         phase="ui_regenerate_frame",
     )
@@ -165510,7 +164519,6 @@ class GenerateFrameRequest(BaseModel):
     seed: Optional[int] = None
     output_format: str = "png"
     reference_images: list[str] = Field(default_factory=list)  # paths to cast/location/prop ref images
-    storyboard_image: Optional[str] = None  # explicit storyboard cell path (PRIMARY composition ref)
     frame_id: Optional[str] = ""  # handler: identifies frame for output naming and ledger
     run_id: Optional[str] = None
     phase: str = ""
@@ -165529,24 +164537,8 @@ async def generate_frame(req: GenerateFrameRequest):
             p = PROJECT_DIR / p
         return p if p.exists() else None
 
-    # Separate storyboard cell from generic reference images.
-    # Priority: explicit storyboard_image field > auto-detect from reference_images[0]
-    # (resolve_ref_images always puts the storyboard cell/composite first).
-    storyboard_path: Path | None = None
-    remaining_refs: list[str] = list(req.reference_images)
-
-    if req.storyboard_image:
-        storyboard_path = _resolve_ref_path(req.storyboard_image)
-        if not storyboard_path:
-            log("FrameGen", f"WARNING: Storyboard image not found: {req.storyboard_image}")
-    elif remaining_refs and "storyboards/" in remaining_refs[0].replace("\\", "/"):
-        # Auto-extract: first ref is a storyboard cell/composite
-        storyboard_path = _resolve_ref_path(remaining_refs.pop(0))
-        if not storyboard_path:
-            log("FrameGen", "WARNING: Auto-detected storyboard ref not found on disk")
-
     ref_paths: list[Path] = []
-    for ref in remaining_refs:
+    for ref in req.reference_images:
         p = _resolve_ref_path(ref)
         if p:
             ref_paths.append(p)
@@ -165566,7 +164558,6 @@ async def generate_frame(req: GenerateFrameRequest):
                 prompt=req.prompt,
                 prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
-                storyboard_image=storyboard_path,
                 output_dir=_current_project_dir(),
                 seed=req.seed,
                 output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
@@ -165604,7 +164595,7 @@ async def generate_frame(req: GenerateFrameRequest):
             "path": str(output),
             "model": result.model_used,
             "downshifted": result.downshifted,
-            "reference_count": len(ref_paths) + (1 if storyboard_path else 0),
+            "reference_count": len(ref_paths),
         },
     )
     return {
@@ -166151,103 +165142,6 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
     }
 
 
-# ---------------------------------------------------------------------------
-# Layer 1: POST /internal/generate-storyboard
-# ---------------------------------------------------------------------------
-
-class GenerateStoryboardRequest(BaseModel):
-    prompt: str
-    prompt_sheet_nodes_text: str = ""
-    grid_id: str
-    layout: str = "2x2"
-    output_path: str
-    reference_images: list[str] = Field(default_factory=list)
-    frame_ids: list[str] = Field(default_factory=list)
-    seed: Optional[int] = None
-    output_format: str = "png"
-    run_id: Optional[str] = None
-    phase: str = ""
-    sensitive_context: bool = False
-
-
-@app.post("/internal/generate-storyboard")
-async def generate_storyboard(req: GenerateStoryboardRequest):
-    """Storyboard composite via storyboard handler (nano-banana-2 → pro, cell extraction)."""
-    output = _resolve_output(req.output_path)
-
-    # Resolve reference image paths
-    ref_paths: list[Path] = []
-    for ref in req.reference_images:
-        p = Path(ref)
-        if not p.is_absolute():
-            p = PROJECT_DIR / p
-        if p.exists():
-            ref_paths.append(p)
-
-    handler = get_handler(
-        "storyboard",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
-    )
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(StoryboardInput(
-                grid_id=req.grid_id,
-                prompt=req.prompt,
-                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                layout=req.layout,
-                frame_ids=req.frame_ids,
-                output_dir=_current_project_dir(),
-                seed=req.seed,
-                output_format=req.output_format,
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        emit_event(
-            PROJECT_DIR,
-            event="storyboard_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            asset_id=req.grid_id,
-            handler="storyboard",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    _publish_handler_output(result.composite_path, output, handler="storyboard", asset_id=req.grid_id)
-
-    emit_event(
-        PROJECT_DIR,
-        event="storyboard_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        asset_id=req.grid_id,
-        handler="storyboard",
-        details={
-            "composite_path": str(output),
-            "cell_count": len(result.cell_paths),
-            "model": result.model_used,
-        },
-    )
-    return {
-        "success": True,
-        "composite_path": str(output),
-        "cell_paths": [str(p) for p in result.cell_paths],
-        "grid_id": result.grid_id,
-        "model": result.model_used,
-        "resolution": result.resolution,
-    }
-
-
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Batch Generation Endpoints
 #  Semaphore-capped at 10 concurrent. Individual failures are graceful.
@@ -166271,11 +165165,6 @@ class BatchGenerateVideoRequest(BaseModel):
 
 class BatchGenerateLocationGridRequest(BaseModel):
     items: list[GenerateLocationGridRequest]
-    max_concurrent: int = Field(default=10, ge=1, le=10)
-
-
-class BatchGenerateStoryboardRequest(BaseModel):
-    items: list[GenerateStoryboardRequest]
     max_concurrent: int = Field(default=10, ge=1, le=10)
 
 
@@ -166341,21 +165230,12 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
             output = _resolve_output(item.output_path)
             frame_id = item.frame_id or frame_id_from_frame_image_path(output)
 
-            # Separate storyboard from generic refs (mirrors single-frame logic)
-            item_storyboard: Path | None = None
-            remaining: list[str] = list(item.reference_images)
-            if item.storyboard_image:
-                item_storyboard = _resolve_batch_ref(item.storyboard_image)
-            elif remaining and "storyboards/" in remaining[0].replace("\\", "/"):
-                item_storyboard = _resolve_batch_ref(remaining.pop(0))
-
-            ref_paths: list[Path] = [p for ref in remaining if (p := _resolve_batch_ref(ref))]
+            ref_paths: list[Path] = [p for ref in item.reference_images if (p := _resolve_batch_ref(ref))]
             inputs.append(FrameInput(
                 frame_id=frame_id,
                 prompt=item.prompt,
                 prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
                 reference_images=ref_paths,
-                storyboard_image=item_storyboard,
                 output_dir=_current_project_dir(),
                 seed=item.seed,
                 output_format=item.output_format if item.output_format in ("jpg", "png") else "png",
@@ -166486,63 +165366,6 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
                 handler="location_grid",
                 asset_id=item.location_id,
             ):
-                entry["model"] = result.model_used
-                entry["resolution"] = getattr(result, "resolution", "")
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
-
-
-@app.post("/internal/batch-generate-storyboard")
-async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
-    """Batch storyboard generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "storyboard", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
-    )
-    try:
-        inputs = []
-        for item in req.items:
-            ref_paths: list[Path] = []
-            for ref in item.reference_images:
-                p = Path(ref)
-                if not p.is_absolute():
-                    p = PROJECT_DIR / p
-                if p.exists():
-                    ref_paths.append(p)
-            inputs.append(StoryboardInput(
-                grid_id=item.grid_id,
-                prompt=item.prompt,
-                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                layout=item.layout,
-                frame_ids=item.frame_ids,
-                output_dir=_current_project_dir(),
-                seed=item.seed,
-                output_format=item.output_format,
-                run_id=item.run_id,
-                phase=item.phase,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "composite_path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.composite_path,
-                output,
-                handler="storyboard",
-                asset_id=item.grid_id,
-            ):
-                entry["cell_paths"] = [str(p) for p in getattr(result, "cell_paths", [])]
-                entry["grid_id"] = getattr(result, "grid_id", "")
                 entry["model"] = result.model_used
                 entry["resolution"] = getattr(result, "resolution", "")
         else:
@@ -167335,7 +166158,7 @@ current `size` schema. Default mode is audit-only; add `--apply` to rewrite.
 
 The web runtime also depends on the graph-oriented utility scripts such as
 `graph_materialize`, `graph_assemble_prompts`, `graph_generate_assets`,
-`graph_build_grids`, `graph_sync_assets`, and related validation helpers.
+`graph_sync_assets`, and related validation helpers.
 These operate on the canonical graph and prompt pipeline, then hand artifacts
 back to the same cloud-syncable project storage contract.
 ```
@@ -167371,58 +166194,13 @@ def main():
     graph = store.load()
 
     counts = assemble_all_prompts(graph, args.project_dir)
-    # Prompt assembly mutates grid metadata (for example storyboard_prompt_path).
+    # Prompt assembly mutates graph-backed prompt metadata.
     # Persist those updates so later phases and manifest refreshes can see them.
     store.save(graph)
 
     print(f"SUCCESS: Prompts assembled")
     for k, v in counts.items():
         print(f"  {k}: {v}")
-
-
-if __name__ == "__main__":
-    main()
-```
-
-## `skills/graph_build_grids`
-
-```
-#!/usr/bin/env python3
-"""graph_build_grids — Build storyboard grids in the narrative graph.
-
-Partitions frame_order into sequential grids of up to 16 frames,
-splitting on scene breaks or large visual shifts. Each grid becomes
-a storyboard generation unit.
-
-Usage:
-    python3 $SKILLS_DIR/graph_build_grids --project-dir .
-"""
-
-import argparse
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph.api import build_storyboard_grids
-from graph.store import GraphStore
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Build storyboard grids")
-    parser.add_argument("--project-dir", default=os.getcwd())
-    args = parser.parse_args()
-
-    store = GraphStore(args.project_dir)
-    graph = store.load()
-
-    grids = build_storyboard_grids(graph)
-
-    store.save(graph)
-    print(f"SUCCESS: Built {len(grids)} storyboard grids")
-    for grid in grids:
-        beats = ", ".join(grid.scene_ids)
-        print(f"  {grid.grid_id}: {grid.frame_count} frames ({grid.cols}x{grid.rows}) "
-              f"beats=[{beats}] break={grid.break_reason}")
 
 
 if __name__ == "__main__":
@@ -169175,61 +167953,7 @@ def main():
                 graph.frames[frame_id].composed_image_path = img_path
                 synced += 1
 
-    # ── Storyboard grid composites + cells: scan artifact mirror ──────────────────
-    storyboard_dir = project_dir / "frames" / "storyboards"
-    if storyboard_dir.is_dir():
-        for grid_id, grid_node in graph.storyboard_grids.items():
-            grid_dir = storyboard_dir / grid_id
-            if not grid_dir.is_dir():
-                continue
-            # Composite
-            composite = grid_dir / "composite.png"
-            if composite.exists():
-                rel_path = f"frames/storyboards/{grid_id}/composite.png"
-                if grid_node.composite_image_path != rel_path:
-                    grid_node.composite_image_path = rel_path
-                    grid_node.storyboard_status = "generated"
-                    synced += 1
-                    print(f"  Synced grid composite (artifact): {grid_id} -> {rel_path}")
-            # Cell images directory
-            frames_subdir = grid_dir / "frames"
-            if frames_subdir.is_dir() and any(frames_subdir.glob("*.png")):
-                rel_cell_dir = f"frames/storyboards/{grid_id}/frames"
-                if grid_node.cell_image_dir != rel_cell_dir:
-                    grid_node.cell_image_dir = rel_cell_dir
-                    synced += 1
-                    print(f"  Synced grid cell dir (artifact): {grid_id} -> {rel_cell_dir}")
-
-    manifest["storyboardGrids"] = [
-        {
-            "gridId": grid.grid_id,
-            "frameIds": grid.frame_ids,
-            "frameCount": grid.frame_count,
-            "rows": grid.rows,
-            "cols": grid.cols,
-            "beatIds": grid.scene_ids,
-            "sceneIds": grid.scene_ids,
-            "breakReason": grid.break_reason,
-            "previousGridId": grid.previous_grid_id,
-            "nextGridId": grid.next_grid_id,
-            "compositeImagePath": grid.composite_image_path,
-            "cellImageDir": grid.cell_image_dir,
-            "cellMap": {str(k): v for k, v in grid.cell_map.items()},
-            "castPresent": grid.cast_present,
-            "propsPresent": grid.props_present,
-            "storyboardStatus": grid.storyboard_status,
-            "shotMatchGroups": [
-                {
-                    "groupId": group.group_id,
-                    "frameIds": group.frame_ids,
-                    "matchBasis": group.match_basis,
-                    "confidence": group.confidence,
-                }
-                for group in grid.shot_match_groups
-            ],
-        }
-        for grid in graph.storyboard_grids.values()
-    ]
+    manifest.pop("storyboardGrids", None)
 
     # ── Persist ──────────────────────────────────────────────────────────
     store.save(graph)
@@ -170956,8 +169680,7 @@ def main():
     parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
     parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
     parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
-    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images (cast composites, location refs)")
-    parser.add_argument("--storyboard-image", default="", help="Path to storyboard cell image (PRIMARY composition reference)")
+    parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images")
     parser.add_argument("--prompt-sheet-nodes-text", default="", help="Structured entity-state text rendered as prompt_sheet_nodes.png")
     parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
     parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
@@ -170981,16 +169704,6 @@ def main():
             else:
                 print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
 
-    # Resolve storyboard cell (PRIMARY composition reference — routed separately)
-    storyboard_image = None
-    if args.storyboard_image:
-        sb = args.storyboard_image.strip()
-        sb_abs = sb if os.path.isabs(sb) else os.path.join(project_dir, sb)
-        if os.path.exists(sb_abs):
-            storyboard_image = sb_abs
-        else:
-            print(f"WARNING: Storyboard image not found: {sb_abs}", file=sys.stderr)
-
     body = {
         "prompt": args.prompt,
         "prompt_sheet_nodes_text": args.prompt_sheet_nodes_text,
@@ -171003,8 +169716,6 @@ def main():
         "phase": args.phase,
         "sensitive_context": args.sensitive_context,
     }
-    if storyboard_image:
-        body["storyboard_image"] = storyboard_image
     if args.seed is not None:
         body["seed"] = args.seed
 
@@ -171077,8 +169788,6 @@ def main():
         duration_ms=duration_ms,
     )
     print(f"SUCCESS: Frame generated -> {out_abs}")
-    if storyboard_image:
-        print(f"  storyboard_image: {storyboard_image}")
     if ref_images:
         print(f"  reference_images: {len(ref_images)}")
     if isinstance(data, dict):
@@ -191942,7 +190651,6 @@ def test_selects_previous_same_location_frame_as_ladder_reference(tmp_path: Path
 def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
-        "storyboard_image": "frames/storyboards/grid_01/f_002.png",
         "reference_images": [
             "cast/composites/cast_nova_ref.png",
             "frames/composed/f_001_gen.png",
@@ -191955,9 +190663,8 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
         previous_rel="frames/composed/f_001_gen.png",
     )
 
-    assert updated["storyboard_image"] == "frames/composed/f_001_gen.png"
     assert updated["reference_images"] == [
-        "frames/storyboards/grid_01/f_002.png",
+        "frames/composed/f_001_gen.png",
         "cast/composites/cast_nova_ref.png",
     ]
     assert "CONTINUITY LADDER" in updated["prompt"]
@@ -192536,14 +191243,8 @@ def test_shot_packet_reads_frame_owned_location_state_dict(tmp_path: Path) -> No
     )
 
 
-def test_assemble_all_prompts_ignores_legacy_storyboard_grid_payloads(tmp_path: Path) -> None:
+def test_assemble_all_prompts_does_not_emit_storyboard_prompts(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
-    graph.storyboard_grids["grid_legacy"] = {
-        "grid_id": "grid_legacy",
-        "frame_ids": ["f_001", "f_002"],
-        "rows": 1,
-        "cols": 2,
-    }
 
     counts = assemble_all_prompts(graph, tmp_path)
 
@@ -198932,7 +197633,7 @@ SCAN_TARGETS = (
 # Remaining direct accesses are explicit compatibility surfaces or deferred
 # deletion/migration targets from the redesign plan:
 # - schema aliases and serialized compatibility fields
-# - scene/shot/storyboard payload compatibility until 3.18, 3.27, 3.35, 3.36
+# - scene/shot payload compatibility until 3.18, 3.27, 3.35, 3.36
 # - Phase 2 prose/REP contracts until the coordinated Phase 4 merge
 ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("graph/materializer.py"),
@@ -198940,8 +197641,6 @@ ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("graph/prose_schema_counterwave.py"),
     Path("graph/rep_coordinator.py"),
     Path("graph/schema.py"),
-    Path("skills/graph_build_grids"),
-    Path("skills/graph_sync_assets"),
 }
 
 
@@ -215196,27 +213895,14 @@ def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
     if not visual_flow:
         return False
 
-    shot = _lookup_nested(frame, ("composition", "shot"))
-    angle = _lookup_nested(frame, ("composition", "angle"))
-    movement = _lookup_nested(frame, ("composition", "movement"))
-    if not str(shot or "").strip() or not str(angle or "").strip() or not str(movement or "").strip():
-        return False
-
-    dramatic_purpose = _lookup_nested(frame, ("directing", "dramatic_purpose"), ("directing", "dramaticPurpose"))
-    beat_turn = _lookup_nested(frame, ("directing", "beat_turn"), ("directing", "beatTurn"))
-    pov_owner = _lookup_nested(frame, ("directing", "pov_owner"), ("directing", "povOwner"))
-    if not str(dramatic_purpose or "").strip() or not str(beat_turn or "").strip() or not str(pov_owner or "").strip():
-        return False
-
-    lighting_direction = _lookup_nested(
-        frame,
-        ("environment", "lighting", "direction"),
+    required_flat_fields = (
+        _lookup_nested(frame, ("shot_description",), ("shotDescription",)),
+        _lookup_nested(frame, ("background_visual_description",), ("backgroundVisualDescription",)),
+        _lookup_nested(frame, ("sfx_description",), ("sfxDescription",)),
+        _lookup_nested(frame, ("atmospheric_sound_description",), ("atmosphericSoundDescription",)),
+        _lookup_nested(frame, ("lighting",)),
     )
-    lighting_quality = _lookup_nested(
-        frame,
-        ("environment", "lighting", "quality"),
-    )
-    return lighting_direction is not None and lighting_quality is not None
+    return all(str(value or "").strip() for value in required_flat_fields)
 
 
 def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
@@ -216699,25 +215385,6 @@ def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        return {}
-    out: dict[str, Any] = {}
-    for beat_name in ("start", "mid", "end"):
-        beat = raw.get(beat_name)
-        if not isinstance(beat, dict):
-            continue
-        out[beat_name] = {
-            "castPositions": beat.get("cast_positions") or {},
-            "castLookingAt": beat.get("cast_looking_at") or {},
-            "castFacing": beat.get("cast_facing") or {},
-            "castEyeDirection": beat.get("cast_eye_direction") or {},
-            "propPositions": beat.get("prop_positions") or {},
-            "propCastRelations": beat.get("prop_cast_relations") or {},
-        }
-    return out
-
-
 def _parse_outline_tag_fields(body: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     for segment in (body.split(" | ") if " | " in body else body.split("|")):
@@ -217111,6 +215778,7 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         background_visual = str(frame.get("background_visual_description") or "").strip()
         action_summary = str(frame.get("action_summary") or "").strip()
         narrative_beat = str(frame.get("narrative_beat") or frame.get("source_text") or "").strip()
+        shot_summary = shot_description.split("|", 1)[0].strip() if shot_description else ""
         blocking_parts = [
             str(item.get("interaction_document") or "").strip()
             for item in cast_visible
@@ -217120,8 +215788,8 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
             "localFrame": local_frame,
             "frameId": str(frame.get("frame_id") or frame_id),
             "description": shot_description or action_summary or narrative_beat or background_visual,
-            "camera": str((frame.get("background") or {}).get("camera_facing") or "").strip() if isinstance(frame.get("background"), dict) else "",
-            "shotTypeTag": shot_description or str((frame.get("composition") or {}).get("shot") or "").strip() if isinstance(frame.get("composition"), dict) else shot_description,
+            "camera": shot_summary,
+            "shotTypeTag": shot_description,
             "shotDescription": shot_description,
             "backgroundVisualDescription": background_visual,
             "sfxDescription": str(frame.get("sfx_description") or "").strip(),
@@ -217513,13 +216181,9 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
                 "estimatedFrames": estimated_frames,
                 "timeOfDay": contract.get("time_of_day") or None,
                 "intExt": contract.get("int_ext") or "",
-                "moodKeywords": list(contract.get("mood_keywords") or []),
-                "pacing": contract.get("pacing") or None,
                 "entryConditions": None,
                 "exitConditions": None,
                 "continuityNotes": None,
-                "tensionScore": None,
-                "stagingPlan": _staging_plan_from_pack(pack.get("stagingSequence")) or None,
                 "scenePack": pack,
             }
         )
@@ -217543,24 +216207,6 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph_frames_by_beat = _graph_outline_frames_by_beat(graph)
     if graph_frames_by_beat:
         outline_frames_by_scene = graph_frames_by_beat
-
-    def _staging_plan(raw: Any) -> dict[str, Any]:
-        if not isinstance(raw, dict):
-            return {}
-        out: dict[str, Any] = {}
-        for beat_name in ("start", "mid", "end"):
-            beat = raw.get(beat_name)
-            if not isinstance(beat, dict):
-                continue
-            out[beat_name] = {
-                "castPositions": beat.get("cast_positions") or {},
-                "castLookingAt": beat.get("cast_looking_at") or {},
-                "castFacing": beat.get("cast_facing") or {},
-                "castEyeDirection": beat.get("cast_eye_direction") or {},
-                "propPositions": beat.get("prop_positions") or {},
-                "propCastRelations": beat.get("prop_cast_relations") or {},
-            }
-        return out
 
     items: list[dict[str, Any]] = []
     if beats:
@@ -217594,13 +216240,9 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "estimatedFrames": len(frames_for_beat) or len(beat.get("frame_ids") or []),
                     "timeOfDay": beat.get("time_of_day") or None,
                     "intExt": "",
-                    "moodKeywords": [],
-                    "pacing": None,
                     "entryConditions": None,
                     "exitConditions": None,
                     "continuityNotes": None,
-                    "tensionScore": None,
-                    "stagingPlan": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,
                 }
@@ -217613,7 +216255,6 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             location_id = scene.get("location_id")
             location_node = locations.get(str(location_id or ""), {})
             location_name = location_node.get("name") or location_id or ""
-            staging_plan = _staging_plan(scene.get("staging_plan"))
             scene_pack = scene_pack_by_id.get(str(scene_id))
             pack_summary = str((scene_pack or {}).get("summary") or "").strip()
             pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
@@ -217633,13 +216274,9 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
                     "timeOfDay": scene.get("time_of_day") or None,
                     "intExt": scene.get("int_ext") or "",
-                    "moodKeywords": list(scene.get("mood_keywords") or []),
-                    "pacing": scene.get("pacing") or None,
                     "entryConditions": scene.get("entry_conditions") or None,
                     "exitConditions": scene.get("exit_conditions") or None,
                     "continuityNotes": scene.get("continuity_notes") or None,
-                    "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
-                    "stagingPlan": staging_plan or None,
                     "scenePack": scene_pack,
                     "frames": outline_frames_by_scene.get(str(scene_id), []),
                 }
@@ -217763,7 +216400,7 @@ def _resolve_frame_image_display_rel(
     The web file endpoint can resolve declared logical paths through
     `screenwire_project_assets` even before the graph snapshot has a storage
     pointer. Completion/status code must stay stricter and use
-    `_resolve_frame_image_rel`; display code uses this helper so storyboard and
+    `_resolve_frame_image_rel`; display code uses this helper so frame-review and
     timeline cards do not blank during asset-index/graph sync races.
     """
     result = _resolve_existing_rel_path(
@@ -218755,7 +217392,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             # Web deployment hydrates manifest/graph scaffolds separately from
             # bulk media. The worker may patch storage pointers into the graph
             # after the manifest frame list is already materialized; merge those
-            # pointers here so timeline/storyboard cards get signable URLs
+            # pointers here so timeline/frame-review cards get signable URLs
             # without relying on local media files.
             if not materialized.get("generatedImagePath") and graph_frame.get("composed_image_path"):
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
@@ -218798,8 +217435,11 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "dialogueIds": list(frame.get("dialogue_ids") or []),
                 "dialogueRef": (frame.get("dialogue_ids") or [None])[0],
                 "sourceText": frame.get("source_text") or "",
-                "composition": frame.get("composition") or {},
-                "background": frame.get("background") or {},
+                "shotDescription": frame.get("shot_description") or "",
+                "backgroundVisualDescription": frame.get("background_visual_description") or "",
+                "sfxDescription": frame.get("sfx_description") or "",
+                "atmosphericSoundDescription": frame.get("atmospheric_sound_description") or "",
+                "lighting": frame.get("lighting") or "",
                 "generatedImagePath": frame.get("composed_image_path"),
                 # Supabase Storage keys written by sync_project_tree after
                 # local files are unlinked; used as fallback URL sources when
@@ -218927,64 +217567,6 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     return timeline
 
 
-def _storyboard_cell_rel_by_frame(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> dict[str, str]:
-    """Return displayable storyboard cell paths keyed by frame id.
-
-    Phase 3 stores storyboard grids separately from final composed frames. The
-    storyboard UI should still render those cells before phase 4 has generated
-    final frame images, and after web hydration has left bulk media in Storage.
-    """
-    grids: list[dict[str, Any]] = []
-    graph_grids = graph.get("storyboard_grids")
-    if isinstance(graph_grids, dict):
-        grids.extend(grid for grid in graph_grids.values() if isinstance(grid, dict))
-    manifest_grids = manifest.get("storyboardGrids")
-    if isinstance(manifest_grids, list):
-        grids.extend(grid for grid in manifest_grids if isinstance(grid, dict))
-
-    resolved: dict[str, str] = {}
-    for grid in grids:
-        grid_id = str(grid.get("grid_id") or grid.get("gridId") or "").strip()
-        frame_ids = [
-            str(item).strip()
-            for item in (grid.get("frame_ids") or grid.get("frameIds") or [])
-            if str(item).strip()
-        ]
-        cell_map = grid.get("cell_map") or grid.get("cellMap") or {}
-        if isinstance(cell_map, dict):
-            for value in cell_map.values():
-                value_str = str(value).strip()
-                if value_str and value_str not in frame_ids:
-                    frame_ids.append(value_str)
-        if not frame_ids:
-            continue
-
-        cell_dir = str(grid.get("cell_image_dir") or grid.get("cellImageDir") or "").strip().replace("\\", "/")
-        status = str(grid.get("storyboard_status") or grid.get("storyboardStatus") or "").strip().lower()
-        for frame_id in frame_ids:
-            candidates: list[str] = []
-            if cell_dir:
-                base = cell_dir.strip("/")
-                candidates.extend([f"{base}/{frame_id}.png", f"{base}/{frame_id}_cell.png"])
-            if grid_id:
-                candidates.extend(
-                    [
-                        f"frames/storyboards/{grid_id}/frames/{frame_id}.png",
-                        f"frames/storyboards/cells/{grid_id}/{frame_id}_cell.png",
-                    ]
-                )
-            for candidate in dict.fromkeys(candidates):
-                if (project_dir / candidate).exists():
-                    resolved.setdefault(frame_id, candidate)
-                    break
-            if frame_id not in resolved and cell_dir and status == "generated":
-                # Local bulk media may have been unlinked after upload. Return
-                # the logical path so the file endpoint can sign-redirect via
-                # the persisted asset row.
-                resolved.setdefault(frame_id, f"{cell_dir.strip('/')}/{frame_id}.png")
-    return resolved
-
-
 def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     graph = _graph_data(project_dir)
     frames = _build_timeline_frames(project_dir, manifest)
@@ -218994,22 +217576,25 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
         for frame in _materialized_manifest_frames(manifest, graph)
         if isinstance(frame, dict) and frame.get("frameId")
     }
-    storyboard_cells = _storyboard_cell_rel_by_frame(project_dir, manifest, graph)
     for frame in frames:
         source_frame_id = frame.get("sourceFrameId") or frame["id"]
         manifest_frame = manifest_frames.get(source_frame_id, {})
-        storyboard_cell_rel = None if frame.get("isExpanded") else storyboard_cells.get(str(source_frame_id))
-        image_url = _project_file_url(project_dir, storyboard_cell_rel) or frame["imageUrl"]
-        status = "approved" if storyboard_cell_rel or frame.get("status") == "complete" else "pending"
+        shot_description = str(manifest_frame.get("shotDescription") or "").strip()
+        shot_type = shot_description.split("|", 1)[0].strip() if shot_description else ""
         storyboard.append(
             {
                 "id": frame["id"],
                 "sceneId": manifest_frame.get("sceneId") or "",
                 "sequence": frame["sequence"],
-                "description": manifest_frame.get("narrativeBeat") or manifest_frame.get("sourceText") or frame["prompt"],
-                "shotType": ((manifest_frame.get("composition") or {}).get("shot") or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
-                "imageUrl": image_url,
-                "status": status,
+                "description": (
+                    manifest_frame.get("narrativeBeat")
+                    or manifest_frame.get("sourceText")
+                    or shot_description
+                    or frame["prompt"]
+                ),
+                "shotType": (shot_type or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
+                "imageUrl": frame["imageUrl"],
+                "status": "approved" if frame.get("status") == "complete" else "pending",
             }
         )
     return storyboard

@@ -1,7 +1,7 @@
 import { useMemo, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Focus } from 'lucide-react';
 import type { Entity, Scene } from '../types';
-import { StagingBlockMap } from './StagingBlockMap';
+import { StagingBlockMap, outlineFrameHasPlacement } from './StagingBlockMap';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id
@@ -10,13 +10,6 @@ function displayName(id: string, names: Record<string, string>): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
-}
-
-function clampTension(value: number | null | undefined): number | null {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return null;
-  }
-  return Math.max(0, Math.min(1, Number(value)));
 }
 
 interface SceneOutlineCardProps {
@@ -48,17 +41,14 @@ export function SceneOutlineCard({
     }
     return out;
   }, [entities]);
-  const tension = clampTension(scene.tensionScore);
+  const hasFramePlacement = Boolean(scene.frames?.some(outlineFrameHasPlacement));
   const hasExpandedData = Boolean(
-    scene.moodKeywords?.length ||
-    scene.pacing ||
     scene.frames?.length ||
     scene.propsPresent?.length ||
     scene.entryConditions ||
     scene.exitConditions ||
     scene.continuityNotes ||
-    tension !== null ||
-    scene.stagingPlan,
+    hasFramePlacement,
   );
   const isExpanded = expanded && hasExpandedData;
   const frameCountLabel = scene.frames?.length ? `${scene.frames.length} frames` : `~${scene.estimatedFrames} frames`;
@@ -133,17 +123,8 @@ export function SceneOutlineCard({
         </div>
       )}
 
-      {(isExpanded || (compact && scene.stagingPlan)) && (
+      {(isExpanded || (compact && hasFramePlacement)) && (
         <div className="skeleton-scene-expanded">
-          {(scene.moodKeywords?.length || scene.pacing) && !compact && (
-            <div className="scene-card-chip-row">
-              {scene.moodKeywords?.map((keyword) => (
-                <span key={keyword} className="scene-card-mood-chip">{keyword}</span>
-              ))}
-              {scene.pacing && <span className="scene-card-pacing-chip">{scene.pacing}</span>}
-            </div>
-          )}
-
           {scene.propsPresent?.length && !compact ? (
             <div className="scene-card-field">
               <span className="scene-card-label">Props</span>
@@ -207,23 +188,13 @@ export function SceneOutlineCard({
           )}
 
           <StagingBlockMap
-            stagingPlan={scene.stagingPlan}
+            frames={scene.frames}
             characters={scene.characters}
             propsPresent={scene.propsPresent}
             locationName={scene.location || scene.locationId}
             entityNames={names}
             compact={compact}
           />
-
-          {tension !== null && !compact && (
-            <div className="scene-card-tension">
-              <span className="scene-card-label">Tension</span>
-              <div className="scene-card-tension-bar">
-                <div className="scene-card-tension-fill" style={{ width: `${Math.round(tension * 100)}%` }} />
-              </div>
-              <span>{Math.round(tension * 100)}%</span>
-            </div>
-          )}
         </div>
       )}
       {overlay}

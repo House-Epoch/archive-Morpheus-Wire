@@ -203,6 +203,6 @@ current `size` schema. Default mode is audit-only; add `--apply` to rewrite.
 
 The web runtime also depends on the graph-oriented utility scripts such as
 `graph_materialize`, `graph_assemble_prompts`, `graph_generate_assets`,
-`graph_build_grids`, `graph_sync_assets`, and related validation helpers.
+`graph_sync_assets`, and related validation helpers.
 These operate on the canonical graph and prompt pipeline, then hand artifacts
 back to the same cloud-syncable project storage contract.

@@ -4,7 +4,7 @@ Frame Handler — Generate composed frame images at 4K.
 Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
 Aspect: 16:9 | Resolution: 4K.
 Reference images: ALL cast/prop/location reference images relevant to the
-frame, PLUS the storyboard image as an image input (composition reference).
+frame.
 Capacity rescue: On transient 4K failure, downshift to 2K + allow_fallback.
 Output: frames/composed/{frame_id}_gen.png
 
@@ -132,7 +132,7 @@ class FrameHandler(BaseHandler):
     Generate composed frame images with reference-guided generation.
 
     Pipeline:
-    1. Upload all reference images (cast + prop + location + storyboard)
+    1. Upload all reference images (cast + prop + location)
     2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
     """
@@ -165,24 +165,13 @@ class FrameHandler(BaseHandler):
                 refs_used=[str(p) for p in inp.reference_images if p.exists()],
             )
 
-        # Collect reference images: storyboard cell FIRST (primary composition
-        # reference), then generic refs (cast, location, props, previous frame).
+        # Collect reference images (cast, location, props, previous frame).
         # Pillar 1.2 B — missing references are routed through the universal
         # placeholder helper: we log the drop structurally (with the frame_id
         # and expected path) instead of silently swallowing the absence. We
         # still drop them from the pack because injecting a placeholder image
         # into a reference bundle would confuse the generator.
         ref_paths: list[Path] = []
-        if inp.storyboard_image:
-            if inp.storyboard_image.exists():
-                ref_paths.append(inp.storyboard_image)
-            else:
-                log_missing_reference(
-                    "storyboard",
-                    inp.storyboard_image,
-                    reason="storyboard_image_absent",
-                    extra_meta={"frame_id": inp.frame_id, "run_id": inp.run_id or ""},
-                )
         for p in inp.reference_images:
             if p.exists():
                 ref_paths.append(p)
@@ -199,22 +188,17 @@ class FrameHandler(BaseHandler):
             prompt_text=inp.prompt,
             reference_images=[p for p in inp.reference_images if p.exists()],
             prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-            storyboard_image=inp.storyboard_image if inp.storyboard_image and inp.storyboard_image.exists() else None,
         )
-        upload_paths: list[Path] = []
-        if packed_refs.storyboard_image:
-            upload_paths.append(packed_refs.storyboard_image)
-        upload_paths.extend(packed_refs.reference_images)
+        upload_paths: list[Path] = list(packed_refs.reference_images)
 
         # Upload references as data URIs
         image_uris: list[str] = []
         if upload_paths:
             image_uris = await self.upload_many(upload_paths)
             logger.info(
-                "Uploaded %d reference images for frame %s (%s storyboard)",
+                "Uploaded %d reference images for frame %s",
                 len(image_uris),
                 inp.frame_id,
-                "with" if packed_refs.storyboard_image else "without",
             )
 
         # Build prediction input
@@ -271,13 +255,9 @@ class FrameHandler(BaseHandler):
                     prompt_text=inp.prompt,
                     reference_images=[p for p in inp.reference_images if p.exists()],
                     prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
-                    storyboard_image=inp.storyboard_image if inp.storyboard_image and inp.storyboard_image.exists() else None,
                     include_prompt_image=True,
                 )
-                retry_upload_paths: list[Path] = []
-                if retry_pack.storyboard_image:
-                    retry_upload_paths.append(retry_pack.storyboard_image)
-                retry_upload_paths.extend(retry_pack.reference_images)
+                retry_upload_paths: list[Path] = list(retry_pack.reference_images)
                 retry_image_uris = await self.upload_many(retry_upload_paths) if retry_upload_paths else []
                 retry_input = dict(full_prompt_input)
                 retry_input["prompt"] = retry_pack.prompt_text

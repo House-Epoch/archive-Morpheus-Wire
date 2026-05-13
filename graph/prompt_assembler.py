@@ -6,8 +6,8 @@ Builds image generation prompts and video motion prompts directly
 from structured graph data. No LLM involved.
 
 Final image and video prompts are assembled from a frame prompt packet
-per frame. Legacy storyboard payloads may survive in older graph snapshots,
-but they are not active prompt-generation surfaces.
+per frame. Older graph snapshots may carry removed storyboard payload keys,
+but they are ignored by prompt generation.
 
 Shared core sections (SHOT DESCRIPTION, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT)
 are built once by _build_core_sections() and consumed by both
@@ -2066,14 +2066,12 @@ def _direct_prompt_ref_entry(project_dir: str | Path | None, rel: str | None) ->
 def _direct_prompt_reference_manifest(
     project_dir: str | Path | None,
     frame_id: str,
-    storyboard_image: str | None,
     cast_refs: list[str],
     location_refs: list[str],
     prop_refs: list[str],
 ) -> dict:
     return {
         "frame_id": frame_id,
-        "storyboard_cell": _direct_prompt_ref_entry(project_dir, storyboard_image),
         "previous_frame": {"path": None, "sha256": None},
         "cast_composites": [_direct_prompt_ref_entry(project_dir, path) for path in cast_refs],
         "location_primary": (
@@ -2183,8 +2181,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     if prompt_node is None or frame is None:
         return None
 
-    storyboard_image = None
-
     reference_images: list[str] = []
     cast_refs: list[str] = []
     location_refs: list[str] = []
@@ -2239,7 +2235,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
         frame_id,
-        storyboard_image,
         cast_refs,
         location_refs,
         prop_refs,
@@ -2283,7 +2278,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         if section
     ).strip()
     prompt_sheet_nodes_text = _frame_prompt_node_sheet_text(graph, prompt_node, frame)
-    ref_images = ([storyboard_image] if storyboard_image else []) + reference_images
+    ref_images = list(reference_images)
     beat_id = _frame_beat_id(frame)
     return {
         "frame_id": frame_id,
@@ -2293,7 +2288,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "prompt": prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
         "ref_images": ref_images,
-        "storyboard_image": storyboard_image,
         "reference_images": reference_images,
         "reference_manifest": reference_manifest,
         "cast_bible_snapshot": None,
@@ -2359,7 +2353,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
 
     style_prefix = _resolve_style_prefix(graph)
     collector = ReferenceImageCollector(graph, Path(project_dir)) if project_dir else None
-    storyboard_image = None
     reference_images: list[str] = []
     reference_manifest = None
     cast_bible_snapshot = _load_cast_bible_snapshot(
@@ -2376,11 +2369,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         ]
         reference_manifest = collector.build_reference_manifest_entry(frame_id)
 
-    ref_images = (
-        ([storyboard_image] if storyboard_image else []) + reference_images
-        if collector is not None
-        else resolve_ref_images(graph, frame_id, project_dir=project_dir)
-    )
+    ref_images = reference_images if collector is not None else resolve_ref_images(graph, frame_id, project_dir=project_dir)
     size = SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9")
     dialogue_coverage = _build_dialogue_coverage(graph, frame_id, ctx, packet)
     prompt_mode = _classify_prompt_mode(packet, frame)
@@ -2518,7 +2507,6 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
         "prompt": full_prompt,
         "prompt_sheet_nodes_text": prompt_sheet_nodes_text,
         "ref_images": ref_images,
-        "storyboard_image": storyboard_image,
         "reference_images": reference_images,
         "reference_manifest": reference_manifest,
         "cast_bible_snapshot": cast_bible_snapshot,

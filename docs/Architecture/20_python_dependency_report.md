@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T08:28:37.348865+00:00`
+- Generated at: `2026-05-13T09:33:11.242686+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `161`
-- Internal dependency edges: `383`
+- Python modules indexed: `159`
+- Internal dependency edges: `377`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -16,68 +16,68 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `39` internal imports
 - `web_gateway` -> `19` internal imports
 - `server` -> `19` internal imports
-- `workers.supabase_pipeline_worker` -> `9` internal imports
 - `llm.project_tools` -> `9` internal imports
-- `handlers.base` -> `8` internal imports
+- `workers.supabase_pipeline_worker` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `8` internal imports
-- `handlers` -> `8` internal imports
+- `handlers.base` -> `8` internal imports
 - `graph.prompt_assembler` -> `8` internal imports
 - `graph.continuity_validator` -> `7` internal imports
-- `tests.test_manifest_language_parser` -> `7` internal imports
 - `graph.api` -> `7` internal imports
-- `team_console_api` -> `6` internal imports
+- `handlers` -> `7` internal imports
+- `tests.test_manifest_language_parser` -> `7` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
-- `graph.runtime_state` -> `5` internal imports
+- `workspace_api` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
 - `graph.materializer` -> `5` internal imports
-- `graph.cc_parser` -> `5` internal imports
-- `graph.schema` -> `5` internal imports
+- `tests.test_media_content_types` -> `5` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
+- `graph.reference_collector` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `28` internal dependents
 - `media_paths` <- `19` internal dependents
+- `graph.api` <- `18` internal dependents
 - `graph.store` <- `18` internal dependents
 - `supabase_persistence` <- `18` internal dependents
-- `graph.api` <- `18` internal dependents
 - `run_pipeline` <- `15` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `llm.xai_client` <- `13` internal dependents
 - `graph.prompt_assembler` <- `11` internal dependents
-- `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
+- `usage_tracking` <- `10` internal dependents
 - `graph.cc_parser` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `handlers.models` <- `8` internal dependents
+- `handlers.models` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
-- `handlers.base` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
-- `server` <- `6` internal dependents
 - `graph.materializer` <- `6` internal dependents
 - `graph.reference_collector` <- `6` internal dependents
+- `server` <- `6` internal dependents
+- `handlers.base` <- `6` internal dependents
+- `telemetry` <- `6` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `136` time(s)
-- `pathlib` referenced `96` time(s)
-- `typing` referenced `88` time(s)
-- `json` referenced `67` time(s)
-- `os` referenced `63` time(s)
-- `logging` referenced `55` time(s)
+- `__future__` referenced `134` time(s)
+- `pathlib` referenced `94` time(s)
+- `typing` referenced `87` time(s)
+- `json` referenced `66` time(s)
+- `os` referenced `62` time(s)
+- `logging` referenced `54` time(s)
 - `re` referenced `52` time(s)
 - `asyncio` referenced `47` time(s)
-- `datetime` referenced `45` time(s)
-- `time` referenced `34` time(s)
+- `datetime` referenced `44` time(s)
+- `time` referenced `32` time(s)
 - `sys` referenced `31` time(s)
 - `dataclasses` referenced `28` time(s)
 - `argparse` referenced `24` time(s)
 - `hashlib` referenced `20` time(s)
 - `urllib` referenced `13` time(s)
-- `collections` referenced `11` time(s)
-- `shutil` referenced `10` time(s)
+- `collections` referenced `10` time(s)
 - `math` referenced `10` time(s)
 - `subprocess` referenced `10` time(s)
+- `shutil` referenced `9` time(s)
 - `base64` referenced `9` time(s)
 - `contextlib` referenced `8` time(s)
 - `mimetypes` referenced `7` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `PIL` referenced `24` time(s)
+- `PIL` referenced `22` time(s)
 - `httpx` referenced `19` time(s)
 - `fastapi` referenced `12` time(s)
 - `pydantic` referenced `10` time(s)
@@ -150,7 +150,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.frame_position_rep` -> `graph/frame_position_rep.py`
 - `graph.frame_prompt_packet` -> `graph/frame_prompt_packet.py`
 - `graph.frame_prompt_refiner` -> `graph/frame_prompt_refiner.py`
-- `graph.grid_generate` -> `graph/grid_generate.py`
 - `graph.guiding_agents` -> `graph/guiding_agents.py`
 - `graph.manifest_parser_v3` -> `graph/manifest_parser_v3.py`
 - `graph.materializer` -> `graph/materializer.py`
@@ -184,7 +183,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `handlers.location_grid` -> `handlers/location_grid.py`
 - `handlers.models` -> `handlers/models.py`
 - `handlers.reference_pack` -> `handlers/reference_pack.py`
-- `handlers.storyboard` -> `handlers/storyboard.py`
 - `handlers.video_clip` -> `handlers/video_clip.py`
 - `handlers.xai_image` -> `handlers/xai_image.py`
 - `idempotency` -> `idempotency.py`
@@ -325,8 +323,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.frame_position_rep` -> `agent_prompts`
 - `graph.frame_position_rep` -> `graph.field_provenance`
 - `graph.frame_prompt_refiner` -> `llm.xai_client`
-- `graph.grid_generate` -> `handlers`
-- `graph.grid_generate` -> `telemetry`
 - `graph.materializer` -> `graph.api`
 - `graph.materializer` -> `graph.frame_dialogue`
 - `graph.materializer` -> `graph.reference_collector`
@@ -394,7 +390,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `handlers` -> `handlers.frame`
 - `handlers` -> `handlers.location_grid`
 - `handlers` -> `handlers.models`
-- `handlers` -> `handlers.storyboard`
 - `handlers` -> `handlers.video_clip`
 - `handlers` -> `handlers.xai_image`
 - `handlers.base` -> `circuit_breaker`
@@ -417,9 +412,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `handlers.location_grid` -> `handlers.models`
 - `handlers.reference_pack` -> `handlers._placeholders`
 - `handlers.reference_pack` -> `media_paths`
-- `handlers.storyboard` -> `handlers.base`
-- `handlers.storyboard` -> `handlers.models`
-- `handlers.storyboard` -> `handlers.reference_pack`
 - `handlers.video_clip` -> `handlers.base`
 - `handlers.video_clip` -> `handlers.models`
 - `handlers.video_clip` -> `handlers.reference_pack`

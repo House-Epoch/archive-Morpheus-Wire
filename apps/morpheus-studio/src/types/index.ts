@@ -153,15 +153,6 @@ export interface OutlineSection {
   items: Record<string, unknown>[];
 }
 
-export interface StagingBeatData {
-  castPositions: Record<string, string>;
-  castLookingAt: Record<string, string>;
-  castFacing: Record<string, string>;
-  castEyeDirection: Record<string, string>;
-  propPositions?: Record<string, string>;
-  propCastRelations?: Record<string, Record<string, string> | string>;
-}
-
 export interface Scene {
   id: string;
   number: number;
@@ -175,13 +166,9 @@ export interface Scene {
   estimatedFrames: number;
   timeOfDay?: string | null;
   intExt?: string;
-  moodKeywords?: string[];
-  pacing?: string | null;
   entryConditions?: string | null;
   exitConditions?: string | null;
   continuityNotes?: string | null;
-  tensionScore?: number | null;
-  stagingPlan?: Record<string, StagingBeatData> | null;
   scenePack?: ScenePack | null;
   frames?: OutlineFrame[];
 }
@@ -347,16 +334,6 @@ export interface FrameGraphNode {
   shot_description?: string | null;
   lighting?: string | null;
   emotion?: string | null;
-  background?: ({ camera_facing?: string | null } & Record<string, unknown>) | null;
-  composition?: ({
-    shot?: string | null;
-    angle?: string | null;
-    blocking?: string | null;
-  } & Record<string, unknown>) | null;
-  directing?: ({
-    movement_path?: string | null;
-    reaction_target?: string | null;
-  } & Record<string, unknown>) | null;
   [key: string]: unknown;
 }
 

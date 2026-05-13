@@ -1537,27 +1537,14 @@ def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
     if not visual_flow:
         return False
 
-    shot = _lookup_nested(frame, ("composition", "shot"))
-    angle = _lookup_nested(frame, ("composition", "angle"))
-    movement = _lookup_nested(frame, ("composition", "movement"))
-    if not str(shot or "").strip() or not str(angle or "").strip() or not str(movement or "").strip():
-        return False
-
-    dramatic_purpose = _lookup_nested(frame, ("directing", "dramatic_purpose"), ("directing", "dramaticPurpose"))
-    beat_turn = _lookup_nested(frame, ("directing", "beat_turn"), ("directing", "beatTurn"))
-    pov_owner = _lookup_nested(frame, ("directing", "pov_owner"), ("directing", "povOwner"))
-    if not str(dramatic_purpose or "").strip() or not str(beat_turn or "").strip() or not str(pov_owner or "").strip():
-        return False
-
-    lighting_direction = _lookup_nested(
-        frame,
-        ("environment", "lighting", "direction"),
+    required_flat_fields = (
+        _lookup_nested(frame, ("shot_description",), ("shotDescription",)),
+        _lookup_nested(frame, ("background_visual_description",), ("backgroundVisualDescription",)),
+        _lookup_nested(frame, ("sfx_description",), ("sfxDescription",)),
+        _lookup_nested(frame, ("atmospheric_sound_description",), ("atmosphericSoundDescription",)),
+        _lookup_nested(frame, ("lighting",)),
     )
-    lighting_quality = _lookup_nested(
-        frame,
-        ("environment", "lighting", "quality"),
-    )
-    return lighting_direction is not None and lighting_quality is not None
+    return all(str(value or "").strip() for value in required_flat_fields)
 
 
 def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
@@ -3040,25 +3027,6 @@ def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def _staging_plan_from_pack(raw: Any) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        return {}
-    out: dict[str, Any] = {}
-    for beat_name in ("start", "mid", "end"):
-        beat = raw.get(beat_name)
-        if not isinstance(beat, dict):
-            continue
-        out[beat_name] = {
-            "castPositions": beat.get("cast_positions") or {},
-            "castLookingAt": beat.get("cast_looking_at") or {},
-            "castFacing": beat.get("cast_facing") or {},
-            "castEyeDirection": beat.get("cast_eye_direction") or {},
-            "propPositions": beat.get("prop_positions") or {},
-            "propCastRelations": beat.get("prop_cast_relations") or {},
-        }
-    return out
-
-
 def _parse_outline_tag_fields(body: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     for segment in (body.split(" | ") if " | " in body else body.split("|")):
@@ -3452,6 +3420,7 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         background_visual = str(frame.get("background_visual_description") or "").strip()
         action_summary = str(frame.get("action_summary") or "").strip()
         narrative_beat = str(frame.get("narrative_beat") or frame.get("source_text") or "").strip()
+        shot_summary = shot_description.split("|", 1)[0].strip() if shot_description else ""
         blocking_parts = [
             str(item.get("interaction_document") or "").strip()
             for item in cast_visible
@@ -3461,8 +3430,8 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
             "localFrame": local_frame,
             "frameId": str(frame.get("frame_id") or frame_id),
             "description": shot_description or action_summary or narrative_beat or background_visual,
-            "camera": str((frame.get("background") or {}).get("camera_facing") or "").strip() if isinstance(frame.get("background"), dict) else "",
-            "shotTypeTag": shot_description or str((frame.get("composition") or {}).get("shot") or "").strip() if isinstance(frame.get("composition"), dict) else shot_description,
+            "camera": shot_summary,
+            "shotTypeTag": shot_description,
             "shotDescription": shot_description,
             "backgroundVisualDescription": background_visual,
             "sfxDescription": str(frame.get("sfx_description") or "").strip(),
@@ -3854,13 +3823,9 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
                 "estimatedFrames": estimated_frames,
                 "timeOfDay": contract.get("time_of_day") or None,
                 "intExt": contract.get("int_ext") or "",
-                "moodKeywords": list(contract.get("mood_keywords") or []),
-                "pacing": contract.get("pacing") or None,
                 "entryConditions": None,
                 "exitConditions": None,
                 "continuityNotes": None,
-                "tensionScore": None,
-                "stagingPlan": _staging_plan_from_pack(pack.get("stagingSequence")) or None,
                 "scenePack": pack,
             }
         )
@@ -3884,24 +3849,6 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph_frames_by_beat = _graph_outline_frames_by_beat(graph)
     if graph_frames_by_beat:
         outline_frames_by_scene = graph_frames_by_beat
-
-    def _staging_plan(raw: Any) -> dict[str, Any]:
-        if not isinstance(raw, dict):
-            return {}
-        out: dict[str, Any] = {}
-        for beat_name in ("start", "mid", "end"):
-            beat = raw.get(beat_name)
-            if not isinstance(beat, dict):
-                continue
-            out[beat_name] = {
-                "castPositions": beat.get("cast_positions") or {},
-                "castLookingAt": beat.get("cast_looking_at") or {},
-                "castFacing": beat.get("cast_facing") or {},
-                "castEyeDirection": beat.get("cast_eye_direction") or {},
-                "propPositions": beat.get("prop_positions") or {},
-                "propCastRelations": beat.get("prop_cast_relations") or {},
-            }
-        return out
 
     items: list[dict[str, Any]] = []
     if beats:
@@ -3935,13 +3882,9 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "estimatedFrames": len(frames_for_beat) or len(beat.get("frame_ids") or []),
                     "timeOfDay": beat.get("time_of_day") or None,
                     "intExt": "",
-                    "moodKeywords": [],
-                    "pacing": None,
                     "entryConditions": None,
                     "exitConditions": None,
                     "continuityNotes": None,
-                    "tensionScore": None,
-                    "stagingPlan": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,
                 }
@@ -3954,7 +3897,6 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             location_id = scene.get("location_id")
             location_node = locations.get(str(location_id or ""), {})
             location_name = location_node.get("name") or location_id or ""
-            staging_plan = _staging_plan(scene.get("staging_plan"))
             scene_pack = scene_pack_by_id.get(str(scene_id))
             pack_summary = str((scene_pack or {}).get("summary") or "").strip()
             pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
@@ -3974,13 +3916,9 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
                     "timeOfDay": scene.get("time_of_day") or None,
                     "intExt": scene.get("int_ext") or "",
-                    "moodKeywords": list(scene.get("mood_keywords") or []),
-                    "pacing": scene.get("pacing") or None,
                     "entryConditions": scene.get("entry_conditions") or None,
                     "exitConditions": scene.get("exit_conditions") or None,
                     "continuityNotes": scene.get("continuity_notes") or None,
-                    "tensionScore": scene.get("tension_score") if scene.get("tension_score") is not None else None,
-                    "stagingPlan": staging_plan or None,
                     "scenePack": scene_pack,
                     "frames": outline_frames_by_scene.get(str(scene_id), []),
                 }
@@ -4104,7 +4042,7 @@ def _resolve_frame_image_display_rel(
     The web file endpoint can resolve declared logical paths through
     `screenwire_project_assets` even before the graph snapshot has a storage
     pointer. Completion/status code must stay stricter and use
-    `_resolve_frame_image_rel`; display code uses this helper so storyboard and
+    `_resolve_frame_image_rel`; display code uses this helper so frame-review and
     timeline cards do not blank during asset-index/graph sync races.
     """
     result = _resolve_existing_rel_path(
@@ -5096,7 +5034,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             # Web deployment hydrates manifest/graph scaffolds separately from
             # bulk media. The worker may patch storage pointers into the graph
             # after the manifest frame list is already materialized; merge those
-            # pointers here so timeline/storyboard cards get signable URLs
+            # pointers here so timeline/frame-review cards get signable URLs
             # without relying on local media files.
             if not materialized.get("generatedImagePath") and graph_frame.get("composed_image_path"):
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
@@ -5139,8 +5077,11 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "dialogueIds": list(frame.get("dialogue_ids") or []),
                 "dialogueRef": (frame.get("dialogue_ids") or [None])[0],
                 "sourceText": frame.get("source_text") or "",
-                "composition": frame.get("composition") or {},
-                "background": frame.get("background") or {},
+                "shotDescription": frame.get("shot_description") or "",
+                "backgroundVisualDescription": frame.get("background_visual_description") or "",
+                "sfxDescription": frame.get("sfx_description") or "",
+                "atmosphericSoundDescription": frame.get("atmospheric_sound_description") or "",
+                "lighting": frame.get("lighting") or "",
                 "generatedImagePath": frame.get("composed_image_path"),
                 # Supabase Storage keys written by sync_project_tree after
                 # local files are unlinked; used as fallback URL sources when
@@ -5268,64 +5209,6 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     return timeline
 
 
-def _storyboard_cell_rel_by_frame(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> dict[str, str]:
-    """Return displayable storyboard cell paths keyed by frame id.
-
-    Phase 3 stores storyboard grids separately from final composed frames. The
-    storyboard UI should still render those cells before phase 4 has generated
-    final frame images, and after web hydration has left bulk media in Storage.
-    """
-    grids: list[dict[str, Any]] = []
-    graph_grids = graph.get("storyboard_grids")
-    if isinstance(graph_grids, dict):
-        grids.extend(grid for grid in graph_grids.values() if isinstance(grid, dict))
-    manifest_grids = manifest.get("storyboardGrids")
-    if isinstance(manifest_grids, list):
-        grids.extend(grid for grid in manifest_grids if isinstance(grid, dict))
-
-    resolved: dict[str, str] = {}
-    for grid in grids:
-        grid_id = str(grid.get("grid_id") or grid.get("gridId") or "").strip()
-        frame_ids = [
-            str(item).strip()
-            for item in (grid.get("frame_ids") or grid.get("frameIds") or [])
-            if str(item).strip()
-        ]
-        cell_map = grid.get("cell_map") or grid.get("cellMap") or {}
-        if isinstance(cell_map, dict):
-            for value in cell_map.values():
-                value_str = str(value).strip()
-                if value_str and value_str not in frame_ids:
-                    frame_ids.append(value_str)
-        if not frame_ids:
-            continue
-
-        cell_dir = str(grid.get("cell_image_dir") or grid.get("cellImageDir") or "").strip().replace("\\", "/")
-        status = str(grid.get("storyboard_status") or grid.get("storyboardStatus") or "").strip().lower()
-        for frame_id in frame_ids:
-            candidates: list[str] = []
-            if cell_dir:
-                base = cell_dir.strip("/")
-                candidates.extend([f"{base}/{frame_id}.png", f"{base}/{frame_id}_cell.png"])
-            if grid_id:
-                candidates.extend(
-                    [
-                        f"frames/storyboards/{grid_id}/frames/{frame_id}.png",
-                        f"frames/storyboards/cells/{grid_id}/{frame_id}_cell.png",
-                    ]
-                )
-            for candidate in dict.fromkeys(candidates):
-                if (project_dir / candidate).exists():
-                    resolved.setdefault(frame_id, candidate)
-                    break
-            if frame_id not in resolved and cell_dir and status == "generated":
-                # Local bulk media may have been unlinked after upload. Return
-                # the logical path so the file endpoint can sign-redirect via
-                # the persisted asset row.
-                resolved.setdefault(frame_id, f"{cell_dir.strip('/')}/{frame_id}.png")
-    return resolved
-
-
 def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     graph = _graph_data(project_dir)
     frames = _build_timeline_frames(project_dir, manifest)
@@ -5335,22 +5218,25 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
         for frame in _materialized_manifest_frames(manifest, graph)
         if isinstance(frame, dict) and frame.get("frameId")
     }
-    storyboard_cells = _storyboard_cell_rel_by_frame(project_dir, manifest, graph)
     for frame in frames:
         source_frame_id = frame.get("sourceFrameId") or frame["id"]
         manifest_frame = manifest_frames.get(source_frame_id, {})
-        storyboard_cell_rel = None if frame.get("isExpanded") else storyboard_cells.get(str(source_frame_id))
-        image_url = _project_file_url(project_dir, storyboard_cell_rel) or frame["imageUrl"]
-        status = "approved" if storyboard_cell_rel or frame.get("status") == "complete" else "pending"
+        shot_description = str(manifest_frame.get("shotDescription") or "").strip()
+        shot_type = shot_description.split("|", 1)[0].strip() if shot_description else ""
         storyboard.append(
             {
                 "id": frame["id"],
                 "sceneId": manifest_frame.get("sceneId") or "",
                 "sequence": frame["sequence"],
-                "description": manifest_frame.get("narrativeBeat") or manifest_frame.get("sourceText") or frame["prompt"],
-                "shotType": ((manifest_frame.get("composition") or {}).get("shot") or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
-                "imageUrl": image_url,
-                "status": status,
+                "description": (
+                    manifest_frame.get("narrativeBeat")
+                    or manifest_frame.get("sourceText")
+                    or shot_description
+                    or frame["prompt"]
+                ),
+                "shotType": (shot_type or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
+                "imageUrl": frame["imageUrl"],
+                "status": "approved" if frame.get("status") == "complete" else "pending",
             }
         )
     return storyboard

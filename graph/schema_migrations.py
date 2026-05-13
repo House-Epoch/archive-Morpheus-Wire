@@ -415,56 +415,6 @@ def migrate_legacy_scenes_to_beats(data: Any, beat_model_cls: Any) -> Any:
     return migrated
 
 
-def migrate_chained_frame_groups(data: Any) -> Any:
-    """Migrate legacy chained_frame_groups data to storyboard_grids."""
-    if not isinstance(data, dict):
-        return data
-    cfg = data.get("chained_frame_groups")
-    if cfg and "storyboard_grids" not in data:
-        grids: dict[str, dict] = {}
-        for chain_id, chain_data in cfg.items():
-            if isinstance(chain_data, dict):
-                cd = chain_data
-            else:
-                cd = chain_data.model_dump() if hasattr(chain_data, "model_dump") else dict(chain_data)
-            frame_ids = cd.get("frame_ids", [])
-            n = len(frame_ids)
-            if n <= 1:
-                rows, cols = 1, 1
-            elif n <= 2:
-                rows, cols = 1, 2
-            elif n <= 4:
-                rows, cols = 2, 2
-            elif n <= 6:
-                rows, cols = 2, 3
-            else:
-                rows, cols = 2, 3
-            grid_id = chain_id.replace("chain_", "grid_")
-            grids[grid_id] = {
-                "grid_id": grid_id,
-                "frame_ids": frame_ids,
-                "frame_count": cd.get("frame_count", n),
-                "rows": rows,
-                "cols": cols,
-                "scene_ids": [cd["scene_id"]] if cd.get("scene_id") else [],
-                "cast_present": cd.get("cast_present", []),
-                "props_present": cd.get("props_present", []),
-                "storyboard_prompt_path": cd.get("storyboard_prompt_path"),
-                "composite_image_path": cd.get("storyboard_image_path"),
-                "storyboard_status": cd.get("storyboard_status", "pending"),
-                "storyboard_history": cd.get("storyboard_history", []),
-                "cell_map": {i: fid for i, fid in enumerate(frame_ids)},
-                "provenance": cd.get("provenance", {}),
-            }
-        data["storyboard_grids"] = grids
-        del data["chained_frame_groups"]
-        # Migrate seeded_domains key
-        sd = data.get("seeded_domains", {})
-        if "chained_frame_groups" in sd:
-            sd["storyboard_grids"] = sd.pop("chained_frame_groups")
-    return data
-
-
 def migrate_legacy_frame_sidecars(data: Any) -> Any:
     """Fold legacy per-entity frame state payloads into FrameNode records."""
     if not isinstance(data, dict):
@@ -498,4 +448,3 @@ def migrate_legacy_frame_sidecars(data: Any) -> Any:
         seeded.pop("prop_frame_states", None)
         seeded.pop("location_frame_states", None)
     return data
-

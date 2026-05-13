@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field, model_validator
 
 from graph.schema_migrations import (
     _coerce_beat_registry,
-    migrate_chained_frame_groups,
     migrate_dialogue_registry_to_frames,
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
@@ -75,9 +74,6 @@ class NarrativeGraph(BaseModel):
     frame_prompt_nodes: dict[str, FramePromptNode] = Field(default_factory=dict)
     video_prompt_nodes: dict[str, VideoPromptNode] = Field(default_factory=dict)
 
-    # Raw compatibility payloads for retired storyboard-guidance batches.
-    storyboard_grids: dict[str, dict[str, Any]] = Field(default_factory=dict)
-
     # Relationships
     edges: list[GraphEdge] = Field(default_factory=list)
 
@@ -99,7 +95,6 @@ class NarrativeGraph(BaseModel):
         "scenes": False,
         "frames": False,
         "dialogue": False,
-        "storyboard_grids": False,
         "frame_environments": False,
         "frame_compositions": False,
         "edges_relationships": False,
@@ -139,11 +134,6 @@ class NarrativeGraph(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _migrate_chained_frame_groups(cls, data: Any) -> Any:
-        return migrate_chained_frame_groups(data)
-
-    @model_validator(mode="before")
-    @classmethod
     def _migrate_legacy_frame_sidecars(cls, data: Any) -> Any:
         return migrate_legacy_frame_sidecars(data)
 
@@ -159,7 +149,6 @@ class NarrativeGraph(BaseModel):
             ("scene", self.scenes),
             ("frame", self.frames),
             ("dialogue", self.dialogue),
-            ("storyboard_grid", self.storyboard_grids),
         ]
         for registry_name, registry in node_registries:
             for node_id, node in registry.items():
