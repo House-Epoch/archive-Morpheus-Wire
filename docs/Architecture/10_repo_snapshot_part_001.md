@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:52:01.321816+00:00`
+- Generated at: `2026-05-13T11:56:24.683348+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `627`
-- Text files embedded: `593`
+- Included files: `629`
+- Text files embedded: `595`
 - Binary files summarized: `34`
-- Total bytes scanned: `12443056`
+- Total bytes scanned: `12452816`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6867,7 +6867,8 @@ CMD ["/app/bin/start-service.sh"]
   - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
 - [x] **5.6d** Extract `phase_2_writer.py`
   - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
-- [ ] **5.6e** Extract `phase_3_graph.py`
+- [x] **5.6e** Extract `phase_3_graph.py`
+  - Added `pipeline.phases.phase_3_graph` for the Phase 3 graphing driver, dry-run flow, and cached-graph fast path; full parser/validator rebuild internals remain an explicit delegated callback during staged extraction.
 - [ ] **5.6f** Extract `phase_4_references.py`
 - [ ] **5.6g** Extract `phase_5_frames.py`
 - [ ] **5.6h** Extract `phase_6_video.py`
@@ -85431,9 +85432,9 @@ $APP_DIR/pipeline/orchestrator.py (package shell)
 
 `run_pipeline.py` remains the delegated legacy runner until the phase modules
 are fully extracted. Phase 0 scaffold verification, the Phase 1 creative
-outline driver, and the Phase 2 writer checkpoint now live under
-`pipeline/phases/`, with legacy helper internals still delegated during the
-staged split.
+outline driver, the Phase 2 writer checkpoint, and the Phase 3 graphing
+driver now live under `pipeline/phases/`, with legacy helper internals still
+delegated during the staged split.
 
 ## What It Does
 
@@ -145195,6 +145196,140 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
 __all__ = ["Phase2WriterContext", "run_phase_2_writer"]
 ```
 
+## `pipeline/phases/phase_3_graph.py`
+
+```python
+"""Phase 3 graphing driver."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Phase3GraphContext:
+    project_dir: Path
+    phase_timers: dict[str, Any]
+    rebuild_graph: bool
+    run_legacy_graphing: Callable[[bool, dict[str, Any]], None]
+    timer_factory: Callable[[], Any]
+    graph_store_factory: Callable[[Path], Any]
+    text_sources_newer_than_graph: Callable[[Path], tuple[bool, Path, float, float]]
+    simplified_contract_gaps: Callable[[Path, Any], list[str]]
+    ensure_project_cover_art: Callable[..., Any]
+    advance_phase: Callable[[int, int, bool], Any]
+    emit_substage: Callable[..., None]
+    log: Callable[..., None]
+    log_header: Callable[[str], None]
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    yellow: str = ""
+
+
+def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
+    context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
+    context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+    context.phase_timers["phase_3"] = timer
+
+    context.log_header("  STEP 3a -- CC Parser (deterministic)")
+    context.log("[DRY-RUN] Would run cc_parser.parse_cc_output() -> NarrativeGraph", context.yellow)
+    context.log_header("  STEP 3b -- Writer Frame Contracts")
+    context.log("[DRY-RUN] Would hydrate graph from Phase 2 writer frame contracts", context.yellow)
+    context.log_header("  STEP 3b.5 -- Deterministic Cinematic Tags")
+    context.log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", context.yellow)
+    context.log_header("  STEP 3c -- Mechanical Continuity Validation")
+    context.log("[DRY-RUN] Would run mechanical validate_continuity(fix=False)", context.yellow)
+    context.log("[DRY-RUN] Would run prompt assembly + materialization (_run_phase_3_postprocessing)", context.yellow)
+    context.log_header("  PREFLIGHT GATE -- Continuity Score + Phase 4 Cost Estimate")
+    context.log(
+        "[DRY-RUN] Would run preflight gate (continuity score check + Phase 4 cost estimation)",
+        context.yellow,
+    )
+    context.advance_phase(3, 4, True)
+    context.log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
+
+
+def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> bool:
+    if dry_run or context.rebuild_graph:
+        return False
+
+    try:
+        store = context.graph_store_factory(context.project_dir)
+        if not store.exists():
+            return False
+
+        source_dirty, source_path, source_mtime, graph_mtime = context.text_sources_newer_than_graph(
+            context.project_dir
+        )
+        if source_dirty:
+            source_time = datetime.fromtimestamp(source_mtime, timezone.utc).isoformat()
+            graph_time = datetime.fromtimestamp(graph_mtime, timezone.utc).isoformat() if graph_mtime else "missing"
+            context.log_warn(
+                "Phase 3 fast-path bypassed: Phase 2 text is newer than cached graph "
+                f"(source={source_path.relative_to(context.project_dir)}, "
+                f"source_mtime={source_time}, graph_mtime={graph_time})"
+            )
+            return False
+
+        graph = store.load()
+        frames = list(graph.frames.values())
+        if not frames:
+            return False
+
+        simplified_gaps = context.simplified_contract_gaps(context.project_dir, graph)
+        if simplified_gaps:
+            context.log_warn(
+                "Phase 3 fast-path bypassed: cached graph fails simplified "
+                "beat/frame contract -- " + " | ".join(simplified_gaps[:8])
+            )
+            return False
+
+        timer = context.timer_factory()
+        context.phase_timers["phase_3"] = timer
+        context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
+        context.emit_substage(phase=3, stage="3", label="Building the narrative graph")
+        context.emit_substage(
+            phase=3,
+            stage="3_cached",
+            label=f"Phase 3 cached -- {len(frames)} frame(s)",
+        )
+        context.log_ok(
+            f"Phase 3 fast-path: graph already validated "
+            f"({len(frames)} frames, {len(graph.cast)} cast, "
+            f"{len(graph.locations)} locations). Skipping parse / contract / validate."
+        )
+        context.ensure_project_cover_art(
+            context.project_dir,
+            dry_run=dry_run,
+            reason="Phase 3 fast-path",
+        )
+        context.advance_phase(3, 4, dry_run)
+        context.log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
+        return True
+    except Exception as exc:  # noqa: BLE001
+        context.log_warn(f"Phase 3 fast-path check failed: {exc}. Falling through to full rebuild.")
+        return False
+
+
+def run_phase_3_graph(context: Phase3GraphContext, *, dry_run: bool = False) -> None:
+    """Run Phase 3 graphing, delegating full rebuild until that path is split further."""
+    if dry_run:
+        _run_phase_3_dry_run(context, context.timer_factory())
+        return
+
+    if _try_phase_3_fast_path(context, dry_run=dry_run):
+        return
+
+    context.run_legacy_graphing(dry_run, context.phase_timers)
+
+
+__all__ = ["Phase3GraphContext", "run_phase_3_graph"]
+```
+
 ## `pipeline/whisper_check.py`
 
 ```python
@@ -146751,6 +146886,7 @@ from pipeline.llm.xai_client import (
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
+from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -157368,6 +157504,36 @@ def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
 
 
 def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
+    """Phase 3 -- graphing driver."""
+    def graph_store_factory(base: Path):
+        from graph.store import GraphStore
+
+        return GraphStore(base)
+
+    return run_phase_3_graph(
+        Phase3GraphContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            rebuild_graph=bool(REBUILD_GRAPH),
+            run_legacy_graphing=_phase_3_graphing_legacy,
+            timer_factory=Timer,
+            graph_store_factory=graph_store_factory,
+            text_sources_newer_than_graph=_phase_3_text_sources_newer_than_graph,
+            simplified_contract_gaps=_phase_3_simplified_contract_gaps,
+            ensure_project_cover_art=_ensure_project_cover_art,
+            advance_phase=advance_phase,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            yellow=YELLOW,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     """Phase 3 -- CC-First deterministic graph construction + enrichment.
 
     Step 3a:   Python parser (deterministic, <5 seconds)
@@ -199054,6 +199220,96 @@ def test_run_phase_2_writer_manifest_issues_block_and_fail(tmp_path: Path) -> No
 
     assert ("block_phase", 2, "manifest_missing_or_invalid", {"issues": ["missing //:Frames"]}, False) in calls
     assert not any(call[0] == "advance_phase" for call in calls)
+```
+
+## `tests/test_phase_3_graph.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
+
+
+class FakeTimer:
+    def elapsed_str(self) -> str:
+        return "0.3s"
+
+
+class FakeGraph:
+    frames = {"f_001": object()}
+    cast = {"cast_1": object()}
+    locations = {"loc_1": object()}
+
+
+class FakeStore:
+    def __init__(self, exists: bool = True) -> None:
+        self._exists = exists
+
+    def exists(self) -> bool:
+        return self._exists
+
+    def load(self) -> FakeGraph:
+        return FakeGraph()
+
+
+def _context(
+    tmp_path: Path,
+    calls: list[Any],
+    *,
+    rebuild_graph: bool = False,
+    store_exists: bool = True,
+    simplified_gaps: list[str] | None = None,
+) -> Phase3GraphContext:
+    return Phase3GraphContext(
+        project_dir=tmp_path,
+        phase_timers={},
+        rebuild_graph=rebuild_graph,
+        run_legacy_graphing=lambda dry_run, timers: calls.append(("legacy_graphing", dry_run, timers)),
+        timer_factory=FakeTimer,
+        graph_store_factory=lambda base: FakeStore(store_exists),
+        text_sources_newer_than_graph=lambda base: (False, base / "creative_output" / "creative_output.md", 0.0, 0.0),
+        simplified_contract_gaps=lambda base, graph: list(simplified_gaps or []),
+        ensure_project_cover_art=lambda base, **kwargs: calls.append(("ensure_cover", base, kwargs)),
+        advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance_phase", completed, next_phase, dry_run)),
+        emit_substage=lambda **kwargs: calls.append(("emit_substage", kwargs)),
+        log=lambda *args: calls.append(("log", *args)),
+        log_header=lambda message: calls.append(("log_header", message)),
+        log_ok=lambda message: calls.append(("log_ok", message)),
+        log_warn=lambda message: calls.append(("log_warn", message)),
+    )
+
+
+def test_run_phase_3_graph_dry_run_advances_without_legacy(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls)
+
+    run_phase_3_graph(context, dry_run=True)
+
+    assert context.phase_timers["phase_3"].elapsed_str() == "0.3s"
+    assert ("advance_phase", 3, 4, True) in calls
+    assert not any(call[0] == "legacy_graphing" for call in calls)
+
+
+def test_run_phase_3_graph_fast_path_advances_without_legacy(tmp_path: Path) -> None:
+    calls: list[Any] = []
+
+    run_phase_3_graph(_context(tmp_path, calls), dry_run=False)
+
+    assert ("ensure_cover", tmp_path, {"dry_run": False, "reason": "Phase 3 fast-path"}) in calls
+    assert ("advance_phase", 3, 4, False) in calls
+    assert not any(call[0] == "legacy_graphing" for call in calls)
+
+
+def test_run_phase_3_graph_delegates_when_rebuild_forced(tmp_path: Path) -> None:
+    calls: list[Any] = []
+    context = _context(tmp_path, calls, rebuild_graph=True)
+
+    run_phase_3_graph(context, dry_run=False)
+
+    assert calls == [("legacy_graphing", False, context.phase_timers)]
 ```
 
 ## `tests/test_phase_3_simplified_contract_gate.py`

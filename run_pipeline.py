@@ -67,6 +67,7 @@ from pipeline.llm.xai_client import (
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writer
+from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -10684,6 +10685,36 @@ def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
 
 
 def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
+    """Phase 3 -- graphing driver."""
+    def graph_store_factory(base: Path):
+        from graph.store import GraphStore
+
+        return GraphStore(base)
+
+    return run_phase_3_graph(
+        Phase3GraphContext(
+            project_dir=PROJECT_DIR,
+            phase_timers=phase_timers,
+            rebuild_graph=bool(REBUILD_GRAPH),
+            run_legacy_graphing=_phase_3_graphing_legacy,
+            timer_factory=Timer,
+            graph_store_factory=graph_store_factory,
+            text_sources_newer_than_graph=_phase_3_text_sources_newer_than_graph,
+            simplified_contract_gaps=_phase_3_simplified_contract_gaps,
+            ensure_project_cover_art=_ensure_project_cover_art,
+            advance_phase=advance_phase,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            yellow=YELLOW,
+        ),
+        dry_run=dry_run,
+    )
+
+
+def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     """Phase 3 -- CC-First deterministic graph construction + enrichment.
 
     Step 3a:   Python parser (deterministic, <5 seconds)

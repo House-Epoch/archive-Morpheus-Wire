@@ -112,6 +112,7 @@ graph TD
     pipeline_phases_phase_0_onboard["pipeline.phases.phase_0_onboard"]
     pipeline_phases_phase_1_outline["pipeline.phases.phase_1_outline"]
     pipeline_phases_phase_2_writer["pipeline.phases.phase_2_writer"]
+    pipeline_phases_phase_3_graph["pipeline.phases.phase_3_graph"]
     pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
@@ -170,6 +171,7 @@ graph TD
     tests_test_phase_0_onboard["tests.test_phase_0_onboard"]
     tests_test_phase_1_outline["tests.test_phase_1_outline"]
     tests_test_phase_2_writer["tests.test_phase_2_writer"]
+    tests_test_phase_3_graph["tests.test_phase_3_graph"]
     tests_test_phase_3_simplified_contract_gate["tests.test_phase_3_simplified_contract_gate"]
     tests_test_phase_resume_reuse["tests.test_phase_resume_reuse"]
     tests_test_pipeline_orchestrator["tests.test_pipeline_orchestrator"]
@@ -465,6 +467,7 @@ graph TD
     run_pipeline --> pipeline_phases_phase_0_onboard
     run_pipeline --> pipeline_phases_phase_1_outline
     run_pipeline --> pipeline_phases_phase_2_writer
+    run_pipeline --> pipeline_phases_phase_3_graph
     run_pipeline --> pipeline_whisper_check
     run_pipeline --> screenwire_contracts
     run_pipeline --> telemetry
@@ -591,6 +594,7 @@ graph TD
     tests_test_phase_0_onboard --> pipeline_phases_phase_0_onboard
     tests_test_phase_1_outline --> pipeline_phases_phase_1_outline
     tests_test_phase_2_writer --> pipeline_phases_phase_2_writer
+    tests_test_phase_3_graph --> pipeline_phases_phase_3_graph
     tests_test_phase_3_simplified_contract_gate --> run_pipeline
     tests_test_phase_resume_reuse --> run_pipeline
     tests_test_pipeline_orchestrator --> pipeline

@@ -283,7 +283,8 @@
   - Added `pipeline.phases.phase_1_outline` for the Phase 1 creative-outline driver; `run_pipeline.phase_1_creative_outline` now delegates through an explicit context while the manifest and legacy narrative helper internals remain callable during the staged split.
 - [x] **5.6d** Extract `phase_2_writer.py`
   - Added `pipeline.phases.phase_2_writer` for the Phase 2 writer driver and manifest compatibility checkpoint; the large legacy REP prose writer remains an explicit delegated callback for the next staged split.
-- [ ] **5.6e** Extract `phase_3_graph.py`
+- [x] **5.6e** Extract `phase_3_graph.py`
+  - Added `pipeline.phases.phase_3_graph` for the Phase 3 graphing driver, dry-run flow, and cached-graph fast path; full parser/validator rebuild internals remain an explicit delegated callback during staged extraction.
 - [ ] **5.6f** Extract `phase_4_references.py`
 - [ ] **5.6g** Extract `phase_5_frames.py`
 - [ ] **5.6h** Extract `phase_6_video.py`
