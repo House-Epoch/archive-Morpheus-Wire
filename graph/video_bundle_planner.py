@@ -17,8 +17,13 @@ from typing import Any
 from PIL import Image, ImageOps
 
 from graph.api import get_frame_cast_records
+from graph.frame_dialogue import (
+    dialogue_records_by_id,
+    frame_dialogue_ids,
+    iter_frame_dialogue_records,
+)
 from graph.reference_collector import ReferenceImageCollector
-from graph.schema import DialogueNode, FrameNode, NarrativeGraph
+from graph.schema import FrameNode, NarrativeGraph
 from graph.video_prompt_node import dump_video_prompt_node
 from media_paths import cast_composite_path, frame_image_path
 
@@ -98,38 +103,12 @@ def _ordered_frame_ids(graph: NarrativeGraph) -> list[str]:
 def _ordered_dialogue_ids(graph: NarrativeGraph) -> list[str]:
     seen: set[str] = set()
     ordered: list[str] = []
-    for dialogue_id in graph.dialogue_order:
-        if dialogue_id in graph.dialogue and dialogue_id not in seen:
-            seen.add(dialogue_id)
-            ordered.append(dialogue_id)
-    for dialogue_id, _dialogue in sorted(
-        graph.dialogue.items(),
-        key=lambda item: (int(getattr(item[1], "order", 0) or 0), item[0]),
-    ):
+    for record in iter_frame_dialogue_records(graph):
+        dialogue_id = str(record.get("dialogue_id") or "").strip()
         if dialogue_id not in seen:
             seen.add(dialogue_id)
             ordered.append(dialogue_id)
-    for frame_id in _ordered_frame_ids(graph):
-        frame = graph.frames.get(frame_id)
-        if frame is None:
-            continue
-        for dialogue_id in _frame_dialogue_ids(frame, frame_id):
-            if dialogue_id not in seen:
-                seen.add(dialogue_id)
-                ordered.append(dialogue_id)
     return ordered
-
-
-def _frame_dialogue_ids(frame: FrameNode, frame_id: str) -> list[str]:
-    ids = [str(value).strip() for value in (getattr(frame, "dialogue_ids", []) or []) if str(value).strip()]
-    if ids:
-        return list(dict.fromkeys(ids))
-    generated: list[str] = []
-    for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
-        if not str(getattr(turn, "text", "") or "").strip() and not str(getattr(turn, "cast_id", "") or "").strip():
-            continue
-        generated.append(str(getattr(turn, "text_coordinate", "") or f"{frame_id}_dialogue_{index:02d}"))
-    return list(dict.fromkeys(generated))
 
 
 def _chunk(values: list[str], size: int) -> list[list[str]]:
@@ -151,15 +130,15 @@ def _split_contiguous(values: list[str], index_by_frame: dict[str, int]) -> list
 
 
 def _dialogue_span_frames(
-    dialogue: DialogueNode,
+    dialogue: dict[str, Any],
     dialogue_id: str,
     frame_ids: list[str],
     index_by_frame: dict[str, int],
     remaining: set[str],
     graph: NarrativeGraph,
 ) -> list[str]:
-    start = str(getattr(dialogue, "start_frame", "") or "").strip()
-    end = str(getattr(dialogue, "end_frame", "") or "").strip()
+    start = str(dialogue.get("start_frame") or dialogue.get("frame_id") or "").strip()
+    end = str(dialogue.get("end_frame") or start).strip()
     span: list[str] = []
     if start in index_by_frame and end in index_by_frame:
         left = min(index_by_frame[start], index_by_frame[end])
@@ -169,7 +148,7 @@ def _dialogue_span_frames(
         span = [
             frame_id
             for frame_id in frame_ids
-            if dialogue_id in set(_frame_dialogue_ids(graph.frames[frame_id], frame_id))
+            if dialogue_id in set(frame_dialogue_ids(graph.frames[frame_id]))
         ]
     return [frame_id for frame_id in span if frame_id in remaining]
 
@@ -194,8 +173,8 @@ def _dialogue_boundary_allows_push(prev_frame_id: str, frame_id: str, graph: Nar
     frame = graph.frames.get(frame_id)
     if prev is None or frame is None:
         return False
-    prev_dialogue = set(_frame_dialogue_ids(prev, prev_frame_id))
-    frame_dialogue = set(_frame_dialogue_ids(frame, frame_id))
+    prev_dialogue = set(frame_dialogue_ids(prev))
+    frame_dialogue = set(frame_dialogue_ids(frame))
     if not prev_dialogue and not frame_dialogue:
         return True
     return prev_dialogue == frame_dialogue
@@ -265,41 +244,12 @@ def _visible_cast_payload(graph: NarrativeGraph, frame_id: str) -> list[dict[str
 
 
 def _dialogue_payload(graph: NarrativeGraph, dialogue_ids: list[str]) -> list[dict[str, Any]]:
-    frame_dialogue: dict[str, dict[str, Any]] = {}
-    for frame_id in _ordered_frame_ids(graph):
-        frame = graph.frames.get(frame_id)
-        if frame is None:
-            continue
-        for index, turn in enumerate(getattr(frame, "dialogue", []) or [], start=1):
-            dialogue_id = str(getattr(turn, "text_coordinate", "") or f"{frame_id}_dialogue_{index:02d}")
-            frame_dialogue.setdefault(dialogue_id, {
-                "dialogue_id": dialogue_id,
-                "speaker": getattr(turn, "speaker_tag", "") or "",
-                "cast_id": getattr(turn, "cast_id", "") or "",
-                "line": getattr(turn, "text", "") or "",
-                "raw_line": getattr(turn, "text", "") or "",
-                "performance_direction": getattr(turn, "tone_delivery", "") or "",
-                "start_frame": frame_id,
-                "end_frame": frame_id,
-            })
+    records = dialogue_records_by_id(graph)
     payloads: list[dict[str, Any]] = []
     for dialogue_id in dialogue_ids:
-        dialogue = graph.dialogue.get(dialogue_id)
-        if dialogue is None:
-            payload = frame_dialogue.get(dialogue_id)
-            if payload is not None:
-                payloads.append(payload)
-            continue
-        payloads.append({
-            "dialogue_id": dialogue_id,
-            "speaker": getattr(dialogue, "speaker", "") or "",
-            "cast_id": getattr(dialogue, "cast_id", "") or "",
-            "line": getattr(dialogue, "line", "") or "",
-            "raw_line": getattr(dialogue, "raw_line", "") or "",
-            "performance_direction": getattr(dialogue, "performance_direction", "") or "",
-            "start_frame": getattr(dialogue, "start_frame", "") or "",
-            "end_frame": getattr(dialogue, "end_frame", "") or "",
-        })
+        payload = records.get(dialogue_id)
+        if payload is not None:
+            payloads.append(payload)
     return [
         {key: value for key, value in item.items() if value not in (None, "", [])}
         for item in payloads
@@ -425,7 +375,7 @@ def _compiled_context(
             "cast_visible": _visible_cast_payload(graph, frame_id),
             "prop_visible": [_model_dump(item) for item in getattr(frame, "prop_visible", []) or []],
             "dialogue": [_model_dump(item) for item in getattr(frame, "dialogue", []) or []],
-            "dialogue_ids": _frame_dialogue_ids(frame, frame_id),
+            "dialogue_ids": frame_dialogue_ids(frame),
             "text_coordinate": getattr(frame, "text_coordinate", "") or "",
             "speaker_tag": getattr(frame, "speaker_tag", "") or "",
             "tone_delivery": getattr(frame, "tone_delivery", "") or "",
@@ -604,8 +554,9 @@ def plan_video_prompt_bundles(
         for frame_id in bundle_frame_ids:
             remaining.discard(frame_id)
 
+    records_by_id = dialogue_records_by_id(graph)
     for dialogue_id in _ordered_dialogue_ids(graph):
-        dialogue = graph.dialogue.get(dialogue_id)
+        dialogue = records_by_id.get(dialogue_id)
         if dialogue is None:
             continue
         span = _dialogue_span_frames(dialogue, dialogue_id, frame_ids, index_by_frame, remaining, graph)
@@ -664,7 +615,7 @@ def plan_video_prompt_bundles(
                     sorted({
                         dialogue_id
                         for fid in chunk
-                        for dialogue_id in _frame_dialogue_ids(graph.frames[fid], fid)
+                        for dialogue_id in frame_dialogue_ids(graph.frames[fid])
                     }),
                     "REP visual continuity judge marked adjacent frames as one video push"
                     + (": " + "; ".join(reason for reason in reasons if reason) if reasons else ""),
@@ -697,7 +648,7 @@ def plan_video_prompt_bundles(
                     sorted({
                         dialogue_id
                         for fid in chunk
-                        for dialogue_id in _frame_dialogue_ids(graph.frames[fid], fid)
+                        for dialogue_id in frame_dialogue_ids(graph.frames[fid])
                     }),
                     "explicit frame continuity chain",
                 )
@@ -725,7 +676,7 @@ def plan_video_prompt_bundles(
                 sorted({
                     dialogue_id
                     for fid in chunk
-                    for dialogue_id in _frame_dialogue_ids(graph.frames[fid], fid)
+                    for dialogue_id in frame_dialogue_ids(graph.frames[fid])
                 }),
                 "fallback sequential chunk",
             )
@@ -752,7 +703,7 @@ def build_video_push_judge_contexts(
             "scene_id": getattr(frame, "beat_id", "") or "",
             "image_path": image_path,
             "image_exists": bool(abs_image_path and abs_image_path.exists()),
-            "dialogue_ids": _frame_dialogue_ids(frame, frame_id),
+            "dialogue_ids": frame_dialogue_ids(frame),
             "speaker_tag": getattr(frame, "speaker_tag", "") or "",
             "tone_delivery": getattr(frame, "tone_delivery", "") or "",
             "cast_visible": _visible_cast_payload(graph, frame_id),

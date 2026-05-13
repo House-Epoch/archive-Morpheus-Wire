@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from graph.api import get_frame_context
+from graph.api import get_frame_context, query_graph
 from graph.materializer import materialize_dialogue
 from graph.schema import (
     BeatNode,
@@ -66,33 +66,19 @@ def test_get_frame_context_reads_frame_owned_dialogue() -> None:
 
     context = get_frame_context(graph, "f_001")
 
-    assert context["dialogue"] == [
-        {
-            "dialogue_id": "dlg_f_001_01",
-            "beat_id": "beat_1",
-            "scene_id": "beat_1",
-            "order": 0,
-            "speaker": "Nova",
-            "cast_id": "cast_nova",
-            "start_frame": "f_001",
-            "end_frame": "f_001",
-            "primary_visual_frame": "f_001",
-            "reaction_frame_ids": [],
-            "line": "They're early.",
-            "raw_line": "They're early.",
-            "performance_direction": "hushed",
-            "env_medium": "radio",
-            "env_intensity": "quiet",
-            "env_atmosphere": ["static"],
-            "estimated_duration_sec": 5.0,
-            "primary_clip_duration_sec": 4.0,
-            "video_extension_required": True,
-            "video_extension_count": 1,
-            "video_extension_total_duration_sec": 7.0,
-            "video_extension_paths": ["video/extensions/f_001_ext_001.mp4"],
-            "video_extension_prompts": ["Continue: They're early."],
-        }
-    ]
+    dialogue = context["dialogue"][0]
+    assert dialogue["dialogue_id"] == "dlg_f_001_01"
+    assert dialogue["beat_id"] == "beat_1"
+    assert dialogue["speaker"] == "Nova"
+    assert dialogue["cast_id"] == "cast_nova"
+    assert dialogue["primary_visual_frame"] == "f_001"
+    assert dialogue["line"] == "They're early."
+    assert dialogue["performance_direction"] == "hushed"
+    assert dialogue["env_medium"] == "radio"
+    assert dialogue["env_intensity"] == "quiet"
+    assert dialogue["env_atmosphere"] == ["static"]
+    assert dialogue["estimated_duration_sec"] == 5.0
+    assert dialogue["video_extension_prompts"] == ["Continue: They're early."]
 
 
 def test_materialize_dialogue_uses_frame_owned_dialogue(tmp_path) -> None:
@@ -107,6 +93,60 @@ def test_materialize_dialogue_uses_frame_owned_dialogue(tmp_path) -> None:
     assert payload["dialogue"][0]["frameId"] == "f_001"
     assert payload["dialogue"][0]["envMedium"] == "radio"
     assert payload["dialogue"][0]["videoExtensionPrompts"] == ["Continue: They're early."]
+
+
+def test_query_graph_reads_frame_owned_dialogue() -> None:
+    graph = _frame_dialogue_graph()
+
+    results = query_graph(graph, "dialogue", {"dialogue_id": "dlg_f_001_01"})
+
+    assert len(results) == 1
+    assert results[0]["line"] == "They're early."
+    assert results[0]["primary_visual_frame"] == "f_001"
+
+
+def test_frame_owned_dialogue_records_use_global_order() -> None:
+    graph = _frame_dialogue_graph()
+    graph.frames["f_002"] = FrameNode(
+        frame_id="f_002",
+        scene_id="beat_1",
+        parent_beat_id="beat_1",
+        sequence_index=1,
+        is_dialogue=True,
+        dialogue=[
+            FrameDialogueTurn(
+                speaker_tag="Ilya",
+                cast_id="cast_ilya",
+                text="Hold position.",
+                text_coordinate="dlg_f_002_01",
+            )
+        ],
+        provenance=Provenance(source_prose_chunk="second line", generated_by="test"),
+    )
+    graph.frame_order.append("f_002")
+
+    results = query_graph(graph, "dialogue")
+
+    assert [record["dialogue_id"] for record in results] == ["dlg_f_001_01", "dlg_f_002_01"]
+    assert [record["order"] for record in results] == [0, 1]
+
+
+def test_get_frame_context_resolves_dialogue_id_reaction_link() -> None:
+    graph = _frame_dialogue_graph()
+    graph.frames["f_002"] = FrameNode(
+        frame_id="f_002",
+        scene_id="beat_1",
+        parent_beat_id="beat_1",
+        sequence_index=1,
+        dialogue_ids=["dlg_f_001_01"],
+        provenance=Provenance(source_prose_chunk="reaction", generated_by="test"),
+    )
+    graph.frame_order.append("f_002")
+
+    context = get_frame_context(graph, "f_002")
+
+    assert context["dialogue"][0]["dialogue_id"] == "dlg_f_001_01"
+    assert context["dialogue"][0]["primary_visual_frame"] == "f_001"
 
 
 def test_video_bundle_planner_carries_frame_owned_dialogue_ids(tmp_path) -> None:

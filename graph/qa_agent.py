@@ -26,7 +26,12 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Awaitable, Callable, Protocol
 
-from graph.schema import DialogueNode, FrameNode, NarrativeGraph
+from graph.frame_dialogue import (
+    dialogue_records_by_id,
+    frame_dialogue_ids,
+    iter_frame_dialogue_records,
+)
+from graph.schema import FrameNode, NarrativeGraph
 from llm.xai_client import XAIClient, build_prompt_cache_key
 
 logger = logging.getLogger(__name__)
@@ -141,7 +146,7 @@ def _xai_client(api_key: str) -> XAIClient:
 
 
 def _frame_carries_dialogue(frame: FrameNode) -> bool:
-    return bool(frame.is_dialogue or frame.dialogue_ids)
+    return bool(frame.is_dialogue or frame_dialogue_ids(frame))
 
 
 def _frame_window(graph: NarrativeGraph, frame_id: str, radius: int = 3) -> list[str]:
@@ -154,16 +159,16 @@ def _frame_window(graph: NarrativeGraph, frame_id: str, radius: int = 3) -> list
     return [fid for fid in graph.frame_order[lo:hi] if fid != frame_id]
 
 
-def _summarize_dialogue(d: DialogueNode) -> dict[str, Any]:
-    text = (d.text or "").strip()
+def _summarize_dialogue(record: dict[str, Any]) -> dict[str, Any]:
+    text = str(record.get("raw_line") or record.get("line") or "").strip()
     if len(text) > 240:
         text = text[:237] + "..."
     return {
-        "dialogue_id": d.id,
-        "beat_id": d.beat_id,
-        "scene_id": d.beat_id,
-        "speaker_cast_id": d.speaker_cast_id,
-        "primary_visual_frame": d.primary_visual_frame,
+        "dialogue_id": record.get("dialogue_id", ""),
+        "beat_id": record.get("beat_id", ""),
+        "scene_id": record.get("beat_id", ""),
+        "speaker_cast_id": record.get("cast_id", ""),
+        "primary_visual_frame": record.get("primary_visual_frame", ""),
         "text": text,
     }
 
@@ -180,7 +185,7 @@ def _summarize_frame(graph: NarrativeGraph, frame_id: str) -> dict[str, Any]:
             if getattr(record, "cast_id", "")
         ]
     return {
-        "frame_id": frame.id,
+        "frame_id": frame.frame_id,
         "beat_id": frame.beat_id,
         "scene_id": frame.beat_id,
         "source_text": (frame.source_text or frame.narrative_beat or "")[:200],
@@ -193,9 +198,9 @@ class DialogueDensityTidier:
     """Link silent frames to adjacent dialogue lines as reaction coverage
     when overall density is below the Phase 2 gate's 45% target.
 
-    Never creates new DialogueNodes and never rewrites dialogue text — that
-    is the primary pipeline's job. Only mutation is ``frame.dialogue_ids``
-    and the corresponding ``DialogueNode.reaction_frame_ids``.
+    Never creates new dialogue text and never rewrites what someone says.
+    Only mutation is ``frame.dialogue_ids`` so the frame carries reaction
+    coverage through the frame-owned dialogue compatibility surface.
     """
 
     name = "dialogue_density"
@@ -216,10 +221,12 @@ class DialogueDensityTidier:
             return []
 
         # Only queue frames that (a) are silent, (b) belong to a beat that
-        # actually contains at least one DialogueNode — a silent frame in a
-        # totally silent beat isn't a coverage gap, it's just action.
+        # actually contains at least one dialogue record — a silent frame in
+        # a totally silent beat isn't a coverage gap, it's just action.
         beats_with_dialogue: set[str] = {
-            d.beat_id for d in graph.dialogue.values() if d.beat_id
+            str(record.get("beat_id") or "")
+            for record in iter_frame_dialogue_records(graph)
+            if str(record.get("beat_id") or "")
         }
 
         gaps: list[QAGap] = []
@@ -276,10 +283,11 @@ class DialogueDensityTidier:
 
         # Pre-index dialogues by beat so the Grok prompt can enumerate
         # realistic candidates per gap without round-tripping the whole list.
-        dialogues_by_beat: dict[str, list[DialogueNode]] = {}
-        for d in graph.dialogue.values():
-            if d.beat_id:
-                dialogues_by_beat.setdefault(d.beat_id, []).append(d)
+        dialogues_by_beat: dict[str, list[dict[str, Any]]] = {}
+        for record in iter_frame_dialogue_records(graph):
+            beat_id = str(record.get("beat_id") or "")
+            if beat_id:
+                dialogues_by_beat.setdefault(beat_id, []).append(record)
 
         client = _xai_client(api_key)
         semaphore = asyncio.Semaphore(max(1, concurrency))
@@ -304,9 +312,10 @@ class DialogueDensityTidier:
             if candidates and frame_id in graph.frame_order:
                 frame_idx = graph.frame_order.index(frame_id)
 
-                def _distance(d: DialogueNode) -> int:
+                def _distance(record: dict[str, Any]) -> int:
                     try:
-                        return abs(graph.frame_order.index(d.primary_visual_frame) - frame_idx)
+                        primary_frame = str(record.get("primary_visual_frame") or "")
+                        return abs(graph.frame_order.index(primary_frame) - frame_idx)
                     except ValueError:
                         return 10_000
 
@@ -376,7 +385,8 @@ class DialogueDensityTidier:
 
         responses = await asyncio.gather(*(classify(g) for g in gaps), return_exceptions=False)
 
-        valid_dialogue_ids = set(graph.dialogue.keys())
+        records_by_id = dialogue_records_by_id(graph)
+        valid_dialogue_ids = set(records_by_id.keys())
         for payload in responses:
             frame_id = str(payload.get("frame_id") or "")
             action = str(payload.get("action") or "skip")
@@ -403,18 +413,16 @@ class DialogueDensityTidier:
                 )
                 continue
             frame = graph.frames.get(frame_id)
-            dialogue = graph.dialogue.get(dialogue_id)
+            dialogue = records_by_id.get(dialogue_id)
             if frame is None or dialogue is None:
                 result.failed += 1
                 result.errors.append(f"{frame_id}: frame or dialogue no longer present")
                 continue
 
-            # Apply the tidy: add dialogue_id to frame, and the frame to the
-            # dialogue's reaction_frame_ids. Both mutations are idempotent.
+            # Apply the tidy: add dialogue_id to the frame. The frame-owned
+            # graph no longer mutates a separate dialogue reaction list.
             if dialogue_id not in frame.dialogue_ids:
                 frame.dialogue_ids.append(dialogue_id)
-            if frame_id not in dialogue.reaction_frame_ids:
-                dialogue.reaction_frame_ids.append(frame_id)
 
             result.resolved += 1
             result.applied.append(
@@ -422,7 +430,7 @@ class DialogueDensityTidier:
                     gap_id=frame_id,
                     action="link_reaction",
                     rationale=rationale,
-                    details={"dialogue_id": dialogue_id, "speaker": dialogue.speaker_cast_id},
+                    details={"dialogue_id": dialogue_id, "speaker": dialogue.get("cast_id", "")},
                 )
             )
         return result

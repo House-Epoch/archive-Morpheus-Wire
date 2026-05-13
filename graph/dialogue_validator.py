@@ -13,10 +13,12 @@ from typing import Any
 
 if __package__:
     from .api import get_frame_context
+    from .frame_dialogue import iter_frame_dialogue_records
     from .store import GraphStore
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from graph.api import get_frame_context
+    from graph.frame_dialogue import iter_frame_dialogue_records
     from graph.store import GraphStore
 
 from screenwire_contracts import default_dialogue_workflow
@@ -213,12 +215,13 @@ def validate_dialogue_project(project_dir: Path) -> dict[str, Any]:
                 )
 
     error_count = sum(1 for issue in issues if issue.severity == "ERROR")
+    dialogue_record_count = sum(1 for _record in iter_frame_dialogue_records(graph))
     report = {
         "status": "pass" if error_count == 0 else "fail",
         "creativeFreedom": creative_freedom,
         "dialogueWorkflowVersion": workflow.get("version", "unknown"),
         "summary": {
-            "dialogueNodeCount": len(graph.dialogue_order or graph.dialogue),
+            "dialogueNodeCount": dialogue_record_count,
             "dialogueFrameCount": dialogue_frame_count,
             "videoPromptCount": len(video_prompts),
             "issues": len(issues),

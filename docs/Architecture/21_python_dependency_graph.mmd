@@ -20,6 +20,7 @@ graph TD
     graph_entity_rep["graph.entity_rep"]
     graph_errors["graph.errors"]
     graph_field_provenance["graph.field_provenance"]
+    graph_frame_dialogue["graph.frame_dialogue"]
     graph_frame_position_rep["graph.frame_position_rep"]
     graph_frame_prompt_refiner["graph.frame_prompt_refiner"]
     graph_grid_generate["graph.grid_generate"]
@@ -156,6 +157,7 @@ graph TD
     error_responses --> graph_api
     generate_project_cover --> run_pipeline
     graph_api --> graph_errors
+    graph_api --> graph_frame_dialogue
     graph_api --> graph_schema
     graph_api --> graph_store
     graph_api --> observability_otel_setup
@@ -174,17 +176,20 @@ graph TD
     graph_continuity_validator --> graph_schema
     graph_continuity_validator --> graph_store
     graph_dialogue_validator --> graph_api
+    graph_dialogue_validator --> graph_frame_dialogue
     graph_dialogue_validator --> graph_store
     graph_dialogue_validator --> screenwire_contracts
     graph_entity_enricher --> llm_xai_client
     graph_entity_rep --> agent_prompts
     graph_entity_rep --> graph_field_provenance
+    graph_frame_dialogue --> graph_schema
     graph_frame_position_rep --> agent_prompts
     graph_frame_position_rep --> graph_field_provenance
     graph_frame_prompt_refiner --> llm_xai_client
     graph_grid_generate --> handlers
     graph_grid_generate --> telemetry
     graph_materializer --> graph_api
+    graph_materializer --> graph_frame_dialogue
     graph_materializer --> graph_reference_collector
     graph_materializer --> graph_schema
     graph_materializer --> graph_store
@@ -202,6 +207,7 @@ graph TD
     graph_prompt_pair_validator --> graph_schema
     graph_prompt_pair_validator --> graph_store
     graph_prose_schema_counterwave --> graph_prompt_assembler
+    graph_qa_agent --> graph_frame_dialogue
     graph_qa_agent --> graph_progress_markers
     graph_qa_agent --> graph_schema
     graph_qa_agent --> llm_xai_client
@@ -227,6 +233,7 @@ graph TD
     graph_store --> graph_schema
     graph_store --> supabase_persistence
     graph_video_bundle_planner --> graph_api
+    graph_video_bundle_planner --> graph_frame_dialogue
     graph_video_bundle_planner --> graph_reference_collector
     graph_video_bundle_planner --> graph_schema
     graph_video_bundle_planner --> graph_video_prompt_node
