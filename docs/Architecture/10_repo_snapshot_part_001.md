@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:39:51.576589+00:00`
+- Generated at: `2026-05-13T20:43:10.844067+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `667`
-- Text files embedded: `633`
+- Included files: `669`
+- Text files embedded: `635`
 - Binary files summarized: `34`
-- Total bytes scanned: `12581262`
+- Total bytes scanned: `12590878`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140556,6 +140556,7 @@ from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
+from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase6_video_stitching as _phase6_video_stitching
@@ -150843,7 +150844,7 @@ def _dialogue_extension_prompt(
     fallback_prompt: str,
     transcript: str = "",
 ) -> str:
-    return _whisper_check.dialogue_extension_prompt(
+    return _phase6_dialogue_extension.dialogue_extension_prompt(
         extension_plan,
         remaining_dialogue,
         fallback_prompt=fallback_prompt,
@@ -150858,11 +150859,27 @@ def _write_dialogue_extension_audit(
     *,
     dry_run: bool = False,
 ) -> None:
-    if dry_run or not audit_rows:
-        return
-    audit_path = out_path.parent / "transcripts" / f"{frame_id}_dialogue_extension.json"
-    audit_path.parent.mkdir(parents=True, exist_ok=True)
-    audit_path.write_text(json.dumps(audit_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return _phase6_dialogue_extension.write_dialogue_extension_audit(
+        frame_id,
+        out_path,
+        audit_rows,
+        dry_run=dry_run,
+    )
+
+
+def _phase6_dialogue_extension_context() -> _phase6_dialogue_extension.DialogueExtensionContext:
+    from graph.runtime_state import project_relative_path
+
+    return _phase6_dialogue_extension.DialogueExtensionContext(
+        project_dir=PROJECT_DIR,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        transcribe_video_audio=_transcribe_video_audio,
+        dialogue_transcription_can_track=_dialogue_transcription_can_track,
+        dialogue_completion_after_transcript=_dialogue_completion_after_transcript,
+        extend_video_clip_from_tail=_extend_video_clip_from_tail,
+        project_relative_path=project_relative_path,
+    )
 
 
 def _extend_dialogue_clip_from_remaining_text(
@@ -150876,111 +150893,22 @@ def _extend_dialogue_clip_from_remaining_text(
     out_path: Path,
     dry_run: bool,
 ) -> subprocess.CompletedProcess | None:
-    """Extend dialogue by transcribing generated audio and prompting only unsaid text."""
-    from graph.runtime_state import project_relative_path
-
-    authored_dialogue = (
-        str(extension_plan.get("dialogue_text") or "").strip()
-        or str(original_dialogue_text or "").strip()
+    return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
+        frame_id,
+        source_video_path,
+        extension_plan,
+        context=_phase6_dialogue_extension_context(),
+        fallback_prompt=fallback_prompt,
+        original_dialogue_text=original_dialogue_text,
+        duration=duration,
+        out_path=out_path,
+        max_segments_cap=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+        dry_run=dry_run,
     )
-    transcription_can_track = _dialogue_transcription_can_track(dry_run=dry_run)
-    try:
-        planned_segments = max(1, int(extension_plan.get("extension_count") or 1))
-    except (TypeError, ValueError):
-        planned_segments = 1
-    max_segments = (
-        _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
-        if transcription_can_track
-        else min(planned_segments, _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS)
-    )
-    ending_phrase = str(
-        extension_plan.get("ending_phrase")
-        or extension_plan.get("completion_ending_phrase")
-        or _default_dialogue_ending_phrase(authored_dialogue)
-        or ""
-    ).strip()
-    current_source = source_video_path
-    audit_rows: list[dict[str, Any]] = []
-    last_result: subprocess.CompletedProcess | None = None
-    extensions_attempted = 0
-
-    while extensions_attempted <= max_segments:
-        transcript = _transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
-        completion = _dialogue_completion_after_transcript(
-            authored_dialogue,
-            transcript,
-            ending_phrase=ending_phrase,
-        )
-        remaining = str(completion.get("remaining_dialogue") or "")
-        audit_rows.append(
-            {
-                "segment_index": extensions_attempted,
-                "source_video": project_relative_path(PROJECT_DIR, current_source) if PROJECT_DIR else str(current_source),
-                "transcript": transcript,
-                "remaining_dialogue": remaining,
-                "completion": completion,
-            }
-        )
-
-        if completion.get("is_green"):
-            log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
-            break
-        if extensions_attempted >= max_segments:
-            log_warn(
-                f"  {frame_id}: dialogue extension stopped at max segment cap "
-                f"({_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS}); status={completion.get('status')}"
-            )
-            break
-
-        prompt = _dialogue_extension_prompt(
-            extension_plan,
-            remaining or authored_dialogue,
-            fallback_prompt=fallback_prompt,
-            transcript=transcript,
-        )
-        next_segment_index = extensions_attempted + 1
-        is_last_allowed_segment = next_segment_index >= max_segments
-        segment_out = (
-            out_path
-            if is_last_allowed_segment
-            else out_path.with_name(f"{out_path.stem}_seg{next_segment_index:02d}{out_path.suffix}")
-        )
-        last_result = _extend_video_clip_from_tail(
-            frame_id,
-            current_source,
-            prompt,
-            duration,
-            segment_out,
-            dry_run,
-        )
-        if last_result is not None and last_result.returncode != 0:
-            _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
-            return last_result
-        extensions_attempted += 1
-        current_source = segment_out
-
-    if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(current_source, out_path)
-
-    _write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
-    return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
 
 def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the primary extension plan for a prompt, if any.
-
-    Phase 6 currently performs one provider extension per dialogue frame.
-    Additional segments remain recorded in the prompt state for later chaining
-    support once tail-trim/concat handling is added.
-    """
-    plans = prompt_state.get("dialogue_extension_plans") or []
-    if not isinstance(plans, list):
-        return None
-    for plan in plans:
-        if isinstance(plan, dict) and int(plan.get("extension_count") or 0) > 0:
-            return plan
-    return None
+    return _phase6_dialogue_extension.first_dialogue_extension_plan(prompt_state)
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
@@ -159315,6 +159243,178 @@ def run_final_frame_worker(
         "stdout": stdout_text,
         "stderr": stderr_text,
     }
+```
+
+## `pipeline/phase6_dialogue_extension.py`
+
+```python
+"""Phase 6 dialogue extension loop helpers."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from pipeline import whisper_check
+
+
+@dataclass(frozen=True)
+class DialogueExtensionContext:
+    project_dir: Path | None
+    log_ok: Callable[[str], None]
+    log_warn: Callable[[str], None]
+    transcribe_video_audio: Callable[..., str]
+    dialogue_transcription_can_track: Callable[..., bool]
+    dialogue_completion_after_transcript: Callable[..., dict[str, Any]]
+    extend_video_clip_from_tail: Callable[..., subprocess.CompletedProcess | None]
+    project_relative_path: Callable[[Path, Path], str]
+    copy_file: Callable[[Path, Path], Any] = shutil.copy2
+
+
+def write_dialogue_extension_audit(
+    frame_id: str,
+    out_path: Path,
+    audit_rows: list[dict[str, Any]],
+    *,
+    dry_run: bool = False,
+) -> None:
+    if dry_run or not audit_rows:
+        return
+    audit_path = out_path.parent / "transcripts" / f"{frame_id}_dialogue_extension.json"
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(json.dumps(audit_rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def dialogue_extension_prompt(
+    extension_plan: dict[str, Any],
+    remaining_dialogue: str,
+    *,
+    fallback_prompt: str,
+    transcript: str = "",
+) -> str:
+    return whisper_check.dialogue_extension_prompt(
+        extension_plan,
+        remaining_dialogue,
+        fallback_prompt=fallback_prompt,
+        transcript=transcript,
+    )
+
+
+def extend_dialogue_clip_from_remaining_text(
+    frame_id: str,
+    source_video_path: Path,
+    extension_plan: dict[str, Any],
+    *,
+    context: DialogueExtensionContext,
+    fallback_prompt: str,
+    original_dialogue_text: str,
+    duration: int,
+    out_path: Path,
+    max_segments_cap: int,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend dialogue by transcribing generated audio and prompting only unsaid text."""
+    authored_dialogue = (
+        str(extension_plan.get("dialogue_text") or "").strip()
+        or str(original_dialogue_text or "").strip()
+    )
+    transcription_can_track = context.dialogue_transcription_can_track(dry_run=dry_run)
+    try:
+        planned_segments = max(1, int(extension_plan.get("extension_count") or 1))
+    except (TypeError, ValueError):
+        planned_segments = 1
+    max_segments = max_segments_cap if transcription_can_track else min(planned_segments, max_segments_cap)
+    ending_phrase = str(
+        extension_plan.get("ending_phrase")
+        or extension_plan.get("completion_ending_phrase")
+        or whisper_check.default_dialogue_ending_phrase(authored_dialogue)
+        or ""
+    ).strip()
+    current_source = source_video_path
+    audit_rows: list[dict[str, Any]] = []
+    last_result: subprocess.CompletedProcess | None = None
+    extensions_attempted = 0
+
+    while extensions_attempted <= max_segments:
+        transcript = context.transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
+        completion = context.dialogue_completion_after_transcript(
+            authored_dialogue,
+            transcript,
+            ending_phrase=ending_phrase,
+        )
+        remaining = str(completion.get("remaining_dialogue") or "")
+        source_video = (
+            context.project_relative_path(context.project_dir, current_source)
+            if context.project_dir
+            else str(current_source)
+        )
+        audit_rows.append(
+            {
+                "segment_index": extensions_attempted,
+                "source_video": source_video,
+                "transcript": transcript,
+                "remaining_dialogue": remaining,
+                "completion": completion,
+            }
+        )
+
+        if completion.get("is_green"):
+            context.log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
+            break
+        if extensions_attempted >= max_segments:
+            context.log_warn(
+                f"  {frame_id}: dialogue extension stopped at max segment cap "
+                f"({max_segments_cap}); status={completion.get('status')}"
+            )
+            break
+
+        prompt = dialogue_extension_prompt(
+            extension_plan,
+            remaining or authored_dialogue,
+            fallback_prompt=fallback_prompt,
+            transcript=transcript,
+        )
+        next_segment_index = extensions_attempted + 1
+        is_last_allowed_segment = next_segment_index >= max_segments
+        segment_out = (
+            out_path
+            if is_last_allowed_segment
+            else out_path.with_name(f"{out_path.stem}_seg{next_segment_index:02d}{out_path.suffix}")
+        )
+        last_result = context.extend_video_clip_from_tail(
+            frame_id,
+            current_source,
+            prompt,
+            duration,
+            segment_out,
+            dry_run,
+        )
+        if last_result is not None and last_result.returncode != 0:
+            write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
+            return last_result
+        extensions_attempted += 1
+        current_source = segment_out
+
+    if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        context.copy_file(current_source, out_path)
+
+    write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
+    return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+
+def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
+    plans = prompt_state.get("dialogue_extension_plans") or []
+    if not isinstance(plans, list):
+        return None
+    for plan in plans:
+        if isinstance(plan, dict) and int(plan.get("extension_count") or 0) > 0:
+            return plan
+    return None
 ```
 
 ## `pipeline/phase6_video_clips.py`
@@ -201789,6 +201889,183 @@ def test_run_final_frame_worker_builds_command_and_retries_transient_failure(tmp
     assert result["stdout"] == "ok"
     assert result["out_path"] == tmp_path / "frames" / "f_001.png"
     assert result["reference_images"] == ["cast/a.png", "locations/b.png"]
+```
+
+## `tests/test_phase6_dialogue_extension.py`
+
+```python
+from __future__ import annotations
+
+import json
+import subprocess
+
+from pipeline.phase6_dialogue_extension import (
+    DialogueExtensionContext,
+    extend_dialogue_clip_from_remaining_text,
+    first_dialogue_extension_plan,
+    write_dialogue_extension_audit,
+)
+
+
+def _context(tmp_path, **overrides) -> DialogueExtensionContext:
+    values = {
+        "project_dir": tmp_path,
+        "log_ok": lambda message: None,
+        "log_warn": lambda message: None,
+        "transcribe_video_audio": lambda frame_id, source, *, dry_run: "",
+        "dialogue_transcription_can_track": lambda *, dry_run: False,
+        "dialogue_completion_after_transcript": lambda dialogue, transcript, *, ending_phrase: {
+            "is_green": True,
+            "status": "green:test",
+            "remaining_dialogue": "",
+        },
+        "extend_video_clip_from_tail": lambda *args: subprocess.CompletedProcess([], 0),
+        "project_relative_path": lambda project_dir, path: str(path.relative_to(project_dir)),
+    }
+    values.update(overrides)
+    return DialogueExtensionContext(**values)
+
+
+def test_write_dialogue_extension_audit_writes_rows(tmp_path) -> None:
+    out_path = tmp_path / "clips" / "f_001.mp4"
+    rows = [{"segment_index": 0, "transcript": "hello"}]
+
+    write_dialogue_extension_audit("f_001", out_path, rows)
+
+    audit_path = tmp_path / "clips" / "transcripts" / "f_001_dialogue_extension.json"
+    assert json.loads(audit_path.read_text(encoding="utf-8")) == rows
+
+
+def test_first_dialogue_extension_plan_returns_first_positive_plan() -> None:
+    first = {"extension_count": 0}
+    second = {"extension_count": "2", "dialogue_text": "line"}
+
+    assert first_dialogue_extension_plan({"dialogue_extension_plans": [first, second]}) is second
+    assert first_dialogue_extension_plan({"dialogue_extension_plans": [first]}) is None
+    assert first_dialogue_extension_plan({"dialogue_extension_plans": {"extension_count": 1}}) is None
+
+
+def test_extend_dialogue_clip_stops_when_initial_transcript_is_green(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "out.mp4"
+    ok_logs: list[str] = []
+    extend_calls: list[tuple] = []
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_002",
+        source,
+        {"dialogue_text": "hello there", "extension_count": 2},
+        context=_context(
+            tmp_path,
+            log_ok=ok_logs.append,
+            transcribe_video_audio=lambda frame_id, source_path, *, dry_run: "hello there",
+            extend_video_clip_from_tail=lambda *args: extend_calls.append(args) or subprocess.CompletedProcess([], 0),
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=4,
+        dry_run=False,
+    )
+
+    audit_path = tmp_path / "transcripts" / "f_002_dialogue_extension.json"
+    assert result is not None
+    assert result.returncode == 0
+    assert extend_calls == []
+    assert ok_logs == ["  f_002: dialogue completion green (green:test)"]
+    assert json.loads(audit_path.read_text(encoding="utf-8"))[0]["source_video"] == "source.mp4"
+
+
+def test_extend_dialogue_clip_extends_until_green_and_copies_last_segment(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    transcripts = ["partial transcript", "complete transcript"]
+    extend_calls: list[dict] = []
+
+    def transcribe_video_audio(frame_id, source_path, *, dry_run):
+        return transcripts.pop(0)
+
+    def completion(dialogue, transcript, *, ending_phrase):
+        if transcript == "complete transcript":
+            return {"is_green": True, "status": "green:full_dialogue", "remaining_dialogue": ""}
+        return {"is_green": False, "status": "needs_extension", "remaining_dialogue": "final words"}
+
+    def extend_video_clip_from_tail(frame_id, source_path, prompt, duration, segment_out, dry_run):
+        extend_calls.append(
+            {
+                "frame_id": frame_id,
+                "source_path": source_path,
+                "prompt": prompt,
+                "duration": duration,
+                "segment_out": segment_out,
+                "dry_run": dry_run,
+            }
+        )
+        segment_out.write_bytes(b"segment")
+        return subprocess.CompletedProcess([], 0)
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_003",
+        source,
+        {"dialogue_text": "first words final words", "extension_count": 2},
+        context=_context(
+            tmp_path,
+            transcribe_video_audio=transcribe_video_audio,
+            dialogue_completion_after_transcript=completion,
+            extend_video_clip_from_tail=extend_video_clip_from_tail,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=4,
+        dry_run=False,
+    )
+
+    segment_path = tmp_path / "final_seg01.mp4"
+    audit_path = tmp_path / "transcripts" / "f_003_dialogue_extension.json"
+    assert result is not None
+    assert result.returncode == 0
+    assert out_path.read_bytes() == b"segment"
+    assert extend_calls[0]["segment_out"] == segment_path
+    assert "final words" in extend_calls[0]["prompt"]
+    assert "Already spoken/transcribed so far: partial transcript" in extend_calls[0]["prompt"]
+    assert [row["segment_index"] for row in json.loads(audit_path.read_text(encoding="utf-8"))] == [0, 1]
+
+
+def test_extend_dialogue_clip_returns_extension_failure_and_writes_audit(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "failed.mp4"
+    failure = subprocess.CompletedProcess(["extend"], 2, stdout="", stderr="failed")
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_004",
+        source,
+        {"dialogue_text": "not done", "extension_count": 1},
+        context=_context(
+            tmp_path,
+            dialogue_completion_after_transcript=lambda dialogue, transcript, *, ending_phrase: {
+                "is_green": False,
+                "status": "needs_extension",
+                "remaining_dialogue": "not done",
+            },
+            extend_video_clip_from_tail=lambda *args: failure,
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=4,
+        dry_run=False,
+    )
+
+    audit_path = tmp_path / "transcripts" / "f_004_dialogue_extension.json"
+    assert result is failure
+    assert json.loads(audit_path.read_text(encoding="utf-8"))[0]["remaining_dialogue"] == "not done"
 ```
 
 ## `tests/test_phase6_export_readiness.py`
