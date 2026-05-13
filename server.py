@@ -132,6 +132,10 @@ from web.routes.current_project import (
     create_current_project_router,
 )
 from web.routes.health import HealthRouteDependencies, create_health_router
+from web.routes.project_files import (
+    ProjectFileRouteDependencies,
+    create_project_file_router,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -1455,8 +1459,6 @@ app.include_router(
         )
     )
 )
-
-
 def _record_ui_route_audit(project_dir: Path | None, project_id: str | None, event: dict[str, Any]) -> None:
     if project_dir is None or not project_id:
         return
@@ -2759,6 +2761,22 @@ def _thumbnail_response(
             "Cache-Control": "public, max-age=31536000, immutable",
         },
     )
+
+
+app.include_router(
+    create_project_file_router(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=_ensure_default_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            project_file_response=_project_file_response,
+            get_assets_persistence=get_assets_persistence,
+            get_http_client=lambda: http_client,
+            should_persist_rel_path=should_persist_rel_path,
+            thumbnail_response=_thumbnail_response,
+        )
+    )
+)
 
 
 def _set_timeline_frame_duration(frame_id: str, duration: float, overrides: dict[str, Any]) -> None:
@@ -6437,53 +6455,6 @@ async def _spawn_pipeline_phase_job(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/project/file/{requested_path:path}")
-async def get_project_file(requested_path: str):
-    project_dir = await _ensure_default_project_dir_async()
-    token = _set_project_context(project_dir)
-    try:
-        return await _project_file_response(project_dir, requested_path)
-    finally:
-        _project_dir_var.reset(token)
-
-
-@app.get("/api/project/thumbnail/{requested_path:path}")
-async def get_project_thumbnail(
-    requested_path: str,
-    w: int | None = Query(default=None),
-    h: int | None = Query(default=None),
-    fit: str = Query(default="cover"),
-    format: str = Query(default="webp"),
-    q: int | None = Query(default=None),
-):
-    project_dir = await _ensure_default_project_dir_async()
-    token = _set_project_context(project_dir)
-    try:
-        normalized = Path(requested_path).as_posix().lstrip("./")
-        target = (project_dir / normalized).resolve()
-        persistence = get_assets_persistence(http_client)
-        if (
-            not target.exists()
-            and persistence is not None
-            and should_persist_rel_path(normalized)
-        ):
-            try:
-                target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
-            except FileNotFoundError:
-                pass
-        return _thumbnail_response(
-            project_dir if target == (project_dir / normalized).resolve() else project_dir / ".cache" / "supabase_mirror",
-            normalized if target == (project_dir / normalized).resolve() else normalized,
-            width=w,
-            height=h,
-            fit=fit,
-            fmt=format,
-            quality=q,
-        )
-    finally:
-        _project_dir_var.reset(token)
-
 
 @app.get("/api/projects/{project_id}/file/{requested_path:path}")
 async def get_project_scoped_file(project_id: str, requested_path: str):

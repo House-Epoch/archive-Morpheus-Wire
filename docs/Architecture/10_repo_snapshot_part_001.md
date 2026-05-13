@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:27:03.294436+00:00`
+- Generated at: `2026-05-13T21:29:36.797158+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `692`
-- Text files embedded: `658`
+- Included files: `694`
+- Text files embedded: `660`
 - Binary files summarized: `34`
-- Total bytes scanned: `12649488`
+- Total bytes scanned: `12656483`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168115,6 +168115,10 @@ from web.routes.current_project import (
     create_current_project_router,
 )
 from web.routes.health import HealthRouteDependencies, create_health_router
+from web.routes.project_files import (
+    ProjectFileRouteDependencies,
+    create_project_file_router,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -169438,8 +169442,6 @@ app.include_router(
         )
     )
 )
-
-
 def _record_ui_route_audit(project_dir: Path | None, project_id: str | None, event: dict[str, Any]) -> None:
     if project_dir is None or not project_id:
         return
@@ -170742,6 +170744,22 @@ def _thumbnail_response(
             "Cache-Control": "public, max-age=31536000, immutable",
         },
     )
+
+
+app.include_router(
+    create_project_file_router(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=_ensure_default_project_dir_async,
+            set_project_context=_set_project_context,
+            reset_project_context=_project_dir_var.reset,
+            project_file_response=_project_file_response,
+            get_assets_persistence=get_assets_persistence,
+            get_http_client=lambda: http_client,
+            should_persist_rel_path=should_persist_rel_path,
+            thumbnail_response=_thumbnail_response,
+        )
+    )
+)
 
 
 def _set_timeline_frame_duration(frame_id: str, duration: float, overrides: dict[str, Any]) -> None:
@@ -174420,53 +174438,6 @@ async def _spawn_pipeline_phase_job(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/project/file/{requested_path:path}")
-async def get_project_file(requested_path: str):
-    project_dir = await _ensure_default_project_dir_async()
-    token = _set_project_context(project_dir)
-    try:
-        return await _project_file_response(project_dir, requested_path)
-    finally:
-        _project_dir_var.reset(token)
-
-
-@app.get("/api/project/thumbnail/{requested_path:path}")
-async def get_project_thumbnail(
-    requested_path: str,
-    w: int | None = Query(default=None),
-    h: int | None = Query(default=None),
-    fit: str = Query(default="cover"),
-    format: str = Query(default="webp"),
-    q: int | None = Query(default=None),
-):
-    project_dir = await _ensure_default_project_dir_async()
-    token = _set_project_context(project_dir)
-    try:
-        normalized = Path(requested_path).as_posix().lstrip("./")
-        target = (project_dir / normalized).resolve()
-        persistence = get_assets_persistence(http_client)
-        if (
-            not target.exists()
-            and persistence is not None
-            and should_persist_rel_path(normalized)
-        ):
-            try:
-                target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
-            except FileNotFoundError:
-                pass
-        return _thumbnail_response(
-            project_dir if target == (project_dir / normalized).resolve() else project_dir / ".cache" / "supabase_mirror",
-            normalized if target == (project_dir / normalized).resolve() else normalized,
-            width=w,
-            height=h,
-            fit=fit,
-            fmt=format,
-            quality=q,
-        )
-    finally:
-        _project_dir_var.reset(token)
-
 
 @app.get("/api/projects/{project_id}/file/{requested_path:path}")
 async def get_project_scoped_file(project_id: str, requested_path: str):
@@ -207805,6 +207776,150 @@ def test_health_route_reports_degraded_without_persistence() -> None:
     assert response.json()["mode"] == "single-project"
 ```
 
+## `tests/test_sidecar_project_file_routes.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+
+from web.routes.project_files import ProjectFileRouteDependencies, create_project_file_router
+
+
+class _FakeAssetPersistence:
+    def __init__(self, mirrored_target: Path) -> None:
+        self.mirrored_target = mirrored_target
+        self.calls: list[tuple[Path, str]] = []
+
+    async def mirror_remote_asset_to_cache(self, project_dir: Path, normalized: str) -> Path:
+        self.calls.append((project_dir, normalized))
+        return self.mirrored_target
+
+
+def _client_for(deps: ProjectFileRouteDependencies) -> TestClient:
+    app = FastAPI()
+    app.include_router(create_project_file_router(deps))
+    return TestClient(app)
+
+
+def _context_recorder(events: list[tuple[str, Any]]) -> tuple:
+    return (
+        lambda path: events.append(("set", path)) or "token",
+        lambda token: events.append(("reset", token)),
+    )
+
+
+def test_project_file_route_delegates_under_project_context(tmp_path: Path) -> None:
+    context_events: list[tuple[str, Any]] = []
+    set_context, reset_context = _context_recorder(context_events)
+    file_calls: list[tuple[Path, str]] = []
+
+    async def ensure_default_project_dir() -> Path:
+        return tmp_path
+
+    async def project_file_response(project_dir: Path, requested_path: str) -> JSONResponse:
+        file_calls.append((project_dir, requested_path))
+        return JSONResponse({"ok": True})
+
+    client = _client_for(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=ensure_default_project_dir,
+            set_project_context=set_context,
+            reset_project_context=reset_context,
+            project_file_response=project_file_response,
+            get_assets_persistence=lambda _client: None,
+            get_http_client=lambda: None,
+            should_persist_rel_path=lambda _path: False,
+            thumbnail_response=lambda *_args, **_kwargs: JSONResponse({"unexpected": True}),
+        )
+    )
+
+    response = client.get("/api/project/file/frames/f_001.png")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert file_calls == [(tmp_path, "frames/f_001.png")]
+    assert context_events == [("set", tmp_path), ("reset", "token")]
+
+
+def test_project_thumbnail_route_uses_local_thumbnail_target(tmp_path: Path) -> None:
+    (tmp_path / "frames").mkdir()
+    (tmp_path / "frames" / "f_001.png").write_bytes(b"png")
+    thumbnail_calls: list[tuple[Path, str, dict[str, Any]]] = []
+
+    async def ensure_default_project_dir() -> Path:
+        return tmp_path
+
+    def thumbnail_response(project_dir: Path, rel_path: str, **kwargs: Any) -> JSONResponse:
+        thumbnail_calls.append((project_dir, rel_path, kwargs))
+        return JSONResponse({"thumbnail": True})
+
+    client = _client_for(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=ensure_default_project_dir,
+            set_project_context=lambda _path: "token",
+            reset_project_context=lambda _token: None,
+            project_file_response=lambda _dir, _path: None,
+            get_assets_persistence=lambda _client: None,
+            get_http_client=lambda: None,
+            should_persist_rel_path=lambda _path: False,
+            thumbnail_response=thumbnail_response,
+        )
+    )
+
+    response = client.get(
+        "/api/project/thumbnail/frames/f_001.png?w=320&h=180&fit=contain&format=jpeg&q=72"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"thumbnail": True}
+    assert thumbnail_calls == [
+        (
+            tmp_path,
+            "frames/f_001.png",
+            {"width": 320, "height": 180, "fit": "contain", "fmt": "jpeg", "quality": 72},
+        )
+    ]
+
+
+def test_project_thumbnail_route_mirrors_remote_asset(tmp_path: Path) -> None:
+    normalized = "frames/f_missing.png"
+    mirrored_target = tmp_path / ".cache" / "supabase_mirror" / normalized
+    persistence = _FakeAssetPersistence(mirrored_target)
+    thumbnail_calls: list[tuple[Path, str]] = []
+
+    async def ensure_default_project_dir() -> Path:
+        return tmp_path
+
+    def thumbnail_response(project_dir: Path, rel_path: str, **_kwargs: Any) -> JSONResponse:
+        thumbnail_calls.append((project_dir, rel_path))
+        return JSONResponse({"thumbnail": True})
+
+    client = _client_for(
+        ProjectFileRouteDependencies(
+            ensure_default_project_dir=ensure_default_project_dir,
+            set_project_context=lambda _path: "token",
+            reset_project_context=lambda _token: None,
+            project_file_response=lambda _dir, _path: None,
+            get_assets_persistence=lambda _client: persistence,
+            get_http_client=lambda: object(),
+            should_persist_rel_path=lambda path: path == normalized,
+            thumbnail_response=thumbnail_response,
+        )
+    )
+
+    response = client.get(f"/api/project/thumbnail/{normalized}")
+
+    assert response.status_code == 200
+    assert persistence.calls == [(tmp_path, normalized)]
+    assert thumbnail_calls == [(tmp_path / ".cache" / "supabase_mirror", normalized)]
+```
+
 ## `tests/test_slash_outline_parser.py`
 
 ```python
@@ -212601,6 +212716,88 @@ def create_health_router(deps: HealthRouteDependencies) -> APIRouter:
             "xaiConfigured": deps.xai_configured,
         }
         return JSONResponse(status_code=200 if overall_ok else 503, content=body)
+
+    return router
+```
+
+## `web/routes/project_files.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Query
+
+
+@dataclass(frozen=True)
+class ProjectFileRouteDependencies:
+    ensure_default_project_dir: Callable[[], Awaitable[Path]]
+    set_project_context: Callable[[Path], Any]
+    reset_project_context: Callable[[Any], None]
+    project_file_response: Callable[[Path, str], Awaitable[Any]]
+    get_assets_persistence: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    should_persist_rel_path: Callable[[str], bool]
+    thumbnail_response: Callable[..., Any]
+
+
+def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/project/file/{requested_path:path}")
+    async def get_project_file(requested_path: str) -> Any:
+        project_dir = await deps.ensure_default_project_dir()
+        token = deps.set_project_context(project_dir)
+        try:
+            return await deps.project_file_response(project_dir, requested_path)
+        finally:
+            deps.reset_project_context(token)
+
+    @router.get("/api/project/thumbnail/{requested_path:path}")
+    async def get_project_thumbnail(
+        requested_path: str,
+        w: int | None = Query(default=None),
+        h: int | None = Query(default=None),
+        fit: str = Query(default="cover"),
+        format: str = Query(default="webp"),
+        q: int | None = Query(default=None),
+    ) -> Any:
+        project_dir = await deps.ensure_default_project_dir()
+        token = deps.set_project_context(project_dir)
+        try:
+            normalized = Path(requested_path).as_posix().lstrip("./")
+            local_target = (project_dir / normalized).resolve()
+            target = local_target
+            persistence = deps.get_assets_persistence(deps.get_http_client())
+            if (
+                not target.exists()
+                and persistence is not None
+                and deps.should_persist_rel_path(normalized)
+            ):
+                try:
+                    target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
+                except FileNotFoundError:
+                    pass
+            thumbnail_root = (
+                project_dir
+                if target == local_target
+                else project_dir / ".cache" / "supabase_mirror"
+            )
+            return deps.thumbnail_response(
+                thumbnail_root,
+                normalized,
+                width=w,
+                height=h,
+                fit=fit,
+                fmt=format,
+                quality=q,
+            )
+        finally:
+            deps.reset_project_context(token)
 
     return router
 ```
