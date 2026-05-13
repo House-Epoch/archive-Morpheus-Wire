@@ -1,7 +1,7 @@
 import asyncio
 
 from persistence.pipeline_jobs import PipelineJobs
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client_with_captured_upserts():

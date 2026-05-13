@@ -306,7 +306,7 @@ surface `OBJ-014`..`OBJ-017` hardened.
   requires every frame to carry a non-empty `cinematic_tag.tag` (was
   previously "any graph content"). Prevents premature Phase-3 spawn
   against unenriched frames.
-- **Fix D** — `supabase_persistence.hydrate_project_tree` asserts
+- **Fix D** — `persistence.assets.Assets.hydrate_project_tree` asserts
   required scaffolds and retries via logical_path before emitting
   `worker_hydrate_incomplete`. Worker pre-flight surfaces
   `failure_cause='worker_hydrate_incomplete'` on the `status='error'`

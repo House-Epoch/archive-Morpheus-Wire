@@ -225,10 +225,8 @@ LOGGER = configure_logging("screenwire-worker")
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client
-from supabase_persistence import (
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    install_pipeline_event_sink,
-)
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.runtime import install_pipeline_event_sink
 
 
 def _require_env(name: str) -> None:
@@ -4039,7 +4037,7 @@ if __name__ == "__main__":
         # RuntimeError("cannot schedule new futures after shutdown")
         # on the way out (logged as `checkpoint_sync_failed`).
         try:
-            from supabase_persistence import shutdown_persistence
+            from persistence.runtime import shutdown_persistence
 
             shutdown_persistence()
         except Exception:

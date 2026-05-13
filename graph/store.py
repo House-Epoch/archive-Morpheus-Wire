@@ -340,7 +340,7 @@ class GraphStore:
         # Supabase-less runs stay fast. Fire-and-forget — caller never
         # blocks on the Supabase round-trip.
         try:
-            from supabase_persistence import schedule_graph_snapshot_sync
+            from persistence.runtime import schedule_graph_snapshot_sync
         except Exception:
             schedule_graph_snapshot_sync = None  # type: ignore[assignment]
         if schedule_graph_snapshot_sync is not None:

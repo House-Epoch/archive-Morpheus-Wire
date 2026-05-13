@@ -23,7 +23,7 @@ applies to observability.
   composition progress.
 - **Shared cleanup protocol = one pantry for logs, same as assets.**
   Both services drain WARNING+ events through
-  `install_pipeline_event_sink` (`supabase_persistence.py:904`) into the
+  `install_pipeline_event_sink` (`persistence/runtime.py:904`) into the
   **same Supabase table** — `screenwire_pipeline_events`. The UI polls
   one table; on-call reads one table; SQL queries hit one table.
 
@@ -71,7 +71,7 @@ Structured append-only log. Populated by `runtime_logging.log_event` /
 `log_exception` at **WARNING+** from `server.py`, `web_gateway.py`,
 `handlers/*`, and `workers/supabase_pipeline_worker.py`. The drain is
 installed by `install_pipeline_event_sink` in
-`supabase_persistence.py:904` at each service's startup.
+`persistence/runtime.py:904` at each service's startup.
 
 ### Quick SQL (Supabase SQL editor)
 
@@ -125,7 +125,7 @@ discarded on insert — don't assume a week-old error is still queryable.
 - `level` must be one of `debug | info | warning | error | critical`; a
   table-check constraint rejects typos.
 - `details` is JSONB capped at **4000 chars** in the writer
-  (`supabase_persistence.py:_PIPELINE_EVENTS_MAX_DETAILS_LEN`).
+  (`persistence/pipeline_events.py:_PIPELINE_EVENTS_MAX_DETAILS_LEN`).
   Truncated entries show `_truncated: true`.
 - If the migration hasn't run yet the sink cools down for 5 minutes per
   `_PIPELINE_EVENTS_DISABLED_UNTIL`; you'll see `events.jsonl` on the
@@ -146,7 +146,7 @@ loop" ticket, grep these events first:
 | `worker_repeated_failure_detected` | `supabase_pipeline_worker._run_claimed_job_body` | The same stderr/stdout signature repeated before the breaker cap. Treat this as an early warning that the next retry is likely to quarantine or dead-letter unless the underlying traceback is fixed. |
 | `worker_stale_revision_claim_released` | `supabase_pipeline_worker._release_stale_revision_claim` | A worker claimed a row dispatched by a different build revision and immediately requeued it. This protects live jobs from stale local/rolling-deploy workers; inspect `details.worker_revision` vs `details.dispatch_revision`. |
 | `worker_phase_blocked` (via `details.failure_cause='phase_3_references_blocked'`) | `run_pipeline.block_phase` → worker classifier | Phase 3's reference-asset gate partial-checkpointed the run. `manifest.phases.phase_3.status='blocked'` with a `blockedReason` + `blockedDetails.reference_ready`/`reference_expected`. **UI must not auto-retry.** |
-| `worker_hydrate_incomplete` | `supabase_persistence.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
+| `worker_hydrate_incomplete` | `persistence.assets.Assets.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
 | `worker_job_failure_cleared` | `server.clear_worker_failure` endpoint | Operator called `POST /clear-failure`. Row now has `attempt_count=0`, `payload.dead_lettered` removed, and `payload.prior_failure_cause` stamped for audit. `/retry` is unblocked. |
 
 ### Failure-cause vocabulary — closed set
@@ -215,7 +215,7 @@ alone.
 | Limit | Where | Why it exists |
 |---|---|---|
 | **2000 rows per project** | `trim_screenwire_pipeline_events` trigger (migration `20260418060000_screenwire_pipeline_events.sql:48`) | UI polling (`WorkerOverlay` queries the last N events on a 2s cadence). An unbounded table turns the polling query into a full scan and the UI into a stuttering mess. 2000 rows is ~1 week of WARNING+ traffic on an active project, which the UI can page in one SELECT. |
-| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `supabase_persistence.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
+| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `persistence/runtime.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
 
 **Consequence:** the database row cannot and will not tell the whole
 story. You must be able to pivot from a truncated row into the raw
@@ -794,7 +794,7 @@ of this writing. Email + Gmail filter is the lowest-friction path.
 
 ## 8. Pipeline error event coverage (E1 follow-up audit)
 
-`install_pipeline_event_sink` in `supabase_persistence.py:904` already
+`install_pipeline_event_sink` in `persistence/runtime.py:904` already
 routes every WARNING+ `runtime_logging.log_event` call to
 `screenwire_pipeline_events`. Spot-check guidance for new code:
 

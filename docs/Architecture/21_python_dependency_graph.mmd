@@ -88,6 +88,7 @@ graph TD
     persistence_pipeline_jobs["persistence.pipeline_jobs"]
     persistence_pipeline_reports["persistence.pipeline_reports"]
     persistence_projects["persistence.projects"]
+    persistence_runtime["persistence.runtime"]
     persistence_teams["persistence.teams"]
     persistence_usage["persistence.usage"]
     pipeline["pipeline"]
@@ -113,7 +114,6 @@ graph TD
     server["server"]
     skills["skills"]
     supabase_cache["supabase_cache"]
-    supabase_persistence["supabase_persistence"]
     team_console_api["team_console_api"]
     telemetry["telemetry"]
     tests["tests"]
@@ -271,7 +271,7 @@ graph TD
     graph_state_variant_rep --> graph_field_provenance
     graph_store --> graph_errors
     graph_store --> graph_schema
-    graph_store --> supabase_persistence
+    graph_store --> persistence_runtime
     graph_video_bundle_planner --> graph_api
     graph_video_bundle_planner --> graph_frame_dialogue
     graph_video_bundle_planner --> graph_reference_collector
@@ -346,9 +346,9 @@ graph TD
     persistence --> persistence_pipeline_jobs
     persistence --> persistence_pipeline_reports
     persistence --> persistence_projects
+    persistence --> persistence_runtime
     persistence --> persistence_teams
     persistence --> persistence_usage
-    persistence --> supabase_persistence
     persistence_alpha --> persistence_alpha_core
     persistence_alpha_core --> persistence_assets
     persistence_alpha_core --> persistence_grants
@@ -367,6 +367,18 @@ graph TD
     persistence_pipeline_reports --> persistence_pipeline_events
     persistence_projects --> persistence_client
     persistence_projects --> runtime_logging
+    persistence_runtime --> persistence_alpha
+    persistence_runtime --> persistence_assets
+    persistence_runtime --> persistence_client
+    persistence_runtime --> persistence_grants
+    persistence_runtime --> persistence_graph_snapshots
+    persistence_runtime --> persistence_pipeline_events
+    persistence_runtime --> persistence_pipeline_jobs
+    persistence_runtime --> persistence_pipeline_reports
+    persistence_runtime --> persistence_projects
+    persistence_runtime --> persistence_teams
+    persistence_runtime --> persistence_usage
+    persistence_runtime --> runtime_logging
     persistence_teams --> persistence_grants
     persistence_teams --> persistence_projects
     persistence_usage --> persistence_teams
@@ -403,10 +415,10 @@ graph TD
     run_pipeline --> media_ffmpeg_runner
     run_pipeline --> media_paths
     run_pipeline --> persistence
+    run_pipeline --> persistence_runtime
     run_pipeline --> pipeline
     run_pipeline --> pipeline_whisper_check
     run_pipeline --> screenwire_contracts
-    run_pipeline --> supabase_persistence
     run_pipeline --> telemetry
     run_pipeline --> usage_tracking
     run_pipeline --> video_prompt_projection
@@ -435,25 +447,13 @@ graph TD
     server --> persistence_assets
     server --> persistence_pipeline_events
     server --> persistence_pipeline_jobs
+    server --> persistence_runtime
     server --> runtime_logging
     server --> screenwire_contracts
-    server --> supabase_persistence
     server --> telemetry
     server --> tier_guard
     server --> usage_tracking
     server --> workspace_api
-    supabase_persistence --> persistence_alpha
-    supabase_persistence --> persistence_assets
-    supabase_persistence --> persistence_client
-    supabase_persistence --> persistence_grants
-    supabase_persistence --> persistence_graph_snapshots
-    supabase_persistence --> persistence_pipeline_events
-    supabase_persistence --> persistence_pipeline_jobs
-    supabase_persistence --> persistence_pipeline_reports
-    supabase_persistence --> persistence_projects
-    supabase_persistence --> persistence_teams
-    supabase_persistence --> persistence_usage
-    supabase_persistence --> runtime_logging
     team_console_api --> gateway_metrics
     team_console_api --> observability_anomaly_detector
     team_console_api --> observability_audit_log
@@ -496,42 +496,41 @@ graph TD
     tests_test_manifest_v3_validation --> graph_manifest_parser_v3
     tests_test_media_content_types --> media_mirror
     tests_test_media_content_types --> media_paths
+    tests_test_media_content_types --> persistence
     tests_test_media_content_types --> security_headers
-    tests_test_media_content_types --> supabase_persistence
     tests_test_media_content_types --> web_gateway
     tests_test_morpheus_agent_tools --> graph_store
     tests_test_morpheus_agent_tools --> llm_morpheus_agent
     tests_test_morpheus_agent_tools --> llm_project_tools
-    tests_test_morpheus_agent_tools --> supabase_persistence
+    tests_test_morpheus_agent_tools --> persistence_runtime
     tests_test_morpheus_agent_tools --> tests_test_pipeline_smoke_e2e
     tests_test_morpheus_agent_tools --> workspace_api
     tests_test_outline_sections --> workspace_api
     tests_test_parser_tags --> graph_cc_parser
     tests_test_parser_tags --> graph_schema
+    tests_test_persistence_alpha --> persistence
     tests_test_persistence_alpha --> persistence_alpha
-    tests_test_persistence_alpha --> supabase_persistence
+    tests_test_persistence_assets --> persistence
     tests_test_persistence_assets --> persistence_assets
-    tests_test_persistence_assets --> supabase_persistence
     tests_test_persistence_bundle --> persistence
     tests_test_persistence_bundle --> persistence_alpha
     tests_test_persistence_bundle --> persistence_assets
     tests_test_persistence_bundle --> persistence_usage
-    tests_test_persistence_bundle --> supabase_persistence
+    tests_test_persistence_grants --> persistence
     tests_test_persistence_grants --> persistence_grants
-    tests_test_persistence_grants --> supabase_persistence
+    tests_test_persistence_graph_snapshots --> persistence
     tests_test_persistence_graph_snapshots --> persistence_graph_snapshots
-    tests_test_persistence_graph_snapshots --> supabase_persistence
+    tests_test_persistence_pipeline_events --> persistence
     tests_test_persistence_pipeline_events --> persistence_pipeline_events
-    tests_test_persistence_pipeline_events --> supabase_persistence
+    tests_test_persistence_pipeline_reports --> persistence
     tests_test_persistence_pipeline_reports --> persistence_pipeline_reports
-    tests_test_persistence_pipeline_reports --> supabase_persistence
+    tests_test_persistence_projects --> persistence
     tests_test_persistence_projects --> persistence_projects
-    tests_test_persistence_projects --> supabase_persistence
+    tests_test_persistence_teams --> persistence
     tests_test_persistence_teams --> persistence_projects
     tests_test_persistence_teams --> persistence_teams
-    tests_test_persistence_teams --> supabase_persistence
+    tests_test_persistence_usage --> persistence
     tests_test_persistence_usage --> persistence_usage
-    tests_test_persistence_usage --> supabase_persistence
     tests_test_phase1_frame_blueprint_normalization --> run_pipeline
     tests_test_phase2_graph_healer --> graph_prose_schema_counterwave
     tests_test_phase2_graph_healer --> run_pipeline
@@ -563,14 +562,14 @@ graph TD
     tests_test_schema_roundtrip --> graph_frame_prompt_packet
     tests_test_schema_roundtrip --> graph_schema
     tests_test_schema_roundtrip --> graph_store
+    tests_test_server_phase_gate_routing --> persistence_runtime
     tests_test_server_phase_gate_routing --> server
-    tests_test_server_phase_gate_routing --> supabase_persistence
     tests_test_slash_outline_parser --> graph_cc_parser
     tests_test_slash_outline_parser --> graph_schema
     tests_test_stale_running_repair --> workers_supabase_pipeline_worker
     tests_test_storyboard_export --> server
+    tests_test_supabase_pipeline_jobs --> persistence
     tests_test_supabase_pipeline_jobs --> persistence_pipeline_jobs
-    tests_test_supabase_pipeline_jobs --> supabase_persistence
     tests_test_validators_unit --> graph_continuity_validator
     tests_test_validators_unit --> graph_dialogue_validator
     tests_test_validators_unit --> graph_prompt_pair_validator
@@ -581,7 +580,7 @@ graph TD
     tests_test_video_bundle_planner --> media_paths
     tests_test_video_bundle_planner --> tests_test_pipeline_smoke_e2e
     tests_test_video_bundle_planner --> video_prompt_projection
-    tests_test_worker_claim_hardening --> supabase_persistence
+    tests_test_worker_claim_hardening --> persistence
     tests_test_worker_claim_hardening --> workers_supabase_pipeline_worker
     tests_test_worker_claim_hardening --> workspace_api
     tests_test_worker_pipeline_command --> workers_supabase_pipeline_worker
@@ -613,10 +612,10 @@ graph TD
     web_gateway --> persistence
     web_gateway --> persistence_pipeline_events
     web_gateway --> persistence_pipeline_jobs
+    web_gateway --> persistence_runtime
     web_gateway --> runtime_logging
     web_gateway --> security_headers
     web_gateway --> supabase_cache
-    web_gateway --> supabase_persistence
     web_gateway --> team_console_api
     web_gateway --> usage_tracking
     web_gateway --> workspace_api
@@ -624,10 +623,11 @@ graph TD
     workers_supabase_pipeline_worker --> graph_api
     workers_supabase_pipeline_worker --> observability_otel_setup
     workers_supabase_pipeline_worker --> persistence
+    workers_supabase_pipeline_worker --> persistence_pipeline_jobs
+    workers_supabase_pipeline_worker --> persistence_runtime
     workers_supabase_pipeline_worker --> rep_health_coordinator
     workers_supabase_pipeline_worker --> runtime_logging
     workers_supabase_pipeline_worker --> screenwire_contracts
-    workers_supabase_pipeline_worker --> supabase_persistence
     workers_supabase_pipeline_worker --> usage_tracking
     workers_supabase_pipeline_worker --> workspace_api
     workspace_api --> graph_api
@@ -635,4 +635,4 @@ graph TD
     workspace_api --> graph_runtime_state
     workspace_api --> graph_store
     workspace_api --> media_paths
-    workspace_api --> supabase_persistence
+    workspace_api --> persistence_runtime

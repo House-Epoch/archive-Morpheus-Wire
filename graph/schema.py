@@ -286,7 +286,7 @@ class CastNode(BaseModel):
     composite_path: Optional[str] = None
     composite_status: Optional[str] = None
 
-    # Storage (populated by supabase_persistence after unlink-after-sync)
+    # Storage (populated by persistence assets after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/cast/composites/char_ref.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
@@ -367,7 +367,7 @@ class LocationNode(BaseModel):
     primary_image_path: Optional[str] = None
     image_status: Optional[str] = None
 
-    # Storage (populated by supabase_persistence after unlink-after-sync)
+    # Storage (populated by persistence assets after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
@@ -450,7 +450,7 @@ class PropNode(BaseModel):
     image_path: Optional[str] = None
     image_status: Optional[str] = None          # "generated" once mark_prop_asset runs (parity with LocationNode.image_status)
 
-    # Storage (populated by supabase_persistence after unlink-after-sync)
+    # Storage (populated by persistence assets after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 

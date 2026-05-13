@@ -1,7 +1,7 @@
 import asyncio
 
 from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:

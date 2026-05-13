@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from persistence.grants import ACCESS_GRANTS_TABLE, Grants, is_grant_active, normalize_email
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:

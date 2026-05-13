@@ -33,7 +33,7 @@ of 2026-04-24** — if you see a project stuck with repeated
    - `payload.failure_cause = 'worker_hydrate_incomplete'` ⇒ the
      pre-flight hydrate check found `project_manifest.json` or
      `source_files/onboarding_config.json` missing after the retry pass.
-     The logical-path rehydrate in `supabase_persistence.hydrate_project_tree`
+     The logical-path rehydrate in `persistence.assets.Assets.hydrate_project_tree`
      could not recover — verify `screenwire_project_assets` has valid
      rows for both paths.
 

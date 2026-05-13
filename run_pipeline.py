@@ -849,7 +849,7 @@ def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: b
     write_manifest(manifest)
 
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{phase_number}_blocked")
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Manifest sync on phase block failed: %s", _exc, exc_info=True)
@@ -898,7 +898,7 @@ def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
     # web pod's phase-complete check to False on every cold open (see
     # workspace_api.phase_completion_state fix 74e696a).
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{completed}_complete")
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Manifest sync on phase complete failed: %s", _exc, exc_info=True)
@@ -939,7 +939,7 @@ def mark_project_complete(export_path: str,
     # "project complete" signal on the cloud manifest BEFORE that happens
     # so the UI can transition state even if the export push is retrying.
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason="project_complete")
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Manifest sync on project complete failed: %s", _exc, exc_info=True)
@@ -3656,7 +3656,7 @@ def verify_prerequisites(target_phase: int) -> None:
         manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
         write_manifest(manifest)
         try:
-            from supabase_persistence import schedule_manifest_sync
+            from persistence.runtime import schedule_manifest_sync
             schedule_manifest_sync(
                 PROJECT_DIR,
                 reason=f"phase_{target_phase}_prerequisite_heal",
@@ -3855,7 +3855,7 @@ def _write_phase_checkpoint(phase_num: int, payload: dict) -> None:
     # periodic sync_project_tree (~30 s) doesn't lose resumable state.
     # Fire-and-forget; no-op if persistence isn't configured.
     try:
-        from supabase_persistence import schedule_checkpoint_sync
+        from persistence.runtime import schedule_checkpoint_sync
         project_dir = path.parent.parent.parent
         schedule_checkpoint_sync(project_dir, phase_number=phase_num)
     except Exception as _exc:

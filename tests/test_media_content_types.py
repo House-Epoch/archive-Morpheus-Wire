@@ -11,7 +11,7 @@ import media_mirror
 import security_headers
 import web_gateway
 from media_paths import media_content_type
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def test_media_content_type_forces_browser_playable_video_types() -> None:

@@ -110,7 +110,7 @@ def generate_pdf(output_path: Path) -> None:
         },
         {
             "title": "Fix 5 — CDN cacheControl Post-Upload Verification",
-            "file": "supabase_persistence.py",
+            "file": "persistence/assets/core.py",
             "risk": "Uploads set cacheControl='public, max-age=31536000, immutable' for "
                     "immutable assets but never verified the header was persisted. Silent "
                     "degradation to the 1-hour default TTL would cause unnecessary egress "

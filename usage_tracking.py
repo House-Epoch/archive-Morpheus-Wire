@@ -5,7 +5,7 @@ Design goals:
 - **Never block the caller.** Every record_* / complete_* method returns fast:
   writes are enqueued on a bounded asyncio.Queue and drained by a background
   task. The pattern mirrors `install_pipeline_event_sink` in
-  supabase_persistence.py so both observability streams share the same
+  persistence/runtime.py so both observability streams share the same
   failure model (missing table → cool-down, transport error → log-and-drop).
 - **Self-healing.** If the migration hasn't been applied yet, the tracker
   cools down for 5 minutes and then retries — no process restart required.

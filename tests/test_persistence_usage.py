@@ -14,7 +14,7 @@ from persistence.usage import (
     normalize_usage_alert_severity,
     normalize_usage_job_status,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:

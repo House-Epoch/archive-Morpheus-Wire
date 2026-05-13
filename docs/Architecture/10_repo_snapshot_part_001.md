@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T11:10:25.292067+00:00`
+- Generated at: `2026-05-13T11:15:36.753898+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `604`
 - Text files embedded: `570`
 - Binary files summarized: `34`
-- Total bytes scanned: `12416510`
+- Total bytes scanned: `12416348`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1831,7 +1831,7 @@ surface `OBJ-014`..`OBJ-017` hardened.
   requires every frame to carry a non-empty `cinematic_tag.tag` (was
   previously "any graph content"). Prevents premature Phase-3 spawn
   against unenriched frames.
-- **Fix D** — `supabase_persistence.hydrate_project_tree` asserts
+- **Fix D** — `persistence.assets.Assets.hydrate_project_tree` asserts
   required scaffolds and retries via logical_path before emitting
   `worker_hydrate_incomplete`. Worker pre-flight surfaces
   `failure_cause='worker_hydrate_incomplete'` on the `status='error'`
@@ -2424,7 +2424,7 @@ liability. Web and worker just implement the rule with different
 mechanisms.
 
 #### Step 3 (Back of House) — delete-after-sync on the worker
-In `supabase_persistence.sync_project_tree`, track successful uploads
+In `persistence.assets.Assets.sync_project_tree`, track successful uploads
 and `unlink()` the local file after the Supabase Storage write
 confirms. Keeps the worker ephemeral usage bounded during a long
 pipeline run (phase 5 video writes can briefly hit 1 GB).
@@ -2648,7 +2648,7 @@ into the video compositor, which produces garbled output the UI never
 flags.
 
 **Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
-([`supabase_persistence.py`](../supabase_persistence.py)):**
+([`persistence/runtime.py`](../persistence/runtime.py)):**
 
 1. **Atomic writes.** Downloads land at `<path>.partial`, then
    `os.replace()` promotes them to the final cache path. A crash
@@ -2667,7 +2667,7 @@ flags.
    (the current config uses 1 s with a bounded ceiling for forward
    compatibility). Total attempts = 2.
 6. **Structured escalation.** A second failure raises
-   `supabase_persistence.AssetCacheCorruption`, carrying
+   `persistence.assets.AssetCacheCorruption`, carrying
    `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
    underlying network exception if any. The worker's caller classifies
    the failure (Pillar 2.4) and surfaces it to the pipeline event
@@ -2747,7 +2747,7 @@ already has a stalled-sweep alert loop at lines 1906-1932) because:
 1. **Crash isolation** — a bug in the cleanup loop cannot take down the
    application worker.
 2. **Zero coupling** — the daemon has no import dependency on any handler,
-   `supabase_persistence.py`, or `run_pipeline.py`. It only imports
+   `persistence/runtime.py`, or `run_pipeline.py`. It only imports
    `runtime_logging.py` from the project.
 3. **Deployability** — Railway cron, systemd, and Docker are all supported
    with the same `--once` flag. The in-process asyncio scheduler is not
@@ -2755,10 +2755,10 @@ already has a stalled-sweep alert loop at lines 1906-1932) because:
 
 ### No `os.unlink()` needed in application code
 
-The application layer (`handlers/video_clip.py`, `supabase_persistence.py`,
+The application layer (`handlers/video_clip.py`, `persistence/runtime.py`,
 etc.) does **not** need to call `os.unlink()` for `_inputs/` files. The
 daemon handles reclamation externally. The `_UNLINK_AFTER_SYNC_KINDS`
-mechanism in `supabase_persistence.py` (lines 1003-1011, 1219-1222)
+mechanism in `persistence/runtime.py` (lines 1003-1011, 1219-1222)
 handles pipeline output sync; it does not and should not touch `_inputs/`.
 
 ### Files
@@ -2857,7 +2857,7 @@ applies to observability.
   composition progress.
 - **Shared cleanup protocol = one pantry for logs, same as assets.**
   Both services drain WARNING+ events through
-  `install_pipeline_event_sink` (`supabase_persistence.py:904`) into the
+  `install_pipeline_event_sink` (`persistence/runtime.py:904`) into the
   **same Supabase table** — `screenwire_pipeline_events`. The UI polls
   one table; on-call reads one table; SQL queries hit one table.
 
@@ -2905,7 +2905,7 @@ Structured append-only log. Populated by `runtime_logging.log_event` /
 `log_exception` at **WARNING+** from `server.py`, `web_gateway.py`,
 `handlers/*`, and `workers/supabase_pipeline_worker.py`. The drain is
 installed by `install_pipeline_event_sink` in
-`supabase_persistence.py:904` at each service's startup.
+`persistence/runtime.py:904` at each service's startup.
 
 ### Quick SQL (Supabase SQL editor)
 
@@ -2959,7 +2959,7 @@ discarded on insert — don't assume a week-old error is still queryable.
 - `level` must be one of `debug | info | warning | error | critical`; a
   table-check constraint rejects typos.
 - `details` is JSONB capped at **4000 chars** in the writer
-  (`supabase_persistence.py:_PIPELINE_EVENTS_MAX_DETAILS_LEN`).
+  (`persistence/pipeline_events.py:_PIPELINE_EVENTS_MAX_DETAILS_LEN`).
   Truncated entries show `_truncated: true`.
 - If the migration hasn't run yet the sink cools down for 5 minutes per
   `_PIPELINE_EVENTS_DISABLED_UNTIL`; you'll see `events.jsonl` on the
@@ -2980,7 +2980,7 @@ loop" ticket, grep these events first:
 | `worker_repeated_failure_detected` | `supabase_pipeline_worker._run_claimed_job_body` | The same stderr/stdout signature repeated before the breaker cap. Treat this as an early warning that the next retry is likely to quarantine or dead-letter unless the underlying traceback is fixed. |
 | `worker_stale_revision_claim_released` | `supabase_pipeline_worker._release_stale_revision_claim` | A worker claimed a row dispatched by a different build revision and immediately requeued it. This protects live jobs from stale local/rolling-deploy workers; inspect `details.worker_revision` vs `details.dispatch_revision`. |
 | `worker_phase_blocked` (via `details.failure_cause='phase_3_references_blocked'`) | `run_pipeline.block_phase` → worker classifier | Phase 3's reference-asset gate partial-checkpointed the run. `manifest.phases.phase_3.status='blocked'` with a `blockedReason` + `blockedDetails.reference_ready`/`reference_expected`. **UI must not auto-retry.** |
-| `worker_hydrate_incomplete` | `supabase_persistence.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
+| `worker_hydrate_incomplete` | `persistence.assets.Assets.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
 | `worker_job_failure_cleared` | `server.clear_worker_failure` endpoint | Operator called `POST /clear-failure`. Row now has `attempt_count=0`, `payload.dead_lettered` removed, and `payload.prior_failure_cause` stamped for audit. `/retry` is unblocked. |
 
 ### Failure-cause vocabulary — closed set
@@ -3049,7 +3049,7 @@ alone.
 | Limit | Where | Why it exists |
 |---|---|---|
 | **2000 rows per project** | `trim_screenwire_pipeline_events` trigger (migration `20260418060000_screenwire_pipeline_events.sql:48`) | UI polling (`WorkerOverlay` queries the last N events on a 2s cadence). An unbounded table turns the polling query into a full scan and the UI into a stuttering mess. 2000 rows is ~1 week of WARNING+ traffic on an active project, which the UI can page in one SELECT. |
-| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `supabase_persistence.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
+| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `persistence/runtime.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
 
 **Consequence:** the database row cannot and will not tell the whole
 story. You must be able to pivot from a truncated row into the raw
@@ -3628,7 +3628,7 @@ of this writing. Email + Gmail filter is the lowest-friction path.
 
 ## 8. Pipeline error event coverage (E1 follow-up audit)
 
-`install_pipeline_event_sink` in `supabase_persistence.py:904` already
+`install_pipeline_event_sink` in `persistence/runtime.py:904` already
 routes every WARNING+ `runtime_logging.log_event` call to
 `screenwire_pipeline_events`. Spot-check guidance for new code:
 
@@ -3834,7 +3834,7 @@ of 2026-04-24** — if you see a project stuck with repeated
    - `payload.failure_cause = 'worker_hydrate_incomplete'` ⇒ the
      pre-flight hydrate check found `project_manifest.json` or
      `source_files/onboarding_config.json` missing after the retry pass.
-     The logical-path rehydrate in `supabase_persistence.hydrate_project_tree`
+     The logical-path rehydrate in `persistence.assets.Assets.hydrate_project_tree`
      could not recover — verify `screenwire_project_assets` has valid
      rows for both paths.
 
@@ -4271,7 +4271,7 @@ Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C.
 - **New manifest status value: `'blocked'`.** Phase partial-checkpoints a state that is terminal (pipeline does NOT auto-advance) but NOT complete (catch-up does NOT re-queue). Used today for Phase 3's reference-asset gate and pattern-ready for any future phase that needs "pause, operator, fix this, then `/clear-failure` + `/retry`" semantics. Do NOT treat `status='blocked'` like `status='error'` — it is a structured checkpoint, not a crash.
 - **Dead-letter rows are terminal without `POST /clear-failure`.** The old flow where `/retry` silently flipped `status='error'` → `'queued'` on a dead-lettered row is now a **409**. Always: (1) inspect `payload.failure_cause`, (2) heal the underlying condition, (3) `POST /clear-failure` to reset `attempt_count=0` + wipe `dead_lettered`, (4) `POST /retry`. The claim-RPC migration `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql` enforces this at the database so a buggy client cannot bypass it.
 - **Phase 2 completion requires enrichment, not just frames.** `workspace_api.phase_completion_state()` now requires every frame in `narrative_graph.json` to carry a non-empty `cinematic_tag.tag`. Previously the phase flipped complete as soon as the parser wrote frames, before Phase 2d enrichment — causing UI/worker to leap to Phase 3 against unenriched frames.
-- **Pre-flight hydrate asserts required scaffolds.** `supabase_persistence.hydrate_project_tree` now asserts `project_manifest.json` + `source_files/onboarding_config.json` landed, retries any missing file by `logical_path`, and emits `worker_hydrate_incomplete` if still absent. The worker pre-flight raises a classified `failure_cause='worker_hydrate_incomplete'` error before the subprocess launches — no more "Phase 3 dying at a downstream step from a silently-missing config".
+- **Pre-flight hydrate asserts required scaffolds.** `persistence.assets.Assets.hydrate_project_tree` now asserts `project_manifest.json` + `source_files/onboarding_config.json` landed, retries any missing file by `logical_path`, and emits `worker_hydrate_incomplete` if still absent. The worker pre-flight raises a classified `failure_cause='worker_hydrate_incomplete'` error before the subprocess launches — no more "Phase 3 dying at a downstream step from a silently-missing config".
 - **Use `bin/local-dev.sh` to reproduce queue/claim bugs locally.** Running `python3 server.py` alone does NOT exercise the worker's claim-RPC / reclaim / dead-letter surface. The script mirrors Railway's 3-role split (sidecar + worker + gateway) so local testing gives the same coverage as the deployed environment.
 - **Local/non-hosted workers are passive unless explicitly allowed.** Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` for `bin/local-dev.sh` or `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` for a direct non-hosted worker only when intentionally consuming Supabase queue rows from localhost; otherwise the process publishes health but does not claim jobs.
 
@@ -6820,9 +6820,9 @@ CMD ["/app/bin/start-service.sh"]
 - [x] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
   - Moved graph snapshot fetch/upsert, graph operation recording, snapshot table constants, and graph pre-persist compatibility helpers into `persistence.graph_snapshots.GraphSnapshots`. `SupabasePersistence` now inherits that mixin before the remaining monolith methods.
 - [x] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
-  - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`. Existing `supabase_persistence` constants/helpers remain re-exported for server and worker imports.
+  - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`.
 - [x] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
-  - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
+  - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. Runtime logging sink wiring now lives in `persistence.runtime`.
 - [x] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
   - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
 - [x] **5.1g** Create `persistence/grants.py` (`Grants`)
@@ -6841,8 +6841,8 @@ CMD ["/app/bin/start-service.sh"]
   - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
   - Continued by migrating `web_gateway.py` to project/assets/pipeline job/event domain accessors; project listing renames now live on `persistence.projects.Projects`.
   - Continued by migrating `server.py` direct persistence acquisition to project/assets/graph snapshot/pipeline job/event domain accessors; only compatibility scheduling and event-sink helper imports remain.
-- [ ] **5.1n** Delete `supabase_persistence.py`
-  - Next: move compatibility scheduling/event-sink/shutdown helpers out of `supabase_persistence.py`, then delete the facade once imports in `run_pipeline.py`, `server.py`, `web_gateway.py`, `workspace_api.py`, `graph/store.py`, and `workers/supabase_pipeline_worker.py` are gone.
+- [x] **5.1n** Delete `supabase_persistence.py`
+  - Moved the runtime `SupabasePersistence` factory, event sink, graph sync, background scheduling, and shutdown helpers to `persistence.runtime`; application and test imports now use `persistence`, `persistence.runtime`, or domain modules directly.
 
 ### Directory Moves & Restructuring
 - [ ] **5.2** Move `handlers/` → `pipeline/handlers/`
@@ -87861,7 +87861,7 @@ def _raise_schema_drift(
 #
 # This block is imported by server.py and workers/supabase_pipeline_worker.py
 # so both services speak the same tracing vocabulary. It intentionally has no
-# dependency on runtime_logging or supabase_persistence: it is pure stdlib so
+# dependency on runtime_logging or persistence.runtime: it is pure stdlib so
 # it can be imported at any point during boot without creating cycles. See
 # AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
 
@@ -100561,7 +100561,7 @@ Graph-level exceptions
 ======================
 
 Centralized, dependency-light exception types raised from the graph layer.
-Intentionally pure-stdlib: do not import pydantic, supabase_persistence, or
+Intentionally pure-stdlib: do not import pydantic, persistence.runtime, or
 runtime_logging here — this module is imported by ``graph.store`` and
 ``graph.api`` at module load time, so any upstream dependency introduces a
 circular-import hazard on a cold boot.
@@ -115786,7 +115786,7 @@ async def run_qa_tidy(
     ``event_sink`` (optional) receives (event_name, payload) for every
     resolved / skipped / failed gap so the caller can route them into the
     ``screenwire_pipeline_events`` sink without this module taking a hard
-    dependency on ``supabase_persistence``.
+    dependency on ``persistence.runtime``.
     """
     results: list[TidyResult] = []
     for tidier in TIDIERS:
@@ -118060,7 +118060,7 @@ class CastNode(BaseModel):
     composite_path: Optional[str] = None
     composite_status: Optional[str] = None
 
-    # Storage (populated by supabase_persistence after unlink-after-sync)
+    # Storage (populated by persistence assets after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/cast/composites/char_ref.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
@@ -118141,7 +118141,7 @@ class LocationNode(BaseModel):
     primary_image_path: Optional[str] = None
     image_status: Optional[str] = None
 
-    # Storage (populated by supabase_persistence after unlink-after-sync)
+    # Storage (populated by persistence assets after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
@@ -118224,7 +118224,7 @@ class PropNode(BaseModel):
     image_path: Optional[str] = None
     image_status: Optional[str] = None          # "generated" once mark_prop_asset runs (parity with LocationNode.image_status)
 
-    # Storage (populated by supabase_persistence after unlink-after-sync)
+    # Storage (populated by persistence assets after unlink-after-sync)
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
@@ -120616,7 +120616,7 @@ class GraphStore:
         # Supabase-less runs stay fast. Fire-and-forget — caller never
         # blocks on the Supabase round-trip.
         try:
-            from supabase_persistence import schedule_graph_snapshot_sync
+            from persistence.runtime import schedule_graph_snapshot_sync
         except Exception:
             schedule_graph_snapshot_sync = None  # type: ignore[assignment]
         if schedule_graph_snapshot_sync is not None:
@@ -134837,6 +134837,8 @@ from persistence.pipeline_events import PipelineEvents
 from persistence.pipeline_jobs import PipelineJobs
 from persistence.pipeline_reports import PipelineReports
 from persistence.projects import Projects
+from persistence.runtime import SupabasePersistence
+from persistence.runtime import get_persistence_client as _get_runtime_persistence_client
 from persistence.teams import Teams
 from persistence.usage import Usage
 
@@ -134891,9 +134893,7 @@ def bundle_from_client(client: SupabaseClient) -> PersistenceBundle:
 
 
 def get_persistence_client(http_client: Any | None = None) -> Alpha | None:
-    from supabase_persistence import get_supabase_persistence
-
-    return get_supabase_persistence(http_client)
+    return _get_runtime_persistence_client(http_client)
 
 
 def get_persistence_bundle(http_client: Any | None = None) -> PersistenceBundle | None:
@@ -134975,6 +134975,7 @@ __all__ = [
     "PipelineReports",
     "Projects",
     "SupabaseClient",
+    "SupabasePersistence",
     "SupabaseSettings",
     "Teams",
     "Usage",
@@ -138261,6 +138262,719 @@ __all__ = [
 ]
 ```
 
+## `persistence/runtime.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from persistence.client import SupabaseSettings
+from persistence.graph_snapshots import (
+    SCREENWIRE_GRAPH_OPS_TABLE,
+    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+    _lift_world_lock_pre_persist,
+    _strip_null_bytes,
+)
+from persistence.grants import (
+    ACCESS_GRANTS_TABLE,
+    TRIAL_INVITE_TOKENS_TABLE,
+    Grants,
+    is_grant_active,
+    normalize_email,
+)
+from persistence.pipeline_jobs import (
+    SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
+    _UNSET,
+    _Unset,
+    _current_service_build_revision,
+    _pipeline_payload_revision,
+    _preserve_pipeline_payload_metadata,
+)
+from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
+from persistence.projects import (
+    SCREENWIRE_PROJECTS_TABLE,
+    USER_PROJECTS_TABLE,
+    USER_PROJECT_APPROVAL_COLUMNS,
+    is_screenwire_project_slug_conflict,
+    project_metadata_from_dir,
+    stable_project_slug,
+)
+from persistence.teams import (
+    SCREENWIRE_TEAM_MEMBERS_TABLE,
+    SCREENWIRE_TEAMS_TABLE,
+    TEAM_COLUMNS,
+    TEAM_MEMBER_COLUMNS,
+    TEAM_ROLES,
+    Teams,
+    normalize_team_role,
+    stable_team_slug,
+)
+from persistence.assets import (
+    ASSET_SCAFFOLD_KINDS,
+    SCREENWIRE_PROJECT_ASSETS_TABLE,
+    SCREENWIRE_PROJECT_EXPORTS_TABLE,
+    AssetCacheCorruption,
+    Assets,
+    _normalize_rel_path,
+    _parse_iso_timestamp_seconds,
+    guess_asset_kind,
+    should_persist_rel_path,
+)
+from persistence.alpha import (
+    ALPHA_FEEDBACK_COLUMNS,
+    ALPHA_FEEDBACK_TABLE,
+    BETA_SIGNUP_COLUMNS,
+    BETA_SIGNUPS_TABLE,
+    CONTACT_REQUEST_COLUMNS,
+    CONTACT_REQUESTS_TABLE,
+    Alpha,
+    AlphaFeedback,
+    BetaSignups,
+    ContactRequests,
+    Whitelist,
+    normalize_public_email,
+    normalize_request_status,
+)
+from persistence.usage import (
+    MODEL_PRICING_COLUMNS,
+    SCREENWIRE_MODEL_PRICING_TABLE,
+    SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
+    SCREENWIRE_TEAM_USAGE_MTD_RPC,
+    SCREENWIRE_TOKEN_USAGE_TABLE,
+    SCREENWIRE_USAGE_ALERTS_TABLE,
+    SCREENWIRE_USAGE_JOBS_TABLE,
+    SCREENWIRE_USAGE_QUOTAS_TABLE,
+    TOKEN_REQUEST_KINDS,
+    TOKEN_USAGE_COLUMNS,
+    USAGE_ALERT_COLUMNS,
+    USAGE_ALERT_SEVERITIES,
+    USAGE_JOB_COLUMNS,
+    USAGE_JOB_STATUSES,
+    USAGE_QUOTA_COLUMNS,
+    Usage,
+    normalize_token_request_kind,
+    normalize_usage_alert_severity,
+    normalize_usage_job_status,
+)
+from runtime_logging import configure_logging, log_event, log_exception
+
+LOGGER = configure_logging("screenwire-runtime")
+
+_HYDRATE_LOCKS_MAX_SIZE = 200
+_HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
+
+# Sentinel project_id for system-scoped events (boot failures, auth errors,
+# gateway-wide issues) so they remain queryable in screenwire_pipeline_events
+# instead of being silently dropped by the sink drain.
+SYSTEM_SCOPE_PROJECT_ID = "__system__"
+SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
+DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
+_GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def prefer_remote_graph_source() -> bool:
+    mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
+    if mode in {"local", "filesystem"}:
+        return False
+    if mode in {"remote", "supabase", "sql"}:
+        return True
+    if SupabaseSettings.from_env() is None:
+        return False
+    if not str(os.getenv("PROJECT_DIR") or "").strip():
+        return True
+    # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
+    # sidecar) AND the gateway stamped SCREENWIRE_OWNER_USER_ID on
+    # spawn. The worker writes the authoritative graph to its own
+    # flat layout + pushes to Supabase Storage; the sidecar lives at
+    # a per-user path and would otherwise serve a frozen local graph
+    # that never reflects worker Phase N output (the UI symptom:
+    # frames compose successfully in Supabase but stay "Click to
+    # upload" on the timeline).
+    return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
+
+
+class SupabasePersistence(Alpha):
+    def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
+        super().__init__(settings, http_client=http_client)
+        # Per-project hydration lock. When N concurrent callers all try
+        # to hydrate the same project before the directory exists,
+        # they each see `project_dir.exists() == False`, fall through
+        # to the download loop, and each pulls every asset from Supabase
+        # Storage — so prod logs show the same shot_packet JSON being
+        # fetched 20+ times in a <100ms window. Holding a per-project
+        # asyncio.Lock around hydrate_project_tree collapses that
+        # fan-out into a single download pass.
+        # Each entry: (lock, last_used_monotonic). Idle, unlocked entries
+        # older than _HYDRATE_LOCKS_TTL_SECONDS are pruned when the registry
+        # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
+        self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
+        self._hydrate_registry_lock = asyncio.Lock()
+
+
+_PERSISTENCE: SupabasePersistence | None = None
+
+
+# ----------------------------------------------------------------------
+# Event-log sink: a lock-free asyncio.Queue + a single drain task that
+# forwards payloads from runtime_logging.log_event / log_exception into
+# SupabasePersistence.append_pipeline_event. Runs in whichever event loop
+# install_pipeline_event_sink() was called from (worker main loop or
+# web_gateway startup). Bounded so a log storm can't balloon memory.
+# ----------------------------------------------------------------------
+
+_EVENT_SINK_QUEUE: asyncio.Queue[dict[str, Any]] | None = None
+_EVENT_SINK_TASK: asyncio.Task[None] | None = None
+_EVENT_SINK_LOOP: asyncio.AbstractEventLoop | None = None
+
+# Tracks events silently dropped when the sink queue is full.
+# Exposed for the health endpoint via get_events_dropped_count().
+_events_dropped: int = 0
+_events_dropped_last_logged: float = 0.0  # monotonic seconds of last WARNING
+_EVENTS_DROPPED_LOG_INTERVAL: float = 60.0  # log at most once per 60 s
+
+_sink_logger = logging.getLogger("persistence.runtime.sink")
+
+
+async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
+    while True:
+        try:
+            payload = await queue.get()
+        except asyncio.CancelledError:
+            return
+        try:
+            fields = payload.get("fields") or {}
+            if not isinstance(fields, dict):
+                fields = {"value": fields}
+            project_id = payload.get("project_id") or fields.get("project_id") or ""
+            if not project_id:
+                # System-scoped events (boot failures, auth errors, config
+                # problems, gateway-wide issues) carry no project_id. Persist
+                # them under a sentinel so they remain queryable from the
+                # `screenwire_pipeline_events` table — operators can filter
+                # via `WHERE project_id = '__system__'`. The previous behavior
+                # silently dropped them, leaving Railway stdout as the only
+                # surface (no SQL search, no Worker Overlay deep-link).
+                project_id = SYSTEM_SCOPE_PROJECT_ID
+            details = {k: v for k, v in fields.items() if k not in {"message", "project_id"}}
+            await persistence.append_pipeline_event(
+                project_id=str(project_id),
+                event=str(payload.get("event") or ""),
+                level=str(payload.get("level") or "info"),
+                job_key=str(fields.get("job_key") or "") or None,
+                run_id=str(fields.get("run_id") or "") or None,
+                phase=str(fields.get("phase") or "") or None,
+                stage=str(fields.get("stage") or "") or None,
+                kind=str(fields.get("kind") or "") or None,
+                item_id=str(fields.get("item_id") or fields.get("frame_id") or fields.get("asset_id") or "") or None,
+                message=str(payload.get("message") or "")[:2000] or None,
+                error_type=str(payload.get("error_type") or "") or None,
+                details=details,
+                repeat_count=payload.get("repeat_count"),
+                last_seen_at=payload.get("last_seen_at"),
+                dedup_key=payload.get("dedup_key"),
+            )
+        except Exception:  # noqa: bare-except-ok
+            # Observability path — never let a persistence failure bubble.
+            pass
+        finally:
+            with suppress_exception():
+                queue.task_done()
+
+
+class suppress_exception:
+    """Tiny re-implementation of contextlib.suppress(Exception) so we don't
+    import contextlib just for one use in the event-sink drain.
+
+    Suppresses Exception subclasses only — KeyboardInterrupt and SystemExit
+    inherit from BaseException directly and must propagate so a Ctrl-C or
+    `sys.exit()` from a nested context still terminates the process. The
+    previous `return True` swallowed *everything*, including operator
+    interrupts, which made the worker hang on shutdown.
+    """
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return exc_type is not None and issubclass(exc_type, Exception)
+
+
+def install_pipeline_event_sink(
+    loop: asyncio.AbstractEventLoop | None = None,
+    *,
+    max_queued: int = 512,
+) -> None:
+    """Wire runtime_logging -> SupabasePersistence.append_pipeline_event.
+
+    Safe to call multiple times; later calls are no-ops. The sink drains on
+    whichever event loop is running (or supplied). Logs above WARNING get
+    forwarded; DEBUG/INFO stay in stdout only.
+    """
+    global _EVENT_SINK_QUEUE, _EVENT_SINK_TASK, _EVENT_SINK_LOOP
+    if _EVENT_SINK_TASK is not None and not _EVENT_SINK_TASK.done():
+        return
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+    resolved_loop = loop or asyncio.get_event_loop()
+    _EVENT_SINK_LOOP = resolved_loop
+    _EVENT_SINK_QUEUE = asyncio.Queue(maxsize=max_queued)
+    _EVENT_SINK_TASK = resolved_loop.create_task(
+        _event_sink_drain(persistence, _EVENT_SINK_QUEUE)
+    )
+
+    # runtime_logging is imported at the top of this module; reach back in
+    # and register the sink closure. The closure pushes into the queue
+    # without awaiting, so log_event stays non-blocking for callers.
+    from runtime_logging import set_persistent_event_sink
+
+    def _sink(payload: dict[str, Any]) -> None:
+        queue = _EVENT_SINK_QUEUE
+        target_loop = _EVENT_SINK_LOOP
+        if queue is None or target_loop is None:
+            return
+        try:
+            # put_nowait is safe because we never await here. Drop the event
+            # if the queue is full — that's the bounded-memory guarantee.
+            queue.put_nowait(payload)
+        except asyncio.QueueFull:
+            import time as _time
+            global _events_dropped, _events_dropped_last_logged
+            _events_dropped += 1
+            now = _time.monotonic()
+            if now - _events_dropped_last_logged >= _EVENTS_DROPPED_LOG_INTERVAL:
+                _events_dropped_last_logged = now
+                _sink_logger.warning(
+                    "Event sink queue full — %d event(s) dropped so far. "
+                    "Last dropped event type: %s",
+                    _events_dropped,
+                    payload.get("event_type", "<unknown>"),
+                )
+            return
+        except RuntimeError:
+            # Loop is closed or this callback ran on the wrong thread. Let
+            # call_soon_threadsafe do the handoff in that case.
+            try:
+                target_loop.call_soon_threadsafe(_safe_put, queue, payload)
+            except Exception as _exc:
+                LOGGER.debug("call_soon_threadsafe handoff failed: %s", _exc, exc_info=True)
+
+    set_persistent_event_sink(_sink)
+
+
+def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
+    try:
+        queue.put_nowait(payload)
+    except Exception as _exc:
+        LOGGER.debug("Event sink queue put failed: %s", _exc, exc_info=True)
+
+
+def get_events_dropped_count() -> int:
+    """Return the cumulative count of events dropped due to a full sink queue."""
+    return _events_dropped
+
+
+def get_persistence_client(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:
+    global _PERSISTENCE
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        return None
+    if _PERSISTENCE is None:
+        _PERSISTENCE = SupabasePersistence(settings, http_client=http_client)
+        return _PERSISTENCE
+    if http_client is not None and _PERSISTENCE.client is not http_client:
+        _PERSISTENCE = SupabasePersistence(settings, http_client=http_client)
+    return _PERSISTENCE
+
+
+def fetch_graph_snapshot_sync(
+    project_id: str,
+    *,
+    snapshot_kind: str = "current",
+) -> dict[str, Any] | None:
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        return None
+    headers = {
+        "apikey": settings.service_role_key,
+        "Authorization": f"Bearer {settings.service_role_key}",
+    }
+    params = {
+        "project_id": f"eq.{project_id}",
+        "snapshot_kind": f"eq.{snapshot_kind}",
+        "select": "project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
+        "limit": "1",
+    }
+    with httpx.Client(timeout=30.0) as client:
+        response = client.get(
+            f"{settings.url}/rest/v1/{SCREENWIRE_GRAPH_SNAPSHOTS_TABLE}",
+            params=params,
+            headers=headers,
+        )
+        response.raise_for_status()
+        rows = response.json()
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> bool:
+    if not prefer_remote_graph_source():
+        return False
+
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    cache_key = str(project_dir.resolve())
+    cache_entry = _GRAPH_SYNC_CACHE.get(cache_key) or {}
+    if (
+        not force
+        and graph_path.exists()
+        and cache_entry
+        and (time.monotonic() - float(cache_entry.get("fetched_at") or 0.0)) < DEFAULT_GRAPH_SYNC_TTL_SECONDS
+    ):
+        return False
+
+    try:
+        snapshot = fetch_graph_snapshot_sync(project_dir.name)
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "supabase_graph_snapshot_sync_failed",
+            exc,
+            project_id=project_dir.name,
+        )
+        return False
+
+    if not snapshot:
+        return False
+
+    graph_payload = snapshot.get("graph")
+    if not isinstance(graph_payload, dict):
+        return False
+
+    raw = json.dumps(graph_payload, indent=2) + "\n"
+    checksum = str(snapshot.get("graph_checksum") or hashlib.sha256(raw.encode("utf-8")).hexdigest())
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    if graph_path.exists():
+        existing_raw = graph_path.read_text(encoding="utf-8")
+        existing_checksum = hashlib.sha256(existing_raw.encode("utf-8")).hexdigest()
+        if existing_checksum == checksum:
+            _GRAPH_SYNC_CACHE[cache_key] = {
+                "checksum": checksum,
+                "fetched_at": time.monotonic(),
+            }
+            return False
+
+    graph_path.write_text(raw, encoding="utf-8")
+    _GRAPH_SYNC_CACHE[cache_key] = {
+        "checksum": checksum,
+        "fetched_at": time.monotonic(),
+    }
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Background event loop for fire-and-forget persistence from synchronous
+# pipeline code. The pipeline subprocess runs blocking helpers (store.save,
+# checkpoint writes) many times per phase; blocking each one on
+# asyncio.run(...) of a Supabase round-trip would add minutes to a long
+# phase. A single long-lived daemon loop lets us schedule the round-trip
+# without blocking the caller. Tasks still run in order of submission per
+# project because httpx's async client pipelines per connection.
+# ---------------------------------------------------------------------------
+import threading as _bg_threading
+
+_background_loop: "asyncio.AbstractEventLoop | None" = None
+_background_loop_lock = _bg_threading.Lock()
+# Set True from shutdown_persistence() before the host loop closes.
+# Once True, _fire_and_forget becomes a no-op so we don't try to
+# schedule new HTTP work on an executor that's tearing down — the
+# observed RuntimeError("cannot schedule new futures after shutdown")
+# came from a checkpoint sync racing the worker's asyncio.run() exit.
+# All callers (schedule_graph_snapshot_sync / schedule_manifest_sync /
+# schedule_checkpoint_sync) are best-effort observability; the next
+# worker run's periodic sync_project_tree catches up.
+_shutting_down: bool = False
+
+
+def _get_background_loop() -> "asyncio.AbstractEventLoop":
+    """Return a long-lived daemon event loop, starting it on first use."""
+    global _background_loop
+    with _background_loop_lock:
+        if _background_loop is None or _background_loop.is_closed():
+            loop = asyncio.new_event_loop()
+
+            def _runner() -> None:
+                asyncio.set_event_loop(loop)
+                try:
+                    loop.run_forever()
+                finally:
+                    loop.close()
+
+            thread = _bg_threading.Thread(
+                target=_runner,
+                daemon=True,
+                name="supabase-persistence-bg",
+            )
+            thread.start()
+            _background_loop = loop
+        return _background_loop
+
+
+def shutdown_persistence() -> None:
+    """Mark persistence shutting down and stop the background loop.
+
+    Worker finally-blocks call this right before asyncio.run() returns.
+    Subsequent _fire_and_forget calls become no-ops, and the daemon
+    background loop is asked to stop so its run_forever() unwinds and
+    the thread exits cleanly. Idempotent.
+    """
+    global _shutting_down
+    _shutting_down = True
+    with _background_loop_lock:
+        loop = _background_loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except Exception:  # noqa: bare-except-ok
+                pass
+
+
+def _fire_and_forget(coro_factory) -> None:
+    """Schedule ``coro_factory()`` to run without blocking the caller.
+
+    Uses the current running loop if there is one (web handlers / async
+    code), otherwise the dedicated background loop. Exceptions are logged
+    by the coroutine itself — this helper never raises. Becomes a no-op
+    once shutdown_persistence() has been called so we don't race the
+    host loop's executor teardown.
+    """
+    if _shutting_down:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(coro_factory())
+        return
+    except RuntimeError:
+        pass
+    try:
+        bg_loop = _get_background_loop()
+        asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
+    except Exception:
+        logging.getLogger("SupabasePersistence").exception(
+            "persistence_background_schedule_failed"
+        )
+
+
+def schedule_graph_snapshot_sync(
+    project_dir: Path,
+    *,
+    reason: str = "pipeline_save",
+) -> None:
+    """Fire-and-forget upsert of the graph snapshot + `_fs/graph/narrative_graph.json`
+    sync, triggered on every `GraphStore.save()` so the cloud copy is at
+    most one in-flight write behind disk — instead of up to 30 s behind
+    (the old worker mid-phase sync interval).
+
+    Safe from both sync pipeline code and async web handlers. Swallows its
+    own errors; logs under `graph_snapshot_sync_failed`.
+    """
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason=reason)
+            target = project_dir / "graph" / "narrative_graph.json"
+            if target.exists() and target.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir, "graph/narrative_graph.json", local_path=target
+                )
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "graph_snapshot_sync_failed",
+                extra={
+                    "event": "graph_snapshot_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason},
+                },
+            )
+
+    _fire_and_forget(_runner)
+
+
+def schedule_manifest_sync(
+    project_dir: Path,
+    *,
+    reason: str = "phase_transition",
+) -> None:
+    """Fire-and-forget upload of `project_manifest.json` to Supabase
+    Storage. Called from `advance_phase` / `mark_project_complete` so
+    phase completion lands on Storage immediately instead of waiting
+    for the worker's 30-second `sync_project_tree` pass.
+
+    This is the second half of the integrity pair with
+    `schedule_graph_snapshot_sync`: the graph has phase artifacts, the
+    manifest has phase status flags — a mid-phase crash that lost the
+    manifest but kept the graph used to leave production pods in a
+    rebuild loop because catchup read the stub manifest and saw every
+    phase as incomplete (see fix 74e696a). Syncing both together on
+    every transition keeps the two in step.
+
+    Safe from sync pipeline code and async web handlers.
+    """
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            target = project_dir / "project_manifest.json"
+            if target.exists() and target.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir, "project_manifest.json", local_path=target
+                )
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "manifest_sync_failed",
+                extra={
+                    "event": "manifest_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason},
+                },
+            )
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_runner())
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "manifest_sync_failed",
+                extra={
+                    "event": "manifest_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason, "mode": "blocking_sync"},
+                },
+            )
+        return
+
+    _fire_and_forget(_runner)
+
+
+def schedule_checkpoint_sync(
+    project_dir: Path,
+    *,
+    phase_number: int,
+) -> None:
+    """Fire-and-forget sync of `logs/pipeline/phase_N_checkpoint.json` to
+    Supabase Storage immediately after the pipeline writes it. Without
+    this, checkpoint writes only reach the cloud at the next
+    `sync_project_tree` pass (~30 s). A worker crash between a checkpoint
+    write and the next periodic sync would force the next worker to redo
+    the work covered by that checkpoint.
+
+    Safe from both sync pipeline code and async web handlers.
+    """
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            rel = f"logs/pipeline/phase_{int(phase_number)}_checkpoint.json"
+            target = project_dir / rel
+            if target.exists() and target.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir, rel, local_path=target
+                )
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "checkpoint_sync_failed",
+                extra={
+                    "event": "checkpoint_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"phase": int(phase_number)},
+                },
+            )
+
+    _fire_and_forget(_runner)
+
+
+def schedule_graph_persistence(
+    project_dir: Path,
+    *,
+    operation: str,
+    node_type: str,
+    node_id: str,
+    actor: str,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    persistence = get_persistence_client()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            await persistence.ensure_project(project_dir, include_graph_snapshot=True)
+            await persistence.record_graph_op(
+                project_id=project_dir.name,
+                operation=operation,
+                node_type=node_type,
+                node_id=node_id,
+                actor=actor,
+                payload=payload,
+            )
+            await persistence.upsert_graph_snapshot(project_dir, reason=operation)
+            # Sync the two coordination files that every downstream consumer
+            # (worker hydration, web scaffold refresh) needs.  This makes local
+            # dev behave identically to Railway: the graph + manifest are in
+            # Supabase Storage immediately after every mutation.
+            for rel in ("project_manifest.json", "graph/narrative_graph.json"):
+                target = project_dir / rel
+                if target.exists() and target.is_file():
+                    await persistence.ensure_asset_synced(
+                        project_dir, rel, local_path=target
+                    )
+        except Exception as exc:
+            logging.getLogger("SupabasePersistence").exception(
+                "graph persistence failed",
+                extra={
+                    "event": "graph_persistence_failed",
+                    "project_id": project_dir.name,
+                    "fields": {
+                        "node_type": node_type,
+                        "node_id": node_id,
+                        "operation": operation,
+                        "actor": actor,
+                    },
+                },
+            )
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(_runner())
+        return
+    loop.create_task(_runner())
+```
+
 ## `persistence/teams.py`
 
 ```python
@@ -141279,7 +141993,7 @@ def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: b
     write_manifest(manifest)
 
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{phase_number}_blocked")
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Manifest sync on phase block failed: %s", _exc, exc_info=True)
@@ -141328,7 +142042,7 @@ def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
     # web pod's phase-complete check to False on every cold open (see
     # workspace_api.phase_completion_state fix 74e696a).
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{completed}_complete")
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Manifest sync on phase complete failed: %s", _exc, exc_info=True)
@@ -141369,7 +142083,7 @@ def mark_project_complete(export_path: str,
     # "project complete" signal on the cloud manifest BEFORE that happens
     # so the UI can transition state even if the export push is retrying.
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason="project_complete")
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Manifest sync on project complete failed: %s", _exc, exc_info=True)
@@ -144086,7 +144800,7 @@ def verify_prerequisites(target_phase: int) -> None:
         manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
         write_manifest(manifest)
         try:
-            from supabase_persistence import schedule_manifest_sync
+            from persistence.runtime import schedule_manifest_sync
             schedule_manifest_sync(
                 PROJECT_DIR,
                 reason=f"phase_{target_phase}_prerequisite_heal",
@@ -144285,7 +144999,7 @@ def _write_phase_checkpoint(phase_num: int, payload: dict) -> None:
     # periodic sync_project_tree (~30 s) doesn't lose resumable state.
     # Fire-and-forget; no-op if persistence isn't configured.
     try:
-        from supabase_persistence import schedule_checkpoint_sync
+        from persistence.runtime import schedule_checkpoint_sync
         project_dir = path.parent.parent.parent
         schedule_checkpoint_sync(project_dir, phase_number=phase_num)
     except Exception as _exc:
@@ -154738,7 +155452,7 @@ _ROOT_CONFIGURED = False
 # Pluggable persistent-event sink. When set, every log_event / log_exception
 # call with level >= WARNING is forwarded fire-and-forget into Supabase via
 # SupabasePersistence.append_pipeline_event. Defined as a callable so this
-# module has zero import dependency on supabase_persistence (supabase_persistence
+# module has zero import dependency on persistence.runtime (persistence.runtime
 # imports runtime_logging; the reverse would be circular).
 _PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
 
@@ -157743,7 +158457,7 @@ def generate_pdf(output_path: Path) -> None:
         },
         {
             "title": "Fix 5 — CDN cacheControl Post-Upload Verification",
-            "file": "supabase_persistence.py",
+            "file": "persistence/assets/core.py",
             "risk": "Uploads set cacheControl='public, max-age=31536000, immutable' for "
                     "immutable assets but never verified the header was persisted. Silent "
                     "degradation to the 1-hour default TTL would cause unnecessary egress "
@@ -159374,7 +160088,7 @@ from persistence import (
 from persistence.assets import should_persist_rel_path
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
-from supabase_persistence import (
+from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
@@ -160581,7 +161295,7 @@ async def lifespan(app: FastAPI):
     # server.py, and the pipeline into screenwire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
-        from supabase_persistence import install_pipeline_event_sink
+        from persistence.runtime import install_pipeline_event_sink
 
         install_pipeline_event_sink()
     except Exception:  # pragma: no cover - defensive, should never block boot
@@ -162667,7 +163381,7 @@ def _heal_manifest_phase_complete_from_artifacts(
     _atomic_write_manifest(project_dir, healed)
 
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
 
         schedule_manifest_sync(project_dir, reason=reason)
     except Exception as exc:  # pragma: no cover - observability only
@@ -163222,7 +163936,7 @@ async def _maybe_heal_stale_rep_converge_block(
     _atomic_write_manifest(PROJECT_DIR, manifest)
 
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason="rep_round_cap_heal")
     except Exception as exc:  # pragma: no cover - observability only
         log_event(
@@ -164907,7 +165621,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # worker writing `storage_object_path` for cast composites but not
         # for location/prop primary images) is fixed at two layers now:
         #   - sync_project_tree always patches every entity's storage
-        #     pointer post-upload (supabase_persistence Phase A).
+        #     pointer post-upload (persistence assets Phase A).
         #   - _ensure_pipeline_catchup runs the asset-index overlay as a
         #     self-heal whenever phase_4 manifest-complete diverges from
         #     phase_completion_state(4) (catchup Phase C1).
@@ -182897,7 +183611,7 @@ on conflict do nothing;
 --
 -- The original migration (20260429110000_pipeline_reports.sql) created
 -- a regular index on (project_id, job_key) but no unique constraint.
--- supabase_persistence.insert_pipeline_report tries to upsert with
+-- persistence.pipeline_reports.insert_pipeline_report tries to upsert with
 -- `on_conflict=project_id,job_key` and Postgres returns 42P10:
 --
 --   "there is no unique or exclusion constraint matching the
@@ -182910,7 +183624,7 @@ on conflict do nothing;
 -- matches the application code's "one current report row per
 -- (project_id, job_key)" intent: subsequent runs of the same job
 -- replace the row, mirroring the pattern used by every other
--- screenwire_* upsert in supabase_persistence.py.
+-- screenwire_* upsert in the persistence package.
 --
 -- The disk-side filename still includes the UTC timestamp
 -- (phase_translation_audit_{job_key}_{ts}.pdf) so the underlying
@@ -185530,719 +186244,6 @@ def invalidate_table(table: str) -> None:
 def invalidate_all() -> None:
     """Clear the entire cache."""
     _cache.clear()
-```
-
-## `supabase_persistence.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import hashlib
-import json
-import logging
-import os
-import time
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Awaitable, Callable
-
-import httpx
-
-from persistence.client import SupabaseSettings
-from persistence.graph_snapshots import (
-    SCREENWIRE_GRAPH_OPS_TABLE,
-    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
-    _lift_world_lock_pre_persist,
-    _strip_null_bytes,
-)
-from persistence.grants import (
-    ACCESS_GRANTS_TABLE,
-    TRIAL_INVITE_TOKENS_TABLE,
-    Grants,
-    is_grant_active,
-    normalize_email,
-)
-from persistence.pipeline_jobs import (
-    SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    _UNSET,
-    _Unset,
-    _current_service_build_revision,
-    _pipeline_payload_revision,
-    _preserve_pipeline_payload_metadata,
-)
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
-from persistence.projects import (
-    SCREENWIRE_PROJECTS_TABLE,
-    USER_PROJECTS_TABLE,
-    USER_PROJECT_APPROVAL_COLUMNS,
-    is_screenwire_project_slug_conflict,
-    project_metadata_from_dir,
-    stable_project_slug,
-)
-from persistence.teams import (
-    SCREENWIRE_TEAM_MEMBERS_TABLE,
-    SCREENWIRE_TEAMS_TABLE,
-    TEAM_COLUMNS,
-    TEAM_MEMBER_COLUMNS,
-    TEAM_ROLES,
-    Teams,
-    normalize_team_role,
-    stable_team_slug,
-)
-from persistence.assets import (
-    ASSET_SCAFFOLD_KINDS,
-    SCREENWIRE_PROJECT_ASSETS_TABLE,
-    SCREENWIRE_PROJECT_EXPORTS_TABLE,
-    AssetCacheCorruption,
-    Assets,
-    _normalize_rel_path,
-    _parse_iso_timestamp_seconds,
-    guess_asset_kind,
-    should_persist_rel_path,
-)
-from persistence.alpha import (
-    ALPHA_FEEDBACK_COLUMNS,
-    ALPHA_FEEDBACK_TABLE,
-    BETA_SIGNUP_COLUMNS,
-    BETA_SIGNUPS_TABLE,
-    CONTACT_REQUEST_COLUMNS,
-    CONTACT_REQUESTS_TABLE,
-    Alpha,
-    AlphaFeedback,
-    BetaSignups,
-    ContactRequests,
-    Whitelist,
-    normalize_public_email,
-    normalize_request_status,
-)
-from persistence.usage import (
-    MODEL_PRICING_COLUMNS,
-    SCREENWIRE_MODEL_PRICING_TABLE,
-    SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
-    SCREENWIRE_TEAM_USAGE_MTD_RPC,
-    SCREENWIRE_TOKEN_USAGE_TABLE,
-    SCREENWIRE_USAGE_ALERTS_TABLE,
-    SCREENWIRE_USAGE_JOBS_TABLE,
-    SCREENWIRE_USAGE_QUOTAS_TABLE,
-    TOKEN_REQUEST_KINDS,
-    TOKEN_USAGE_COLUMNS,
-    USAGE_ALERT_COLUMNS,
-    USAGE_ALERT_SEVERITIES,
-    USAGE_JOB_COLUMNS,
-    USAGE_JOB_STATUSES,
-    USAGE_QUOTA_COLUMNS,
-    Usage,
-    normalize_token_request_kind,
-    normalize_usage_alert_severity,
-    normalize_usage_job_status,
-)
-from runtime_logging import configure_logging, log_event, log_exception
-
-LOGGER = configure_logging("screenwire-runtime")
-
-_HYDRATE_LOCKS_MAX_SIZE = 200
-_HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
-
-# Sentinel project_id for system-scoped events (boot failures, auth errors,
-# gateway-wide issues) so they remain queryable in screenwire_pipeline_events
-# instead of being silently dropped by the sink drain.
-SYSTEM_SCOPE_PROJECT_ID = "__system__"
-SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
-DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
-_GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
-
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def prefer_remote_graph_source() -> bool:
-    mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
-    if mode in {"local", "filesystem"}:
-        return False
-    if mode in {"remote", "supabase", "sql"}:
-        return True
-    if SupabaseSettings.from_env() is None:
-        return False
-    if not str(os.getenv("PROJECT_DIR") or "").strip():
-        return True
-    # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
-    # sidecar) AND the gateway stamped SCREENWIRE_OWNER_USER_ID on
-    # spawn. The worker writes the authoritative graph to its own
-    # flat layout + pushes to Supabase Storage; the sidecar lives at
-    # a per-user path and would otherwise serve a frozen local graph
-    # that never reflects worker Phase N output (the UI symptom:
-    # frames compose successfully in Supabase but stay "Click to
-    # upload" on the timeline).
-    return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
-
-
-class SupabasePersistence(Alpha):
-    def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
-        super().__init__(settings, http_client=http_client)
-        # Per-project hydration lock. When N concurrent callers all try
-        # to hydrate the same project before the directory exists,
-        # they each see `project_dir.exists() == False`, fall through
-        # to the download loop, and each pulls every asset from Supabase
-        # Storage — so prod logs show the same shot_packet JSON being
-        # fetched 20+ times in a <100ms window. Holding a per-project
-        # asyncio.Lock around hydrate_project_tree collapses that
-        # fan-out into a single download pass.
-        # Each entry: (lock, last_used_monotonic). Idle, unlocked entries
-        # older than _HYDRATE_LOCKS_TTL_SECONDS are pruned when the registry
-        # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
-        self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
-        self._hydrate_registry_lock = asyncio.Lock()
-
-
-_PERSISTENCE: SupabasePersistence | None = None
-
-
-# ----------------------------------------------------------------------
-# Event-log sink: a lock-free asyncio.Queue + a single drain task that
-# forwards payloads from runtime_logging.log_event / log_exception into
-# SupabasePersistence.append_pipeline_event. Runs in whichever event loop
-# install_pipeline_event_sink() was called from (worker main loop or
-# web_gateway startup). Bounded so a log storm can't balloon memory.
-# ----------------------------------------------------------------------
-
-_EVENT_SINK_QUEUE: asyncio.Queue[dict[str, Any]] | None = None
-_EVENT_SINK_TASK: asyncio.Task[None] | None = None
-_EVENT_SINK_LOOP: asyncio.AbstractEventLoop | None = None
-
-# Tracks events silently dropped when the sink queue is full.
-# Exposed for the health endpoint via get_events_dropped_count().
-_events_dropped: int = 0
-_events_dropped_last_logged: float = 0.0  # monotonic seconds of last WARNING
-_EVENTS_DROPPED_LOG_INTERVAL: float = 60.0  # log at most once per 60 s
-
-_sink_logger = logging.getLogger("supabase_persistence.sink")
-
-
-async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
-    while True:
-        try:
-            payload = await queue.get()
-        except asyncio.CancelledError:
-            return
-        try:
-            fields = payload.get("fields") or {}
-            if not isinstance(fields, dict):
-                fields = {"value": fields}
-            project_id = payload.get("project_id") or fields.get("project_id") or ""
-            if not project_id:
-                # System-scoped events (boot failures, auth errors, config
-                # problems, gateway-wide issues) carry no project_id. Persist
-                # them under a sentinel so they remain queryable from the
-                # `screenwire_pipeline_events` table — operators can filter
-                # via `WHERE project_id = '__system__'`. The previous behavior
-                # silently dropped them, leaving Railway stdout as the only
-                # surface (no SQL search, no Worker Overlay deep-link).
-                project_id = SYSTEM_SCOPE_PROJECT_ID
-            details = {k: v for k, v in fields.items() if k not in {"message", "project_id"}}
-            await persistence.append_pipeline_event(
-                project_id=str(project_id),
-                event=str(payload.get("event") or ""),
-                level=str(payload.get("level") or "info"),
-                job_key=str(fields.get("job_key") or "") or None,
-                run_id=str(fields.get("run_id") or "") or None,
-                phase=str(fields.get("phase") or "") or None,
-                stage=str(fields.get("stage") or "") or None,
-                kind=str(fields.get("kind") or "") or None,
-                item_id=str(fields.get("item_id") or fields.get("frame_id") or fields.get("asset_id") or "") or None,
-                message=str(payload.get("message") or "")[:2000] or None,
-                error_type=str(payload.get("error_type") or "") or None,
-                details=details,
-                repeat_count=payload.get("repeat_count"),
-                last_seen_at=payload.get("last_seen_at"),
-                dedup_key=payload.get("dedup_key"),
-            )
-        except Exception:  # noqa: bare-except-ok
-            # Observability path — never let a persistence failure bubble.
-            pass
-        finally:
-            with suppress_exception():
-                queue.task_done()
-
-
-class suppress_exception:
-    """Tiny re-implementation of contextlib.suppress(Exception) so we don't
-    import contextlib just for one use in the event-sink drain.
-
-    Suppresses Exception subclasses only — KeyboardInterrupt and SystemExit
-    inherit from BaseException directly and must propagate so a Ctrl-C or
-    `sys.exit()` from a nested context still terminates the process. The
-    previous `return True` swallowed *everything*, including operator
-    interrupts, which made the worker hang on shutdown.
-    """
-
-    def __enter__(self) -> None:
-        return None
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        return exc_type is not None and issubclass(exc_type, Exception)
-
-
-def install_pipeline_event_sink(
-    loop: asyncio.AbstractEventLoop | None = None,
-    *,
-    max_queued: int = 512,
-) -> None:
-    """Wire runtime_logging -> SupabasePersistence.append_pipeline_event.
-
-    Safe to call multiple times; later calls are no-ops. The sink drains on
-    whichever event loop is running (or supplied). Logs above WARNING get
-    forwarded; DEBUG/INFO stay in stdout only.
-    """
-    global _EVENT_SINK_QUEUE, _EVENT_SINK_TASK, _EVENT_SINK_LOOP
-    if _EVENT_SINK_TASK is not None and not _EVENT_SINK_TASK.done():
-        return
-    persistence = get_supabase_persistence()
-    if persistence is None:
-        return
-    resolved_loop = loop or asyncio.get_event_loop()
-    _EVENT_SINK_LOOP = resolved_loop
-    _EVENT_SINK_QUEUE = asyncio.Queue(maxsize=max_queued)
-    _EVENT_SINK_TASK = resolved_loop.create_task(
-        _event_sink_drain(persistence, _EVENT_SINK_QUEUE)
-    )
-
-    # runtime_logging is imported at the top of this module; reach back in
-    # and register the sink closure. The closure pushes into the queue
-    # without awaiting, so log_event stays non-blocking for callers.
-    from runtime_logging import set_persistent_event_sink
-
-    def _sink(payload: dict[str, Any]) -> None:
-        queue = _EVENT_SINK_QUEUE
-        target_loop = _EVENT_SINK_LOOP
-        if queue is None or target_loop is None:
-            return
-        try:
-            # put_nowait is safe because we never await here. Drop the event
-            # if the queue is full — that's the bounded-memory guarantee.
-            queue.put_nowait(payload)
-        except asyncio.QueueFull:
-            import time as _time
-            global _events_dropped, _events_dropped_last_logged
-            _events_dropped += 1
-            now = _time.monotonic()
-            if now - _events_dropped_last_logged >= _EVENTS_DROPPED_LOG_INTERVAL:
-                _events_dropped_last_logged = now
-                _sink_logger.warning(
-                    "Event sink queue full — %d event(s) dropped so far. "
-                    "Last dropped event type: %s",
-                    _events_dropped,
-                    payload.get("event_type", "<unknown>"),
-                )
-            return
-        except RuntimeError:
-            # Loop is closed or this callback ran on the wrong thread. Let
-            # call_soon_threadsafe do the handoff in that case.
-            try:
-                target_loop.call_soon_threadsafe(_safe_put, queue, payload)
-            except Exception as _exc:
-                LOGGER.debug("call_soon_threadsafe handoff failed: %s", _exc, exc_info=True)
-
-    set_persistent_event_sink(_sink)
-
-
-def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
-    try:
-        queue.put_nowait(payload)
-    except Exception as _exc:
-        LOGGER.debug("Event sink queue put failed: %s", _exc, exc_info=True)
-
-
-def get_events_dropped_count() -> int:
-    """Return the cumulative count of events dropped due to a full sink queue."""
-    return _events_dropped
-
-
-def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:
-    global _PERSISTENCE
-    settings = SupabaseSettings.from_env()
-    if settings is None:
-        return None
-    if _PERSISTENCE is None:
-        _PERSISTENCE = SupabasePersistence(settings, http_client=http_client)
-        return _PERSISTENCE
-    if http_client is not None and _PERSISTENCE.client is not http_client:
-        _PERSISTENCE = SupabasePersistence(settings, http_client=http_client)
-    return _PERSISTENCE
-
-
-def fetch_graph_snapshot_sync(
-    project_id: str,
-    *,
-    snapshot_kind: str = "current",
-) -> dict[str, Any] | None:
-    settings = SupabaseSettings.from_env()
-    if settings is None:
-        return None
-    headers = {
-        "apikey": settings.service_role_key,
-        "Authorization": f"Bearer {settings.service_role_key}",
-    }
-    params = {
-        "project_id": f"eq.{project_id}",
-        "snapshot_kind": f"eq.{snapshot_kind}",
-        "select": "project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
-        "limit": "1",
-    }
-    with httpx.Client(timeout=30.0) as client:
-        response = client.get(
-            f"{settings.url}/rest/v1/{SCREENWIRE_GRAPH_SNAPSHOTS_TABLE}",
-            params=params,
-            headers=headers,
-        )
-        response.raise_for_status()
-        rows = response.json()
-    return rows[0] if isinstance(rows, list) and rows else None
-
-
-def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> bool:
-    if not prefer_remote_graph_source():
-        return False
-
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    cache_key = str(project_dir.resolve())
-    cache_entry = _GRAPH_SYNC_CACHE.get(cache_key) or {}
-    if (
-        not force
-        and graph_path.exists()
-        and cache_entry
-        and (time.monotonic() - float(cache_entry.get("fetched_at") or 0.0)) < DEFAULT_GRAPH_SYNC_TTL_SECONDS
-    ):
-        return False
-
-    try:
-        snapshot = fetch_graph_snapshot_sync(project_dir.name)
-    except Exception as exc:
-        log_exception(
-            LOGGER,
-            "supabase_graph_snapshot_sync_failed",
-            exc,
-            project_id=project_dir.name,
-        )
-        return False
-
-    if not snapshot:
-        return False
-
-    graph_payload = snapshot.get("graph")
-    if not isinstance(graph_payload, dict):
-        return False
-
-    raw = json.dumps(graph_payload, indent=2) + "\n"
-    checksum = str(snapshot.get("graph_checksum") or hashlib.sha256(raw.encode("utf-8")).hexdigest())
-    graph_path.parent.mkdir(parents=True, exist_ok=True)
-    if graph_path.exists():
-        existing_raw = graph_path.read_text(encoding="utf-8")
-        existing_checksum = hashlib.sha256(existing_raw.encode("utf-8")).hexdigest()
-        if existing_checksum == checksum:
-            _GRAPH_SYNC_CACHE[cache_key] = {
-                "checksum": checksum,
-                "fetched_at": time.monotonic(),
-            }
-            return False
-
-    graph_path.write_text(raw, encoding="utf-8")
-    _GRAPH_SYNC_CACHE[cache_key] = {
-        "checksum": checksum,
-        "fetched_at": time.monotonic(),
-    }
-    return True
-
-
-# ---------------------------------------------------------------------------
-# Background event loop for fire-and-forget persistence from synchronous
-# pipeline code. The pipeline subprocess runs blocking helpers (store.save,
-# checkpoint writes) many times per phase; blocking each one on
-# asyncio.run(...) of a Supabase round-trip would add minutes to a long
-# phase. A single long-lived daemon loop lets us schedule the round-trip
-# without blocking the caller. Tasks still run in order of submission per
-# project because httpx's async client pipelines per connection.
-# ---------------------------------------------------------------------------
-import threading as _bg_threading
-
-_background_loop: "asyncio.AbstractEventLoop | None" = None
-_background_loop_lock = _bg_threading.Lock()
-# Set True from shutdown_persistence() before the host loop closes.
-# Once True, _fire_and_forget becomes a no-op so we don't try to
-# schedule new HTTP work on an executor that's tearing down — the
-# observed RuntimeError("cannot schedule new futures after shutdown")
-# came from a checkpoint sync racing the worker's asyncio.run() exit.
-# All callers (schedule_graph_snapshot_sync / schedule_manifest_sync /
-# schedule_checkpoint_sync) are best-effort observability; the next
-# worker run's periodic sync_project_tree catches up.
-_shutting_down: bool = False
-
-
-def _get_background_loop() -> "asyncio.AbstractEventLoop":
-    """Return a long-lived daemon event loop, starting it on first use."""
-    global _background_loop
-    with _background_loop_lock:
-        if _background_loop is None or _background_loop.is_closed():
-            loop = asyncio.new_event_loop()
-
-            def _runner() -> None:
-                asyncio.set_event_loop(loop)
-                try:
-                    loop.run_forever()
-                finally:
-                    loop.close()
-
-            thread = _bg_threading.Thread(
-                target=_runner,
-                daemon=True,
-                name="supabase-persistence-bg",
-            )
-            thread.start()
-            _background_loop = loop
-        return _background_loop
-
-
-def shutdown_persistence() -> None:
-    """Mark persistence shutting down and stop the background loop.
-
-    Worker finally-blocks call this right before asyncio.run() returns.
-    Subsequent _fire_and_forget calls become no-ops, and the daemon
-    background loop is asked to stop so its run_forever() unwinds and
-    the thread exits cleanly. Idempotent.
-    """
-    global _shutting_down
-    _shutting_down = True
-    with _background_loop_lock:
-        loop = _background_loop
-        if loop is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(loop.stop)
-            except Exception:  # noqa: bare-except-ok
-                pass
-
-
-def _fire_and_forget(coro_factory) -> None:
-    """Schedule ``coro_factory()`` to run without blocking the caller.
-
-    Uses the current running loop if there is one (web handlers / async
-    code), otherwise the dedicated background loop. Exceptions are logged
-    by the coroutine itself — this helper never raises. Becomes a no-op
-    once shutdown_persistence() has been called so we don't race the
-    host loop's executor teardown.
-    """
-    if _shutting_down:
-        return
-    try:
-        loop = asyncio.get_running_loop()
-        loop.create_task(coro_factory())
-        return
-    except RuntimeError:
-        pass
-    try:
-        bg_loop = _get_background_loop()
-        asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
-    except Exception:
-        logging.getLogger("SupabasePersistence").exception(
-            "persistence_background_schedule_failed"
-        )
-
-
-def schedule_graph_snapshot_sync(
-    project_dir: Path,
-    *,
-    reason: str = "pipeline_save",
-) -> None:
-    """Fire-and-forget upsert of the graph snapshot + `_fs/graph/narrative_graph.json`
-    sync, triggered on every `GraphStore.save()` so the cloud copy is at
-    most one in-flight write behind disk — instead of up to 30 s behind
-    (the old worker mid-phase sync interval).
-
-    Safe from both sync pipeline code and async web handlers. Swallows its
-    own errors; logs under `graph_snapshot_sync_failed`.
-    """
-    persistence = get_supabase_persistence()
-    if persistence is None:
-        return
-
-    async def _runner() -> None:
-        try:
-            await persistence.upsert_graph_snapshot(project_dir, reason=reason)
-            target = project_dir / "graph" / "narrative_graph.json"
-            if target.exists() and target.is_file():
-                await persistence.ensure_asset_synced(
-                    project_dir, "graph/narrative_graph.json", local_path=target
-                )
-        except Exception:
-            logging.getLogger("SupabasePersistence").exception(
-                "graph_snapshot_sync_failed",
-                extra={
-                    "event": "graph_snapshot_sync_failed",
-                    "project_id": project_dir.name,
-                    "fields": {"reason": reason},
-                },
-            )
-
-    _fire_and_forget(_runner)
-
-
-def schedule_manifest_sync(
-    project_dir: Path,
-    *,
-    reason: str = "phase_transition",
-) -> None:
-    """Fire-and-forget upload of `project_manifest.json` to Supabase
-    Storage. Called from `advance_phase` / `mark_project_complete` so
-    phase completion lands on Storage immediately instead of waiting
-    for the worker's 30-second `sync_project_tree` pass.
-
-    This is the second half of the integrity pair with
-    `schedule_graph_snapshot_sync`: the graph has phase artifacts, the
-    manifest has phase status flags — a mid-phase crash that lost the
-    manifest but kept the graph used to leave production pods in a
-    rebuild loop because catchup read the stub manifest and saw every
-    phase as incomplete (see fix 74e696a). Syncing both together on
-    every transition keeps the two in step.
-
-    Safe from sync pipeline code and async web handlers.
-    """
-    persistence = get_supabase_persistence()
-    if persistence is None:
-        return
-
-    async def _runner() -> None:
-        try:
-            target = project_dir / "project_manifest.json"
-            if target.exists() and target.is_file():
-                await persistence.ensure_asset_synced(
-                    project_dir, "project_manifest.json", local_path=target
-                )
-        except Exception:
-            logging.getLogger("SupabasePersistence").exception(
-                "manifest_sync_failed",
-                extra={
-                    "event": "manifest_sync_failed",
-                    "project_id": project_dir.name,
-                    "fields": {"reason": reason},
-                },
-            )
-
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        try:
-            asyncio.run(_runner())
-        except Exception:
-            logging.getLogger("SupabasePersistence").exception(
-                "manifest_sync_failed",
-                extra={
-                    "event": "manifest_sync_failed",
-                    "project_id": project_dir.name,
-                    "fields": {"reason": reason, "mode": "blocking_sync"},
-                },
-            )
-        return
-
-    _fire_and_forget(_runner)
-
-
-def schedule_checkpoint_sync(
-    project_dir: Path,
-    *,
-    phase_number: int,
-) -> None:
-    """Fire-and-forget sync of `logs/pipeline/phase_N_checkpoint.json` to
-    Supabase Storage immediately after the pipeline writes it. Without
-    this, checkpoint writes only reach the cloud at the next
-    `sync_project_tree` pass (~30 s). A worker crash between a checkpoint
-    write and the next periodic sync would force the next worker to redo
-    the work covered by that checkpoint.
-
-    Safe from both sync pipeline code and async web handlers.
-    """
-    persistence = get_supabase_persistence()
-    if persistence is None:
-        return
-
-    async def _runner() -> None:
-        try:
-            rel = f"logs/pipeline/phase_{int(phase_number)}_checkpoint.json"
-            target = project_dir / rel
-            if target.exists() and target.is_file():
-                await persistence.ensure_asset_synced(
-                    project_dir, rel, local_path=target
-                )
-        except Exception:
-            logging.getLogger("SupabasePersistence").exception(
-                "checkpoint_sync_failed",
-                extra={
-                    "event": "checkpoint_sync_failed",
-                    "project_id": project_dir.name,
-                    "fields": {"phase": int(phase_number)},
-                },
-            )
-
-    _fire_and_forget(_runner)
-
-
-def schedule_graph_persistence(
-    project_dir: Path,
-    *,
-    operation: str,
-    node_type: str,
-    node_id: str,
-    actor: str,
-    payload: dict[str, Any] | None = None,
-) -> None:
-    persistence = get_supabase_persistence()
-    if persistence is None:
-        return
-
-    async def _runner() -> None:
-        try:
-            await persistence.ensure_project(project_dir, include_graph_snapshot=True)
-            await persistence.record_graph_op(
-                project_id=project_dir.name,
-                operation=operation,
-                node_type=node_type,
-                node_id=node_id,
-                actor=actor,
-                payload=payload,
-            )
-            await persistence.upsert_graph_snapshot(project_dir, reason=operation)
-            # Sync the two coordination files that every downstream consumer
-            # (worker hydration, web scaffold refresh) needs.  This makes local
-            # dev behave identically to Railway: the graph + manifest are in
-            # Supabase Storage immediately after every mutation.
-            for rel in ("project_manifest.json", "graph/narrative_graph.json"):
-                target = project_dir / rel
-                if target.exists() and target.is_file():
-                    await persistence.ensure_asset_synced(
-                        project_dir, rel, local_path=target
-                    )
-        except Exception as exc:
-            logging.getLogger("SupabasePersistence").exception(
-                "graph persistence failed",
-                extra={
-                    "event": "graph_persistence_failed",
-                    "project_id": project_dir.name,
-                    "fields": {
-                        "node_type": node_type,
-                        "node_id": node_id,
-                        "operation": operation,
-                        "actor": actor,
-                    },
-                },
-            )
-
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        asyncio.run(_runner())
-        return
-    loop.create_task(_runner())
 ```
 
 ## `team_console_api.py`
@@ -194374,7 +194375,7 @@ import media_mirror
 import security_headers
 import web_gateway
 from media_paths import media_content_type
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def test_media_content_type_forces_browser_playable_video_types() -> None:
@@ -194628,10 +194629,10 @@ from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
 def _disable_remote_persistence(monkeypatch) -> None:
-    import supabase_persistence
+    import persistence.runtime as persistence_runtime
     import workspace_api
 
-    monkeypatch.setattr(supabase_persistence, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
+    monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
     monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
     monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
 
@@ -195594,7 +195595,7 @@ from persistence.alpha import (
     normalize_public_email,
     normalize_request_status,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -195775,7 +195776,7 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -195800,7 +195801,7 @@ def test_asset_helpers_classify_and_filter_paths():
     assert "graph_artifact" in ASSET_SCAFFOLD_KINDS
 
 
-def test_supabase_persistence_inherits_assets_domain():
+def test_runtime_persistence_inherits_assets_domain():
     client = _client()
     captured = []
 
@@ -195826,6 +195827,8 @@ def test_supabase_persistence_inherits_assets_domain():
 ```python
 from persistence import (
     PersistenceBundle,
+    SupabasePersistence,
+    SupabaseSettings,
     bundle_from_client,
     get_assets_persistence,
     get_persistence_bundle,
@@ -195834,7 +195837,6 @@ from persistence import (
 from persistence.alpha import Alpha
 from persistence.assets import Assets
 from persistence.usage import Usage
-from supabase_persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -195878,10 +195880,10 @@ def test_persistence_bundle_rejects_incomplete_client():
 
 
 def test_runtime_domain_accessors_return_bundle_domains(monkeypatch):
-    import supabase_persistence
+    import persistence
 
     client = _client()
-    monkeypatch.setattr(supabase_persistence, "get_supabase_persistence", lambda http_client=None: client)
+    monkeypatch.setattr(persistence, "_get_runtime_persistence_client", lambda http_client=None: client)
 
     bundle = get_persistence_bundle()
 
@@ -195898,7 +195900,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from persistence.grants import ACCESS_GRANTS_TABLE, Grants, is_grant_active, normalize_email
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -196010,7 +196012,7 @@ from persistence.graph_snapshots import (
     SCREENWIRE_GRAPH_OPS_TABLE,
     SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -196091,7 +196093,7 @@ def test_record_graph_op_posts_graph_op_row():
 import asyncio
 
 from persistence.pipeline_events import PipelineEvents, SCREENWIRE_PIPELINE_EVENTS_TABLE
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -196176,7 +196178,7 @@ def test_list_pipeline_events_builds_filters():
 import asyncio
 
 from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -196247,7 +196249,7 @@ import asyncio
 import json
 
 from persistence.projects import Projects, SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -196262,7 +196264,7 @@ def _client() -> SupabasePersistence:
     )
 
 
-def test_supabase_persistence_inherits_projects_domain(tmp_path):
+def test_runtime_persistence_inherits_projects_domain(tmp_path):
     project_dir = tmp_path / "project_123"
     project_dir.mkdir()
     (project_dir / "source_files").mkdir()
@@ -196366,7 +196368,7 @@ from persistence.teams import (
     normalize_team_role,
     stable_team_slug,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -196527,7 +196529,7 @@ from persistence.usage import (
     normalize_usage_alert_severity,
     normalize_usage_job_status,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -200435,8 +200437,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 
+import persistence.runtime as persistence_runtime
 import server
-import supabase_persistence
 
 
 def _manifest(phase_4_status: str = "ready") -> dict:
@@ -200554,7 +200556,7 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
         "is_phase_artifact_complete",
         lambda _project_dir, _manifest, phase_number: phase_number == 4,
     )
-    monkeypatch.setattr(supabase_persistence, "schedule_manifest_sync", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(persistence_runtime, "schedule_manifest_sync", lambda *_args, **_kwargs: None)
 
     healed = server._heal_manifest_phase_complete_from_artifacts(
         "project-test",
@@ -200870,7 +200872,7 @@ def test_read_project_export_asset_blocks_path_escape(tmp_path) -> None:
 import asyncio
 
 from persistence.pipeline_jobs import PipelineJobs
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client_with_captured_upserts():
@@ -201497,7 +201499,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import workers.supabase_pipeline_worker as worker
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 from workspace_api import (
     clear_pipeline_invalidations,
     dirty_pipeline_phases,
@@ -204149,7 +204151,7 @@ Design goals:
 - **Never block the caller.** Every record_* / complete_* method returns fast:
   writes are enqueued on a bounded asyncio.Queue and drained by a background
   task. The pattern mirrors `install_pipeline_event_sink` in
-  supabase_persistence.py so both observability streams share the same
+  persistence/runtime.py so both observability streams share the same
   failure model (missing table → cool-down, transport error → log-and-drop).
 - **Self-healing.** If the migration hasn't been applied yet, the tracker
   cools down for 5 minutes and then retries — no process restart required.
@@ -205306,7 +205308,7 @@ from persistence import (
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
 from runtime_logging import configure_logging, log_event
-from supabase_persistence import install_pipeline_event_sink
+from persistence.runtime import install_pipeline_event_sink
 from workspace_api import (
     _normalize_pipeline_invalidations,
     phase_completion_state,
@@ -210780,10 +210782,8 @@ LOGGER = configure_logging("screenwire-worker")
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client
-from supabase_persistence import (
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
-    install_pipeline_event_sink,
-)
+from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.runtime import install_pipeline_event_sink
 
 
 def _require_env(name: str) -> None:
@@ -214594,7 +214594,7 @@ if __name__ == "__main__":
         # RuntimeError("cannot schedule new futures after shutdown")
         # on the way out (logged as `checkpoint_sync_failed`).
         try:
-            from supabase_persistence import shutdown_persistence
+            from persistence.runtime import shutdown_persistence
 
             shutdown_persistence()
         except Exception:
@@ -214621,7 +214621,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
 from media_paths import (
     cast_composite_path,
     cast_composites_dir,

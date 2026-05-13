@@ -8,7 +8,7 @@ from persistence.alpha import (
     normalize_public_email,
     normalize_request_status,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:

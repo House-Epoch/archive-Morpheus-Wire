@@ -459,7 +459,7 @@ async def run_qa_tidy(
     ``event_sink`` (optional) receives (event_name, payload) for every
     resolved / skipped / failed gap so the caller can route them into the
     ``screenwire_pipeline_events`` sink without this module taking a hard
-    dependency on ``supabase_persistence``.
+    dependency on ``persistence.runtime``.
     """
     results: list[TidyResult] = []
     for tidier in TIDIERS:

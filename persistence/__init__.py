@@ -12,6 +12,8 @@ from persistence.pipeline_events import PipelineEvents
 from persistence.pipeline_jobs import PipelineJobs
 from persistence.pipeline_reports import PipelineReports
 from persistence.projects import Projects
+from persistence.runtime import SupabasePersistence
+from persistence.runtime import get_persistence_client as _get_runtime_persistence_client
 from persistence.teams import Teams
 from persistence.usage import Usage
 
@@ -66,9 +68,7 @@ def bundle_from_client(client: SupabaseClient) -> PersistenceBundle:
 
 
 def get_persistence_client(http_client: Any | None = None) -> Alpha | None:
-    from supabase_persistence import get_supabase_persistence
-
-    return get_supabase_persistence(http_client)
+    return _get_runtime_persistence_client(http_client)
 
 
 def get_persistence_bundle(http_client: Any | None = None) -> PersistenceBundle | None:
@@ -150,6 +150,7 @@ __all__ = [
     "PipelineReports",
     "Projects",
     "SupabaseClient",
+    "SupabasePersistence",
     "SupabaseSettings",
     "Teams",
     "Usage",

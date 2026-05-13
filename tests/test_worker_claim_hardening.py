@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import workers.supabase_pipeline_worker as worker
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 from workspace_api import (
     clear_pipeline_invalidations,
     dirty_pipeline_phases,

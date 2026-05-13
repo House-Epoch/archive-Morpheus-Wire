@@ -236,9 +236,9 @@
 - [x] **5.1c** Create `persistence/graph_snapshots.py` (`GraphSnapshots`)
   - Moved graph snapshot fetch/upsert, graph operation recording, snapshot table constants, and graph pre-persist compatibility helpers into `persistence.graph_snapshots.GraphSnapshots`. `SupabasePersistence` now inherits that mixin before the remaining monolith methods.
 - [x] **5.1d** Create `persistence/pipeline_jobs.py` (`PipelineJobs`)
-  - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`. Existing `supabase_persistence` constants/helpers remain re-exported for server and worker imports.
+  - Moved pipeline job claim/list/get/find/update, dispatch-revision payload preservation, nullable update sentinel, and user-project owner fallback cache into `persistence.pipeline_jobs.PipelineJobs`.
 - [x] **5.1e** Create `persistence/pipeline_events.py` (`PipelineEvents`)
-  - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. The runtime logging sink remains in `supabase_persistence.py` as module-level wiring and now calls the extracted mixin.
+  - Moved buffered pipeline event append/flush/list behavior and the events table constant into `persistence.pipeline_events.PipelineEvents`. Runtime logging sink wiring now lives in `persistence.runtime`.
 - [x] **5.1f** Create `persistence/pipeline_reports.py` (`PipelineReports`)
   - Moved best-effort pipeline completion report insertion and the reports table constant into `persistence.pipeline_reports.PipelineReports`; `SupabasePersistence` now inherits it while preserving the existing method.
 - [x] **5.1g** Create `persistence/grants.py` (`Grants`)
@@ -257,8 +257,8 @@
   - In progress: added runtime domain accessors (`get_*_persistence`) and migrated the first tranche: project sync script, project creation sync, usage/infra trackers, tier guard, handler REP-health modulation, Team Console team helpers, worker persistence access, and pipeline export/cover asset sync.
   - Continued by migrating `web_gateway.py` to project/assets/pipeline job/event domain accessors; project listing renames now live on `persistence.projects.Projects`.
   - Continued by migrating `server.py` direct persistence acquisition to project/assets/graph snapshot/pipeline job/event domain accessors; only compatibility scheduling and event-sink helper imports remain.
-- [ ] **5.1n** Delete `supabase_persistence.py`
-  - Next: move compatibility scheduling/event-sink/shutdown helpers out of `supabase_persistence.py`, then delete the facade once imports in `run_pipeline.py`, `server.py`, `web_gateway.py`, `workspace_api.py`, `graph/store.py`, and `workers/supabase_pipeline_worker.py` are gone.
+- [x] **5.1n** Delete `supabase_persistence.py`
+  - Moved the runtime `SupabasePersistence` factory, event sink, graph sync, background scheduling, and shutdown helpers to `persistence.runtime`; application and test imports now use `persistence`, `persistence.runtime`, or domain modules directly.
 
 ### Directory Moves & Restructuring
 - [ ] **5.2** Move `handlers/` → `pipeline/handlers/`

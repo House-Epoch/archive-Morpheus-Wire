@@ -94,7 +94,7 @@ def _raise_schema_drift(
 #
 # This block is imported by server.py and workers/supabase_pipeline_worker.py
 # so both services speak the same tracing vocabulary. It intentionally has no
-# dependency on runtime_logging or supabase_persistence: it is pure stdlib so
+# dependency on runtime_logging or persistence.runtime: it is pure stdlib so
 # it can be imported at any point during boot without creating cycles. See
 # AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
 

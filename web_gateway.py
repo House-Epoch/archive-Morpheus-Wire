@@ -60,7 +60,7 @@ from persistence import (
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
 from runtime_logging import configure_logging, log_event
-from supabase_persistence import install_pipeline_event_sink
+from persistence.runtime import install_pipeline_event_sink
 from workspace_api import (
     _normalize_pipeline_invalidations,
     phase_completion_state,

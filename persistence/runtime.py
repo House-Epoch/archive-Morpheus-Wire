@@ -182,7 +182,7 @@ _events_dropped: int = 0
 _events_dropped_last_logged: float = 0.0  # monotonic seconds of last WARNING
 _EVENTS_DROPPED_LOG_INTERVAL: float = 60.0  # log at most once per 60 s
 
-_sink_logger = logging.getLogger("supabase_persistence.sink")
+_sink_logger = logging.getLogger("persistence.runtime.sink")
 
 
 async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
@@ -263,7 +263,7 @@ def install_pipeline_event_sink(
     global _EVENT_SINK_QUEUE, _EVENT_SINK_TASK, _EVENT_SINK_LOOP
     if _EVENT_SINK_TASK is not None and not _EVENT_SINK_TASK.done():
         return
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
     resolved_loop = loop or asyncio.get_event_loop()
@@ -324,7 +324,7 @@ def get_events_dropped_count() -> int:
     return _events_dropped
 
 
-def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:
+def get_persistence_client(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:
     global _PERSISTENCE
     settings = SupabaseSettings.from_env()
     if settings is None:
@@ -526,7 +526,7 @@ def schedule_graph_snapshot_sync(
     Safe from both sync pipeline code and async web handlers. Swallows its
     own errors; logs under `graph_snapshot_sync_failed`.
     """
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
 
@@ -571,7 +571,7 @@ def schedule_manifest_sync(
 
     Safe from sync pipeline code and async web handlers.
     """
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
 
@@ -625,7 +625,7 @@ def schedule_checkpoint_sync(
 
     Safe from both sync pipeline code and async web handlers.
     """
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
 
@@ -659,7 +659,7 @@ def schedule_graph_persistence(
     actor: str,
     payload: dict[str, Any] | None = None,
 ) -> None:
-    persistence = get_supabase_persistence()
+    persistence = get_persistence_client()
     if persistence is None:
         return
 

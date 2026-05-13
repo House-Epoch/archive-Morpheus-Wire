@@ -6,7 +6,7 @@ from persistence.graph_snapshots import (
     SCREENWIRE_GRAPH_OPS_TABLE,
     SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:

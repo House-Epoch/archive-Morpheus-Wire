@@ -18,7 +18,7 @@ _ROOT_CONFIGURED = False
 # Pluggable persistent-event sink. When set, every log_event / log_exception
 # call with level >= WARNING is forwarded fire-and-forget into Supabase via
 # SupabasePersistence.append_pipeline_event. Defined as a callable so this
-# module has zero import dependency on supabase_persistence (supabase_persistence
+# module has zero import dependency on persistence.runtime (persistence.runtime
 # imports runtime_logging; the reverse would be circular).
 _PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
 

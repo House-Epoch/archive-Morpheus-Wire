@@ -531,7 +531,7 @@ liability. Web and worker just implement the rule with different
 mechanisms.
 
 #### Step 3 (Back of House) — delete-after-sync on the worker
-In `supabase_persistence.sync_project_tree`, track successful uploads
+In `persistence.assets.Assets.sync_project_tree`, track successful uploads
 and `unlink()` the local file after the Supabase Storage write
 confirms. Keeps the worker ephemeral usage bounded during a long
 pipeline run (phase 5 video writes can briefly hit 1 GB).
@@ -755,7 +755,7 @@ into the video compositor, which produces garbled output the UI never
 flags.
 
 **Guard — implemented in `SupabasePersistence.mirror_remote_asset_to_cache`
-([`supabase_persistence.py`](../supabase_persistence.py)):**
+([`persistence/runtime.py`](../persistence/runtime.py)):**
 
 1. **Atomic writes.** Downloads land at `<path>.partial`, then
    `os.replace()` promotes them to the final cache path. A crash
@@ -774,7 +774,7 @@ flags.
    (the current config uses 1 s with a bounded ceiling for forward
    compatibility). Total attempts = 2.
 6. **Structured escalation.** A second failure raises
-   `supabase_persistence.AssetCacheCorruption`, carrying
+   `persistence.assets.AssetCacheCorruption`, carrying
    `rel_path`, `expected_sha`, `actual_sha`, `attempts`, and the
    underlying network exception if any. The worker's caller classifies
    the failure (Pillar 2.4) and surfaces it to the pipeline event
@@ -854,7 +854,7 @@ already has a stalled-sweep alert loop at lines 1906-1932) because:
 1. **Crash isolation** — a bug in the cleanup loop cannot take down the
    application worker.
 2. **Zero coupling** — the daemon has no import dependency on any handler,
-   `supabase_persistence.py`, or `run_pipeline.py`. It only imports
+   `persistence/runtime.py`, or `run_pipeline.py`. It only imports
    `runtime_logging.py` from the project.
 3. **Deployability** — Railway cron, systemd, and Docker are all supported
    with the same `--once` flag. The in-process asyncio scheduler is not
@@ -862,10 +862,10 @@ already has a stalled-sweep alert loop at lines 1906-1932) because:
 
 ### No `os.unlink()` needed in application code
 
-The application layer (`handlers/video_clip.py`, `supabase_persistence.py`,
+The application layer (`handlers/video_clip.py`, `persistence/runtime.py`,
 etc.) does **not** need to call `os.unlink()` for `_inputs/` files. The
 daemon handles reclamation externally. The `_UNLINK_AFTER_SYNC_KINDS`
-mechanism in `supabase_persistence.py` (lines 1003-1011, 1219-1222)
+mechanism in `persistence/runtime.py` (lines 1003-1011, 1219-1222)
 handles pipeline output sync; it does not and should not touch `_inputs/`.
 
 ### Files

@@ -9,7 +9,7 @@ from persistence.teams import (
     normalize_team_role,
     stable_team_slug,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:

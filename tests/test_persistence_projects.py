@@ -2,7 +2,7 @@ import asyncio
 import json
 
 from persistence.projects import Projects, SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -17,7 +17,7 @@ def _client() -> SupabasePersistence:
     )
 
 
-def test_supabase_persistence_inherits_projects_domain(tmp_path):
+def test_runtime_persistence_inherits_projects_domain(tmp_path):
     project_dir = tmp_path / "project_123"
     project_dir.mkdir()
     (project_dir / "source_files").mkdir()

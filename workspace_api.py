@@ -15,7 +15,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
 from media_paths import (
     cast_composite_path,
     cast_composites_dir,

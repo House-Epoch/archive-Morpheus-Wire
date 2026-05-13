@@ -7,7 +7,7 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
-from supabase_persistence import SupabasePersistence, SupabaseSettings
+from persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -32,7 +32,7 @@ def test_asset_helpers_classify_and_filter_paths():
     assert "graph_artifact" in ASSET_SCAFFOLD_KINDS
 
 
-def test_supabase_persistence_inherits_assets_domain():
+def test_runtime_persistence_inherits_assets_domain():
     client = _client()
     captured = []
 

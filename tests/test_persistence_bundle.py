@@ -1,5 +1,7 @@
 from persistence import (
     PersistenceBundle,
+    SupabasePersistence,
+    SupabaseSettings,
     bundle_from_client,
     get_assets_persistence,
     get_persistence_bundle,
@@ -8,7 +10,6 @@ from persistence import (
 from persistence.alpha import Alpha
 from persistence.assets import Assets
 from persistence.usage import Usage
-from supabase_persistence import SupabasePersistence, SupabaseSettings
 
 
 def _client() -> SupabasePersistence:
@@ -52,10 +53,10 @@ def test_persistence_bundle_rejects_incomplete_client():
 
 
 def test_runtime_domain_accessors_return_bundle_domains(monkeypatch):
-    import supabase_persistence
+    import persistence
 
     client = _client()
-    monkeypatch.setattr(supabase_persistence, "get_supabase_persistence", lambda http_client=None: client)
+    monkeypatch.setattr(persistence, "_get_runtime_persistence_client", lambda http_client=None: client)
 
     bundle = get_persistence_bundle()
 

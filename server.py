@@ -122,7 +122,7 @@ from persistence import (
 from persistence.assets import should_persist_rel_path
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
-from supabase_persistence import (
+from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
@@ -1329,7 +1329,7 @@ async def lifespan(app: FastAPI):
     # server.py, and the pipeline into screenwire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
-        from supabase_persistence import install_pipeline_event_sink
+        from persistence.runtime import install_pipeline_event_sink
 
         install_pipeline_event_sink()
     except Exception:  # pragma: no cover - defensive, should never block boot
@@ -3415,7 +3415,7 @@ def _heal_manifest_phase_complete_from_artifacts(
     _atomic_write_manifest(project_dir, healed)
 
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
 
         schedule_manifest_sync(project_dir, reason=reason)
     except Exception as exc:  # pragma: no cover - observability only
@@ -3970,7 +3970,7 @@ async def _maybe_heal_stale_rep_converge_block(
     _atomic_write_manifest(PROJECT_DIR, manifest)
 
     try:
-        from supabase_persistence import schedule_manifest_sync
+        from persistence.runtime import schedule_manifest_sync
         schedule_manifest_sync(PROJECT_DIR, reason="rep_round_cap_heal")
     except Exception as exc:  # pragma: no cover - observability only
         log_event(
@@ -5655,7 +5655,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # worker writing `storage_object_path` for cast composites but not
         # for location/prop primary images) is fixed at two layers now:
         #   - sync_project_tree always patches every entity's storage
-        #     pointer post-upload (supabase_persistence Phase A).
+        #     pointer post-upload (persistence assets Phase A).
         #   - _ensure_pipeline_catchup runs the asset-index overlay as a
         #     self-heal whenever phase_4 manifest-complete diverges from
         #     phase_completion_state(4) (catchup Phase C1).
