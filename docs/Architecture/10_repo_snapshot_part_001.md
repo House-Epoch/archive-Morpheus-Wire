@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:27:18.222962+00:00`
+- Generated at: `2026-05-13T20:29:39.528296+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `661`
-- Text files embedded: `627`
+- Included files: `663`
+- Text files embedded: `629`
 - Binary files summarized: `34`
-- Total bytes scanned: `12552718`
+- Total bytes scanned: `12557924`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140494,11 +140494,9 @@ Usage:
 import argparse
 import asyncio
 import atexit
-import base64
 import hashlib
 import json
 import math
-import mimetypes
 import os
 import re
 import signal
@@ -140559,6 +140557,7 @@ from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_video_clips as _phase6_video_clips
+from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -150695,66 +150694,40 @@ def _build_transcript_dialogue_extension_plan(
 
 
 def _video_duration_seconds(path: Path) -> float:
-    probe = run_ffprobe(
-        [
-            "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        step_label="video duration",
-        timeout=10,
+    return _phase6_video_media.video_duration_seconds(path, context=_phase6_video_media_context())
+
+
+def _phase6_video_media_context() -> _phase6_video_media.VideoMediaContext:
+    return _phase6_video_media.VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=run_ffprobe,
     )
-    try:
-        return float((probe.stdout or "").strip())
-    except Exception:
-        return 0.0
 
 
 def _extract_video_tail(source_path: Path, tail_path: Path,
                         tail_seconds: float = _VIDEO_EXTENSION_TAIL_SECONDS,
                         *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    duration = _video_duration_seconds(source_path) if source_path.exists() else 0.0
-    start = max(duration - tail_seconds, 0.0)
-    tail_path.parent.mkdir(parents=True, exist_ok=True)
-    return run_ffmpeg(
-        [
-            "-y",
-            "-ss", f"{start:.3f}",
-            "-i", str(source_path),
-            "-t", f"{tail_seconds:.3f}",
-            "-c", "copy",
-            "-avoid_negative_ts", "make_zero",
-            str(tail_path),
-        ],
-        step_label="extract video tail for extension",
-        timeout=120,
+    return _phase6_video_media.extract_video_tail(
+        source_path,
+        tail_path,
+        context=_phase6_video_media_context(),
+        tail_seconds=tail_seconds,
         dry_run=dry_run,
     )
 
 
 def _extract_video_audio(source_path: Path, audio_path: Path,
                          *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    audio_path.parent.mkdir(parents=True, exist_ok=True)
-    return run_ffmpeg(
-        [
-            "-y",
-            "-i", str(source_path),
-            "-vn",
-            "-ac", "1",
-            "-ar", "16000",
-            "-f", "wav",
-            str(audio_path),
-        ],
-        step_label="extract video audio for transcription",
-        timeout=180,
+    return _phase6_video_media.extract_video_audio(
+        source_path,
+        audio_path,
+        context=_phase6_video_media_context(),
         dry_run=dry_run,
     )
 
 
 def _file_to_data_uri(file_path: Path) -> str:
-    mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-    return f"data:{mime_type};base64,{base64.b64encode(file_path.read_bytes()).decode()}"
+    return _phase6_video_media.file_to_data_uri(file_path)
 
 
 def _transcript_text_from_model_output(output: Any) -> str:
@@ -159630,6 +159603,112 @@ def extend_video_clip(
         label=f"video_extend_{frame_id}",
         env=context.env,
     )
+```
+
+## `pipeline/phase6_video_media.py`
+
+```python
+"""Phase 6 video media utility helpers."""
+
+from __future__ import annotations
+
+import base64
+import mimetypes
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class VideoMediaContext:
+    run_ffmpeg: Callable[..., subprocess.CompletedProcess]
+    run_ffprobe: Callable[..., subprocess.CompletedProcess]
+
+
+def video_duration_seconds(path: Path, *, context: VideoMediaContext) -> float:
+    probe = context.run_ffprobe(
+        [
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        step_label="video duration",
+        timeout=10,
+    )
+    try:
+        return float((probe.stdout or "").strip())
+    except Exception:
+        return 0.0
+
+
+def extract_video_tail(
+    source_path: Path,
+    tail_path: Path,
+    *,
+    context: VideoMediaContext,
+    tail_seconds: float,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    duration = video_duration_seconds(source_path, context=context) if source_path.exists() else 0.0
+    start = max(duration - tail_seconds, 0.0)
+    tail_path.parent.mkdir(parents=True, exist_ok=True)
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-ss",
+            f"{start:.3f}",
+            "-i",
+            str(source_path),
+            "-t",
+            f"{tail_seconds:.3f}",
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            str(tail_path),
+        ],
+        step_label="extract video tail for extension",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
+def extract_video_audio(
+    source_path: Path,
+    audio_path: Path,
+    *,
+    context: VideoMediaContext,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    audio_path.parent.mkdir(parents=True, exist_ok=True)
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-i",
+            str(source_path),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "wav",
+            str(audio_path),
+        ],
+        step_label="extract video audio for transcription",
+        timeout=180,
+        dry_run=dry_run,
+    )
+
+
+def file_to_data_uri(file_path: Path) -> str:
+    mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+    return f"data:{mime_type};base64,{base64.b64encode(file_path.read_bytes()).decode()}"
 ```
 
 ## `pipeline/phases/__init__.py`
@@ -201666,6 +201745,120 @@ def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None
     ]
     assert result is not None
     assert result.returncode == 0
+```
+
+## `tests/test_phase6_video_media.py`
+
+```python
+from __future__ import annotations
+
+import subprocess
+
+from pipeline.phase6_video_media import (
+    VideoMediaContext,
+    extract_video_audio,
+    extract_video_tail,
+    file_to_data_uri,
+    video_duration_seconds,
+)
+
+
+def test_video_duration_seconds_parses_ffprobe_stdout(tmp_path) -> None:
+    calls: list[dict] = []
+
+    def run_ffprobe(args, *, step_label, timeout):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout})
+        return subprocess.CompletedProcess(args, 0, stdout="12.345\n", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+        run_ffprobe=run_ffprobe,
+    )
+
+    assert video_duration_seconds(tmp_path / "clip.mp4", context=context) == 12.345
+    assert calls[0]["args"][-1] == str(tmp_path / "clip.mp4")
+    assert calls[0]["step_label"] == "video duration"
+
+
+def test_extract_video_tail_uses_tail_start_and_creates_parent(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    tail = tmp_path / "out" / "tail.mp4"
+    calls: list[dict] = []
+
+    def run_ffprobe(args, *, step_label, timeout):
+        return subprocess.CompletedProcess(args, 0, stdout="20.0", stderr="")
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(run_ffmpeg=run_ffmpeg, run_ffprobe=run_ffprobe)
+
+    extract_video_tail(source, tail, context=context, tail_seconds=7.0, dry_run=True)
+
+    assert tail.parent.exists()
+    assert calls == [
+        {
+            "args": [
+                "-y",
+                "-ss",
+                "13.000",
+                "-i",
+                str(source),
+                "-t",
+                "7.000",
+                "-c",
+                "copy",
+                "-avoid_negative_ts",
+                "make_zero",
+                str(tail),
+            ],
+            "step_label": "extract video tail for extension",
+            "timeout": 120,
+            "dry_run": True,
+        }
+    ]
+
+
+def test_extract_video_audio_builds_wav_command(tmp_path) -> None:
+    source = tmp_path / "source.mp4"
+    audio = tmp_path / "audio" / "source.wav"
+    calls: list[dict] = []
+
+    def run_ffmpeg(args, *, step_label, timeout, dry_run):
+        calls.append({"args": args, "step_label": step_label, "timeout": timeout, "dry_run": dry_run})
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    context = VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+    )
+
+    extract_video_audio(source, audio, context=context)
+
+    assert audio.parent.exists()
+    assert calls[0]["args"] == [
+        "-y",
+        "-i",
+        str(source),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "wav",
+        str(audio),
+    ]
+    assert calls[0]["step_label"] == "extract video audio for transcription"
+
+
+def test_file_to_data_uri_uses_detected_mime_type(tmp_path) -> None:
+    text_file = tmp_path / "sample.txt"
+    text_file.write_text("hi", encoding="utf-8")
+
+    assert file_to_data_uri(text_file) == "data:text/plain;base64,aGk="
 ```
 
 ## `tests/test_phase_0_onboard.py`

@@ -13,11 +13,9 @@ Usage:
 import argparse
 import asyncio
 import atexit
-import base64
 import hashlib
 import json
 import math
-import mimetypes
 import os
 import re
 import signal
@@ -78,6 +76,7 @@ from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
 from pipeline import phase6_video_clips as _phase6_video_clips
+from pipeline import phase6_video_media as _phase6_video_media
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -10214,66 +10213,40 @@ def _build_transcript_dialogue_extension_plan(
 
 
 def _video_duration_seconds(path: Path) -> float:
-    probe = run_ffprobe(
-        [
-            "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        step_label="video duration",
-        timeout=10,
+    return _phase6_video_media.video_duration_seconds(path, context=_phase6_video_media_context())
+
+
+def _phase6_video_media_context() -> _phase6_video_media.VideoMediaContext:
+    return _phase6_video_media.VideoMediaContext(
+        run_ffmpeg=run_ffmpeg,
+        run_ffprobe=run_ffprobe,
     )
-    try:
-        return float((probe.stdout or "").strip())
-    except Exception:
-        return 0.0
 
 
 def _extract_video_tail(source_path: Path, tail_path: Path,
                         tail_seconds: float = _VIDEO_EXTENSION_TAIL_SECONDS,
                         *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    duration = _video_duration_seconds(source_path) if source_path.exists() else 0.0
-    start = max(duration - tail_seconds, 0.0)
-    tail_path.parent.mkdir(parents=True, exist_ok=True)
-    return run_ffmpeg(
-        [
-            "-y",
-            "-ss", f"{start:.3f}",
-            "-i", str(source_path),
-            "-t", f"{tail_seconds:.3f}",
-            "-c", "copy",
-            "-avoid_negative_ts", "make_zero",
-            str(tail_path),
-        ],
-        step_label="extract video tail for extension",
-        timeout=120,
+    return _phase6_video_media.extract_video_tail(
+        source_path,
+        tail_path,
+        context=_phase6_video_media_context(),
+        tail_seconds=tail_seconds,
         dry_run=dry_run,
     )
 
 
 def _extract_video_audio(source_path: Path, audio_path: Path,
                          *, dry_run: bool = False) -> subprocess.CompletedProcess:
-    audio_path.parent.mkdir(parents=True, exist_ok=True)
-    return run_ffmpeg(
-        [
-            "-y",
-            "-i", str(source_path),
-            "-vn",
-            "-ac", "1",
-            "-ar", "16000",
-            "-f", "wav",
-            str(audio_path),
-        ],
-        step_label="extract video audio for transcription",
-        timeout=180,
+    return _phase6_video_media.extract_video_audio(
+        source_path,
+        audio_path,
+        context=_phase6_video_media_context(),
         dry_run=dry_run,
     )
 
 
 def _file_to_data_uri(file_path: Path) -> str:
-    mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-    return f"data:{mime_type};base64,{base64.b64encode(file_path.read_bytes()).decode()}"
+    return _phase6_video_media.file_to_data_uri(file_path)
 
 
 def _transcript_text_from_model_output(output: Any) -> str:
