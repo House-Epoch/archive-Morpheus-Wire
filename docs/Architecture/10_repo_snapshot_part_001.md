@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T22:39:06.980977+00:00`
+- Generated at: `2026-05-13T22:40:50.007862+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `724`
-- Text files embedded: `690`
+- Included files: `726`
+- Text files embedded: `692`
 - Binary files summarized: `34`
-- Total bytes scanned: `12773001`
+- Total bytes scanned: `12775619`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168123,6 +168123,7 @@ from web.routes.entities import EntityRouteDependencies, create_entity_router
 from web.routes.frame_review import FrameReviewRouteDependencies, create_frame_review_router
 from web.routes.graph import GraphRouteDependencies, create_graph_router
 from web.routes.health import HealthRouteDependencies, create_health_router
+from web.routes.images import ImageRouteDependencies, create_image_router
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
@@ -174678,15 +174679,20 @@ app.include_router(
 )
 
 
-@app.post("/api/images/tag-all")
-async def tag_all_images():
-    """Tag all existing cast/location/prop/mood images with entity name overlays."""
-    try:
-        from image_tagger import tag_all_project_images
-        count = tag_all_project_images(PROJECT_DIR)
-        return {"success": True, "tagged": count}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+def _tag_all_project_images(project_dir: Path) -> Any:
+    from image_tagger import tag_all_project_images
+
+    return tag_all_project_images(project_dir)
+
+
+app.include_router(
+    create_image_router(
+        ImageRouteDependencies(
+            project_dir=_current_project_dir,
+            tag_all_project_images=_tag_all_project_images,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
@@ -207185,6 +207191,67 @@ def test_health_route_reports_degraded_without_persistence() -> None:
     assert response.json()["mode"] == "single-project"
 ```
 
+## `tests/test_sidecar_image_routes.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.images import ImageRouteDependencies, create_image_router
+
+
+def _client_for(
+    project_dir: Path,
+    *,
+    tagged_result: Any = 3,
+    fail: bool = False,
+    calls: list[tuple[str, Any]] | None = None,
+) -> TestClient:
+    def tag_all_project_images(received_project_dir: Path) -> Any:
+        if calls is not None:
+            calls.append(("tag_all", received_project_dir))
+        if fail:
+            raise RuntimeError("tagging failed")
+        return tagged_result
+
+    app = FastAPI()
+    app.include_router(
+        create_image_router(
+            ImageRouteDependencies(
+                project_dir=lambda: project_dir,
+                tag_all_project_images=tag_all_project_images,
+            )
+        )
+    )
+    return TestClient(app)
+
+
+def test_tag_all_images_route_delegates_to_tagger(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    project_dir = tmp_path / "project-a"
+    client = _client_for(project_dir, tagged_result=[2, ["/tmp/a.png", "/tmp/b.png"]], calls=calls)
+
+    response = client.post("/api/images/tag-all")
+
+    assert response.status_code == 200
+    assert response.json() == {"success": True, "tagged": [2, ["/tmp/a.png", "/tmp/b.png"]]}
+    assert calls == [("tag_all", project_dir)]
+
+
+def test_tag_all_images_route_maps_tagger_failure_to_500(tmp_path: Path) -> None:
+    client = _client_for(tmp_path / "project-a", fail=True)
+
+    response = client.post("/api/images/tag-all")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "tagging failed"}
+```
+
 ## `tests/test_sidecar_project_file_routes.py`
 
 ```python
@@ -214482,6 +214549,40 @@ def create_health_router(deps: HealthRouteDependencies) -> APIRouter:
             "xaiConfigured": deps.xai_configured,
         }
         return JSONResponse(status_code=200 if overall_ok else 503, content=body)
+
+    return router
+```
+
+## `web/routes/images.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+
+
+@dataclass(frozen=True)
+class ImageRouteDependencies:
+    project_dir: Callable[[], Path]
+    tag_all_project_images: Callable[[Path], Any]
+
+
+def create_image_router(deps: ImageRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/api/images/tag-all")
+    async def tag_all_images() -> dict[str, Any]:
+        """Tag all existing cast/location/prop/mood images with entity name overlays."""
+        try:
+            tagged = deps.tag_all_project_images(deps.project_dir())
+            return {"success": True, "tagged": tagged}
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     return router
 ```

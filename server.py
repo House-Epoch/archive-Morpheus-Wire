@@ -140,6 +140,7 @@ from web.routes.entities import EntityRouteDependencies, create_entity_router
 from web.routes.frame_review import FrameReviewRouteDependencies, create_frame_review_router
 from web.routes.graph import GraphRouteDependencies, create_graph_router
 from web.routes.health import HealthRouteDependencies, create_health_router
+from web.routes.images import ImageRouteDependencies, create_image_router
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
@@ -6695,15 +6696,20 @@ app.include_router(
 )
 
 
-@app.post("/api/images/tag-all")
-async def tag_all_images():
-    """Tag all existing cast/location/prop/mood images with entity name overlays."""
-    try:
-        from image_tagger import tag_all_project_images
-        count = tag_all_project_images(PROJECT_DIR)
-        return {"success": True, "tagged": count}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+def _tag_all_project_images(project_dir: Path) -> Any:
+    from image_tagger import tag_all_project_images
+
+    return tag_all_project_images(project_dir)
+
+
+app.include_router(
+    create_image_router(
+        ImageRouteDependencies(
+            project_dir=_current_project_dir,
+            tag_all_project_images=_tag_all_project_images,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
