@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T20:23:24.301124+00:00`
+- Generated at: `2026-05-13T20:27:18.260842+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `237`
-- Internal dependency edges: `537`
+- Python modules indexed: `239`
+- Internal dependency edges: `539`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -13,70 +13,70 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `55` internal imports
+- `pipeline.legacy_runner` -> `56` internal imports
 - `server` -> `24` internal imports
 - `web_gateway` -> `22` internal imports
-- `persistence` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
+- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `team_console_api` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
+- `team_console_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
+- `pipeline.graph.parser.core` -> `5` internal imports
 - `graph.runtime_state` -> `5` internal imports
-- `tests.test_media_content_types` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `graph.store` <- `21` internal dependents
 - `media_paths` <- `21` internal dependents
+- `graph.store` <- `21` internal dependents
 - `graph.api` <- `19` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline` <- `13` internal dependents
-- `usage_tracking` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
+- `usage_tracking` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.legacy_runner` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `8` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
 - `persistence.projects` <- `7` internal dependents
-- `persistence.pipeline_jobs` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `180` time(s)
-- `pathlib` referenced `139` time(s)
-- `typing` referenced `128` time(s)
+- `__future__` referenced `182` time(s)
+- `pathlib` referenced `140` time(s)
+- `typing` referenced `129` time(s)
 - `json` referenced `81` time(s)
 - `os` referenced `69` time(s)
 - `asyncio` referenced `60` time(s)
 - `logging` referenced `57` time(s)
 - `re` referenced `57` time(s)
 - `datetime` referenced `56` time(s)
-- `sys` referenced `46` time(s)
-- `dataclasses` referenced `40` time(s)
-- `time` referenced `35` time(s)
+- `sys` referenced `47` time(s)
+- `dataclasses` referenced `41` time(s)
+- `time` referenced `36` time(s)
 - `argparse` referenced `24` time(s)
 - `hashlib` referenced `23` time(s)
 - `collections` referenced `20` time(s)
 - `urllib` referenced `13` time(s)
+- `subprocess` referenced `12` time(s)
 - `math` referenced `10` time(s)
-- `subprocess` referenced `10` time(s)
 - `shutil` referenced `9` time(s)
 - `base64` referenced `9` time(s)
 - `types` referenced `9` time(s)
@@ -248,6 +248,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phase3_simplified_contract` -> `pipeline/phase3_simplified_contract.py`
 - `pipeline.phase4_asset_validation` -> `pipeline/phase4_asset_validation.py`
 - `pipeline.phase5_frame_worker` -> `pipeline/phase5_frame_worker.py`
+- `pipeline.phase6_video_clips` -> `pipeline/phase6_video_clips.py`
 - `pipeline.phases` -> `pipeline/phases/__init__.py`
 - `pipeline.phases.phase_0_onboard` -> `pipeline/phases/phase_0_onboard.py`
 - `pipeline.phases.phase_1_outline` -> `pipeline/phases/phase_1_outline.py`
@@ -321,6 +322,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase4_asset_validation` -> `tests/test_phase4_asset_validation.py`
 - `tests.test_phase5_frame_worker` -> `tests/test_phase5_frame_worker.py`
 - `tests.test_phase6_export_readiness` -> `tests/test_phase6_export_readiness.py`
+- `tests.test_phase6_video_clips` -> `tests/test_phase6_video_clips.py`
 - `tests.test_phase_0_onboard` -> `tests/test_phase_0_onboard.py`
 - `tests.test_phase_1_outline` -> `tests/test_phase_1_outline.py`
 - `tests.test_phase_2_writer` -> `tests/test_phase_2_writer.py`
@@ -613,6 +615,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.phase3_simplified_contract`
 - `pipeline.legacy_runner` -> `pipeline.phase4_asset_validation`
 - `pipeline.legacy_runner` -> `pipeline.phase5_frame_worker`
+- `pipeline.legacy_runner` -> `pipeline.phase6_video_clips`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_0_onboard`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_1_outline`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_2_writer`
@@ -792,6 +795,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase6_export_readiness` -> `pipeline`
 - `tests.test_phase6_export_readiness` -> `pipeline.legacy_runner`
 - `tests.test_phase6_export_readiness` -> `workspace_api`
+- `tests.test_phase6_video_clips` -> `pipeline.phase6_video_clips`
 - `tests.test_phase_0_onboard` -> `pipeline.phases.phase_0_onboard`
 - `tests.test_phase_1_outline` -> `pipeline.phases.phase_1_outline`
 - `tests.test_phase_2_writer` -> `pipeline.phases.phase_2_writer`

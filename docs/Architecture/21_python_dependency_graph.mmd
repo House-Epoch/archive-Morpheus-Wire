@@ -121,6 +121,7 @@ graph TD
     pipeline_phase3_simplified_contract["pipeline.phase3_simplified_contract"]
     pipeline_phase4_asset_validation["pipeline.phase4_asset_validation"]
     pipeline_phase5_frame_worker["pipeline.phase5_frame_worker"]
+    pipeline_phase6_video_clips["pipeline.phase6_video_clips"]
     pipeline_phases["pipeline.phases"]
     pipeline_phases_phase_0_onboard["pipeline.phases.phase_0_onboard"]
     pipeline_phases_phase_1_outline["pipeline.phases.phase_1_outline"]
@@ -194,6 +195,7 @@ graph TD
     tests_test_phase4_asset_validation["tests.test_phase4_asset_validation"]
     tests_test_phase5_frame_worker["tests.test_phase5_frame_worker"]
     tests_test_phase6_export_readiness["tests.test_phase6_export_readiness"]
+    tests_test_phase6_video_clips["tests.test_phase6_video_clips"]
     tests_test_phase_0_onboard["tests.test_phase_0_onboard"]
     tests_test_phase_1_outline["tests.test_phase_1_outline"]
     tests_test_phase_2_writer["tests.test_phase_2_writer"]
@@ -483,6 +485,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase3_simplified_contract
     pipeline_legacy_runner --> pipeline_phase4_asset_validation
     pipeline_legacy_runner --> pipeline_phase5_frame_worker
+    pipeline_legacy_runner --> pipeline_phase6_video_clips
     pipeline_legacy_runner --> pipeline_phases_phase_0_onboard
     pipeline_legacy_runner --> pipeline_phases_phase_1_outline
     pipeline_legacy_runner --> pipeline_phases_phase_2_writer
@@ -662,6 +665,7 @@ graph TD
     tests_test_phase6_export_readiness --> pipeline
     tests_test_phase6_export_readiness --> pipeline_legacy_runner
     tests_test_phase6_export_readiness --> workspace_api
+    tests_test_phase6_video_clips --> pipeline_phase6_video_clips
     tests_test_phase_0_onboard --> pipeline_phases_phase_0_onboard
     tests_test_phase_1_outline --> pipeline_phases_phase_1_outline
     tests_test_phase_2_writer --> pipeline_phases_phase_2_writer

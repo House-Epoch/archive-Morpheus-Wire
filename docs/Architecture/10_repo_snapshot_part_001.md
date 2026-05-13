@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T20:23:24.265739+00:00`
+- Generated at: `2026-05-13T20:27:18.222962+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `659`
-- Text files embedded: `625`
+- Included files: `661`
+- Text files embedded: `627`
 - Binary files summarized: `34`
-- Total bytes scanned: `12546666`
+- Total bytes scanned: `12552718`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140558,6 +140558,7 @@ from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
+from pipeline import phase6_video_clips as _phase6_video_clips
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
@@ -150590,81 +150591,44 @@ def _generate_video_clip(frame_id: str, image_path: Path, prompt: str,
                          reference_images: list[str] | None = None,
                          prompt_sheet_video_text: str = "",
                          dry_run: bool = False) -> subprocess.CompletedProcess | None:
-    """Generate a single video clip from a composed frame. No agent needed."""
-    if out_path.exists() and out_path.stat().st_size > 5000:
-        log(f"  {frame_id}: clip exists ({out_path.stat().st_size:,}B) — skipping")
-        return None
-
-    cmd = [
-        sys.executable, str(SKILLS_DIR / "sw_generate_video"),
-        "--prompt", prompt,
-        "--image", str(image_path),
-        "--out", str(out_path),
-        "--frame-id", frame_id,
-        "--duration", str(duration),
-    ]
-    if dialogue_text.strip():
-        cmd.extend(["--dialogue-text", dialogue_text.strip()])
-    if reference_images:
-        cmd.extend(["--ref-images", ",".join(reference_images)])
-    if prompt_sheet_video_text.strip():
-        cmd.extend(["--prompt-sheet-video-text", prompt_sheet_video_text.strip()])
-
-    if dry_run:
-        log(f"  [DRY-RUN] Would generate clip for {frame_id}", YELLOW)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-    retryable_tokens = (
-        "502 bad gateway",
-        "503 service unavailable",
-        "429",
-        "upstream_transient",
-        "temporarily unavailable",
-        "please retry",
-        "timeout",
+    return _phase6_video_clips.generate_video_clip(
+        frame_id,
+        image_path,
+        prompt,
+        duration,
+        out_path,
+        dialogue_text,
+        context=_phase6_video_clip_context(),
+        reference_images=reference_images,
+        prompt_sheet_video_text=prompt_sheet_video_text,
+        dry_run=dry_run,
     )
-    result: subprocess.CompletedProcess | None = None
-    for attempt in range(1, VIDEO_GEN_RETRIES + 1):
-        result = _stream_subprocess(
-            cmd, cwd=PROJECT_DIR, timeout=None, label=f"video_{frame_id}",
-            env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
-        )
-        if result.returncode == 0:
-            return result
-        combined = f"{result.stdout}\n{result.stderr}".lower()
-        retryable = any(token in combined for token in retryable_tokens)
-        if attempt >= VIDEO_GEN_RETRIES or not retryable:
-            return result
-        backoff = min(45, 5 * attempt)
-        log_warn(
-            f"  {frame_id}: video generation attempt {attempt}/{VIDEO_GEN_RETRIES} failed "
-            f"with retryable upstream error — retrying in {backoff}s"
-        )
-        time.sleep(backoff)
 
-    return result
+
+def _phase6_video_clip_context() -> _phase6_video_clips.VideoClipContext:
+    return _phase6_video_clips.VideoClipContext(
+        project_dir=PROJECT_DIR,
+        skills_dir=SKILLS_DIR,
+        env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
+        stream_subprocess=_stream_subprocess,
+        log=log,
+        log_warn=log_warn,
+        yellow=YELLOW,
+        video_gen_retries=VIDEO_GEN_RETRIES,
+    )
 
 
 def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
                        duration: int, out_path: Path,
                        dry_run: bool) -> subprocess.CompletedProcess | None:
-    """Extend an existing dialogue clip with xai/grok-imagine-video-extension."""
-    if out_path.exists() and out_path.stat().st_size > 5000:
-        log(f"  {frame_id}: extended clip exists ({out_path.stat().st_size:,}B) — skipping")
-        return None
-    cmd = [
-        sys.executable, str(SKILLS_DIR / "sw_extend_video"),
-        "--video", str(video_path),
-        "--out", str(out_path),
-        "--prompt", prompt,
-        "--duration", str(max(2, min(10, int(duration)))),
-    ]
-    if dry_run:
-        log(f"  [DRY-RUN] Would extend clip for {frame_id}", YELLOW)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-    return _stream_subprocess(
-        cmd, cwd=PROJECT_DIR, timeout=None, label=f"video_extend_{frame_id}",
-        env={**os.environ, "PROJECT_DIR": str(PROJECT_DIR), "SKILLS_DIR": str(SKILLS_DIR)},
+    return _phase6_video_clips.extend_video_clip(
+        frame_id,
+        video_path,
+        prompt,
+        duration,
+        out_path,
+        context=_phase6_video_clip_context(),
+        dry_run=dry_run,
     )
 
 
@@ -159519,6 +159483,153 @@ def run_final_frame_worker(
         "stdout": stdout_text,
         "stderr": stderr_text,
     }
+```
+
+## `pipeline/phase6_video_clips.py`
+
+```python
+"""Phase 6 single-clip video generation helpers."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+
+RETRYABLE_VIDEO_TOKENS = [REDACTED]
+    "502 bad gateway",
+    "503 service unavailable",
+    "429",
+    "upstream_transient",
+    "temporarily unavailable",
+    "please retry",
+    "timeout",
+)
+
+
+@dataclass(frozen=True)
+class VideoClipContext:
+    project_dir: Path
+    skills_dir: Path
+    env: dict[str, str]
+    stream_subprocess: Callable[..., subprocess.CompletedProcess]
+    log: Callable[..., None]
+    log_warn: Callable[[str], None]
+    yellow: str = ""
+    video_gen_retries: int = 3
+    sleep: Callable[[float], None] = time.sleep
+    python_executable: str = sys.executable
+
+
+def generate_video_clip(
+    frame_id: str,
+    image_path: Path,
+    prompt: str,
+    duration: int,
+    out_path: Path,
+    dialogue_text: str,
+    *,
+    context: VideoClipContext,
+    reference_images: list[str] | None = None,
+    prompt_sheet_video_text: str = "",
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess | None:
+    """Generate a single video clip from a composed frame."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {frame_id}: clip exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_generate_video"),
+        "--prompt",
+        prompt,
+        "--image",
+        str(image_path),
+        "--out",
+        str(out_path),
+        "--frame-id",
+        frame_id,
+        "--duration",
+        str(duration),
+    ]
+    if dialogue_text.strip():
+        cmd.extend(["--dialogue-text", dialogue_text.strip()])
+    if reference_images:
+        cmd.extend(["--ref-images", ",".join(reference_images)])
+    if prompt_sheet_video_text.strip():
+        cmd.extend(["--prompt-sheet-video-text", prompt_sheet_video_text.strip()])
+
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would generate clip for {frame_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    result: subprocess.CompletedProcess | None = None
+    retries = max(1, int(context.video_gen_retries))
+    for attempt in range(1, retries + 1):
+        result = context.stream_subprocess(
+            cmd,
+            cwd=context.project_dir,
+            timeout=None,
+            label=f"video_{frame_id}",
+            env=context.env,
+        )
+        if result.returncode == 0:
+            return result
+        combined = f"{result.stdout}\n{result.stderr}".lower()
+        retryable = any(token in combined for token in RETRYABLE_VIDEO_TOKENS)
+        if attempt >= retries or not retryable:
+            return result
+        backoff = min(45, 5 * attempt)
+        context.log_warn(
+            f"  {frame_id}: video generation attempt {attempt}/{retries} failed "
+            f"with retryable upstream error - retrying in {backoff}s"
+        )
+        context.sleep(backoff)
+
+    return result
+
+
+def extend_video_clip(
+    frame_id: str,
+    video_path: Path,
+    prompt: str,
+    duration: int,
+    out_path: Path,
+    *,
+    context: VideoClipContext,
+    dry_run: bool,
+) -> subprocess.CompletedProcess | None:
+    """Extend an existing dialogue clip."""
+    if out_path.exists() and out_path.stat().st_size > 5000:
+        context.log(f"  {frame_id}: extended clip exists ({out_path.stat().st_size:,}B) - skipping")
+        return None
+    cmd = [
+        context.python_executable,
+        str(context.skills_dir / "sw_extend_video"),
+        "--video",
+        str(video_path),
+        "--out",
+        str(out_path),
+        "--prompt",
+        prompt,
+        "--duration",
+        str(max(2, min(10, int(duration)))),
+    ]
+    if dry_run:
+        context.log(f"  [DRY-RUN] Would extend clip for {frame_id}", context.yellow)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    return context.stream_subprocess(
+        cmd,
+        cwd=context.project_dir,
+        timeout=None,
+        label=f"video_extend_{frame_id}",
+        env=context.env,
+    )
 ```
 
 ## `pipeline/phases/__init__.py`
@@ -201420,6 +201531,141 @@ def test_phase_completion_state_reads_nested_project_export_path(tmp_path):
     _write_bytes(tmp_path / export_rel)
 
     assert phase_completion_state(tmp_path, manifest)[7] is True
+```
+
+## `tests/test_phase6_video_clips.py`
+
+```python
+from __future__ import annotations
+
+import subprocess
+
+from pipeline.phase6_video_clips import (
+    VideoClipContext,
+    extend_video_clip,
+    generate_video_clip,
+)
+
+
+def _context(tmp_path, *, responses=None):
+    calls: list[dict] = []
+    sleeps: list[float] = []
+    queued = list(responses or [subprocess.CompletedProcess([], 0, stdout="ok", stderr="")])
+
+    def stream_subprocess(cmd, *, cwd, timeout, label, env):
+        calls.append({"cmd": cmd, "cwd": cwd, "timeout": timeout, "label": label, "env": env})
+        return queued.pop(0)
+
+    context = VideoClipContext(
+        project_dir=tmp_path,
+        skills_dir=tmp_path / "skills",
+        env={"PROJECT_DIR": str(tmp_path), "SKILLS_DIR": str(tmp_path / "skills")},
+        stream_subprocess=stream_subprocess,
+        log=lambda *args: None,
+        log_warn=lambda message: None,
+        yellow="yellow",
+        video_gen_retries=3,
+        sleep=sleeps.append,
+        python_executable="python",
+    )
+    return context, calls, sleeps
+
+
+def test_generate_video_clip_builds_command_and_retries_retryable_failure(tmp_path) -> None:
+    context, calls, sleeps = _context(
+        tmp_path,
+        responses=[
+            subprocess.CompletedProcess([], 1, stdout="failure_type: UPSTREAM_TRANSIENT", stderr=""),
+            subprocess.CompletedProcess([], 0, stdout="ok", stderr=""),
+        ],
+    )
+
+    result = generate_video_clip(
+        "f_001",
+        tmp_path / "frames" / "f_001.png",
+        "video prompt",
+        6,
+        tmp_path / "videos" / "f_001.mp4",
+        "  dialogue line  ",
+        context=context,
+        reference_images=["frames/f_000.png"],
+        prompt_sheet_video_text="sheet video text",
+    )
+
+    assert [call["label"] for call in calls] == ["video_f_001", "video_f_001"]
+    assert sleeps == [5]
+    assert calls[0]["cmd"] == [
+        "python",
+        str(tmp_path / "skills" / "sw_generate_video"),
+        "--prompt",
+        "video prompt",
+        "--image",
+        str(tmp_path / "frames" / "f_001.png"),
+        "--out",
+        str(tmp_path / "videos" / "f_001.mp4"),
+        "--frame-id",
+        "f_001",
+        "--duration",
+        "6",
+        "--dialogue-text",
+        "dialogue line",
+        "--ref-images",
+        "frames/f_000.png",
+        "--prompt-sheet-video-text",
+        "sheet video text",
+    ]
+    assert result is not None
+    assert result.returncode == 0
+
+
+def test_generate_video_clip_dry_run_returns_command_without_streaming(tmp_path) -> None:
+    context, calls, _sleeps = _context(tmp_path)
+
+    result = generate_video_clip(
+        "f_002",
+        tmp_path / "frames" / "f_002.png",
+        "prompt",
+        4,
+        tmp_path / "videos" / "f_002.mp4",
+        "",
+        context=context,
+        dry_run=True,
+    )
+
+    assert calls == []
+    assert result is not None
+    assert result.returncode == 0
+    assert "--dialogue-text" not in result.args
+
+
+def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None:
+    context, calls, _sleeps = _context(tmp_path)
+
+    result = extend_video_clip(
+        "f_003",
+        tmp_path / "videos" / "source.mp4",
+        "extension prompt",
+        99,
+        tmp_path / "videos" / "extended.mp4",
+        context=context,
+        dry_run=False,
+    )
+
+    assert calls[0]["label"] == "video_extend_f_003"
+    assert calls[0]["cmd"] == [
+        "python",
+        str(tmp_path / "skills" / "sw_extend_video"),
+        "--video",
+        str(tmp_path / "videos" / "source.mp4"),
+        "--out",
+        str(tmp_path / "videos" / "extended.mp4"),
+        "--prompt",
+        "extension prompt",
+        "--duration",
+        "10",
+    ]
+    assert result is not None
+    assert result.returncode == 0
 ```
 
 ## `tests/test_phase_0_onboard.py`
