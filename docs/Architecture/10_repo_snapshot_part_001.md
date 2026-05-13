@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:35:38.851661+00:00`
+- Generated at: `2026-05-13T21:37:50.169448+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `698`
-- Text files embedded: `664`
+- Included files: `700`
+- Text files embedded: `666`
 - Binary files summarized: `34`
-- Total bytes scanned: `12665957`
+- Total bytes scanned: `12670140`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168110,6 +168110,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.cover import CoverRouteDependencies, create_cover_router
 from web.routes.current_project import (
     CurrentProjectRouteDependencies,
     create_current_project_router,
@@ -174456,40 +174457,22 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_cover_router(
+        CoverRouteDependencies(
+            assert_project=_assert_project,
+            save_cover_upload_as_png=_save_cover_upload_as_png,
+            record_cover_upload_meta=_record_cover_upload_meta,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            project_file_url=_project_file_url,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.post("/api/projects/{project_id}/cover")
-async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):
-    """Upload (or replace) a project's cover image.
-
-    Writes to `reports/project_cover.png` — the same path the pipeline
-    uses for generated covers — so the existing /bridge/projects/{id}/cover
-    GET endpoint serves the new file without any other plumbing changes.
-    Operators can drop a custom cover from the projects-page manage menu
-    or via drag-drop directly onto a card.
-    """
-    project_dir = _assert_project(project_id)
-    if file.content_type and not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
-    data = await file.read()
-    target = _save_cover_upload_as_png(project_dir, data)
-    _record_cover_upload_meta(project_dir)
-    asset_row = await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
-    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_summary.md")
-    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_meta.json")
-    await _sync_project_asset_if_needed(project_dir, "project_manifest.json")
-    return {
-        "applied": True,
-        "path": "reports/project_cover.png",
-        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
-        "storageObjectPath": (asset_row or {}).get("storage_object_path"),
-        "bytes": target.stat().st_size,
-    }
-
 
 @app.post("/api/projects/{project_id}/r2v/downsample")
 async def post_r2v_downsample(project_id: str):
@@ -207509,6 +207492,96 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
     assert persisted["phases"]["phase_5"]["status"] == "ready"
 ```
 
+## `tests/test_sidecar_cover_route.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.cover import CoverRouteDependencies, create_cover_router
+
+
+def _client_for(deps: CoverRouteDependencies) -> TestClient:
+    app = FastAPI()
+    app.include_router(create_cover_router(deps))
+    return TestClient(app)
+
+
+def test_cover_upload_route_persists_cover_and_metadata(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    sync_calls: list[tuple[Path, str | Path]] = []
+    meta_calls: list[Path] = []
+
+    def save_cover(project_dir_arg: Path, data: bytes) -> Path:
+        assert project_dir_arg == project_dir
+        assert data == b"cover-bytes"
+        target = project_dir / "reports" / "project_cover.png"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(data)
+        return target
+
+    async def sync_asset(project_dir_arg: Path, rel_path: str | Path) -> dict | None:
+        sync_calls.append((project_dir_arg, rel_path))
+        if rel_path == "reports/project_cover.png":
+            return {"storage_object_path": "owners/u/project-a/reports/project_cover.png"}
+        return None
+
+    client = _client_for(
+        CoverRouteDependencies(
+            assert_project=lambda project_id: project_dir if project_id == "project-a" else project_dir,
+            save_cover_upload_as_png=save_cover,
+            record_cover_upload_meta=lambda path: meta_calls.append(path),
+            sync_project_asset_if_needed=sync_asset,
+            project_file_url=lambda rel_path: f"/api/projects/project-a/file/{rel_path}",
+        )
+    )
+
+    response = client.post(
+        "/api/projects/project-a/cover",
+        files={"file": ("cover.png", b"cover-bytes", "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "applied": True,
+        "path": "reports/project_cover.png",
+        "imageUrl": "/api/projects/project-a/file/reports/project_cover.png",
+        "storageObjectPath": "owners/u/project-a/reports/project_cover.png",
+        "bytes": len(b"cover-bytes"),
+    }
+    assert meta_calls == [project_dir]
+    assert sync_calls == [
+        (project_dir, "reports/project_cover.png"),
+        (project_dir, "reports/project_cover_summary.md"),
+        (project_dir, "reports/project_cover_meta.json"),
+        (project_dir, "project_manifest.json"),
+    ]
+
+
+def test_cover_upload_route_rejects_non_image_content_type(tmp_path: Path) -> None:
+    client = _client_for(
+        CoverRouteDependencies(
+            assert_project=lambda _project_id: tmp_path,
+            save_cover_upload_as_png=lambda _project_dir, _data: tmp_path / "unused.png",
+            record_cover_upload_meta=lambda _project_dir: None,
+            sync_project_asset_if_needed=lambda _project_dir, _rel_path: None,
+            project_file_url=lambda _rel_path: None,
+        )
+    )
+
+    response = client.post(
+        "/api/projects/project-a/cover",
+        files={"file": ("notes.txt", b"not-image", "text/plain")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Cover must be an image, got text/plain"
+```
+
 ## `tests/test_sidecar_current_project_route.py`
 
 ```python
@@ -212741,6 +212814,63 @@ if __name__ == "__main__":
 
 ```python
 """FastAPI route modules for gateway and sidecar entrypoints."""
+```
+
+## `web/routes/cover.py`
+
+```python
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+
+
+@dataclass(frozen=True)
+class CoverRouteDependencies:
+    assert_project: Callable[[str], Path]
+    save_cover_upload_as_png: Callable[[Path, bytes], Path]
+    record_cover_upload_meta: Callable[[Path], None]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
+    project_file_url: Callable[[str | Path | None], str | None]
+
+
+def create_cover_router(deps: CoverRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/api/projects/{project_id}/cover")
+    async def post_project_cover_upload(
+        project_id: str,
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        if file.content_type and not file.content_type.startswith("image/"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cover must be an image, got {file.content_type}",
+            )
+        data = await file.read()
+        target = deps.save_cover_upload_as_png(project_dir, data)
+        deps.record_cover_upload_meta(project_dir)
+        asset_row = await deps.sync_project_asset_if_needed(
+            project_dir,
+            "reports/project_cover.png",
+        )
+        await deps.sync_project_asset_if_needed(project_dir, "reports/project_cover_summary.md")
+        await deps.sync_project_asset_if_needed(project_dir, "reports/project_cover_meta.json")
+        await deps.sync_project_asset_if_needed(project_dir, "project_manifest.json")
+        return {
+            "applied": True,
+            "path": "reports/project_cover.png",
+            "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
+            "storageObjectPath": (asset_row or {}).get("storage_object_path"),
+            "bytes": target.stat().st_size,
+        }
+
+    return router
 ```
 
 ## `web/routes/current_project.py`

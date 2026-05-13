@@ -239,6 +239,7 @@ graph TD
     tests_test_schema_canonical_surface["tests.test_schema_canonical_surface"]
     tests_test_schema_roundtrip["tests.test_schema_roundtrip"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
+    tests_test_sidecar_cover_route["tests.test_sidecar_cover_route"]
     tests_test_sidecar_current_project_route["tests.test_sidecar_current_project_route"]
     tests_test_sidecar_entrypoint["tests.test_sidecar_entrypoint"]
     tests_test_sidecar_health_route["tests.test_sidecar_health_route"]
@@ -266,6 +267,7 @@ graph TD
     video_prompt_projection["video_prompt_projection"]
     web["web"]
     web_routes["web.routes"]
+    web_routes_cover["web.routes.cover"]
     web_routes_current_project["web.routes.current_project"]
     web_routes_health["web.routes.health"]
     web_routes_project_files["web.routes.project_files"]
@@ -619,6 +621,7 @@ graph TD
     server --> telemetry
     server --> tier_guard
     server --> usage_tracking
+    server --> web_routes_cover
     server --> web_routes_current_project
     server --> web_routes_health
     server --> web_routes_project_files
@@ -783,6 +786,7 @@ graph TD
     tests_test_schema_roundtrip --> graph_store
     tests_test_server_phase_gate_routing --> persistence_runtime
     tests_test_server_phase_gate_routing --> server
+    tests_test_sidecar_cover_route --> web_routes_cover
     tests_test_sidecar_current_project_route --> web_routes_current_project
     tests_test_sidecar_entrypoint --> server
     tests_test_sidecar_entrypoint --> web

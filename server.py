@@ -127,6 +127,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.cover import CoverRouteDependencies, create_cover_router
 from web.routes.current_project import (
     CurrentProjectRouteDependencies,
     create_current_project_router,
@@ -6473,40 +6474,22 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_cover_router(
+        CoverRouteDependencies(
+            assert_project=_assert_project,
+            save_cover_upload_as_png=_save_cover_upload_as_png,
+            record_cover_upload_meta=_record_cover_upload_meta,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            project_file_url=_project_file_url,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.post("/api/projects/{project_id}/cover")
-async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):
-    """Upload (or replace) a project's cover image.
-
-    Writes to `reports/project_cover.png` — the same path the pipeline
-    uses for generated covers — so the existing /bridge/projects/{id}/cover
-    GET endpoint serves the new file without any other plumbing changes.
-    Operators can drop a custom cover from the projects-page manage menu
-    or via drag-drop directly onto a card.
-    """
-    project_dir = _assert_project(project_id)
-    if file.content_type and not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail=f"Cover must be an image, got {file.content_type}")
-    data = await file.read()
-    target = _save_cover_upload_as_png(project_dir, data)
-    _record_cover_upload_meta(project_dir)
-    asset_row = await _sync_project_asset_if_needed(project_dir, "reports/project_cover.png")
-    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_summary.md")
-    await _sync_project_asset_if_needed(project_dir, "reports/project_cover_meta.json")
-    await _sync_project_asset_if_needed(project_dir, "project_manifest.json")
-    return {
-        "applied": True,
-        "path": "reports/project_cover.png",
-        "imageUrl": _project_file_url(target.relative_to(PROJECT_DIR)),
-        "storageObjectPath": (asset_row or {}).get("storage_object_path"),
-        "bytes": target.stat().st_size,
-    }
-
 
 @app.post("/api/projects/{project_id}/r2v/downsample")
 async def post_r2v_downsample(project_id: str):
