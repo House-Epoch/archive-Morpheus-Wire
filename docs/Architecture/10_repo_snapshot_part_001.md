@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:17:57.074124+00:00`
+- Generated at: `2026-05-13T23:21:46.625631+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `738`
-- Text files embedded: `704`
+- Included files: `740`
+- Text files embedded: `706`
 - Binary files summarized: `34`
-- Total bytes scanned: `12798974`
+- Total bytes scanned: `12803472`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -140675,6 +140675,7 @@ from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import quality_gates as _quality_gates
+from pipeline import reporting as _pipeline_reporting
 from pipeline import phase4_asset_validation as _phase4_asset_validation
 from pipeline import phase3_graph_builder as _phase3_graph_builder
 from pipeline import phase3_graph_staleness as _phase3_graph_staleness
@@ -141618,170 +141619,63 @@ def mark_project_complete(export_path: str,
 def save_phase_report(phase_num: int, timer: Timer, agent_id: str,
                       result: subprocess.CompletedProcess | None,
                       created_files: list[Path] | None = None) -> None:
-    """Save a JSON report for the phase to logs/pipeline/phase_N_report.json."""
-    PIPELINE_LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    report_path = PIPELINE_LOGS_DIR / f"phase_{phase_num}_report.json"
-
-    file_info = []
-    if created_files:
-        for p in created_files:
-            if p.exists():
-                file_info.append({
-                    "path": str(p),
-                    "size_bytes": p.stat().st_size,
-                })
-
-    stdout_text = (result.stdout or "") if result else ""
-    stderr_text = (result.stderr or "") if result else ""
-    stdout_lines = stdout_text.splitlines()
-    stderr_lines = stderr_text.splitlines()
-
-    report = {
-        "phase": phase_num,
-        "name": PHASE_NAMES.get(phase_num, "unknown"),
-        "agent_id": agent_id,
-        "duration_seconds": round(timer.elapsed(), 2),
-        "duration_human": timer.elapsed_str(),
-        "exit_code": result.returncode if result else None,
-        "files_created": file_info,
-        "stdout_first_20": stdout_lines[:20],
-        "stdout_last_20": stdout_lines[-20:] if len(stdout_lines) > 20 else [],
-        "stderr_first_20": stderr_lines[:20],
-        "stderr_last_20": stderr_lines[-20:] if len(stderr_lines) > 20 else [],
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
-    report_path.write_text(json.dumps(report, indent=2))
-    log(f"Phase report saved: {report_path}")
+    _pipeline_reporting.save_phase_report(
+        phase_num,
+        timer,
+        agent_id,
+        result,
+        created_files,
+        logs_dir=PIPELINE_LOGS_DIR,
+        phase_names=PHASE_NAMES,
+        log_fn=log,
+    )
 
 
 def collect_files_in(directory: Path) -> list[Path]:
-    """Recursively collect all files in a directory."""
-    if not directory.exists():
-        return []
-    return sorted(p for p in directory.rglob("*") if p.is_file())
+    return _pipeline_reporting.collect_files_in(directory)
 
 
 def print_file_summary(label: str, files: list[Path]) -> None:
-    """Print a summary of files with sizes."""
-    if not files:
-        return
-    log(f"Files in {label}:")
-    for p in files:
-        size = p.stat().st_size
-        size_str = f"{size:,}B" if size < 1024 else f"{size // 1024:,}KB"
-        print(f"    {p.name}  ({size_str})", flush=True)
-    print(f"    --- {len(files)} file(s) total ---", flush=True)
+    _pipeline_reporting.print_file_summary(label, files, log_fn=log)
 
 
 # ---------------------------------------------------------------------------
 # Prompt caching: include expansion + shared conventions deployment
 # ---------------------------------------------------------------------------
 
-_INCLUDE_RE = re.compile(r'\{\{include:(.+?)\}\}')
-
-
 def _expand_includes(text: str, base_dir: Path) -> str:
-    """Replace {{include:path}} markers with file contents."""
-    def _replacer(match: re.Match) -> str:
-        inc_path = base_dir / match.group(1)
-        if inc_path.exists():
-            return inc_path.read_text()
-        log_warn(f"Include file not found: {inc_path}")
-        return match.group(0)
-    return _INCLUDE_RE.sub(_replacer, text)
+    return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
 
 
 def _deploy_shared_conventions(project_dir: Path) -> None:
-    """Copy shared_conventions.md → project_dir/CLAUDE.md if stale or missing."""
-    source = APP_DIR / "shared_conventions.md"
-    target = project_dir / "CLAUDE.md"
-    if not source.exists():
-        return
-    if target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
-        return  # already up to date
-    import shutil
-    shutil.copy2(source, target)
-    log(f"Deployed CLAUDE.md → {target.relative_to(project_dir)}")
+    _pipeline_reporting.deploy_shared_conventions(project_dir, app_dir=APP_DIR, log_fn=log)
 
 
 def _resolve_report_template() -> Path | None:
-    """Locate concatenate_project_snapshot.py across install layouts.
-
-    In local dev PROJECTS_DIR and APP_DIR/projects are the same path, so the
-    template ships alongside other project scaffolding. In the Railway worker
-    container PROJECTS_DIR is /data/projects (the mounted volume) but the
-    template was only copied into the image at /app/projects/_template/. The
-    worker has historically crashed phase 2 here because _deploy_project_reporting_assets
-    warned-and-returned without deploying the script, and then _run_project_report
-    tried to execute a non-existent file and raised RuntimeError. Fall back to
-    the image copy so the worker can always find it.
-    """
-    candidates = [
-        PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py",
-        APP_DIR / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py",
-    ]
-    for candidate in candidates:
-        if candidate.exists() and candidate.is_file():
-            return candidate
-    return None
+    return _pipeline_reporting.resolve_report_template(projects_dir=PROJECTS_DIR, app_dir=APP_DIR)
 
 
 def _deploy_project_reporting_assets(project_dir: Path) -> Path | None:
-    """Ensure each project has the concatenation script and report dirs.
-
-    Returns the path to the deployed script if it exists, or None if the
-    template couldn't be found in any known location.
-    """
-    target_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
-    target_script.parent.mkdir(parents=True, exist_ok=True)
-    (project_dir / "reports" / "archive").mkdir(parents=True, exist_ok=True)
-
-    template_script = _resolve_report_template()
-    if template_script is None:
-        log_warn(
-            "Project report template missing; searched "
-            f"{PROJECTS_DIR / '_template' / 'scripts'} and "
-            f"{APP_DIR / 'projects' / '_template' / 'scripts'}."
-        )
-        return None
-
-    source_text = template_script.read_text(encoding="utf-8")
-    current_text = target_script.read_text(encoding="utf-8") if target_script.exists() else None
-    if current_text != source_text:
-        target_script.write_text(source_text, encoding="utf-8")
-        target_script.chmod(0o755)
-        log(f"Deployed project report script → {target_script.relative_to(project_dir)}")
-    return target_script
+    return _pipeline_reporting.deploy_project_reporting_assets(
+        project_dir,
+        projects_dir=PROJECTS_DIR,
+        app_dir=APP_DIR,
+        log_fn=log,
+        warn_fn=log_warn,
+    )
 
 
 def _run_project_report(project_dir: Path) -> None:
-    """Generate the per-project concatenated report after prompts are assembled.
-
-    The report is a convenience snapshot, not a correctness gate for later
-    phases. If the template can't be deployed (missing from every known
-    location), log a warning and skip rather than crashing the phase — the
-    worker container previously died here because PROJECTS_DIR=/data/projects
-    didn't contain the template scaffolding.
-    """
-    deployed_script = _deploy_project_reporting_assets(project_dir)
-    if deployed_script is None:
-        log_warn("Skipping project report generation — template unavailable.")
-        return
-    report_result = _stream_subprocess(
-        [sys.executable, str(deployed_script), "--project-dir", str(project_dir)],
-        cwd=project_dir,
-        env={**os.environ, "MORPHEUSWIRE_REPO_ROOT": str(APP_DIR)},
-        label="project_report",
+    _pipeline_reporting.run_project_report(
+        project_dir,
+        projects_dir=PROJECTS_DIR,
+        app_dir=APP_DIR,
+        stream_subprocess=_stream_subprocess,
+        generate_video_prompt_projection=generate_video_prompt_projection,
+        log_fn=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
     )
-    if report_result.returncode != 0:
-        log_warn(
-            "Project report subprocess exited "
-            f"{report_result.returncode}; continuing without the cosmetic report."
-        )
-        return
-    generate_video_prompt_projection(project_dir)
-    log_ok("Project report generated")
 
 
 def _read_json_file(path: Path, fallback: Any) -> Any:
@@ -143019,14 +142913,7 @@ def _merge_by_key(manifest: dict, collection: str, key_field: str,
 # ---------------------------------------------------------------------------
 
 def verify_files(phase: str, paths: list[Path]) -> None:
-    """Check that all expected output files exist; warn if any are missing."""
-    missing = [str(p) for p in paths if not p.exists()]
-    if missing:
-        log_warn(f"Phase {phase} verification — missing files (continuing):")
-        for m in missing:
-            print(f"  {m}", flush=True)
-    else:
-        log_ok(f"Phase {phase} verification passed ({len(paths)} file(s) confirmed)")
+    _pipeline_reporting.verify_files(phase, paths, log_ok=log_ok, log_warn=log_warn)
 
 
 MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails
@@ -143634,17 +143521,7 @@ def run_quality_gate(phase_num: int, base: Path) -> bool:
 
 
 def list_dir_files(directory: Path, indent: str = "  ") -> int:
-    """Print files in directory tree, return count."""
-    count = 0
-    if not directory.exists():
-        return 0
-    for p in sorted(directory.rglob("*")):
-        if p.is_file():
-            size = p.stat().st_size
-            size_str = f"{size:,}B" if size < 1024 else f"{size // 1024:,}KB"
-            print(f"{indent}{p.relative_to(directory)}  ({size_str})", flush=True)
-            count += 1
-    return count
+    return _pipeline_reporting.list_dir_files(directory, indent=indent)
 
 
 def detect_resume_phase() -> int:
@@ -161883,6 +161760,224 @@ def quality_gate_phase_6(base: Path) -> list[str]:
             issues.append(f"Clip {clip.name} is only {clip.stat().st_size} bytes \u2014 may be corrupt")
 
     return issues
+```
+
+## `pipeline/reporting.py`
+
+```python
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+LogFn = Callable[[str], None]
+
+_INCLUDE_RE = re.compile(r"\{\{include:(.+?)\}\}")
+
+
+def save_phase_report(
+    phase_num: int,
+    timer: Any,
+    agent_id: str,
+    result: subprocess.CompletedProcess | None,
+    created_files: list[Path] | None = None,
+    *,
+    logs_dir: Path,
+    phase_names: dict[int, str],
+    log_fn: LogFn,
+) -> None:
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    report_path = logs_dir / f"phase_{phase_num}_report.json"
+
+    file_info = []
+    if created_files:
+        for path in created_files:
+            if path.exists():
+                file_info.append(
+                    {
+                        "path": str(path),
+                        "size_bytes": path.stat().st_size,
+                    }
+                )
+
+    stdout_text = (result.stdout or "") if result else ""
+    stderr_text = (result.stderr or "") if result else ""
+    stdout_lines = stdout_text.splitlines()
+    stderr_lines = stderr_text.splitlines()
+
+    report = {
+        "phase": phase_num,
+        "name": phase_names.get(phase_num, "unknown"),
+        "agent_id": agent_id,
+        "duration_seconds": round(timer.elapsed(), 2),
+        "duration_human": timer.elapsed_str(),
+        "exit_code": result.returncode if result else None,
+        "files_created": file_info,
+        "stdout_first_20": stdout_lines[:20],
+        "stdout_last_20": stdout_lines[-20:] if len(stdout_lines) > 20 else [],
+        "stderr_first_20": stderr_lines[:20],
+        "stderr_last_20": stderr_lines[-20:] if len(stderr_lines) > 20 else [],
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    log_fn(f"Phase report saved: {report_path}")
+
+
+def collect_files_in(directory: Path) -> list[Path]:
+    if not directory.exists():
+        return []
+    return sorted(path for path in directory.rglob("*") if path.is_file())
+
+
+def _size_label(path: Path) -> str:
+    size = path.stat().st_size
+    return f"{size:,}B" if size < 1024 else f"{size // 1024:,}KB"
+
+
+def print_file_summary(label: str, files: list[Path], *, log_fn: LogFn) -> None:
+    if not files:
+        return
+    log_fn(f"Files in {label}:")
+    for path in files:
+        print(f"    {path.name}  ({_size_label(path)})", flush=True)
+    print(f"    --- {len(files)} file(s) total ---", flush=True)
+
+
+def list_dir_files(directory: Path, indent: str = "  ") -> int:
+    count = 0
+    if not directory.exists():
+        return 0
+    for path in sorted(directory.rglob("*")):
+        if path.is_file():
+            print(f"{indent}{path.relative_to(directory)}  ({_size_label(path)})", flush=True)
+            count += 1
+    return count
+
+
+def expand_includes(text: str, base_dir: Path, *, warn_fn: LogFn) -> str:
+    def _replacer(match: re.Match[str]) -> str:
+        include_path = base_dir / match.group(1)
+        if include_path.exists():
+            return include_path.read_text()
+        warn_fn(f"Include file not found: {include_path}")
+        return match.group(0)
+
+    return _INCLUDE_RE.sub(_replacer, text)
+
+
+def deploy_shared_conventions(project_dir: Path, *, app_dir: Path, log_fn: LogFn) -> None:
+    source = app_dir / "shared_conventions.md"
+    target = project_dir / "CLAUDE.md"
+    if not source.exists():
+        return
+    if target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
+        return
+    import shutil
+
+    shutil.copy2(source, target)
+    log_fn(f"Deployed CLAUDE.md \u2192 {target.relative_to(project_dir)}")
+
+
+def resolve_report_template(*, projects_dir: Path, app_dir: Path) -> Path | None:
+    candidates = [
+        projects_dir / "_template" / "scripts" / "concatenate_project_snapshot.py",
+        app_dir / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py",
+    ]
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    return None
+
+
+def deploy_project_reporting_assets(
+    project_dir: Path,
+    *,
+    projects_dir: Path,
+    app_dir: Path,
+    log_fn: LogFn,
+    warn_fn: LogFn,
+) -> Path | None:
+    target_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
+    target_script.parent.mkdir(parents=True, exist_ok=True)
+    (project_dir / "reports" / "archive").mkdir(parents=True, exist_ok=True)
+
+    template_script = resolve_report_template(projects_dir=projects_dir, app_dir=app_dir)
+    if template_script is None:
+        warn_fn(
+            "Project report template missing; searched "
+            f"{projects_dir / '_template' / 'scripts'} and "
+            f"{app_dir / 'projects' / '_template' / 'scripts'}."
+        )
+        return None
+
+    source_text = template_script.read_text(encoding="utf-8")
+    current_text = target_script.read_text(encoding="utf-8") if target_script.exists() else None
+    if current_text != source_text:
+        target_script.write_text(source_text, encoding="utf-8")
+        target_script.chmod(0o755)
+        log_fn(f"Deployed project report script \u2192 {target_script.relative_to(project_dir)}")
+    return target_script
+
+
+def run_project_report(
+    project_dir: Path,
+    *,
+    projects_dir: Path,
+    app_dir: Path,
+    stream_subprocess: Callable[..., subprocess.CompletedProcess],
+    generate_video_prompt_projection: Callable[[Path], Any],
+    log_fn: LogFn,
+    log_ok: LogFn,
+    log_warn: LogFn,
+) -> None:
+    deployed_script = deploy_project_reporting_assets(
+        project_dir,
+        projects_dir=projects_dir,
+        app_dir=app_dir,
+        log_fn=log_fn,
+        warn_fn=log_warn,
+    )
+    if deployed_script is None:
+        log_warn("Skipping project report generation \u2014 template unavailable.")
+        return
+    report_result = stream_subprocess(
+        [sys.executable, str(deployed_script), "--project-dir", str(project_dir)],
+        cwd=project_dir,
+        env={**os.environ, "MORPHEUSWIRE_REPO_ROOT": str(app_dir)},
+        label="project_report",
+    )
+    if report_result.returncode != 0:
+        log_warn(
+            "Project report subprocess exited "
+            f"{report_result.returncode}; continuing without the cosmetic report."
+        )
+        return
+    generate_video_prompt_projection(project_dir)
+    log_ok("Project report generated")
+
+
+def verify_files(
+    phase: str,
+    paths: list[Path],
+    *,
+    log_ok: LogFn,
+    log_warn: LogFn,
+) -> None:
+    missing = [str(path) for path in paths if not path.exists()]
+    if missing:
+        log_warn(f"Phase {phase} verification \u2014 missing files (continuing):")
+        for item in missing:
+            print(f"  {item}", flush=True)
+    else:
+        log_ok(f"Phase {phase} verification passed ({len(paths)} file(s) confirmed)")
 ```
 
 ## `pipeline/schema_rep_rounds.py`
@@ -203666,6 +203761,109 @@ def test_orchestrator_delegates_explicit_argv(monkeypatch) -> None:
 
     assert calls == [[str(orchestrator.ORCHESTRATOR_PATH), "--project", "project-test", "--phase", "3"]]
     assert sys.argv == original_argv
+```
+
+## `tests/test_pipeline_reporting.py`
+
+```python
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from pipeline import reporting
+
+
+class _Timer:
+    def elapsed(self) -> float:
+        return 12.345
+
+    def elapsed_str(self) -> str:
+        return "12s"
+
+
+def test_save_phase_report_writes_summary(tmp_path: Path) -> None:
+    created = tmp_path / "artifact.txt"
+    created.write_text("artifact", encoding="utf-8")
+    result = subprocess.CompletedProcess(
+        ["agent"],
+        2,
+        stdout="\n".join(f"out-{idx}" for idx in range(25)),
+        stderr="err-1\nerr-2",
+    )
+    logs: list[str] = []
+
+    reporting.save_phase_report(
+        3,
+        _Timer(),
+        "agent_id",
+        result,
+        [created, tmp_path / "missing.txt"],
+        logs_dir=tmp_path / "logs",
+        phase_names={3: "Graph"},
+        log_fn=logs.append,
+    )
+
+    report = json.loads((tmp_path / "logs" / "phase_3_report.json").read_text(encoding="utf-8"))
+    assert report["phase"] == 3
+    assert report["name"] == "Graph"
+    assert report["exit_code"] == 2
+    assert report["files_created"] == [{"path": str(created), "size_bytes": 8}]
+    assert report["stdout_first_20"][0] == "out-0"
+    assert report["stdout_last_20"][-1] == "out-24"
+    assert logs == [f"Phase report saved: {tmp_path / 'logs' / 'phase_3_report.json'}"]
+
+
+def test_expand_includes_keeps_missing_marker_and_warns(tmp_path: Path) -> None:
+    include = tmp_path / "part.md"
+    include.write_text("included text", encoding="utf-8")
+    warnings: list[str] = []
+
+    expanded = reporting.expand_includes(
+        "a {{include:part.md}} b {{include:missing.md}}",
+        tmp_path,
+        warn_fn=warnings.append,
+    )
+
+    assert expanded == "a included text b {{include:missing.md}}"
+    assert warnings == [f"Include file not found: {tmp_path / 'missing.md'}"]
+
+
+def test_deploy_project_reporting_assets_uses_app_template_fallback(tmp_path: Path) -> None:
+    projects_dir = tmp_path / "data" / "projects"
+    app_dir = tmp_path / "app"
+    template = app_dir / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py"
+    template.parent.mkdir(parents=True)
+    template.write_text("print('snapshot')\n", encoding="utf-8")
+    project_dir = tmp_path / "project"
+    logs: list[str] = []
+    warnings: list[str] = []
+
+    deployed = reporting.deploy_project_reporting_assets(
+        project_dir,
+        projects_dir=projects_dir,
+        app_dir=app_dir,
+        log_fn=logs.append,
+        warn_fn=warnings.append,
+    )
+
+    assert deployed == project_dir / "scripts" / "concatenate_project_snapshot.py"
+    assert deployed.read_text(encoding="utf-8") == "print('snapshot')\n"
+    assert (project_dir / "reports" / "archive").is_dir()
+    assert warnings == []
+    assert logs == [f"Deployed project report script \u2192 {deployed.relative_to(project_dir)}"]
+
+
+def test_list_dir_files_prints_relative_paths(tmp_path: Path, capsys) -> None:
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "a.txt").write_text("abc", encoding="utf-8")
+
+    count = reporting.list_dir_files(tmp_path, indent="--")
+
+    assert count == 1
+    assert "--nested/a.txt  (3B)" in capsys.readouterr().out
 ```
 
 ## `tests/test_pipeline_smoke_e2e.py`
