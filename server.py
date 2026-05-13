@@ -136,6 +136,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
 from pipeline.handlers import (
@@ -6460,77 +6461,23 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_schema_router(
+        SchemaRouteDependencies(
+            assert_project=_assert_project,
+            detect_schema_staleness=detect_schema_staleness,
+            refresh_schema=refresh_schema,
+            get_persistence_bundle=get_persistence_bundle,
+            get_http_client=lambda: http_client,
+            log_exception=log_exception_with_context,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/schema/staleness")
-async def get_schema_staleness(project_id: str):
-    """Compatibility endpoint for older clients; simplified schema has no lift."""
-    project_dir = _assert_project(project_id)
-    return detect_schema_staleness(project_dir)
-
-
-@app.post("/api/projects/{project_id}/schema/refresh")
-async def post_schema_refresh(project_id: str):
-    """Compatibility endpoint for older clients; simplified schema has no lift."""
-    project_dir = _assert_project(project_id)
-    result = refresh_schema(project_dir)
-    if not result.get("applied"):
-        return result
-
-    # Push the patched graph + manifest to Supabase Storage. Failures
-    # propagate so the studio sees an actual error instead of a silent
-    # "applied=true" while storage still has the old bytes.
-    persistence = get_persistence_bundle(http_client)
-    if persistence is not None:
-        for rel in ("graph/narrative_graph.json", "project_manifest.json"):
-            target = (project_dir / rel).resolve()
-            if not target.exists():
-                continue
-            try:
-                await persistence.assets.ensure_asset_synced(
-                    project_dir, rel, local_path=target,
-                )
-            except Exception as exc:
-                log_exception_with_context(
-                    "SchemaRefresh",
-                    "schema_refresh_persist_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_dir.name,
-                    asset_path=rel,
-                )
-                # Fall through to direct upload below.
-                result.setdefault("warnings", []).append(
-                    f"persist_layer_failed:{rel}:{type(exc).__name__}"
-                )
-
-        # Also refresh `screenwire_project_graph_snapshots` so the next
-        # `sync_graph_snapshot_to_local` pass on any other web pod /
-        # worker doesn't silently overwrite our freshly-patched local
-        # graph with a stale snapshot. Without this, the Update click
-        # appears to work but is reverted within seconds the next time a
-        # cold pod hydrates the graph from the snapshot table.
-        try:
-            await persistence.graph_snapshots.upsert_graph_snapshot(
-                project_dir, reason="schema_refresh_lift",
-            )
-        except Exception as exc:
-            log_exception_with_context(
-                "SchemaRefresh",
-                "schema_refresh_snapshot_upsert_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_dir.name,
-            )
-            result.setdefault("warnings", []).append(
-                f"snapshot_upsert_failed:{type(exc).__name__}"
-            )
-    return result
-
 
 @app.post("/api/projects/{project_id}/cover")
 async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):

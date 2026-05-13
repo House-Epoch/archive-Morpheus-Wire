@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:33:28.022994+00:00`
+- Generated at: `2026-05-13T21:35:38.851661+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `696`
-- Text files embedded: `662`
+- Included files: `698`
+- Text files embedded: `664`
 - Binary files summarized: `34`
-- Total bytes scanned: `12661434`
+- Total bytes scanned: `12665957`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168119,6 +168119,7 @@ from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
 )
+from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 
 from pipeline.handlers import (
@@ -174443,77 +174444,23 @@ app.include_router(
         )
     )
 )
+app.include_router(
+    create_schema_router(
+        SchemaRouteDependencies(
+            assert_project=_assert_project,
+            detect_schema_staleness=detect_schema_staleness,
+            refresh_schema=refresh_schema,
+            get_persistence_bundle=get_persistence_bundle,
+            get_http_client=lambda: http_client,
+            log_exception=log_exception_with_context,
+        )
+    )
+)
 
 
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/api/projects/{project_id}/schema/staleness")
-async def get_schema_staleness(project_id: str):
-    """Compatibility endpoint for older clients; simplified schema has no lift."""
-    project_dir = _assert_project(project_id)
-    return detect_schema_staleness(project_dir)
-
-
-@app.post("/api/projects/{project_id}/schema/refresh")
-async def post_schema_refresh(project_id: str):
-    """Compatibility endpoint for older clients; simplified schema has no lift."""
-    project_dir = _assert_project(project_id)
-    result = refresh_schema(project_dir)
-    if not result.get("applied"):
-        return result
-
-    # Push the patched graph + manifest to Supabase Storage. Failures
-    # propagate so the studio sees an actual error instead of a silent
-    # "applied=true" while storage still has the old bytes.
-    persistence = get_persistence_bundle(http_client)
-    if persistence is not None:
-        for rel in ("graph/narrative_graph.json", "project_manifest.json"):
-            target = (project_dir / rel).resolve()
-            if not target.exists():
-                continue
-            try:
-                await persistence.assets.ensure_asset_synced(
-                    project_dir, rel, local_path=target,
-                )
-            except Exception as exc:
-                log_exception_with_context(
-                    "SchemaRefresh",
-                    "schema_refresh_persist_failed",
-                    exc,
-                    level=logging.WARNING,
-                    project_id=project_dir.name,
-                    asset_path=rel,
-                )
-                # Fall through to direct upload below.
-                result.setdefault("warnings", []).append(
-                    f"persist_layer_failed:{rel}:{type(exc).__name__}"
-                )
-
-        # Also refresh `screenwire_project_graph_snapshots` so the next
-        # `sync_graph_snapshot_to_local` pass on any other web pod /
-        # worker doesn't silently overwrite our freshly-patched local
-        # graph with a stale snapshot. Without this, the Update click
-        # appears to work but is reverted within seconds the next time a
-        # cold pod hydrates the graph from the snapshot table.
-        try:
-            await persistence.graph_snapshots.upsert_graph_snapshot(
-                project_dir, reason="schema_refresh_lift",
-            )
-        except Exception as exc:
-            log_exception_with_context(
-                "SchemaRefresh",
-                "schema_refresh_snapshot_upsert_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_dir.name,
-            )
-            result.setdefault("warnings", []).append(
-                f"snapshot_upsert_failed:{type(exc).__name__}"
-            )
-    return result
-
 
 @app.post("/api/projects/{project_id}/cover")
 async def post_project_cover_upload(project_id: str, file: UploadFile = File(...)):
@@ -207955,6 +207902,127 @@ def test_project_scoped_thumbnail_route_uses_asserted_project(tmp_path: Path) ->
     assert thumbnail_calls == [(project_dir, "frames/f_001.png")]
 ```
 
+## `tests/test_sidecar_schema_routes.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.schema import SchemaRouteDependencies, create_schema_router
+
+
+class _FakeAssets:
+    def __init__(self) -> None:
+        self.synced: list[tuple[Path, str, Path]] = []
+
+    async def ensure_asset_synced(self, project_dir: Path, rel: str, *, local_path: Path) -> None:
+        self.synced.append((project_dir, rel, local_path))
+
+
+class _FakeGraphSnapshots:
+    def __init__(self) -> None:
+        self.upserts: list[tuple[Path, str]] = []
+
+    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> None:
+        self.upserts.append((project_dir, reason))
+
+
+class _FakePersistence:
+    def __init__(self) -> None:
+        self.assets = _FakeAssets()
+        self.graph_snapshots = _FakeGraphSnapshots()
+
+
+def _client_for(deps: SchemaRouteDependencies) -> TestClient:
+    app = FastAPI()
+    app.include_router(create_schema_router(deps))
+    return TestClient(app)
+
+
+def _deps(
+    project_dir: Path,
+    *,
+    detect_schema_staleness=lambda _path: {"stale": False},
+    refresh_schema=lambda _path: {"applied": False},
+    persistence: Any | None = None,
+    log_events: list[tuple] | None = None,
+) -> SchemaRouteDependencies:
+    return SchemaRouteDependencies(
+        assert_project=lambda project_id: project_dir if project_id == project_dir.name else project_dir,
+        detect_schema_staleness=detect_schema_staleness,
+        refresh_schema=refresh_schema,
+        get_persistence_bundle=lambda _client: persistence,
+        get_http_client=lambda: object(),
+        log_exception=lambda *args, **kwargs: (log_events or []).append((args, kwargs)),
+    )
+
+
+def test_schema_staleness_route_uses_asserted_project(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    seen: list[Path] = []
+    client = _client_for(
+        _deps(
+            project_dir,
+            detect_schema_staleness=lambda path: seen.append(path) or {"stale": True},
+        )
+    )
+
+    response = client.get("/api/projects/project-a/schema/staleness")
+
+    assert response.status_code == 200
+    assert response.json() == {"stale": True}
+    assert seen == [project_dir]
+
+
+def test_schema_refresh_returns_unapplied_result_without_persistence(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    client = _client_for(
+        _deps(
+            project_dir,
+            refresh_schema=lambda path: {"applied": False, "project": path.name},
+        )
+    )
+
+    response = client.post("/api/projects/project-a/schema/refresh")
+
+    assert response.status_code == 200
+    assert response.json() == {"applied": False, "project": "project-a"}
+
+
+def test_schema_refresh_syncs_graph_manifest_and_snapshot(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    (project_dir / "graph").mkdir(parents=True)
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    manifest_path = project_dir / "project_manifest.json"
+    graph_path.write_text("{}", encoding="utf-8")
+    manifest_path.write_text("{}", encoding="utf-8")
+    persistence = _FakePersistence()
+    client = _client_for(
+        _deps(
+            project_dir,
+            refresh_schema=lambda _path: {"applied": True},
+            persistence=persistence,
+        )
+    )
+
+    response = client.post("/api/projects/project-a/schema/refresh")
+
+    assert response.status_code == 200
+    assert response.json() == {"applied": True}
+    assert persistence.assets.synced == [
+        (project_dir, "graph/narrative_graph.json", graph_path),
+        (project_dir, "project_manifest.json", manifest_path),
+    ]
+    assert persistence.graph_snapshots.upserts == [
+        (project_dir, "schema_refresh_lift")
+    ]
+```
+
 ## `tests/test_sidecar_workspace_route.py`
 
 ```python
@@ -212918,6 +212986,91 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
             fmt=format,
             quality=q,
         )
+
+    return router
+```
+
+## `web/routes/schema.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+
+
+@dataclass(frozen=True)
+class SchemaRouteDependencies:
+    assert_project: Callable[[str], Path]
+    detect_schema_staleness: Callable[[Path], dict[str, Any]]
+    refresh_schema: Callable[[Path], dict[str, Any]]
+    get_persistence_bundle: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    log_exception: Callable[..., None]
+
+
+def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/projects/{project_id}/schema/staleness")
+    async def get_schema_staleness(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        return deps.detect_schema_staleness(project_dir)
+
+    @router.post("/api/projects/{project_id}/schema/refresh")
+    async def post_schema_refresh(project_id: str) -> dict[str, Any]:
+        project_dir = deps.assert_project(project_id)
+        result = deps.refresh_schema(project_dir)
+        if not result.get("applied"):
+            return result
+
+        persistence = deps.get_persistence_bundle(deps.get_http_client())
+        if persistence is not None:
+            for rel in ("graph/narrative_graph.json", "project_manifest.json"):
+                target = (project_dir / rel).resolve()
+                if not target.exists():
+                    continue
+                try:
+                    await persistence.assets.ensure_asset_synced(
+                        project_dir,
+                        rel,
+                        local_path=target,
+                    )
+                except Exception as exc:  # noqa: BLE001 - best-effort persistence mirror
+                    deps.log_exception(
+                        "SchemaRefresh",
+                        "schema_refresh_persist_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_dir.name,
+                        asset_path=rel,
+                    )
+                    result.setdefault("warnings", []).append(
+                        f"persist_layer_failed:{rel}:{type(exc).__name__}"
+                    )
+
+            try:
+                await persistence.graph_snapshots.upsert_graph_snapshot(
+                    project_dir,
+                    reason="schema_refresh_lift",
+                )
+            except Exception as exc:  # noqa: BLE001 - best-effort snapshot refresh
+                deps.log_exception(
+                    "SchemaRefresh",
+                    "schema_refresh_snapshot_upsert_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_dir.name,
+                )
+                result.setdefault("warnings", []).append(
+                    f"snapshot_upsert_failed:{type(exc).__name__}"
+                )
+        return result
 
     return router
 ```
