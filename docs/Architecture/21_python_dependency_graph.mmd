@@ -1,4 +1,6 @@
 graph TD
+    access["access"]
+    access_tiers["access.tiers"]
     agent_prompts["agent_prompts"]
     alerts["alerts"]
     alpha_gating["alpha_gating"]
@@ -175,6 +177,7 @@ graph TD
     telemetry["telemetry"]
     tests["tests"]
     tests_conftest["tests.conftest"]
+    tests_test_access_tiers["tests.test_access_tiers"]
     tests_test_alpha_gating_access_routes["tests.test_alpha_gating_access_routes"]
     tests_test_alpha_gating_feedback_routes["tests.test_alpha_gating_feedback_routes"]
     tests_test_cast_identity_quality["tests.test_cast_identity_quality"]
@@ -708,6 +711,7 @@ graph TD
     team_console_api --> observability_health_score
     team_console_api --> persistence
     team_console_api --> web_gateway
+    tests_test_access_tiers --> access_tiers
     tests_test_alpha_gating_access_routes --> alpha_gating_routes_access
     tests_test_alpha_gating_feedback_routes --> alpha_gating_routes_feedback
     tests_test_cast_identity_quality --> pipeline
@@ -942,6 +946,7 @@ graph TD
     web_routes_gateway_health --> observability_pii_redactor
     web_routes_gateway_health --> team_console_api
     web_sidecar --> server
+    web_gateway --> access_tiers
     web_gateway --> alerts
     web_gateway --> alpha_gating_routes
     web_gateway --> alpha_gating_routes_access

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-13T23:35:54.614066+00:00`
+- Generated at: `2026-05-13T23:38:50.598133+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `331`
-- Internal dependency edges: `659`
+- Python modules indexed: `334`
+- Internal dependency edges: `661`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -15,59 +15,59 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `pipeline.legacy_runner` -> `64` internal imports
 - `server` -> `44` internal imports
-- `web_gateway` -> `29` internal imports
-- `workers.supabase_pipeline_worker` -> `12` internal imports
+- `web_gateway` -> `30` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `pipeline.llm.project_tools` -> `9` internal imports
+- `workers.supabase_pipeline_worker` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
+- `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `graph.api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `team_console_api` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
-- `pipeline.handlers.xai_image` -> `5` internal imports
+- `tests.test_validators_unit` -> `5` internal imports
+- `tests.test_frame_owned_dialogue` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `media_paths` <- `22` internal dependents
 - `graph.store` <- `22` internal dependents
+- `media_paths` <- `22` internal dependents
 - `pipeline` <- `20` internal dependents
 - `graph.api` <- `19` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `pipeline.legacy_runner` <- `13` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `graph.frame_dialogue` <- `10` internal dependents
 - `usage_tracking` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
-- `runtime_logging` <- `9` internal dependents
 - `persistence.runtime` <- `9` internal dependents
+- `runtime_logging` <- `9` internal dependents
 - `screenwire_contracts` <- `9` internal dependents
-- `video_prompt_projection` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
 - `graph.field_provenance` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
 - `server` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `270` time(s)
+- `__future__` referenced `272` time(s)
 - `pathlib` referenced `200` time(s)
-- `typing` referenced `190` time(s)
+- `typing` referenced `191` time(s)
 - `json` referenced `106` time(s)
 - `dataclasses` referenced `83` time(s)
 - `os` referenced `77` time(s)
 - `logging` referenced `69` time(s)
+- `datetime` referenced `63` time(s)
 - `asyncio` referenced `63` time(s)
-- `datetime` referenced `62` time(s)
 - `re` referenced `61` time(s)
 - `sys` referenced `50` time(s)
 - `collections` referenced `42` time(s)
@@ -126,6 +126,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Module Inventory
 
+- `access` -> `access/__init__.py`
+- `access.tiers` -> `access/tiers.py`
 - `agent_prompts` -> `agent_prompts/__init__.py`
 - `alerts` -> `alerts.py`
 - `alpha_gating` -> `alpha_gating/__init__.py`
@@ -302,6 +304,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `telemetry` -> `telemetry.py`
 - `tests` -> `tests/__init__.py`
 - `tests.conftest` -> `tests/conftest.py`
+- `tests.test_access_tiers` -> `tests/test_access_tiers.py`
 - `tests.test_alpha_gating_access_routes` -> `tests/test_alpha_gating_access_routes.py`
 - `tests.test_alpha_gating_feedback_routes` -> `tests/test_alpha_gating_feedback_routes.py`
 - `tests.test_cast_identity_quality` -> `tests/test_cast_identity_quality.py`
@@ -838,6 +841,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `team_console_api` -> `observability.health_score`
 - `team_console_api` -> `persistence`
 - `team_console_api` -> `web_gateway`
+- `tests.test_access_tiers` -> `access.tiers`
 - `tests.test_alpha_gating_access_routes` -> `alpha_gating.routes.access`
 - `tests.test_alpha_gating_feedback_routes` -> `alpha_gating.routes.feedback`
 - `tests.test_cast_identity_quality` -> `pipeline`
@@ -1072,6 +1076,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.gateway_health` -> `observability.pii_redactor`
 - `web.routes.gateway_health` -> `team_console_api`
 - `web.sidecar` -> `server`
+- `web_gateway` -> `access.tiers`
 - `web_gateway` -> `alerts`
 - `web_gateway` -> `alpha_gating.routes`
 - `web_gateway` -> `alpha_gating.routes.access`

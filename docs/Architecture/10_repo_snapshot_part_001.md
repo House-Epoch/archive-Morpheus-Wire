@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:35:54.571563+00:00`
+- Generated at: `2026-05-13T23:38:50.561360+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `753`
-- Text files embedded: `719`
+- Included files: `756`
+- Text files embedded: `722`
 - Binary files summarized: `34`
-- Total bytes scanned: `12822625`
+- Total bytes scanned: `12824214`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -7490,6 +7490,131 @@ Production behaviors now included:
   - access automatically expires after 24 hours
 
 Users without an active grant see a locked directory screen and can submit an access request to `info@houseepoch.com`.
+```
+
+## `access/__init__.py`
+
+```python
+"""Permanent access-tier subsystem."""
+```
+
+## `access/tiers.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+
+ROLE_PRIORITY = {
+    "locked": 0,
+    "trial": 1,
+    "beta_user": 2,
+    "member": 3,
+    "basic": 4,
+    "premium": 5,
+    "promoter": 6,
+    "admin": 7,
+    "super_admin": 8,
+}
+
+ROLE_PERMISSIONS = {
+    "locked": [],
+    "trial": ["view_directory", "view_beta_news"],
+    "beta_user": ["view_directory", "view_beta_news"],
+    "member": ["view_directory", "view_beta_news"],
+    "basic": ["view_directory", "view_beta_news"],
+    "premium": ["view_directory", "view_beta_news"],
+    "promoter": [
+        "view_beta_news",
+        "advertising_trials",
+    ],
+    "admin": [
+        "view_directory",
+        "view_beta_news",
+        "manage_members",
+        "front_house",
+        "manage_projects",
+        "review_requests",
+        "advertising_trials",
+    ],
+    "super_admin": [
+        "view_directory",
+        "view_beta_news",
+        "manage_members",
+        "front_house",
+        "manage_projects",
+        "review_requests",
+        "advertising_trials",
+    ],
+}
+
+
+def parse_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    normalized = value.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+
+
+def is_grant_active(grant: dict[str, Any]) -> bool:
+    if grant.get("revoked_at"):
+        return False
+    expires_at = parse_datetime(grant.get("expires_at"))
+    return expires_at is None or expires_at > datetime.now(timezone.utc)
+
+
+def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, Any]:
+    resolved_permissions = permissions if role != "locked" else []
+    can_access_directory = "view_directory" in resolved_permissions
+    can_access_beta_news = "view_beta_news" in resolved_permissions
+    can_manage_members = role == "super_admin" or "manage_members" in resolved_permissions
+    can_manage_projects = role == "super_admin" or "manage_projects" in resolved_permissions
+    can_review_requests = role == "super_admin" or "review_requests" in resolved_permissions
+    can_grant_trial_access = role == "super_admin" or "advertising_trials" in resolved_permissions
+    can_whitelist_member_tiers = role == "super_admin" or "front_house" in resolved_permissions
+    can_see_admin_panel = role in {"super_admin", "admin", "promoter"} and (
+        can_manage_members
+        or can_manage_projects
+        or can_review_requests
+        or can_grant_trial_access
+    )
+    return {
+        "permissions": resolved_permissions,
+        "canAccessDirectory": can_access_directory,
+        "canAccessBetaNews": can_access_beta_news,
+        "canManageMembers": can_manage_members,
+        "canManageProjects": can_manage_projects,
+        "canReviewRequests": can_review_requests,
+        "canGrantTrialAccess": can_grant_trial_access,
+        "canWhitelistMemberTiers": can_whitelist_member_tiers,
+        "canSeeAdminPanel": can_see_admin_panel,
+        "canEditPermissions": role == "super_admin",
+    }
+
+
+def build_locked_viewer(
+    email: str = "",
+    locked_reason: str = "awaiting_whitelist",
+    trial_expired_at: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "email": email,
+        "role": "locked",
+        "effectiveRole": "locked",
+        "grantExpiresAt": None,
+        "trialExpired": locked_reason == "trial_expired",
+        "trialExpiredAt": trial_expired_at,
+        "isAdmin": False,
+        "isSuperAdmin": False,
+        "allowed": False,
+        "lockedReason": locked_reason,
+        **resolve_viewer_capabilities("locked", []),
+    }
 ```
 
 ## `agent_prompts/README.md`
@@ -192715,6 +192840,58 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 ```
 
+## `tests/test_access_tiers.py`
+
+```python
+from __future__ import annotations
+
+from access.tiers import build_locked_viewer, is_grant_active, resolve_viewer_capabilities
+
+
+def test_resolve_viewer_capabilities_preserves_gateway_payload_keys() -> None:
+    capabilities = resolve_viewer_capabilities(
+        "admin",
+        ["view_directory", "view_beta_news", "manage_members", "review_requests"],
+    )
+
+    assert capabilities == {
+        "permissions": ["view_directory", "view_beta_news", "manage_members", "review_requests"],
+        "canAccessDirectory": True,
+        "canAccessBetaNews": True,
+        "canManageMembers": True,
+        "canManageProjects": False,
+        "canReviewRequests": True,
+        "canGrantTrialAccess": False,
+        "canWhitelistMemberTiers": False,
+        "canSeeAdminPanel": True,
+        "canEditPermissions": False,
+    }
+
+
+def test_build_locked_viewer_preserves_gateway_shape() -> None:
+    viewer = build_locked_viewer(
+        email="user@example.com",
+        locked_reason="trial_expired",
+        trial_expired_at="2026-01-01T00:00:00Z",
+    )
+
+    assert viewer["email"] == "user@example.com"
+    assert viewer["role"] == "locked"
+    assert viewer["effectiveRole"] == "locked"
+    assert viewer["trialExpired"] is True
+    assert viewer["trialExpiredAt"] == "2026-01-01T00:00:00Z"
+    assert viewer["lockedReason"] == "trial_expired"
+    assert viewer["allowed"] is False
+    assert viewer["permissions"] == []
+
+
+def test_is_grant_active_matches_gateway_rules() -> None:
+    assert is_grant_active({"expires_at": None})
+    assert is_grant_active({"expires_at": "2999-01-01T00:00:00Z"})
+    assert not is_grant_active({"revoked_at": "2026-01-01T00:00:00Z"})
+    assert not is_grant_active({"expires_at": "2000-01-01T00:00:00Z"})
+```
+
 ## `tests/test_alpha_gating_access_routes.py`
 
 ```python
@@ -218214,6 +218391,14 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
 import media_mirror
+from access.tiers import (
+    ROLE_PERMISSIONS,
+    ROLE_PRIORITY,
+    build_locked_viewer,
+    is_grant_active,
+    parse_datetime,
+    resolve_viewer_capabilities,
+)
 from alpha_gating.routes import access as _alpha_access_routes
 from alpha_gating.routes import feedback as _alpha_feedback_routes
 from media_paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
@@ -218347,54 +218532,6 @@ SUPER_ADMIN_EMAILS = {
     for email in os.getenv("SUPER_ADMIN_EMAILS", "").split(",")
     if email.strip()
 }
-ROLE_PRIORITY = {
-    "locked": 0,
-    "trial": 1,
-    "beta_user": 2,
-    "member": 3,
-    "basic": 4,
-    "premium": 5,
-    # Internal staff roles. Promoter is the lightest staff tier — granted
-    # to operators who handle community / outreach / launch trials but
-    # don't need full admin write access. Sits above premium (a customer
-    # tier) and below admin in the priority ladder.
-    "promoter": 6,
-    "admin": 7,
-    "super_admin": 8,
-}
-ROLE_PERMISSIONS = {
-    "locked": [],
-    "trial": ["view_directory", "view_beta_news"],
-    "beta_user": ["view_directory", "view_beta_news"],
-    "member": ["view_directory", "view_beta_news"],
-    "basic": ["view_directory", "view_beta_news"],
-    "premium": ["view_directory", "view_beta_news"],
-    # Promoter — internal community / outreach staff. Gets Team Console
-    # entry only for trial invite creation. It must not inherit request,
-    # usage, project, member, or site-metric visibility.
-    "promoter": [
-        "view_beta_news",
-        "advertising_trials",
-    ],
-    "admin": [
-        "view_directory",
-        "view_beta_news",
-        "manage_members",
-        "front_house",
-        "manage_projects",
-        "review_requests",
-        "advertising_trials",
-    ],
-    "super_admin": [
-        "view_directory",
-        "view_beta_news",
-        "manage_members",
-        "front_house",
-        "manage_projects",
-        "review_requests",
-        "advertising_trials",
-    ],
-}
 HOP_BY_HOP_HEADERS = {
     "connection",
     "content-length",
@@ -218502,16 +218639,6 @@ def normalize_email(email: str | None) -> str:
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def parse_datetime(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    normalized = value.replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(normalized)
-    except ValueError:
-        return None
 
 
 def session_id_from_request(request: Request | WebSocket) -> str:
@@ -218672,62 +218799,6 @@ def _runtime_workspace_request(project_id: str, full_path: str, method: str) -> 
 def _runtime_mutation_request(method: str) -> bool:
     normalized = method.upper()
     return normalized not in {"GET", "HEAD", "OPTIONS"}
-
-
-def is_grant_active(grant: dict[str, Any]) -> bool:
-    if grant.get("revoked_at"):
-        return False
-    expires_at = parse_datetime(grant.get("expires_at"))
-    return expires_at is None or expires_at > now_utc()
-
-
-def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, Any]:
-    resolved_permissions = permissions if role != "locked" else []
-    can_access_directory = "view_directory" in resolved_permissions
-    can_access_beta_news = "view_beta_news" in resolved_permissions
-    can_manage_members = role == "super_admin" or "manage_members" in resolved_permissions
-    can_manage_projects = role == "super_admin" or "manage_projects" in resolved_permissions
-    can_review_requests = role == "super_admin" or "review_requests" in resolved_permissions
-    can_grant_trial_access = role == "super_admin" or "advertising_trials" in resolved_permissions
-    can_whitelist_member_tiers = role == "super_admin" or "front_house" in resolved_permissions
-    can_see_admin_panel = role in {"super_admin", "admin", "promoter"} and (
-        can_manage_members
-        or can_manage_projects
-        or can_review_requests
-        or can_grant_trial_access
-    )
-    return {
-        "permissions": resolved_permissions,
-        "canAccessDirectory": can_access_directory,
-        "canAccessBetaNews": can_access_beta_news,
-        "canManageMembers": can_manage_members,
-        "canManageProjects": can_manage_projects,
-        "canReviewRequests": can_review_requests,
-        "canGrantTrialAccess": can_grant_trial_access,
-        "canWhitelistMemberTiers": can_whitelist_member_tiers,
-        "canSeeAdminPanel": can_see_admin_panel,
-        "canEditPermissions": role == "super_admin",
-    }
-
-
-def build_locked_viewer(
-    email: str = "",
-    locked_reason: str = "awaiting_whitelist",
-    trial_expired_at: str | None = None,
-) -> dict[str, Any]:
-    return {
-        "email": email,
-        "role": "locked",
-        "effectiveRole": "locked",
-        "grantExpiresAt": None,
-        "trialExpired": locked_reason == "trial_expired",
-        "trialExpiredAt": trial_expired_at,
-        "lockedReason": locked_reason,
-        "allowed": False,
-        "isAdmin": False,
-        "isSuperAdmin": False,
-        **resolve_viewer_capabilities("locked", []),
-    }
 
 
 async def supabase_rest_write(
