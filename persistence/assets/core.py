@@ -27,7 +27,7 @@ from media_paths import (
 )
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.usage import Usage
-from runtime_logging import configure_logging, log_event
+from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("screenwire-runtime")
 

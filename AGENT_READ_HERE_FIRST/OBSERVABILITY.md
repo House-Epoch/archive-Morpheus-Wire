@@ -67,7 +67,7 @@ shared sink, where to escape to raw logs when the sink isn't online
 
 ## 1. Supabase `screenwire_pipeline_events` — primary error surface
 
-Structured append-only log. Populated by `runtime_logging.log_event` /
+Structured append-only log. Populated by `core.logging.log_event` /
 `log_exception` at **WARNING+** from `server.py`, `web_gateway.py`,
 `handlers/*`, and `workers/supabase_pipeline_worker.py`. The drain is
 installed by `install_pipeline_event_sink` in
@@ -668,7 +668,7 @@ reach for the volume only when you need a file the SQL row references.
 | `/data/projects/{project_id}/logs/pipeline/ui_events.jsonl` | UI-side worker events (`workspace_api.py:542`) |
 | `/data/projects/{project_id}/logs/{agent_id}/events.jsonl` | Per-phase agent events (`run_pipeline.py:1498`) |
 | `/data/projects/{project_id}/logs/production_coordinator/composition_ledger.jsonl` | Phase 4 frame composition ledger (`server.py:5600`) |
-| `/data/logs/` | Service-level `runtime_logging` output (`runtime_logging.py:134`) |
+| `/data/logs/` | Service-level `core.logging` output (`core/logging.py`) |
 | `/data/tmp/` | ffmpeg scratch + Replicate download staging |
 
 None of these files auto-rotate. The `/bridge/projects/cleanup-orphans`
@@ -795,7 +795,7 @@ of this writing. Email + Gmail filter is the lowest-friction path.
 ## 8. Pipeline error event coverage (E1 follow-up audit)
 
 `install_pipeline_event_sink` in `persistence/runtime.py:904` already
-routes every WARNING+ `runtime_logging.log_event` call to
+routes every WARNING+ `core.logging.log_event` call to
 `screenwire_pipeline_events`. Spot-check guidance for new code:
 
 - **Always pair `except Exception`** with either `log_exception(...)` or
@@ -835,7 +835,7 @@ Supported values:
 | `datadog` | Batch-ships JSON log objects to `DATADOG_INGEST_URL` with `DD-API-KEY` header from `DD_API_KEY`. |
 
 Implementation: `observability/log_shipper.py` — `configure_log_shipping()`.
-Wired into `runtime_logging.configure_logging()` automatically when the env
+Wired into `core.logging.configure_logging()` automatically when the env
 var is set; no other call sites needed.
 
 **Fail-open guarantee**: If the aggregator endpoint is unreachable, times
@@ -845,7 +845,7 @@ a copy of every record.
 
 ### 9.2 Correlation ID promotion in StructuredFormatter
 
-`runtime_logging.StructuredFormatter` (Task 3.2) now promotes three
+`core.logging.StructuredFormatter` (Task 3.2) now promotes three
 attributes stamped by `CorrelationLogFilter` (`graph/api.py`) to **top-level
 JSON keys** in every log line:
 

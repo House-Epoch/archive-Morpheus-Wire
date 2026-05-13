@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from runtime_logging import configure_logging, log_event, log_exception
+from core.logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
 

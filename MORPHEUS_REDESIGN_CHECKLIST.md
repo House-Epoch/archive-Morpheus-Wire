@@ -310,7 +310,7 @@
   - [x] `core/usage_tracking.py`
   - [x] `core/gateway_metrics.py`
   - [x] `core/telemetry.py`
-  - [ ] `runtime_logging.py` → `core/logging.py`
+  - [x] `core/logging.py`
   - [ ] `alerts.py`
   - [x] `core/trace_cache.py`
 

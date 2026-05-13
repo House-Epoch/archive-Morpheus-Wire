@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:54:23.463846+00:00`
+- Generated at: `2026-05-13T23:56:22.292880+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `764`
-- Text files embedded: `730`
+- Included files: `765`
+- Text files embedded: `731`
 - Binary files summarized: `34`
-- Total bytes scanned: `12834135`
+- Total bytes scanned: `12836049`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -2635,7 +2635,7 @@ never broken by an operational gap.
 
 Each placeholder served logs a structured `missing_asset_placeholder_served`
 event at INFO. The correlation_id is auto-stamped by the Wave 2
-`runtime_logging.log_event` shadow — grep the event in the pipeline
+`core.logging.log_event` shadow — grep the event in the pipeline
 event stream to count placeholder serves per project.
 
 ### 8.3 Corrupted partial download handling
@@ -2748,7 +2748,7 @@ already has a stalled-sweep alert loop at lines 1906-1932) because:
    application worker.
 2. **Zero coupling** — the daemon has no import dependency on any handler,
    `persistence/runtime.py`, or `run_pipeline.py`. It only imports
-   `runtime_logging.py` from the project.
+   `core/logging.py` from the project.
 3. **Deployability** — Railway cron, systemd, and Docker are all supported
    with the same `--once` flag. The in-process asyncio scheduler is not
    accessible from all deployment environments.
@@ -2806,7 +2806,7 @@ sudo systemctl enable --now morpheuswire-cleanup.timer
 
 ### Log events emitted
 
-All events are structured JSON via `runtime_logging.log_event`:
+All events are structured JSON via `core.logging.log_event`:
 
 | Event key | Level | Meaning |
 |---|---|---|
@@ -2901,7 +2901,7 @@ shared sink, where to escape to raw logs when the sink isn't online
 
 ## 1. Supabase `screenwire_pipeline_events` — primary error surface
 
-Structured append-only log. Populated by `runtime_logging.log_event` /
+Structured append-only log. Populated by `core.logging.log_event` /
 `log_exception` at **WARNING+** from `server.py`, `web_gateway.py`,
 `handlers/*`, and `workers/supabase_pipeline_worker.py`. The drain is
 installed by `install_pipeline_event_sink` in
@@ -3502,7 +3502,7 @@ reach for the volume only when you need a file the SQL row references.
 | `/data/projects/{project_id}/logs/pipeline/ui_events.jsonl` | UI-side worker events (`workspace_api.py:542`) |
 | `/data/projects/{project_id}/logs/{agent_id}/events.jsonl` | Per-phase agent events (`run_pipeline.py:1498`) |
 | `/data/projects/{project_id}/logs/production_coordinator/composition_ledger.jsonl` | Phase 4 frame composition ledger (`server.py:5600`) |
-| `/data/logs/` | Service-level `runtime_logging` output (`runtime_logging.py:134`) |
+| `/data/logs/` | Service-level `core.logging` output (`core/logging.py`) |
 | `/data/tmp/` | ffmpeg scratch + Replicate download staging |
 
 None of these files auto-rotate. The `/bridge/projects/cleanup-orphans`
@@ -3629,7 +3629,7 @@ of this writing. Email + Gmail filter is the lowest-friction path.
 ## 8. Pipeline error event coverage (E1 follow-up audit)
 
 `install_pipeline_event_sink` in `persistence/runtime.py:904` already
-routes every WARNING+ `runtime_logging.log_event` call to
+routes every WARNING+ `core.logging.log_event` call to
 `screenwire_pipeline_events`. Spot-check guidance for new code:
 
 - **Always pair `except Exception`** with either `log_exception(...)` or
@@ -3669,7 +3669,7 @@ Supported values:
 | `datadog` | Batch-ships JSON log objects to `DATADOG_INGEST_URL` with `DD-API-KEY` header from `DD_API_KEY`. |
 
 Implementation: `observability/log_shipper.py` — `configure_log_shipping()`.
-Wired into `runtime_logging.configure_logging()` automatically when the env
+Wired into `core.logging.configure_logging()` automatically when the env
 var is set; no other call sites needed.
 
 **Fail-open guarantee**: If the aggregator endpoint is unreachable, times
@@ -3679,7 +3679,7 @@ a copy of every record.
 
 ### 9.2 Correlation ID promotion in StructuredFormatter
 
-`runtime_logging.StructuredFormatter` (Task 3.2) now promotes three
+`core.logging.StructuredFormatter` (Task 3.2) now promotes three
 attributes stamped by `CorrelationLogFilter` (`graph/api.py`) to **top-level
 JSON keys** in every log line:
 
@@ -6898,7 +6898,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `core/usage_tracking.py`
   - [x] `core/gateway_metrics.py`
   - [x] `core/telemetry.py`
-  - [ ] `runtime_logging.py` → `core/logging.py`
+  - [x] `core/logging.py`
   - [ ] `alerts.py`
   - [x] `core/trace_cache.py`
 
@@ -88297,6 +88297,429 @@ async def prune_expired_idempotency_cache() -> int:
         return 0
 ```
 
+## `core/logging.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import sys
+import threading
+from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Any, Callable
+
+
+_CONFIGURED: set[str] = set()
+_ROOT_CONFIGURED = False
+
+# Pluggable persistent-event sink. When set, every log_event / log_exception
+# call with level >= WARNING is forwarded fire-and-forget into Supabase via
+# SupabasePersistence.append_pipeline_event. Defined as a callable so this
+# module has zero import dependency on persistence.runtime (persistence.runtime
+# imports core.logging; the reverse would be circular).
+_PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
+
+
+def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> None:
+    """Register (or clear) the write-through sink that forwards structured
+    log events to Supabase. Called once at worker/web startup after the
+    persistence client is ready."""
+    global _PERSIST_SINK
+    _PERSIST_SINK = sink
+
+
+# Dedup window: identical (event, level, project_id, job_key, phase, error_type)
+# emissions within this many seconds are collapsed into a single payload with
+# `repeat_count` and `last_seen_at` populated. The window resets on flush, so a
+# truly long-running noisy condition still produces one row per window instead
+# of one row per emission. Pulled from env so noisy environments can shorten or
+# disable it (set to 0 to bypass dedup entirely).
+_LOG_DEDUP_WINDOW_SECONDS = max(0, int(os.getenv("SCREENWIRE_LOG_DEDUP_WINDOW", "30") or 0))
+_LOG_DEDUP_MAX_BURST = max(1, int(os.getenv("SCREENWIRE_LOG_DEDUP_MAX_BURST", "200") or 1))
+
+_DEDUP_LOCK = threading.Lock()
+_DEDUP_BUCKETS: dict[str, dict[str, Any]] = {}
+
+
+def _dedup_key(payload: dict[str, Any]) -> str:
+    fields = payload.get("fields") or {}
+    return "|".join(
+        str(part or "")
+        for part in (
+            payload.get("event"),
+            payload.get("level"),
+            payload.get("project_id"),
+            fields.get("job_key") or fields.get("run_id"),
+            fields.get("phase"),
+            payload.get("error_type") or fields.get("error_type"),
+        )
+    )
+
+
+def _flush_dedup_bucket(bucket: dict[str, Any]) -> None:
+    sink = _PERSIST_SINK
+    if sink is None:
+        return
+    final = dict(bucket["payload"])
+    final["repeat_count"] = int(bucket["count"])
+    final["last_seen_at"] = bucket["last_seen_at"]
+    final["dedup_key"] = bucket["key"]
+    try:
+        sink(final)
+    except Exception as exc:  # pragma: no cover - observability path
+        logging.getLogger(__name__).debug(
+            "persist_event_sink_failed",
+            extra={
+                "event": "persist_event_sink_failed",
+                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            },
+        )
+
+
+def _route_through_dedup(payload: dict[str, Any]) -> None:
+    """Collapse identical bursts into one row + counter inside the window.
+
+    First emission of a (key) flushes immediately so the operator sees the
+    error in real time. Subsequent emissions within the window only bump the
+    counter and the last_seen_at; on window expiry (or burst cap) the bucket
+    is flushed as a fresh aggregate row.
+    """
+    if _LOG_DEDUP_WINDOW_SECONDS <= 0:
+        _persist_event_safely(payload)
+        return
+
+    key = _dedup_key(payload)
+    now = datetime.now(timezone.utc)
+    flush_targets: list[dict[str, Any]] = []
+    immediate: dict[str, Any] | None = None
+
+    with _DEDUP_LOCK:
+        # Opportunistic GC: flush any expired buckets so we don't leak memory
+        # on a process that emits a wide variety of one-off warnings.
+        expired_keys = [
+            k
+            for k, b in _DEDUP_BUCKETS.items()
+            if (now - b["window_start"]).total_seconds() >= _LOG_DEDUP_WINDOW_SECONDS
+        ]
+        for k in expired_keys:
+            flush_targets.append(_DEDUP_BUCKETS.pop(k))
+
+        bucket = _DEDUP_BUCKETS.get(key)
+        if bucket is None:
+            bucket = {
+                "key": key,
+                "payload": payload,
+                "count": 1,
+                "window_start": now,
+                "last_seen_at": now.isoformat(),
+                "first_seen_emitted": True,
+            }
+            _DEDUP_BUCKETS[key] = bucket
+            immediate = dict(payload)
+            immediate["repeat_count"] = 1
+            immediate["last_seen_at"] = bucket["last_seen_at"]
+            immediate["dedup_key"] = key
+        else:
+            bucket["count"] += 1
+            bucket["last_seen_at"] = now.isoformat()
+            bucket["payload"] = payload
+            if bucket["count"] >= _LOG_DEDUP_MAX_BURST:
+                flush_targets.append(_DEDUP_BUCKETS.pop(key))
+
+    for expired in flush_targets:
+        if expired.get("count", 0) > 1:
+            _flush_dedup_bucket(expired)
+    if immediate is not None:
+        try:
+            sink = _PERSIST_SINK
+            if sink is not None:
+                sink(immediate)
+        except Exception as exc:  # pragma: no cover - observability path
+            logging.getLogger(__name__).debug(
+                "persist_event_sink_failed",
+                extra={
+                    "event": "persist_event_sink_failed",
+                    "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+                },
+            )
+
+
+def flush_log_dedup_buckets() -> None:
+    """Force-flush every open dedup bucket. Call on graceful shutdown so
+    in-flight aggregates aren't lost when the worker stops."""
+    with _DEDUP_LOCK:
+        pending = list(_DEDUP_BUCKETS.values())
+        _DEDUP_BUCKETS.clear()
+    for bucket in pending:
+        if bucket.get("count", 0) > 1:
+            _flush_dedup_bucket(bucket)
+
+
+def _persist_event_safely(payload: dict[str, Any]) -> None:
+    """Invoke the sink, swallowing any exception so logging failures never
+    propagate to the caller. The sink itself is expected to be non-blocking."""
+    sink = _PERSIST_SINK
+    if sink is None:
+        return
+    try:
+        sink(payload)
+    except Exception as exc:  # pragma: no cover - pure observability path
+        # Log at DEBUG via the stdlib logger directly. Going through log_event /
+        # log_exception here would re-enter this sink (level >= WARNING) and
+        # can recurse if the sink itself is the failure source. DEBUG bypasses
+        # that path and still surfaces the failure when SCREENWIRE_LOG_LEVEL=DEBUG.
+        logging.getLogger(__name__).debug(
+            "persist_event_sink_failed",
+            extra={
+                "event": "persist_event_sink_failed",
+                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            },
+        )
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json_safe(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item) for item in value]
+    return str(value)
+
+
+_PII_REDACTION_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_PII_REDACTION", "1"),
+).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _apply_pii_redaction(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply PII redaction to log payloads when enabled."""
+    if not _PII_REDACTION_ENABLED:
+        return payload
+    try:
+        from observability.pii_redactor import redact_payload
+        return redact_payload(payload)
+    except ImportError:
+        return payload
+
+
+class StructuredFormatter(logging.Formatter):
+    def __init__(self, *, service_name: str, as_json: bool) -> None:
+        super().__init__()
+        self.service_name = service_name
+        self.as_json = as_json
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "ts": _utc_now(),
+            "level": record.levelname,
+            "service": self.service_name,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        event = getattr(record, "event", None)
+        if event:
+            payload["event"] = event
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, dict) and fields:
+            payload["fields"] = _json_safe(fields)
+        request_id = getattr(record, "request_id", None)
+        if request_id:
+            payload["request_id"] = request_id
+        project_id = getattr(record, "project_id", None)
+        if project_id:
+            payload["project_id"] = project_id
+        # Promote trace-correlation keys stamped by CorrelationLogFilter
+        # (graph/api.py) to top-level JSON so log aggregators can index them
+        # directly without parsing nested JSONB.
+        correlation_id = getattr(record, "correlation_id", None)
+        if correlation_id:
+            payload["correlation_id"] = correlation_id
+        trace_id = getattr(record, "trace_id", None)
+        if trace_id:
+            payload["trace_id"] = trace_id
+        span_id = getattr(record, "span_id", None)
+        if span_id:
+            payload["span_id"] = span_id
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+
+        payload = _apply_pii_redaction(payload)
+
+        if self.as_json:
+            return json.dumps(payload, ensure_ascii=True)
+
+        field_suffix = ""
+        if "fields" in payload:
+            field_suffix = f" fields={json.dumps(payload['fields'], ensure_ascii=True, sort_keys=True)}"
+        request_suffix = f" request_id={payload['request_id']}" if "request_id" in payload else ""
+        project_suffix = f" project_id={payload['project_id']}" if "project_id" in payload else ""
+        event_suffix = f" event={payload['event']}" if "event" in payload else ""
+        cid_suffix = f" correlation_id={payload['correlation_id']}" if "correlation_id" in payload else ""
+        tid_suffix = f" trace_id={payload['trace_id']}" if "trace_id" in payload else ""
+        line = (
+            f"{payload['ts']} level={payload['level']} service={self.service_name} "
+            f"logger={payload['logger']}{event_suffix}{request_suffix}{project_suffix}"
+            f"{cid_suffix}{tid_suffix} message={payload['message']}{field_suffix}"
+        )
+        if "exception" in payload:
+            return f"{line}\n{payload['exception']}"
+        return line
+
+
+def configure_logging(service_name: str) -> logging.Logger:
+    global _ROOT_CONFIGURED
+    root = logging.getLogger()
+    if service_name in _CONFIGURED:
+        return logging.getLogger(service_name)
+
+    if _ROOT_CONFIGURED:
+        _CONFIGURED.add(service_name)
+        return logging.getLogger(service_name)
+
+    level_name = str(os.getenv("SCREENWIRE_LOG_LEVEL") or "INFO").strip().upper()
+    level = getattr(logging, level_name, logging.INFO)
+    root.setLevel(level)
+
+    as_json = str(os.getenv("SCREENWIRE_LOG_JSON") or "1").strip().lower() not in {"0", "false", "no", "off"}
+    formatter = StructuredFormatter(service_name=service_name, as_json=as_json)
+
+    root.handlers.clear()
+
+    stream_handler = logging.StreamHandler(sys.stdout)
+    stream_handler.setLevel(level)
+    stream_handler.setFormatter(formatter)
+    root.addHandler(stream_handler)
+
+    # Attach external log aggregator if configured.  Fail-open: any import
+    # or configuration error is logged at WARNING then ignored so the rest
+    # of configure_logging() completes normally.
+    aggregator = os.getenv("MORPHEUSWIRE_LOG_AGGREGATOR", "").strip().lower()
+    if aggregator and aggregator != "stdout":
+        try:
+            from observability.log_shipper import configure_log_shipping
+            shipper = configure_log_shipping(destination=aggregator, service_name=service_name)
+            shipper.setLevel(level)
+            shipper.setFormatter(formatter)
+            root.addHandler(shipper)
+        except Exception as _ship_exc:  # pragma: no cover - defensive
+            logging.getLogger(__name__).warning(
+                "log_shipper_attach_failed aggregator=%s error=%s",
+                aggregator,
+                _ship_exc,
+            )
+
+    log_dir_value = str(os.getenv("SCREENWIRE_LOG_DIR") or "").strip()
+    if log_dir_value:
+        log_dir = Path(log_dir_value).expanduser().resolve()
+        log_dir.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_dir / f"{service_name}.log",
+            maxBytes=10 * 1024 * 1024,
+            backupCount=5,
+            encoding="utf-8",
+        )
+        file_handler.setLevel(level)
+        file_handler.setFormatter(formatter)
+        root.addHandler(file_handler)
+
+    logging.captureWarnings(True)
+    _ROOT_CONFIGURED = True
+    _CONFIGURED.add(service_name)
+    logger = logging.getLogger(service_name)
+    logger.propagate = True
+    return logger
+
+
+def _build_extra(fields: dict[str, Any]) -> tuple[str | None, str | None, dict[str, Any]]:
+    request_id = fields.pop("request_id", None)
+    project_id = fields.pop("project_id", None)
+    return (
+        str(request_id).strip() if request_id else None,
+        str(project_id).strip() if project_id else None,
+        fields,
+    )
+
+
+def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) -> None:
+    message = str(fields.pop("message", event) or event)
+    request_id, project_id, payload_fields = _build_extra(fields)
+    extra: dict[str, Any] = {"event": event, "fields": payload_fields}
+    if request_id:
+        extra["request_id"] = request_id
+    if project_id:
+        extra["project_id"] = project_id
+    logger.log(level, message, extra=extra)
+    # Write-through: at WARNING or higher, forward to the persistent sink so
+    # every structured problem across the stack lands in one queryable table.
+    # DEBUG/INFO events stay local to stdout so the sink doesn't drown in noise.
+    if level >= logging.WARNING and _PERSIST_SINK is not None:
+        _route_through_dedup(
+            {
+                "event": event,
+                "level": _level_to_label(level),
+                "message": message,
+                "fields": payload_fields,
+                "project_id": project_id,
+                "request_id": request_id,
+            }
+        )
+
+
+def log_exception(
+    logger: logging.Logger,
+    event: str,
+    exc: BaseException,
+    /,
+    *,
+    level: int = logging.ERROR,
+    **fields: Any,
+) -> None:
+    message = str(fields.pop("message", str(exc) or event) or event)
+    request_id, project_id, payload_fields = _build_extra(fields)
+    extra: dict[str, Any] = {"event": event, "fields": payload_fields}
+    if request_id:
+        extra["request_id"] = request_id
+    if project_id:
+        extra["project_id"] = project_id
+    logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)
+    if level >= logging.WARNING and _PERSIST_SINK is not None:
+        _route_through_dedup(
+            {
+                "event": event,
+                "level": _level_to_label(level),
+                "message": message,
+                "fields": payload_fields,
+                "project_id": project_id,
+                "request_id": request_id,
+                "error_type": type(exc).__name__,
+            }
+        )
+
+
+def _level_to_label(level: int) -> str:
+    if level >= logging.CRITICAL:
+        return "critical"
+    if level >= logging.ERROR:
+        return "error"
+    if level >= logging.WARNING:
+        return "warning"
+    if level >= logging.INFO:
+        return "info"
+    return "debug"
+```
+
 ## `core/quotas.py`
 
 ```python
@@ -90131,7 +90554,7 @@ def _raise_schema_drift(
 #
 # This block is imported by server.py and workers/supabase_pipeline_worker.py
 # so both services speak the same tracing vocabulary. It intentionally has no
-# dependency on runtime_logging or persistence.runtime: it is pure stdlib so
+# dependency on core.logging or persistence.runtime: it is pure stdlib so
 # it can be imported at any point during boot without creating cycles. See
 # AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
 
@@ -90361,7 +90784,7 @@ class CorrelationLogFilter(logging.Filter):
 
         if not cid:
             return True
-        # The JSON formatter (runtime_logging.StructuredFormatter) calls
+        # The JSON formatter (core.logging.StructuredFormatter) calls
         # record.getMessage() which applies args to msg. Stamping record.msg
         # before formatting keeps the prefix in both the JSON payload's
         # ``message`` field and the text-mode line.
@@ -95667,7 +96090,7 @@ Graph-level exceptions
 
 Centralized, dependency-light exception types raised from the graph layer.
 Intentionally pure-stdlib: do not import pydantic, persistence.runtime, or
-runtime_logging here — this module is imported by ``graph.store`` and
+core.logging here — this module is imported by ``graph.store`` and
 ``graph.api`` at module load time, so any upstream dependency introduces a
 circular-import hazard on a cold boot.
 
@@ -115490,7 +115913,7 @@ from media_paths import (
 )
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.usage import Usage
-from runtime_logging import configure_logging, log_event
+from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("screenwire-runtime")
 
@@ -116977,7 +117400,7 @@ from typing import Any
 
 import httpx
 
-from runtime_logging import configure_logging, log_event, log_exception
+from core.logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
 
@@ -117609,7 +118032,7 @@ import time
 from typing import Any
 
 from persistence.pipeline_jobs import PipelineJobs
-from runtime_logging import configure_logging
+from core.logging import configure_logging
 
 LOGGER = configure_logging("screenwire-runtime")
 
@@ -118113,7 +118536,7 @@ from pathlib import Path
 from typing import Any
 
 from persistence.client import SupabaseClient
-from runtime_logging import configure_logging, log_event
+from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("screenwire-runtime")
 
@@ -118441,7 +118864,7 @@ from persistence.usage import (
     normalize_usage_alert_severity,
     normalize_usage_job_status,
 )
-from runtime_logging import configure_logging, log_event, log_exception
+from core.logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
 
@@ -118505,7 +118928,7 @@ _PERSISTENCE: SupabasePersistence | None = None
 
 # ----------------------------------------------------------------------
 # Event-log sink: a lock-free asyncio.Queue + a single drain task that
-# forwards payloads from runtime_logging.log_event / log_exception into
+# forwards payloads from core.logging.log_event / log_exception into
 # SupabasePersistence.append_pipeline_event. Runs in whichever event loop
 # install_pipeline_event_sink() was called from (worker main loop or
 # web_gateway startup). Bounded so a log storm can't balloon memory.
@@ -118593,7 +119016,7 @@ def install_pipeline_event_sink(
     *,
     max_queued: int = 512,
 ) -> None:
-    """Wire runtime_logging -> SupabasePersistence.append_pipeline_event.
+    """Wire core.logging -> SupabasePersistence.append_pipeline_event.
 
     Safe to call multiple times; later calls are no-ops. The sink drains on
     whichever event loop is running (or supplied). Logs above WARNING get
@@ -118612,10 +119035,10 @@ def install_pipeline_event_sink(
         _event_sink_drain(persistence, _EVENT_SINK_QUEUE)
     )
 
-    # runtime_logging is imported at the top of this module; reach back in
+    # core.logging is imported at the top of this module; reach back in
     # and register the sink closure. The closure pushes into the queue
     # without awaiting, so log_event stays non-blocking for callers.
-    from runtime_logging import set_persistent_event_sink
+    from core.logging import set_persistent_event_sink
 
     def _sink(payload: dict[str, Any]) -> None:
         queue = _EVENT_SINK_QUEUE
@@ -139069,7 +139492,7 @@ from tenacity import (
     wait_exponential,
 )
 
-from runtime_logging import log_event, log_exception
+from core.logging import log_event, log_exception
 from core.telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
@@ -165323,429 +165746,6 @@ opentelemetry-exporter-otlp-proto-grpc>=1.25,<2.0
 opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
 ```
 
-## `runtime_logging.py`
-
-```python
-from __future__ import annotations
-
-import asyncio
-import json
-import logging
-import os
-import sys
-import threading
-from datetime import datetime, timezone
-from logging.handlers import RotatingFileHandler
-from pathlib import Path
-from typing import Any, Callable
-
-
-_CONFIGURED: set[str] = set()
-_ROOT_CONFIGURED = False
-
-# Pluggable persistent-event sink. When set, every log_event / log_exception
-# call with level >= WARNING is forwarded fire-and-forget into Supabase via
-# SupabasePersistence.append_pipeline_event. Defined as a callable so this
-# module has zero import dependency on persistence.runtime (persistence.runtime
-# imports runtime_logging; the reverse would be circular).
-_PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
-
-
-def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> None:
-    """Register (or clear) the write-through sink that forwards structured
-    log events to Supabase. Called once at worker/web startup after the
-    persistence client is ready."""
-    global _PERSIST_SINK
-    _PERSIST_SINK = sink
-
-
-# Dedup window: identical (event, level, project_id, job_key, phase, error_type)
-# emissions within this many seconds are collapsed into a single payload with
-# `repeat_count` and `last_seen_at` populated. The window resets on flush, so a
-# truly long-running noisy condition still produces one row per window instead
-# of one row per emission. Pulled from env so noisy environments can shorten or
-# disable it (set to 0 to bypass dedup entirely).
-_LOG_DEDUP_WINDOW_SECONDS = max(0, int(os.getenv("SCREENWIRE_LOG_DEDUP_WINDOW", "30") or 0))
-_LOG_DEDUP_MAX_BURST = max(1, int(os.getenv("SCREENWIRE_LOG_DEDUP_MAX_BURST", "200") or 1))
-
-_DEDUP_LOCK = threading.Lock()
-_DEDUP_BUCKETS: dict[str, dict[str, Any]] = {}
-
-
-def _dedup_key(payload: dict[str, Any]) -> str:
-    fields = payload.get("fields") or {}
-    return "|".join(
-        str(part or "")
-        for part in (
-            payload.get("event"),
-            payload.get("level"),
-            payload.get("project_id"),
-            fields.get("job_key") or fields.get("run_id"),
-            fields.get("phase"),
-            payload.get("error_type") or fields.get("error_type"),
-        )
-    )
-
-
-def _flush_dedup_bucket(bucket: dict[str, Any]) -> None:
-    sink = _PERSIST_SINK
-    if sink is None:
-        return
-    final = dict(bucket["payload"])
-    final["repeat_count"] = int(bucket["count"])
-    final["last_seen_at"] = bucket["last_seen_at"]
-    final["dedup_key"] = bucket["key"]
-    try:
-        sink(final)
-    except Exception as exc:  # pragma: no cover - observability path
-        logging.getLogger(__name__).debug(
-            "persist_event_sink_failed",
-            extra={
-                "event": "persist_event_sink_failed",
-                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
-            },
-        )
-
-
-def _route_through_dedup(payload: dict[str, Any]) -> None:
-    """Collapse identical bursts into one row + counter inside the window.
-
-    First emission of a (key) flushes immediately so the operator sees the
-    error in real time. Subsequent emissions within the window only bump the
-    counter and the last_seen_at; on window expiry (or burst cap) the bucket
-    is flushed as a fresh aggregate row.
-    """
-    if _LOG_DEDUP_WINDOW_SECONDS <= 0:
-        _persist_event_safely(payload)
-        return
-
-    key = _dedup_key(payload)
-    now = datetime.now(timezone.utc)
-    flush_targets: list[dict[str, Any]] = []
-    immediate: dict[str, Any] | None = None
-
-    with _DEDUP_LOCK:
-        # Opportunistic GC: flush any expired buckets so we don't leak memory
-        # on a process that emits a wide variety of one-off warnings.
-        expired_keys = [
-            k
-            for k, b in _DEDUP_BUCKETS.items()
-            if (now - b["window_start"]).total_seconds() >= _LOG_DEDUP_WINDOW_SECONDS
-        ]
-        for k in expired_keys:
-            flush_targets.append(_DEDUP_BUCKETS.pop(k))
-
-        bucket = _DEDUP_BUCKETS.get(key)
-        if bucket is None:
-            bucket = {
-                "key": key,
-                "payload": payload,
-                "count": 1,
-                "window_start": now,
-                "last_seen_at": now.isoformat(),
-                "first_seen_emitted": True,
-            }
-            _DEDUP_BUCKETS[key] = bucket
-            immediate = dict(payload)
-            immediate["repeat_count"] = 1
-            immediate["last_seen_at"] = bucket["last_seen_at"]
-            immediate["dedup_key"] = key
-        else:
-            bucket["count"] += 1
-            bucket["last_seen_at"] = now.isoformat()
-            bucket["payload"] = payload
-            if bucket["count"] >= _LOG_DEDUP_MAX_BURST:
-                flush_targets.append(_DEDUP_BUCKETS.pop(key))
-
-    for expired in flush_targets:
-        if expired.get("count", 0) > 1:
-            _flush_dedup_bucket(expired)
-    if immediate is not None:
-        try:
-            sink = _PERSIST_SINK
-            if sink is not None:
-                sink(immediate)
-        except Exception as exc:  # pragma: no cover - observability path
-            logging.getLogger(__name__).debug(
-                "persist_event_sink_failed",
-                extra={
-                    "event": "persist_event_sink_failed",
-                    "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
-                },
-            )
-
-
-def flush_log_dedup_buckets() -> None:
-    """Force-flush every open dedup bucket. Call on graceful shutdown so
-    in-flight aggregates aren't lost when the worker stops."""
-    with _DEDUP_LOCK:
-        pending = list(_DEDUP_BUCKETS.values())
-        _DEDUP_BUCKETS.clear()
-    for bucket in pending:
-        if bucket.get("count", 0) > 1:
-            _flush_dedup_bucket(bucket)
-
-
-def _persist_event_safely(payload: dict[str, Any]) -> None:
-    """Invoke the sink, swallowing any exception so logging failures never
-    propagate to the caller. The sink itself is expected to be non-blocking."""
-    sink = _PERSIST_SINK
-    if sink is None:
-        return
-    try:
-        sink(payload)
-    except Exception as exc:  # pragma: no cover - pure observability path
-        # Log at DEBUG via the stdlib logger directly. Going through log_event /
-        # log_exception here would re-enter this sink (level >= WARNING) and
-        # can recurse if the sink itself is the failure source. DEBUG bypasses
-        # that path and still surfaces the failure when SCREENWIRE_LOG_LEVEL=DEBUG.
-        logging.getLogger(__name__).debug(
-            "persist_event_sink_failed",
-            extra={
-                "event": "persist_event_sink_failed",
-                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
-            },
-        )
-
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _json_safe(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set)):
-        return [_json_safe(item) for item in value]
-    return str(value)
-
-
-_PII_REDACTION_ENABLED = str(
-    os.getenv("MORPHEUSWIRE_PII_REDACTION", "1"),
-).strip().lower() not in {"0", "false", "no", "off"}
-
-
-def _apply_pii_redaction(payload: dict[str, Any]) -> dict[str, Any]:
-    """Apply PII redaction to log payloads when enabled."""
-    if not _PII_REDACTION_ENABLED:
-        return payload
-    try:
-        from observability.pii_redactor import redact_payload
-        return redact_payload(payload)
-    except ImportError:
-        return payload
-
-
-class StructuredFormatter(logging.Formatter):
-    def __init__(self, *, service_name: str, as_json: bool) -> None:
-        super().__init__()
-        self.service_name = service_name
-        self.as_json = as_json
-
-    def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, Any] = {
-            "ts": _utc_now(),
-            "level": record.levelname,
-            "service": self.service_name,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        event = getattr(record, "event", None)
-        if event:
-            payload["event"] = event
-        fields = getattr(record, "fields", None)
-        if isinstance(fields, dict) and fields:
-            payload["fields"] = _json_safe(fields)
-        request_id = getattr(record, "request_id", None)
-        if request_id:
-            payload["request_id"] = request_id
-        project_id = getattr(record, "project_id", None)
-        if project_id:
-            payload["project_id"] = project_id
-        # Promote trace-correlation keys stamped by CorrelationLogFilter
-        # (graph/api.py) to top-level JSON so log aggregators can index them
-        # directly without parsing nested JSONB.
-        correlation_id = getattr(record, "correlation_id", None)
-        if correlation_id:
-            payload["correlation_id"] = correlation_id
-        trace_id = getattr(record, "trace_id", None)
-        if trace_id:
-            payload["trace_id"] = trace_id
-        span_id = getattr(record, "span_id", None)
-        if span_id:
-            payload["span_id"] = span_id
-        if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
-
-        payload = _apply_pii_redaction(payload)
-
-        if self.as_json:
-            return json.dumps(payload, ensure_ascii=True)
-
-        field_suffix = ""
-        if "fields" in payload:
-            field_suffix = f" fields={json.dumps(payload['fields'], ensure_ascii=True, sort_keys=True)}"
-        request_suffix = f" request_id={payload['request_id']}" if "request_id" in payload else ""
-        project_suffix = f" project_id={payload['project_id']}" if "project_id" in payload else ""
-        event_suffix = f" event={payload['event']}" if "event" in payload else ""
-        cid_suffix = f" correlation_id={payload['correlation_id']}" if "correlation_id" in payload else ""
-        tid_suffix = f" trace_id={payload['trace_id']}" if "trace_id" in payload else ""
-        line = (
-            f"{payload['ts']} level={payload['level']} service={self.service_name} "
-            f"logger={payload['logger']}{event_suffix}{request_suffix}{project_suffix}"
-            f"{cid_suffix}{tid_suffix} message={payload['message']}{field_suffix}"
-        )
-        if "exception" in payload:
-            return f"{line}\n{payload['exception']}"
-        return line
-
-
-def configure_logging(service_name: str) -> logging.Logger:
-    global _ROOT_CONFIGURED
-    root = logging.getLogger()
-    if service_name in _CONFIGURED:
-        return logging.getLogger(service_name)
-
-    if _ROOT_CONFIGURED:
-        _CONFIGURED.add(service_name)
-        return logging.getLogger(service_name)
-
-    level_name = str(os.getenv("SCREENWIRE_LOG_LEVEL") or "INFO").strip().upper()
-    level = getattr(logging, level_name, logging.INFO)
-    root.setLevel(level)
-
-    as_json = str(os.getenv("SCREENWIRE_LOG_JSON") or "1").strip().lower() not in {"0", "false", "no", "off"}
-    formatter = StructuredFormatter(service_name=service_name, as_json=as_json)
-
-    root.handlers.clear()
-
-    stream_handler = logging.StreamHandler(sys.stdout)
-    stream_handler.setLevel(level)
-    stream_handler.setFormatter(formatter)
-    root.addHandler(stream_handler)
-
-    # Attach external log aggregator if configured.  Fail-open: any import
-    # or configuration error is logged at WARNING then ignored so the rest
-    # of configure_logging() completes normally.
-    aggregator = os.getenv("MORPHEUSWIRE_LOG_AGGREGATOR", "").strip().lower()
-    if aggregator and aggregator != "stdout":
-        try:
-            from observability.log_shipper import configure_log_shipping
-            shipper = configure_log_shipping(destination=aggregator, service_name=service_name)
-            shipper.setLevel(level)
-            shipper.setFormatter(formatter)
-            root.addHandler(shipper)
-        except Exception as _ship_exc:  # pragma: no cover - defensive
-            logging.getLogger(__name__).warning(
-                "log_shipper_attach_failed aggregator=%s error=%s",
-                aggregator,
-                _ship_exc,
-            )
-
-    log_dir_value = str(os.getenv("SCREENWIRE_LOG_DIR") or "").strip()
-    if log_dir_value:
-        log_dir = Path(log_dir_value).expanduser().resolve()
-        log_dir.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
-            log_dir / f"{service_name}.log",
-            maxBytes=10 * 1024 * 1024,
-            backupCount=5,
-            encoding="utf-8",
-        )
-        file_handler.setLevel(level)
-        file_handler.setFormatter(formatter)
-        root.addHandler(file_handler)
-
-    logging.captureWarnings(True)
-    _ROOT_CONFIGURED = True
-    _CONFIGURED.add(service_name)
-    logger = logging.getLogger(service_name)
-    logger.propagate = True
-    return logger
-
-
-def _build_extra(fields: dict[str, Any]) -> tuple[str | None, str | None, dict[str, Any]]:
-    request_id = fields.pop("request_id", None)
-    project_id = fields.pop("project_id", None)
-    return (
-        str(request_id).strip() if request_id else None,
-        str(project_id).strip() if project_id else None,
-        fields,
-    )
-
-
-def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) -> None:
-    message = str(fields.pop("message", event) or event)
-    request_id, project_id, payload_fields = _build_extra(fields)
-    extra: dict[str, Any] = {"event": event, "fields": payload_fields}
-    if request_id:
-        extra["request_id"] = request_id
-    if project_id:
-        extra["project_id"] = project_id
-    logger.log(level, message, extra=extra)
-    # Write-through: at WARNING or higher, forward to the persistent sink so
-    # every structured problem across the stack lands in one queryable table.
-    # DEBUG/INFO events stay local to stdout so the sink doesn't drown in noise.
-    if level >= logging.WARNING and _PERSIST_SINK is not None:
-        _route_through_dedup(
-            {
-                "event": event,
-                "level": _level_to_label(level),
-                "message": message,
-                "fields": payload_fields,
-                "project_id": project_id,
-                "request_id": request_id,
-            }
-        )
-
-
-def log_exception(
-    logger: logging.Logger,
-    event: str,
-    exc: BaseException,
-    /,
-    *,
-    level: int = logging.ERROR,
-    **fields: Any,
-) -> None:
-    message = str(fields.pop("message", str(exc) or event) or event)
-    request_id, project_id, payload_fields = _build_extra(fields)
-    extra: dict[str, Any] = {"event": event, "fields": payload_fields}
-    if request_id:
-        extra["request_id"] = request_id
-    if project_id:
-        extra["project_id"] = project_id
-    logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)
-    if level >= logging.WARNING and _PERSIST_SINK is not None:
-        _route_through_dedup(
-            {
-                "event": event,
-                "level": _level_to_label(level),
-                "message": message,
-                "fields": payload_fields,
-                "project_id": project_id,
-                "request_id": request_id,
-                "error_type": type(exc).__name__,
-            }
-        )
-
-
-def _level_to_label(level: int) -> str:
-    if level >= logging.CRITICAL:
-        return "critical"
-    if level >= logging.ERROR:
-        return "error"
-    if level >= logging.WARNING:
-        return "warning"
-    if level >= logging.INFO:
-        return "info"
-    return "debug"
-```
-
 ## `screenwire_contracts.py`
 
 ```python
@@ -169920,7 +169920,7 @@ from media_paths import (
     prop_generated_dir,
     video_clips_dir,
 )
-from runtime_logging import configure_logging, log_event, log_exception
+from core.logging import configure_logging, log_event, log_exception
 from graph.api import (
     bind_correlation_id,
     current_correlation_id,
@@ -174759,7 +174759,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         and n not in inferred_blocked_phases
     )
     # Persist self-heal entry/exit at WARNING so it lands in
-    # `screenwire_pipeline_events` (`runtime_logging.log_event` only writes
+    # `screenwire_pipeline_events` (`core.logging.log_event` only writes
     # to the persistent sink at WARNING+). Telemetry-only — no behavior
     # change. Lets us confirm exactly which branch fires for a given run
     # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
@@ -184088,7 +184088,7 @@ using (
 -- fail in Phase 2" without grepping Railway stdout or curl'ing Supabase
 -- Storage one project at a time.
 --
--- The Python write-through in runtime_logging + the worker's JobProgressState
+-- The Python write-through in core.logging + the worker's JobProgressState
 -- + pipeline emit_event all feed this table. Bounded by a per-project row
 -- cap (see purge trigger) so a hot project can't blow out the table.
 create table if not exists public.screenwire_pipeline_events (
@@ -187787,7 +187787,7 @@ execute function public.screenwire_preserve_pipeline_job_payload_metadata();
 -- track resolution state in a separate doc, which drifts.
 --
 -- Dedup columns (repeat_count / last_seen_at / dedup_key) are populated by
--- the runtime_logging dedup sink, which collapses N identical warning+
+-- the core.logging dedup sink, which collapses N identical warning+
 -- emissions inside a sliding window into a single row + counter. Same
 -- read shape, much less noise — and the partial index on dedup_key keeps
 -- "find the existing aggregate for this signature" cheap on insert.
@@ -194414,6 +194414,81 @@ def test_idempotency_cache_key_is_stable() -> None:
         "/runtime/project-a/path",
         "key-a",
     )
+```
+
+## `tests/test_core_logging.py`
+
+```python
+from __future__ import annotations
+
+import json
+import logging as std_logging
+from pathlib import Path
+
+from core import logging as core_logging
+
+
+def test_log_event_routes_warning_to_persistent_sink(monkeypatch) -> None:
+    payloads: list[dict[str, object]] = []
+    logger = std_logging.getLogger("tests.core_logging.event")
+    logger.handlers = [std_logging.NullHandler()]
+    logger.propagate = False
+
+    monkeypatch.setattr(core_logging, "_LOG_DEDUP_WINDOW_SECONDS", 0)
+    core_logging.set_persistent_event_sink(payloads.append)
+    try:
+        core_logging.log_event(
+            logger,
+            std_logging.WARNING,
+            "quota_warning",
+            project_id="project-a",
+            request_id="request-a",
+            phase="phase-1",
+            message="quota crossed",
+        )
+    finally:
+        core_logging.set_persistent_event_sink(None)
+
+    assert payloads == [
+        {
+            "event": "quota_warning",
+            "level": "warning",
+            "message": "quota crossed",
+            "fields": {"phase": "phase-1"},
+            "project_id": "project-a",
+            "request_id": "request-a",
+        }
+    ]
+
+
+def test_structured_formatter_serializes_json_safe_fields() -> None:
+    logger = std_logging.getLogger("tests.core_logging.formatter")
+    record = logger.makeRecord(
+        logger.name,
+        std_logging.INFO,
+        __file__,
+        1,
+        "formatted",
+        args=(),
+        exc_info=None,
+        extra={
+            "event": "event-a",
+            "fields": {"path": Path("project/file.txt")},
+            "request_id": "request-a",
+            "project_id": "project-a",
+        },
+    )
+    formatter = core_logging.StructuredFormatter(
+        service_name="screenwire-test",
+        as_json=True,
+    )
+
+    payload = json.loads(formatter.format(record))
+
+    assert payload["event"] == "event-a"
+    assert payload["fields"] == {"path": "project/file.txt"}
+    assert payload["request_id"] == "request-a"
+    assert payload["project_id"] == "project-a"
 ```
 
 ## `tests/test_core_quotas.py`
@@ -218794,7 +218869,7 @@ from persistence import (
 )
 from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
-from runtime_logging import configure_logging, log_event
+from core.logging import configure_logging, log_event
 from persistence.runtime import install_pipeline_event_sink
 from workspace_api import (
     _normalize_pipeline_invalidations,
@@ -223436,7 +223511,7 @@ from dotenv import load_dotenv
 
 # Add the repo root to sys.path BEFORE importing repo-root modules. Without
 # this, running `python3 workers/supabase_pipeline_worker.py` from /app puts
-# only /app/workers on sys.path, and `from runtime_logging` raises
+# only /app/workers on sys.path, and `from core.logging` raises
 # ModuleNotFoundError. Previously this script was launched indirectly so the
 # bug stayed hidden; bin/start-service.sh now invokes it directly in worker
 # containers.
@@ -223444,7 +223519,7 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from runtime_logging import (  # noqa: E402
+from core.logging import (  # noqa: E402
     configure_logging,
     log_event as _raw_log_event,
     log_exception as _raw_log_exception,
@@ -227111,7 +227186,7 @@ async def main() -> None:
         # misconfiguration from the Railway dashboard. But refuse to claim jobs.
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    # Route runtime_logging.log_event / log_exception at WARNING+ through
+    # Route core.logging.log_event / log_exception at WARNING+ through
     # the structured Supabase events table so the UI's Recent Failures
     # panel stays in sync with Railway stdout without needing to grep.
     install_pipeline_event_sink()

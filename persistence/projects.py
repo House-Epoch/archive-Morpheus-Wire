@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from persistence.client import SupabaseClient
-from runtime_logging import configure_logging, log_event
+from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("screenwire-runtime")
 

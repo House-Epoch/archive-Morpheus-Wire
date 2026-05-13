@@ -742,7 +742,7 @@ never broken by an operational gap.
 
 Each placeholder served logs a structured `missing_asset_placeholder_served`
 event at INFO. The correlation_id is auto-stamped by the Wave 2
-`runtime_logging.log_event` shadow — grep the event in the pipeline
+`core.logging.log_event` shadow — grep the event in the pipeline
 event stream to count placeholder serves per project.
 
 ### 8.3 Corrupted partial download handling
@@ -855,7 +855,7 @@ already has a stalled-sweep alert loop at lines 1906-1932) because:
    application worker.
 2. **Zero coupling** — the daemon has no import dependency on any handler,
    `persistence/runtime.py`, or `run_pipeline.py`. It only imports
-   `runtime_logging.py` from the project.
+   `core/logging.py` from the project.
 3. **Deployability** — Railway cron, systemd, and Docker are all supported
    with the same `--once` flag. The in-process asyncio scheduler is not
    accessible from all deployment environments.
@@ -913,7 +913,7 @@ sudo systemctl enable --now morpheuswire-cleanup.timer
 
 ### Log events emitted
 
-All events are structured JSON via `runtime_logging.log_event`:
+All events are structured JSON via `core.logging.log_event`:
 
 | Event key | Level | Meaning |
 |---|---|---|

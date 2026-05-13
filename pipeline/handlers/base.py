@@ -39,7 +39,7 @@ from tenacity import (
     wait_exponential,
 )
 
-from runtime_logging import log_event, log_exception
+from core.logging import log_event, log_exception
 from core.telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute

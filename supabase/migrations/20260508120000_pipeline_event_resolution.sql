@@ -6,7 +6,7 @@
 -- track resolution state in a separate doc, which drifts.
 --
 -- Dedup columns (repeat_count / last_seen_at / dedup_key) are populated by
--- the runtime_logging dedup sink, which collapses N identical warning+
+-- the core.logging dedup sink, which collapses N identical warning+
 -- emissions inside a sliding window into a single row + counter. Same
 -- read shape, much less noise — and the partial index on dedup_key keeps
 -- "find the existing aggregate for this signature" cheap on insert.

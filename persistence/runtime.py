@@ -102,7 +102,7 @@ from persistence.usage import (
     normalize_usage_alert_severity,
     normalize_usage_job_status,
 )
-from runtime_logging import configure_logging, log_event, log_exception
+from core.logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
 
@@ -166,7 +166,7 @@ _PERSISTENCE: SupabasePersistence | None = None
 
 # ----------------------------------------------------------------------
 # Event-log sink: a lock-free asyncio.Queue + a single drain task that
-# forwards payloads from runtime_logging.log_event / log_exception into
+# forwards payloads from core.logging.log_event / log_exception into
 # SupabasePersistence.append_pipeline_event. Runs in whichever event loop
 # install_pipeline_event_sink() was called from (worker main loop or
 # web_gateway startup). Bounded so a log storm can't balloon memory.
@@ -254,7 +254,7 @@ def install_pipeline_event_sink(
     *,
     max_queued: int = 512,
 ) -> None:
-    """Wire runtime_logging -> SupabasePersistence.append_pipeline_event.
+    """Wire core.logging -> SupabasePersistence.append_pipeline_event.
 
     Safe to call multiple times; later calls are no-ops. The sink drains on
     whichever event loop is running (or supplied). Logs above WARNING get
@@ -273,10 +273,10 @@ def install_pipeline_event_sink(
         _event_sink_drain(persistence, _EVENT_SINK_QUEUE)
     )
 
-    # runtime_logging is imported at the top of this module; reach back in
+    # core.logging is imported at the top of this module; reach back in
     # and register the sink closure. The closure pushes into the queue
     # without awaiting, so log_event stays non-blocking for callers.
-    from runtime_logging import set_persistent_event_sink
+    from core.logging import set_persistent_event_sink
 
     def _sink(payload: dict[str, Any]) -> None:
         queue = _EVENT_SINK_QUEUE

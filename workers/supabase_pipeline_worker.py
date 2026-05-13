@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 
 # Add the repo root to sys.path BEFORE importing repo-root modules. Without
 # this, running `python3 workers/supabase_pipeline_worker.py` from /app puts
-# only /app/workers on sys.path, and `from runtime_logging` raises
+# only /app/workers on sys.path, and `from core.logging` raises
 # ModuleNotFoundError. Previously this script was launched indirectly so the
 # bug stayed hidden; bin/start-service.sh now invokes it directly in worker
 # containers.
@@ -28,7 +28,7 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from runtime_logging import (  # noqa: E402
+from core.logging import (  # noqa: E402
     configure_logging,
     log_event as _raw_log_event,
     log_exception as _raw_log_exception,
@@ -3695,7 +3695,7 @@ async def main() -> None:
         # misconfiguration from the Railway dashboard. But refuse to claim jobs.
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    # Route runtime_logging.log_event / log_exception at WARNING+ through
+    # Route core.logging.log_event / log_exception at WARNING+ through
     # the structured Supabase events table so the UI's Recent Failures
     # panel stays in sync with Railway stdout without needing to grep.
     install_pipeline_event_sink()

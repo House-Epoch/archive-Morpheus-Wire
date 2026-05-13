@@ -4,7 +4,7 @@ Graph-level exceptions
 
 Centralized, dependency-light exception types raised from the graph layer.
 Intentionally pure-stdlib: do not import pydantic, persistence.runtime, or
-runtime_logging here — this module is imported by ``graph.store`` and
+core.logging here — this module is imported by ``graph.store`` and
 ``graph.api`` at module load time, so any upstream dependency introduces a
 circular-import hazard on a cold boot.
 

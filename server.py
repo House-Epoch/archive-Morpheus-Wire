@@ -60,7 +60,7 @@ from media_paths import (
     prop_generated_dir,
     video_clips_dir,
 )
-from runtime_logging import configure_logging, log_event, log_exception
+from core.logging import configure_logging, log_event, log_exception
 from graph.api import (
     bind_correlation_id,
     current_correlation_id,
@@ -4899,7 +4899,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         and n not in inferred_blocked_phases
     )
     # Persist self-heal entry/exit at WARNING so it lands in
-    # `screenwire_pipeline_events` (`runtime_logging.log_event` only writes
+    # `screenwire_pipeline_events` (`core.logging.log_event` only writes
     # to the persistent sink at WARNING+). Telemetry-only — no behavior
     # change. Lets us confirm exactly which branch fires for a given run
     # without parsing Railway stdout. Reverted to INFO once Phase A+B+C

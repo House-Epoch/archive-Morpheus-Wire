@@ -7,7 +7,7 @@ import time
 from typing import Any
 
 from persistence.pipeline_jobs import PipelineJobs
-from runtime_logging import configure_logging
+from core.logging import configure_logging
 
 LOGGER = configure_logging("screenwire-runtime")
 
