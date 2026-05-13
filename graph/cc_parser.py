@@ -34,6 +34,7 @@ from typing import Any, Optional
 from media_paths import frame_video_path
 from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_records
+from .frame_dialogue import dialogue_records_by_id
 try:
     from .manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
 except Exception:  # pragma: no cover
@@ -3684,7 +3685,7 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         beat.props_present = list(dict.fromkeys(beat.props_present or []))
         beat.frame_ids = list(dict.fromkeys(beat.frame_ids or []))
 
-    dialogue_by_frame: dict[str, list[DialogueNode]] = {}
+    dialogue_by_frame: dict[str, list[Any]] = {}
     for node in (graph.dialogue or {}).values():
         for frame_id in dict.fromkeys(
             [
@@ -3767,9 +3768,13 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
         frame.prop_visible = prop_visible
         frame.prop_ids = list(dict.fromkeys([item.prop_id for item in prop_visible] or getattr(frame, "prop_ids", []) or []))
 
-        dialogue_turns: list[FrameDialogueTurn] = []
-        dialogue_sources: list[DialogueNode] = []
-        seen_dialogue: set[str] = set()
+        dialogue_turns: list[FrameDialogueTurn] = list(getattr(frame, "dialogue", []) or [])
+        dialogue_sources: list[Any] = []
+        seen_dialogue: set[str] = {
+            str(getattr(turn, "text_coordinate", "") or "").strip()
+            for turn in dialogue_turns
+            if str(getattr(turn, "text_coordinate", "") or "").strip()
+        }
         for dialogue_id in list(getattr(frame, "dialogue_ids", []) or []):
             node = (graph.dialogue or {}).get(dialogue_id)
             if node is not None and dialogue_id not in seen_dialogue:
@@ -4343,11 +4348,11 @@ def _apply_frame_contracts(
 def _apply_dialogue_coverage_contracts(
     creative_text: str,
     frames: list[FrameNode],
-    dialogue_nodes: list[DialogueNode],
+    dialogue_records: list[dict[str, Any]],
     warnings: list[str],
 ) -> None:
     """Apply Phase 2-authored dialogue reaction coverage after dialogue exists."""
-    if not frames or not dialogue_nodes:
+    if not frames or not dialogue_records:
         return
 
     scene_local_lookup: dict[tuple[str, int], str] = {}
@@ -4357,11 +4362,17 @@ def _apply_dialogue_coverage_contracts(
         scene_local_lookup[(frame.beat_id, scene_counts[frame.beat_id])] = frame.frame_id
 
     frame_by_id = {frame.frame_id: frame for frame in frames}
-    dialogue_by_id = {node.dialogue_id: node for node in dialogue_nodes}
-    dialogue_by_scene: dict[str, list[DialogueNode]] = {}
+    dialogue_by_id = {
+        str(record.get("dialogue_id") or ""): record
+        for record in dialogue_records
+        if str(record.get("dialogue_id") or "")
+    }
+    dialogue_by_scene: dict[str, list[dict[str, Any]]] = {}
     frame_index = {frame.frame_id: index for index, frame in enumerate(frames)}
-    for node in dialogue_nodes:
-        dialogue_by_scene.setdefault(node.beat_id, []).append(node)
+    for record in dialogue_records:
+        beat_id = str(record.get("beat_id") or record.get("scene_id") or "").strip()
+        if beat_id:
+            dialogue_by_scene.setdefault(beat_id, []).append(record)
 
     def _resolve_frame_id(raw_header: str) -> str:
         header_fields = _parse_tag_fields(raw_header)
@@ -4387,7 +4398,7 @@ def _apply_dialogue_coverage_contracts(
             return scene_local_lookup.get((scene_id, local_frame), "")
         return ""
 
-    def _nearest_dialogue(frame: FrameNode, anchor: str) -> DialogueNode | None:
+    def _nearest_dialogue(frame: FrameNode, anchor: str) -> dict[str, Any] | None:
         scene_dialogue = dialogue_by_scene.get(frame.beat_id, [])
         if not scene_dialogue:
             return None
@@ -4396,25 +4407,34 @@ def _apply_dialogue_coverage_contracts(
             return dialogue_by_id[normalized]
         current_index = frame_index.get(frame.frame_id, -1)
         candidates = [
-            node
-            for node in scene_dialogue
-            if node.primary_visual_frame in frame_index
+            record
+            for record in scene_dialogue
+            if str(record.get("primary_visual_frame") or "") in frame_index
         ]
         if not candidates:
             return None
         if normalized == "previous":
             previous = [
-                node for node in candidates
-                if frame_index.get(node.primary_visual_frame, -1) < current_index
+                record for record in candidates
+                if frame_index.get(str(record.get("primary_visual_frame") or ""), -1) < current_index
             ]
-            return previous[-1] if previous else min(candidates, key=lambda node: abs(frame_index[node.primary_visual_frame] - current_index))
+            return previous[-1] if previous else min(
+                candidates,
+                key=lambda record: abs(frame_index[str(record.get("primary_visual_frame") or "")] - current_index),
+            )
         if normalized == "next":
             following = [
-                node for node in candidates
-                if frame_index.get(node.primary_visual_frame, -1) > current_index
+                record for record in candidates
+                if frame_index.get(str(record.get("primary_visual_frame") or ""), -1) > current_index
             ]
-            return following[0] if following else min(candidates, key=lambda node: abs(frame_index[node.primary_visual_frame] - current_index))
-        return min(candidates, key=lambda node: abs(frame_index[node.primary_visual_frame] - current_index))
+            return following[0] if following else min(
+                candidates,
+                key=lambda record: abs(frame_index[str(record.get("primary_visual_frame") or "")] - current_index),
+            )
+        return min(
+            candidates,
+            key=lambda record: abs(frame_index[str(record.get("primary_visual_frame") or "")] - current_index),
+        )
 
     lines = creative_text.splitlines()
     idx = 0
@@ -4443,16 +4463,20 @@ def _apply_dialogue_coverage_contracts(
         if frame is None:
             continue
         anchor = key_values.get("dialogue.coverage_anchor", "nearest")
-        node = _nearest_dialogue(frame, anchor)
-        if node is None:
+        record = _nearest_dialogue(frame, anchor)
+        if record is None:
             warnings.append(
                 f"WARN: frame {frame_id}: dialogue.coverage={coverage} but no same-scene dialogue anchor was found"
             )
             continue
-        if node.dialogue_id not in frame.dialogue_ids:
-            frame.dialogue_ids.append(node.dialogue_id)
-        if frame.frame_id not in node.reaction_frame_ids:
-            node.reaction_frame_ids.append(frame.frame_id)
+        dialogue_id = str(record.get("dialogue_id") or "").strip()
+        if dialogue_id and dialogue_id not in frame.dialogue_ids:
+            frame.dialogue_ids.append(dialogue_id)
+            frame.is_dialogue = True
+        reaction_frame_ids = list(record.get("reaction_frame_ids") or [])
+        if frame.frame_id not in reaction_frame_ids:
+            reaction_frame_ids.append(frame.frame_id)
+            record["reaction_frame_ids"] = reaction_frame_ids
 
 
 # ── Dialogue extraction ───────────────────────────────────────────────────────
@@ -4518,7 +4542,7 @@ def _dialogue_extension_fields(
     estimated_duration: float,
     primary_duration: float,
 ) -> dict[str, object]:
-    """Return DialogueNode extension fields for a single-frame spoken turn."""
+    """Return frame video-extension fields for a single-frame spoken turn."""
     overflow = max(float(estimated_duration) - float(primary_duration), 0.0)
     if overflow <= _DIALOGUE_EXTENSION_HEADROOM_SEC:
         return {
@@ -4549,6 +4573,118 @@ def _dialogue_extension_fields(
         "video_extension_segment_duration_sec": int(segment_duration),
         "video_extension_prompt": prompt,
     }
+
+
+def _dialogue_record(
+    *,
+    dialogue_id: str,
+    beat_id: str,
+    order: int,
+    speaker: str,
+    cast_id: str,
+    frame_id: str,
+    raw_line: str,
+    performance_direction: str = "",
+    env_tags: str = "",
+    env_location: Optional[str] = None,
+    env_distance: Optional[str] = None,
+    env_intensity: Optional[str] = None,
+    env_medium: Optional[str] = None,
+    env_atmosphere: Optional[list[str]] = None,
+    reaction_frame_ids: Optional[list[str]] = None,
+    extension_fields: Optional[dict[str, object]] = None,
+) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "dialogue_id": dialogue_id,
+        "beat_id": beat_id,
+        "scene_id": beat_id,
+        "order": order,
+        "speaker": speaker,
+        "cast_id": cast_id,
+        "start_frame": frame_id,
+        "end_frame": frame_id,
+        "primary_visual_frame": frame_id,
+        "reaction_frame_ids": list(reaction_frame_ids or []),
+        "frame_segments": [],
+        "frame_id": frame_id,
+        "line": raw_line,
+        "raw_line": raw_line,
+        "performance_direction": performance_direction,
+        "env_tags": env_tags,
+        "env_location": env_location,
+        "env_distance": env_distance,
+        "env_intensity": env_intensity,
+        "env_medium": env_medium,
+        "env_atmosphere": list(env_atmosphere or []),
+    }
+    record.update(extension_fields or {})
+    return record
+
+
+def _apply_dialogue_record_to_frame(frame: FrameNode, record: dict[str, Any]) -> None:
+    dialogue_id = str(record.get("dialogue_id") or "").strip()
+    if not dialogue_id:
+        return
+
+    turn = FrameDialogueTurn(
+        speaker_tag=str(record.get("speaker") or ""),
+        cast_id=str(record.get("cast_id") or ""),
+        tone_delivery=str(record.get("performance_direction") or ""),
+        text=str(record.get("raw_line") or record.get("line") or ""),
+        text_coordinate=dialogue_id,
+    )
+    turns = [
+        existing
+        for existing in list(getattr(frame, "dialogue", []) or [])
+        if str(getattr(existing, "text_coordinate", "") or "").strip() != dialogue_id
+    ]
+    turns.append(turn)
+    frame.dialogue = turns
+
+    if dialogue_id not in frame.dialogue_ids:
+        frame.dialogue_ids.append(dialogue_id)
+    frame.is_dialogue = True
+    frame.text_coordinate = frame.text_coordinate or dialogue_id
+    frame.speaker_tag = frame.speaker_tag or turn.speaker_tag
+    frame.tone_delivery = frame.tone_delivery or turn.tone_delivery
+
+    if record.get("env_medium") and not frame.dialogue_environment.medium:
+        frame.dialogue_environment.medium = str(record.get("env_medium") or "")
+    if record.get("env_intensity") and not frame.dialogue_environment.intensity:
+        frame.dialogue_environment.intensity = str(record.get("env_intensity") or "")
+    if record.get("env_atmosphere") and not frame.dialogue_environment.atmosphere:
+        frame.dialogue_environment.atmosphere = list(record.get("env_atmosphere") or [])
+
+    estimated = record.get("estimated_duration_sec")
+    if estimated is not None:
+        value = float(estimated or 0.0)
+        frame.estimated_dialogue_duration_sec = max(
+            float(frame.estimated_dialogue_duration_sec or 0.0),
+            value,
+        )
+    primary_duration = record.get("primary_clip_duration_sec")
+    if primary_duration is not None and frame.primary_clip_duration_sec is None:
+        frame.primary_clip_duration_sec = float(primary_duration or 0.0)
+    frame.video_extension_required = (
+        frame.video_extension_required
+        or bool(record.get("video_extension_required", False))
+    )
+    frame.video_extension_count = max(
+        int(frame.video_extension_count or 0),
+        int(record.get("video_extension_count") or 0),
+    )
+    frame.video_extension_total_duration_sec = max(
+        float(frame.video_extension_total_duration_sec or 0.0),
+        float(record.get("video_extension_total_duration_sec") or 0.0),
+    )
+    paths = list(frame.video_extension_paths or [])
+    paths.extend(str(path) for path in list(record.get("video_extension_paths") or []) if str(path).strip())
+    frame.video_extension_paths = list(dict.fromkeys(paths))
+    prompts = list(frame.video_extension_prompts or [])
+    if record.get("video_extension_prompt"):
+        prompts.append(str(record.get("video_extension_prompt") or ""))
+    prompts.extend(str(prompt) for prompt in list(record.get("video_extension_prompts") or []) if str(prompt).strip())
+    frame.video_extension_prompts = list(dict.fromkeys(prompts))
 
 
 def _merge_dialogue_segments(
@@ -4815,8 +4951,8 @@ def extract_dialogue(
     frames: list[FrameNode],
     name_map: dict[str, str],
     warnings: list[str],
-) -> list[DialogueNode]:
-    """Extract DialogueNode list from ///DLG tags in skeleton.
+) -> list[dict[str, Any]]:
+    """Extract frame-owned dialogue records from ///DLG tags in skeleton.
 
     For each tag:
       1. Parse fields: speaker, cast_id, src_lines, src_start, src_end, perf, env.
@@ -4826,14 +4962,14 @@ def extract_dialogue(
       5. Parse ENV tag fields.
 
     Assignment contract (updated):
-      - One ///DLG tag → one DialogueNode → one dedicated primary_visual_frame.
+      - One ///DLG tag -> one FrameNode.dialogue turn on a primary frame.
       - DLG tags map linearly: DLG #k → k-th `is_dialogue=True` frame in
         graph order (start of text → start of scene).
       - When the skeleton authored fewer dialogue frames than DLG tags,
         we PROMOTE adjacent non-dialogue frames in the same scene to
         is_dialogue=True until we've made room for every DLG. Dialogue
         retention is prioritised over the outliner's original frame budget.
-      - Long lines do not extend across adjacent frames. The DialogueNode
+      - Long lines do not extend across adjacent frames. The FrameNode
         records video-extension metadata so Phase 5 can continue the primary
         clip without increasing frame count.
     """
@@ -4916,7 +5052,7 @@ def extract_dialogue(
     # frame_id → scene_id lookup
     frame_to_scene: dict[str, str] = {f.frame_id: f.beat_id for f in frames}
 
-    dialogue_nodes: list[DialogueNode] = []
+    dialogue_records: list[dict[str, Any]] = []
     dlg_counter = 0
 
     if not dialogue_tag_matches:
@@ -4943,29 +5079,24 @@ def extract_dialogue(
                     or _DEFAULT_FRAME_DURATION_SEC
                 )
                 primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
-                node = DialogueNode(
+                record = _dialogue_record(
                     dialogue_id=dialogue_id,
                     beat_id=assoc_frame.beat_id,
                     order=dlg_counter - 1,
                     speaker=block["speaker"],
                     cast_id=block["cast_id"],
-                    start_frame=assoc_frame.frame_id,
-                    end_frame=assoc_frame.frame_id,
-                    primary_visual_frame=assoc_frame.frame_id,
+                    frame_id=assoc_frame.frame_id,
                     raw_line=block["raw_line"],
-                    line=block["raw_line"],
                     performance_direction=block["perf"],
-                    **_dialogue_extension_fields(
+                    extension_fields=_dialogue_extension_fields(
                         speaker=block["speaker"],
                         raw_line=block["raw_line"],
                         estimated_duration=estimated_duration,
                         primary_duration=primary_duration,
                     ),
-                    provenance=_make_provenance(assoc_frame.source_text or "(inline dialogue)"),
                 )
-                dialogue_nodes.append(node)
-                if dialogue_id not in assoc_frame.dialogue_ids:
-                    assoc_frame.dialogue_ids.append(dialogue_id)
+                dialogue_records.append(record)
+                _apply_dialogue_record_to_frame(assoc_frame, record)
     else:
         for m in dialogue_tag_matches:
             raw    = m.group(1)
@@ -5039,6 +5170,12 @@ def extract_dialogue(
             else:
                 assoc_frame = None
 
+            if assoc_frame is None:
+                warnings.append(
+                    f"WARN: DLG tag for '{speaker}' has no frame to own frame-based dialogue"
+                )
+                continue
+
             assoc_frame_id = assoc_frame.frame_id if assoc_frame else 'f_001'
             assoc_scene_id = frame_to_scene.get(assoc_frame_id, '')
 
@@ -5059,18 +5196,15 @@ def extract_dialogue(
             dlg_counter += 1
             dialogue_id = f"dlg_{dlg_counter:03d}"
 
-            node = DialogueNode(
+            record = _dialogue_record(
                 dialogue_id=dialogue_id,
                 beat_id=assoc_scene_id,
                 order=dlg_counter - 1,
                 speaker=speaker,
                 cast_id=cast_id,
-                start_frame=assoc_frame_id,
-                end_frame=end_frame_id,
-                primary_visual_frame=assoc_frame_id,
+                frame_id=assoc_frame_id,
                 reaction_frame_ids=reaction_frame_ids,
                 raw_line=raw_line.strip(),
-                line=raw_line.strip(),
                 performance_direction=perf,
                 env_tags=env_raw,
                 env_location=env_location,
@@ -5078,22 +5212,21 @@ def extract_dialogue(
                 env_intensity=env_intensity,
                 env_medium=env_medium,
                 env_atmosphere=env_atmosphere,
-                frame_segments=frame_segments,
-                **_dialogue_extension_fields(
+                extension_fields=_dialogue_extension_fields(
                     speaker=speaker,
                     raw_line=raw_line.strip(),
                     estimated_duration=estimated_duration,
                     primary_duration=primary_duration,
                 ),
-                provenance=_make_provenance(raw),
             )
-            dialogue_nodes.append(node)
+            record["end_frame"] = end_frame_id
+            record["frame_segments"] = frame_segments
+            dialogue_records.append(record)
 
             # Register dialogue_id on the primary frame only. Long dialogue
             # remains on this frame and continues through video extension.
             if assoc_frame is not None:
-                if dialogue_id not in assoc_frame.dialogue_ids:
-                    assoc_frame.dialogue_ids.append(dialogue_id)
+                _apply_dialogue_record_to_frame(assoc_frame, record)
                 last_used_dlg_frame = assoc_frame
                 # Advance only once per DLG tag so multiple tags can share a frame
                 # if there's only one dlg frame left. This advance moves us to
@@ -5117,11 +5250,15 @@ def extract_dialogue(
 
         existing_signatures = {
             (
-                (node.cast_id or "").strip().lower(),
-                re.sub(r"\s+", " ", (node.raw_line or node.line or "").strip()).lower(),
+                str(record.get("cast_id") or "").strip().lower(),
+                re.sub(
+                    r"\s+",
+                    " ",
+                    str(record.get("raw_line") or record.get("line") or "").strip(),
+                ).lower(),
             )
-            for node in dialogue_nodes
-            if node.primary_visual_frame == frame.frame_id
+            for record in dialogue_records
+            if record.get("primary_visual_frame") == frame.frame_id
         }
         recovered = 0
         for block in inline_blocks:
@@ -5140,30 +5277,24 @@ def extract_dialogue(
                 or _DEFAULT_FRAME_DURATION_SEC
             )
             primary_duration = _dialogue_primary_clip_duration(estimated_duration, authored_duration)
-            node = DialogueNode(
+            record = _dialogue_record(
                 dialogue_id=dialogue_id,
                 beat_id=frame.beat_id,
                 order=dlg_counter - 1,
                 speaker=block["speaker"],
                 cast_id=block["cast_id"],
-                start_frame=frame.frame_id,
-                end_frame=frame.frame_id,
-                primary_visual_frame=frame.frame_id,
+                frame_id=frame.frame_id,
                 raw_line=block["raw_line"],
-                line=block["raw_line"],
                 performance_direction=block["perf"],
-                **_dialogue_extension_fields(
+                extension_fields=_dialogue_extension_fields(
                     speaker=block["speaker"],
                     raw_line=block["raw_line"],
                     estimated_duration=estimated_duration,
                     primary_duration=primary_duration,
                 ),
-                provenance=_make_provenance(frame.source_text or "(inline dialogue recovery)"),
             )
-            dialogue_nodes.append(node)
-            if dialogue_id not in frame.dialogue_ids:
-                frame.dialogue_ids.append(dialogue_id)
-            frame.is_dialogue = True
+            dialogue_records.append(record)
+            _apply_dialogue_record_to_frame(frame, record)
             existing_signatures.add(signature)
             recovered += 1
 
@@ -5173,7 +5304,7 @@ def extract_dialogue(
                 "that were not linked by ///DLG tags"
             )
 
-    return dialogue_nodes
+    return dialogue_records
 
 
 # ── Step 2 main entry ────────────────────────────────────────────────────────
@@ -5217,8 +5348,8 @@ def parse_creative_output(
     )
 
     # Dialogue extraction (DLG tags in skeleton, text in creative output)
-    dialogue_nodes = extract_dialogue(skeleton_text, creative_text, frames, name_map, warnings)
-    _apply_dialogue_coverage_contracts(creative_text, frames, dialogue_nodes, warnings)
+    dialogue_records = extract_dialogue(skeleton_text, creative_text, frames, name_map, warnings)
+    _apply_dialogue_coverage_contracts(creative_text, frames, dialogue_records, warnings)
 
     return {
         'scenes':       scenes,
@@ -5227,7 +5358,7 @@ def parse_creative_output(
         'cast_states':  cast_states,
         'prop_states':  prop_states,
         'location_states': location_states,
-        'dialogue':     dialogue_nodes,
+        'dialogue':     dialogue_records,
     }
 
 
@@ -5236,7 +5367,7 @@ def _reconcile_cast_entities_and_scene_presence(
     scenes: dict[str, BeatNode],
     frames: list[FrameNode],
     cast_states: list[FrameCastVisible],
-    dialogue_nodes: list[DialogueNode],
+    dialogue_records: list[dict[str, Any]],
     warnings: list[str],
 ) -> None:
     """Normalize parser output against frame-level evidence from creative prose."""
@@ -5245,7 +5376,7 @@ def _reconcile_cast_entities_and_scene_presence(
         cast_id
         for cast_id in (
             [state.cast_id for state in cast_states]
-            + [node.cast_id for node in dialogue_nodes]
+            + [str(record.get("cast_id") or "") for record in dialogue_records]
         )
         if cast_id.startswith("cast_")
     }
@@ -5272,15 +5403,20 @@ def _reconcile_cast_entities_and_scene_presence(
         states_by_frame.setdefault(state.frame_id, []).append(state)
 
     frame_lookup = {frame.frame_id: frame for frame in frames}
-    dialogue_by_id = {node.dialogue_id: node for node in dialogue_nodes}
+    dialogue_by_id = {
+        str(record.get("dialogue_id") or ""): record
+        for record in dialogue_records
+        if str(record.get("dialogue_id") or "")
+    }
     cast_name_by_id = {node.cast_id: node.name for node in cast_nodes}
 
     for frame in frames:
         if frame.dialogue_ids:
             speaker_ids = {
-                dialogue_by_id[did].cast_id
+                str(dialogue_by_id[did].get("cast_id") or "")
                 for did in frame.dialogue_ids
-                if did in dialogue_by_id and dialogue_by_id[did].primary_visual_frame == frame.frame_id
+                if did in dialogue_by_id
+                and str(dialogue_by_id[did].get("primary_visual_frame") or "") == frame.frame_id
             }
             if speaker_ids:
                 context_parts = [frame.source_text or ""]
@@ -5414,60 +5550,60 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         if frame.next_frame_id and frame.continuity_chain:
             add_edge(_make_edge(fid, EdgeType.CONTINUITY_CHAIN, frame.next_frame_id))
 
-    # DIALOGUE_SPANS + SPOKEN_BY + dialogue-derived APPEARS_IN
-    for dlg in graph.dialogue.values():
-        # SPOKEN_BY
-        add_edge(_make_edge(dlg.dialogue_id, EdgeType.SPOKEN_BY, dlg.cast_id))
+    # DIALOGUE_SPANS + SPOKEN_BY + dialogue-derived APPEARS_IN.
+    # New parser output stores dialogue on frames. Legacy graph.dialogue
+    # remains readable through dialogue_records_by_id for old saved graphs.
+    dialogue_records = dialogue_records_by_id(graph)
+    for dialogue_id, record in dialogue_records.items():
+        cast_id = str(record.get("cast_id") or "").strip()
+        if cast_id:
+            add_edge(_make_edge(dialogue_id, EdgeType.SPOKEN_BY, cast_id))
 
-        # Dialogue-derived APPEARS_IN: the speaker is on-camera during
-        # primary_visual_frame by construction (CC parser sets this), so
-        # they must appear_in that frame. Emitting here closes the gap
-        # Dana's audit surfaced without waiting for a re-enrichment pass.
-        # Only the primary_visual_frame is treated as conclusive; J/L-cut
-        # frames in [start_frame..end_frame] might not show the speaker.
-        # Fallback: legacy dialogue nodes may have primary_visual_frame=null;
-        # use start_frame so APPEARS_IN is still derivable, but tag the
-        # evidence differently so downstream consumers that assume visual
-        # presence can distinguish a conclusive primary-frame derivation
-        # from a pragmatic legacy fallback (start_frame can land on a J/L
-        # cut where the speaker is audio-only, not visible).
-        primary_frame = dlg.primary_visual_frame
+        primary_frame = str(
+            record.get("primary_visual_frame")
+            or record.get("start_frame")
+            or record.get("frame_id")
+            or ""
+        ).strip()
         evidence = ["dialogue_spoken_by"]
-        # primary_visual_frame is typed as str (graph/schema.py:1095), so
-        # legacy/malformed data surfaces as "" rather than None — mirror the
-        # `or`-style falsy check used elsewhere (cc_parser.py:2241) so the
-        # fallback fires for both shapes.
-        if not primary_frame:
-            primary_frame = dlg.start_frame
+        if not record.get("primary_visual_frame"):
             evidence.append("legacy_start_frame_fallback")
-        if dlg.cast_id and primary_frame and primary_frame in graph.frames:
+        if cast_id and primary_frame and primary_frame in graph.frames:
             add_edge(_make_edge(
-                dlg.cast_id,
+                cast_id,
                 EdgeType.APPEARS_IN,
                 primary_frame,
                 evidence=evidence,
             ))
 
-        # DIALOGUE_SPANS — cover full start..end frame range
-        if dlg.start_frame == dlg.end_frame:
-            add_edge(_make_edge(dlg.dialogue_id, EdgeType.DIALOGUE_SPANS, dlg.start_frame))
-        else:
+        start_frame = str(record.get("start_frame") or primary_frame or "").strip()
+        end_frame = str(record.get("end_frame") or start_frame or "").strip()
+        if start_frame and end_frame and start_frame != end_frame:
             in_range = False
             for fid in graph.frame_order:
-                if fid == dlg.start_frame:
+                if fid == start_frame:
                     in_range = True
                 if in_range:
-                    add_edge(_make_edge(dlg.dialogue_id, EdgeType.DIALOGUE_SPANS, fid))
-                if fid == dlg.end_frame:
+                    add_edge(_make_edge(dialogue_id, EdgeType.DIALOGUE_SPANS, fid))
+                if fid == end_frame:
                     break
-        for reaction_frame_id in getattr(dlg, "reaction_frame_ids", []) or []:
+        elif start_frame:
+            add_edge(_make_edge(dialogue_id, EdgeType.DIALOGUE_SPANS, start_frame))
+
+        for reaction_frame_id in list(record.get("reaction_frame_ids") or []):
             if reaction_frame_id in graph.frames:
                 add_edge(_make_edge(
-                    dlg.dialogue_id,
+                    dialogue_id,
                     EdgeType.DIALOGUE_SPANS,
                     reaction_frame_id,
                     evidence=["phase2_dialogue_reaction_coverage"],
                 ))
+
+    linked_dialogue_ids = set(dialogue_records)
+    for frame in frames_ordered:
+        for dialogue_id in list(getattr(frame, "dialogue_ids", []) or []):
+            if dialogue_id in linked_dialogue_ids:
+                add_edge(_make_edge(dialogue_id, EdgeType.DIALOGUE_SPANS, frame.frame_id))
 
     return edges
 
@@ -5547,17 +5683,21 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
 
     # Dialogue integrity
     dlg_referenced_frames: set[str] = set()
-    for dlg in graph.dialogue.values():
-        dlg_referenced_frames.add(dlg.start_frame)
+    for dialogue_id, dialogue in dialogue_records_by_id(graph).items():
+        start_frame = str(dialogue.get("start_frame") or dialogue.get("frame_id") or "").strip()
+        primary_frame = str(dialogue.get("primary_visual_frame") or start_frame).strip()
+        cast_id = str(dialogue.get("cast_id") or "").strip()
+        if start_frame:
+            dlg_referenced_frames.add(start_frame)
 
-        if dlg.primary_visual_frame not in frame_ids:
+        if primary_frame not in frame_ids:
             issues.append(
-                f"WARN: dialogue {dlg.dialogue_id}: primary_visual_frame "
-                f"'{dlg.primary_visual_frame}' not in graph.frames"
+                f"WARN: dialogue {dialogue_id}: primary_visual_frame "
+                f"'{primary_frame}' not in graph.frames"
             )
-        if dlg.cast_id not in cast_ids:
+        if cast_id not in cast_ids:
             issues.append(
-                f"WARN: dialogue {dlg.dialogue_id}: cast_id '{dlg.cast_id}' not in graph.cast"
+                f"WARN: dialogue {dialogue_id}: cast_id '{cast_id}' not in graph.cast"
             )
 
     # Dialogue without dlg flag
@@ -5650,14 +5790,14 @@ def parse_cc_output(
     cast_states:    list[FrameCastVisible]     = co_data['cast_states']
     prop_states:    list[FramePropVisible]     = co_data.get('prop_states', [])
     location_states: list[dict[str, Any]]      = co_data.get('location_states', [])
-    dialogue_nodes: list[DialogueNode]       = co_data['dialogue']
+    dialogue_records: list[dict[str, Any]] = co_data['dialogue']
 
     _reconcile_cast_entities_and_scene_presence(
         cast_nodes=cast_nodes,
         scenes=scenes,
         frames=frames,
         cast_states=cast_states,
-        dialogue_nodes=dialogue_nodes,
+        dialogue_records=dialogue_records,
         warnings=warnings,
     )
 
@@ -5676,12 +5816,19 @@ def parse_cc_output(
         if frame_role == CastFrameRole.REFERENCED.value:
             continue
         scene_cast_usage.setdefault(scene_id, set()).add(state.cast_id)
-    for dialogue_node in dialogue_nodes:
-        if dialogue_node.cast_id not in known_cast_ids:
+    for dialogue_record in dialogue_records:
+        cast_id = str(dialogue_record.get("cast_id") or "")
+        if cast_id not in known_cast_ids:
             continue
-        scene_id = frame_scene_ids.get(dialogue_node.primary_visual_frame or dialogue_node.start_frame)
+        scene_id = frame_scene_ids.get(
+            str(
+                dialogue_record.get("primary_visual_frame")
+                or dialogue_record.get("start_frame")
+                or ""
+            )
+        )
         if scene_id:
-            scene_cast_usage.setdefault(scene_id, set()).add(dialogue_node.cast_id)
+            scene_cast_usage.setdefault(scene_id, set()).add(cast_id)
     for scene_id, scene in scenes.items():
         scene.cast_present = sorted(scene_cast_usage.get(scene_id, set()))
     for frame in frames:
@@ -5714,7 +5861,11 @@ def parse_cc_output(
 
     # ── Ordered sequences ─────────────────────────────────────────────────────
     frame_order    = [f.frame_id for f in frames]
-    dialogue_order = [d.dialogue_id for d in dialogue_nodes]
+    dialogue_order = [
+        str(record.get("dialogue_id") or "")
+        for record in dialogue_records
+        if str(record.get("dialogue_id") or "")
+    ]
 
     # ── Assemble graph ────────────────────────────────────────────────────────
     graph = NarrativeGraph(
@@ -5725,7 +5876,7 @@ def parse_cc_output(
         props={n.prop_id: n for n in prop_nodes},
         beats=scenes,
         frames={f.frame_id: f for f in frames},
-        dialogue={d.dialogue_id: d for d in dialogue_nodes},
+        dialogue={},
         world=world,
         visual=visual_direction,
         frame_order=frame_order,
@@ -5755,7 +5906,7 @@ def parse_cc_output(
         'beats':            bool(scenes),
         'scenes':           bool(scenes),
         'frames':           bool(frames),
-        'dialogue':         bool(dialogue_nodes),
+        'dialogue':         bool(dialogue_records),
     })
 
 
@@ -5794,7 +5945,7 @@ def parse_cc_output(
         "cc_parser: %d cast | %d locations | %d props | %d scenes | "
         "%d frames | %d dialogue | %d edges | %d errors | %d warnings",
         len(cast_nodes), len(location_nodes), len(prop_nodes),
-        len(scenes), len(frames), len(dialogue_nodes),
+        len(scenes), len(frames), len(dialogue_records),
         len(graph.edges), error_count, warn_count,
     )
 

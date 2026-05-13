@@ -179,9 +179,10 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert sarah_state.voice_quality == "hurried, annoyed, and trying to stay polite"
     assert sarah_state.emotion == "hurried, annoyed, and trying to stay polite"
 
-    dialogue = graph.dialogue[frame.dialogue_ids[0]]
+    dialogue = frame.dialogue[0]
     assert dialogue.cast_id == "cast_sarah"
-    assert "dry cleaning" in dialogue.raw_line
+    assert "dry cleaning" in dialogue.text
+    assert graph.dialogue == {}
     assert "cast_sarah" in graph.cast_prompt_nodes
     assert "loc_mall" in graph.location_prompt_nodes
     assert "prop_sarah_phone" in graph.prop_prompt_nodes

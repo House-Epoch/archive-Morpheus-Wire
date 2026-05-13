@@ -149,8 +149,9 @@ def test_parse_dialogue_tag_basic(tmp_path: Path):
             "///DLG:\n/:scene_id=scene_1 | /:speaker=cast_zane | /:line=We need to move.\n"
         ),
     )
-    # Dialogue may be stored on DialogueNode or FrameNode depending on parser version
-    assert len(graph.dialogue) > 0 or len(graph.frames) > 0
+    assert "scene_1" in graph.beats
+    assert graph.dialogue == {}
+    assert graph.dialogue_order == []
 
 
 # ─── ///FRAME_CONTRACT ──────────────────────────────────────────────────────

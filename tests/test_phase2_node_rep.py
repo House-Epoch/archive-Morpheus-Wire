@@ -275,8 +275,9 @@ def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path:
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="proj_test", title="Test"))
     assert graph.frames["f_001"].source_text.startswith("Lyra steadies herself")
     assert graph.frames["f_002"].is_dialogue is True
-    assert graph.dialogue["dlg_001"].raw_line == "Hold the wire."
-    assert graph.dialogue["dlg_001"].primary_visual_frame == "f_002"
+    assert graph.dialogue == {}
+    assert graph.frames["f_002"].dialogue[0].text == "Hold the wire."
+    assert graph.frames["f_002"].dialogue[0].text_coordinate == "dlg_001"
     lyra_state = next(item for item in graph.frames["f_002"].cast_visible if item.cast_id == "cast_lyra")
     prop_state = next(item for item in graph.frames["f_001"].prop_visible if item.prop_id == "prop_coin")
     assert lyra_state.frame_role == CastFrameRole.SUBJECT
