@@ -1,3 +1,4 @@
+from persistence.alpha import Alpha, BetaSignups, ContactRequests, Whitelist
 from persistence.assets import Assets
 from persistence.client import SupabaseClient, SupabaseSettings
 from persistence.graph_snapshots import GraphSnapshots
@@ -13,6 +14,9 @@ __all__ = [
     "GraphSnapshots",
     "Grants",
     "Assets",
+    "Alpha",
+    "BetaSignups",
+    "ContactRequests",
     "PipelineEvents",
     "PipelineJobs",
     "PipelineReports",
@@ -21,4 +25,5 @@ __all__ = [
     "SupabaseSettings",
     "Teams",
     "Usage",
+    "Whitelist",
 ]

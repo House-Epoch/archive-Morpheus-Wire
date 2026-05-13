@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T10:47:43.805023+00:00`
+- Generated at: `2026-05-13T10:51:00.231087+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `600`
-- Text files embedded: `566`
+- Included files: `603`
+- Text files embedded: `569`
 - Binary files summarized: `34`
-- Total bytes scanned: `12390407`
+- Total bytes scanned: `12407917`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6833,7 +6833,8 @@ CMD ["/app/bin/start-service.sh"]
   - Added `persistence.usage.Usage` for usage jobs, token usage, usage alerts, quota overrides, quota/MTD RPC wrappers, pricing reads, usage table constants, and status/kind/severity normalization. The background `usage_tracking.py` queue remains in place until the 5.1m caller migration.
 - [x] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
   - Extracted asset table constants, asset-kind/path helpers, signed URL/storage upload/download helpers, asset sync, mirror cache, project tree sync/hydrate, and rehydrate retry behavior into `persistence.assets.Assets`. `SupabasePersistence` now inherits the assets mixin and re-exports the legacy helper names.
-- [ ] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
+- [x] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
+  - Added `persistence.alpha` with whitelist access-state helpers, contact request create/list/status helpers, beta signup create/list/status helpers, alpha feedback create/list/resolve helpers, table constants, and public-email/status normalization. Route caller migration remains deferred to 5.1m.
 - [ ] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
 - [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
 - [ ] **5.1n** Delete `supabase_persistence.py`
@@ -134820,6 +134821,7 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
 ## `persistence/__init__.py`
 
 ```python
+from persistence.alpha import Alpha, BetaSignups, ContactRequests, Whitelist
 from persistence.assets import Assets
 from persistence.client import SupabaseClient, SupabaseSettings
 from persistence.graph_snapshots import GraphSnapshots
@@ -134835,6 +134837,9 @@ __all__ = [
     "GraphSnapshots",
     "Grants",
     "Assets",
+    "Alpha",
+    "BetaSignups",
+    "ContactRequests",
     "PipelineEvents",
     "PipelineJobs",
     "PipelineReports",
@@ -134843,6 +134848,366 @@ __all__ = [
     "SupabaseSettings",
     "Teams",
     "Usage",
+    "Whitelist",
+]
+```
+
+## `persistence/alpha/__init__.py`
+
+```python
+from persistence.alpha.core import (
+    ALPHA_FEEDBACK_COLUMNS,
+    ALPHA_FEEDBACK_TABLE,
+    BETA_SIGNUP_COLUMNS,
+    BETA_SIGNUPS_TABLE,
+    CONTACT_REQUEST_COLUMNS,
+    CONTACT_REQUESTS_TABLE,
+    Alpha,
+    AlphaFeedback,
+    BetaSignups,
+    ContactRequests,
+    Whitelist,
+    normalize_public_email,
+    normalize_request_status,
+)
+
+__all__ = [
+    "ALPHA_FEEDBACK_COLUMNS",
+    "ALPHA_FEEDBACK_TABLE",
+    "BETA_SIGNUP_COLUMNS",
+    "BETA_SIGNUPS_TABLE",
+    "CONTACT_REQUEST_COLUMNS",
+    "CONTACT_REQUESTS_TABLE",
+    "Alpha",
+    "AlphaFeedback",
+    "BetaSignups",
+    "ContactRequests",
+    "Whitelist",
+    "normalize_public_email",
+    "normalize_request_status",
+]
+```
+
+## `persistence/alpha/core.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from persistence.assets import Assets
+from persistence.grants import normalize_email
+
+CONTACT_REQUESTS_TABLE = "contact_requests"
+BETA_SIGNUPS_TABLE = "beta_signups"
+ALPHA_FEEDBACK_TABLE = "alpha_feedback"
+
+CONTACT_REQUEST_COLUMNS = "id,requester_email,name,company,message,viewer_role,status,created_at"
+BETA_SIGNUP_COLUMNS = "id,requester_email,name,company,interest,source_role,status,created_at"
+ALPHA_FEEDBACK_COLUMNS = (
+    "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,"
+    "resolved_note,metadata,created_at,updated_at"
+)
+
+REQUEST_STATUSES = frozenset({"new", "open", "reviewed", "resolved", "archived"})
+ALPHA_FEEDBACK_SEVERITIES = frozenset({"info", "suggestion", "bug", "blocker"})
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _clean_limit(value: int, *, default: int = 100, maximum: int = 500) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        parsed = default
+    return min(max(1, parsed), maximum)
+
+
+def _clean_offset(value: int) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def normalize_public_email(value: str) -> str:
+    return normalize_email(value)
+
+
+def normalize_request_status(value: str | None, *, default: str = "new") -> str:
+    status = str(value or default).strip().lower()
+    return status if status in REQUEST_STATUSES else default
+
+
+def normalize_alpha_feedback_severity(value: str | None) -> str:
+    severity = str(value or "suggestion").strip().lower()
+    return severity if severity in ALPHA_FEEDBACK_SEVERITIES else "suggestion"
+
+
+class Whitelist(Assets):
+    async def is_email_whitelisted(self, email: str) -> bool:
+        return bool(await self.fetch_access_grants(email))
+
+    async def whitelist_access_state(self, email: str) -> dict[str, Any]:
+        normalized = normalize_public_email(email)
+        if not normalized:
+            return {
+                "email": "",
+                "whitelisted": False,
+                "role": "locked",
+                "permissions": [],
+                "locked_reason": "awaiting_whitelist",
+            }
+        grants = await self.fetch_access_grants(normalized)
+        primary = grants[0] if grants else {}
+        role = str(primary.get("role") or "locked")
+        permissions = primary.get("permissions") if isinstance(primary.get("permissions"), list) else []
+        return {
+            "email": normalized,
+            "whitelisted": bool(grants),
+            "role": role,
+            "permissions": permissions,
+            "grants": grants,
+            "locked_reason": None if grants else "awaiting_whitelist",
+        }
+
+
+class ContactRequests(Whitelist):
+    async def create_contact_request(
+        self,
+        *,
+        email: str,
+        message: str,
+        name: str | None = None,
+        company: str | None = None,
+        viewer_role: str | None = None,
+        status: str = "new",
+    ) -> dict[str, Any] | None:
+        email_clean = normalize_public_email(email)
+        message_clean = str(message or "").strip()
+        if not email_clean or not message_clean:
+            return None
+        row = {
+            "requester_email": email_clean,
+            "name": str(name or "").strip() or None,
+            "company": str(company or "").strip() or None,
+            "message": message_clean,
+            "viewer_role": str(viewer_role or "").strip() or None,
+            "status": normalize_request_status(status),
+        }
+        rows = await self.upsert_rows(CONTACT_REQUESTS_TABLE, row, on_conflict="id")
+        return rows[0] if rows else row
+
+    async def list_contact_requests(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "order": "created_at.desc",
+            "limit": str(_clean_limit(limit)),
+            "offset": str(_clean_offset(offset)),
+        }
+        if status:
+            filters["status"] = f"eq.{normalize_request_status(status)}"
+        return await self.select_rows(
+            CONTACT_REQUESTS_TABLE,
+            filters=filters,
+            columns=CONTACT_REQUEST_COLUMNS,
+        )
+
+    async def update_contact_request_status(
+        self,
+        request_id: str,
+        status: str = "reviewed",
+    ) -> dict[str, Any] | None:
+        request_id_clean = str(request_id or "").strip()
+        if not request_id_clean:
+            return None
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{CONTACT_REQUESTS_TABLE}",
+            params={"id": f"eq.{request_id_clean}"},
+            headers=self._headers({"Prefer": "return=representation"}),
+            json={"status": normalize_request_status(status, default="reviewed")},
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else None
+
+
+class BetaSignups(ContactRequests):
+    async def create_beta_signup(
+        self,
+        *,
+        email: str,
+        name: str | None = None,
+        company: str | None = None,
+        interest: str | None = None,
+        source_role: str | None = None,
+        status: str = "new",
+    ) -> dict[str, Any] | None:
+        email_clean = normalize_public_email(email)
+        if not email_clean:
+            return None
+        row = {
+            "requester_email": email_clean,
+            "name": str(name or "").strip() or None,
+            "company": str(company or "").strip() or None,
+            "interest": str(interest or "").strip() or None,
+            "source_role": str(source_role or "").strip() or None,
+            "status": normalize_request_status(status),
+        }
+        rows = await self.upsert_rows(BETA_SIGNUPS_TABLE, row, on_conflict="id")
+        return rows[0] if rows else row
+
+    async def list_beta_signups(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "order": "created_at.desc",
+            "limit": str(_clean_limit(limit)),
+            "offset": str(_clean_offset(offset)),
+        }
+        if status:
+            filters["status"] = f"eq.{normalize_request_status(status)}"
+        return await self.select_rows(
+            BETA_SIGNUPS_TABLE,
+            filters=filters,
+            columns=BETA_SIGNUP_COLUMNS,
+        )
+
+    async def update_beta_signup_status(
+        self,
+        request_id: str,
+        status: str = "reviewed",
+    ) -> dict[str, Any] | None:
+        request_id_clean = str(request_id or "").strip()
+        if not request_id_clean:
+            return None
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{BETA_SIGNUPS_TABLE}",
+            params={"id": f"eq.{request_id_clean}"},
+            headers=self._headers({"Prefer": "return=representation"}),
+            json={"status": normalize_request_status(status, default="reviewed")},
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else None
+
+
+class AlphaFeedback(BetaSignups):
+    async def create_alpha_feedback(
+        self,
+        *,
+        note: str,
+        user_id: str | None = None,
+        user_email: str | None = None,
+        project_id: str | None = None,
+        surface: str | None = None,
+        severity: str = "suggestion",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        note_clean = str(note or "").strip()
+        if not note_clean:
+            return None
+        row = {
+            "user_id": str(user_id or "").strip() or None,
+            "user_email": normalize_public_email(user_email or "") or None,
+            "project_id": str(project_id or "").strip() or None,
+            "surface": str(surface or "").strip()[:120] or None,
+            "severity": normalize_alpha_feedback_severity(severity),
+            "note": note_clean,
+            "metadata": metadata if isinstance(metadata, dict) else {},
+        }
+        rows = await self.upsert_rows(ALPHA_FEEDBACK_TABLE, row, on_conflict="id")
+        return rows[0] if rows else row
+
+    async def list_alpha_feedback(
+        self,
+        *,
+        project_id: str | None = None,
+        only_open: bool = True,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "order": "created_at.desc",
+            "limit": str(_clean_limit(limit, default=50, maximum=200)),
+        }
+        if project_id:
+            filters["project_id"] = f"eq.{str(project_id).strip()}"
+        if only_open:
+            filters["resolved_at"] = "is.null"
+        return await self.select_rows(
+            ALPHA_FEEDBACK_TABLE,
+            filters=filters,
+            columns=ALPHA_FEEDBACK_COLUMNS,
+        )
+
+    async def resolve_alpha_feedback(
+        self,
+        feedback_id: str,
+        *,
+        resolved_by: str | None = None,
+        resolved_note: str | None = None,
+        reopen: bool = False,
+    ) -> dict[str, Any] | None:
+        feedback_id_clean = str(feedback_id or "").strip()
+        if not feedback_id_clean:
+            return None
+        if reopen:
+            patch: dict[str, Any] = {
+                "resolved_at": None,
+                "resolved_by": None,
+                "resolved_note": None,
+            }
+        else:
+            patch = {
+                "resolved_at": _utc_now(),
+                "resolved_by": str(resolved_by or "").strip() or None,
+            }
+            if resolved_note is not None:
+                patch["resolved_note"] = str(resolved_note).strip() or None
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{ALPHA_FEEDBACK_TABLE}",
+            params={"id": f"eq.{feedback_id_clean}"},
+            headers=self._headers({"Prefer": "return=representation"}),
+            json=patch,
+        )
+        data = response.json()
+        return data[0] if isinstance(data, list) and data else None
+
+
+class Alpha(AlphaFeedback):
+    pass
+
+
+__all__ = [
+    "ALPHA_FEEDBACK_COLUMNS",
+    "ALPHA_FEEDBACK_SEVERITIES",
+    "ALPHA_FEEDBACK_TABLE",
+    "BETA_SIGNUP_COLUMNS",
+    "BETA_SIGNUPS_TABLE",
+    "CONTACT_REQUEST_COLUMNS",
+    "CONTACT_REQUESTS_TABLE",
+    "REQUEST_STATUSES",
+    "Alpha",
+    "AlphaFeedback",
+    "BetaSignups",
+    "ContactRequests",
+    "Whitelist",
+    "normalize_alpha_feedback_severity",
+    "normalize_public_email",
+    "normalize_request_status",
 ]
 ```
 
@@ -185040,6 +185405,21 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
+from persistence.alpha import (
+    ALPHA_FEEDBACK_COLUMNS,
+    ALPHA_FEEDBACK_TABLE,
+    BETA_SIGNUP_COLUMNS,
+    BETA_SIGNUPS_TABLE,
+    CONTACT_REQUEST_COLUMNS,
+    CONTACT_REQUESTS_TABLE,
+    Alpha,
+    AlphaFeedback,
+    BetaSignups,
+    ContactRequests,
+    Whitelist,
+    normalize_public_email,
+    normalize_request_status,
+)
 from persistence.usage import (
     MODEL_PRICING_COLUMNS,
     SCREENWIRE_MODEL_PRICING_TABLE,
@@ -185102,7 +185482,7 @@ def prefer_remote_graph_source() -> bool:
     return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
 
 
-class SupabasePersistence(Assets):
+class SupabasePersistence(Alpha):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try
@@ -195027,6 +195407,188 @@ def test_parse_multiple_casts(tmp_path: Path):
     assert len(graph.cast) == 2
     assert graph.cast["cast_a"].name == "Alice"
     assert graph.cast["cast_b"].name == "Bob"
+```
+
+## `tests/test_persistence_alpha.py`
+
+```python
+import asyncio
+
+from persistence.alpha import (
+    ALPHA_FEEDBACK_TABLE,
+    BETA_SIGNUPS_TABLE,
+    CONTACT_REQUESTS_TABLE,
+    Alpha,
+    normalize_public_email,
+    normalize_request_status,
+)
+from supabase_persistence import SupabasePersistence, SupabaseSettings
+
+
+def _client() -> SupabasePersistence:
+    return SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+
+def test_alpha_normalizers_clean_public_values():
+    assert normalize_public_email(" User@Example.COM ") == "user@example.com"
+    assert normalize_request_status("Resolved") == "resolved"
+    assert normalize_request_status("invalid") == "new"
+
+
+def test_whitelist_access_state_uses_access_grants():
+    client = _client()
+
+    async def fake_fetch_access_grants(email):
+        assert email == "user@example.com"
+        return [{"role": "member", "permissions": ["view_directory"]}]
+
+    client.fetch_access_grants = fake_fetch_access_grants
+
+    state = asyncio.run(client.whitelist_access_state(" User@Example.COM "))
+
+    assert isinstance(client, Alpha)
+    assert state["whitelisted"] is True
+    assert state["role"] == "member"
+    assert state["permissions"] == ["view_directory"]
+    assert state["locked_reason"] is None
+
+
+def test_create_contact_request_upserts_expected_payload():
+    client = _client()
+    captured = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        captured.append((table, payload, on_conflict))
+        return [{**payload, "id": "contact_1"}]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(
+        client.create_contact_request(
+            email=" Visitor@Example.COM ",
+            name="Visitor",
+            company="Studio",
+            message="Please contact me",
+            viewer_role="producer",
+            status="unknown",
+        )
+    )
+
+    table, payload, on_conflict = captured[0]
+    assert result["id"] == "contact_1"
+    assert table == CONTACT_REQUESTS_TABLE
+    assert on_conflict == "id"
+    assert payload["requester_email"] == "visitor@example.com"
+    assert payload["message"] == "Please contact me"
+    assert payload["status"] == "new"
+
+
+def test_create_beta_signup_upserts_expected_payload():
+    client = _client()
+    captured = []
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        captured.append((table, payload, on_conflict))
+        return [payload]
+
+    client.upsert_rows = fake_upsert
+
+    result = asyncio.run(
+        client.create_beta_signup(
+            email=" Beta@Example.COM ",
+            name="Beta User",
+            interest="Testing",
+            source_role="writer",
+        )
+    )
+
+    table, payload, on_conflict = captured[0]
+    assert result == payload
+    assert table == BETA_SIGNUPS_TABLE
+    assert on_conflict == "id"
+    assert payload["requester_email"] == "beta@example.com"
+    assert payload["interest"] == "Testing"
+    assert payload["source_role"] == "writer"
+
+
+def test_list_contact_requests_builds_filters():
+    client = _client()
+    captured = []
+
+    async def fake_select(table, *, filters, columns="*"):
+        captured.append((table, filters, columns))
+        return [{"id": "contact_1"}]
+
+    client.select_rows = fake_select
+
+    rows = asyncio.run(client.list_contact_requests(status="reviewed", limit=5, offset=2))
+
+    table, filters, _columns = captured[0]
+    assert rows == [{"id": "contact_1"}]
+    assert table == CONTACT_REQUESTS_TABLE
+    assert filters["status"] == "eq.reviewed"
+    assert filters["limit"] == "5"
+    assert filters["offset"] == "2"
+
+
+def test_create_and_resolve_alpha_feedback():
+    client = _client()
+    upserts = []
+    patches = []
+
+    class FakeResponse:
+        def json(self):
+            return [{"id": "feedback_1", "resolved_by": "user_1"}]
+
+    async def fake_upsert(table, payload, *, on_conflict):
+        upserts.append((table, payload, on_conflict))
+        return [{**payload, "id": "feedback_1"}]
+
+    async def fake_request(method, path, **kwargs):
+        patches.append((method, path, kwargs))
+        return FakeResponse()
+
+    client.upsert_rows = fake_upsert
+    client._request = fake_request
+
+    created = asyncio.run(
+        client.create_alpha_feedback(
+            note="Something is off",
+            user_id="user_1",
+            user_email=" Tester@Example.COM ",
+            project_id="project_1",
+            severity="urgent",
+        )
+    )
+    resolved = asyncio.run(
+        client.resolve_alpha_feedback(
+            "feedback_1",
+            resolved_by="user_1",
+            resolved_note="tracked",
+        )
+    )
+
+    table, payload, on_conflict = upserts[0]
+    method, path, kwargs = patches[0]
+    assert created["id"] == "feedback_1"
+    assert resolved == {"id": "feedback_1", "resolved_by": "user_1"}
+    assert table == ALPHA_FEEDBACK_TABLE
+    assert on_conflict == "id"
+    assert payload["user_email"] == "tester@example.com"
+    assert payload["severity"] == "suggestion"
+    assert method == "PATCH"
+    assert path == f"/rest/v1/{ALPHA_FEEDBACK_TABLE}"
+    assert kwargs["params"] == {"id": "eq.feedback_1"}
+    assert kwargs["json"]["resolved_by"] == "user_1"
+    assert kwargs["json"]["resolved_note"] == "tracked"
 ```
 
 ## `tests/test_persistence_assets.py`

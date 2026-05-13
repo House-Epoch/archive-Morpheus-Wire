@@ -77,6 +77,8 @@ graph TD
     observability_otel_setup["observability.otel_setup"]
     observability_pii_redactor["observability.pii_redactor"]
     persistence["persistence"]
+    persistence_alpha["persistence.alpha"]
+    persistence_alpha_core["persistence.alpha.core"]
     persistence_assets["persistence.assets"]
     persistence_assets_core["persistence.assets.core"]
     persistence_client["persistence.client"]
@@ -131,6 +133,7 @@ graph TD
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
     tests_test_parser_tags["tests.test_parser_tags"]
+    tests_test_persistence_alpha["tests.test_persistence_alpha"]
     tests_test_persistence_assets["tests.test_persistence_assets"]
     tests_test_persistence_grants["tests.test_persistence_grants"]
     tests_test_persistence_graph_snapshots["tests.test_persistence_graph_snapshots"]
@@ -333,6 +336,7 @@ graph TD
     llm_xai_client --> usage_tracking
     media_mirror --> media_paths
     observability_audit_log --> team_console_api
+    persistence --> persistence_alpha
     persistence --> persistence_assets
     persistence --> persistence_client
     persistence --> persistence_grants
@@ -343,6 +347,9 @@ graph TD
     persistence --> persistence_projects
     persistence --> persistence_teams
     persistence --> persistence_usage
+    persistence_alpha --> persistence_alpha_core
+    persistence_alpha_core --> persistence_assets
+    persistence_alpha_core --> persistence_grants
     persistence_assets --> persistence_assets_core
     persistence_assets_core --> media_paths
     persistence_assets_core --> persistence_graph_snapshots
@@ -428,6 +435,7 @@ graph TD
     server --> tier_guard
     server --> usage_tracking
     server --> workspace_api
+    supabase_persistence --> persistence_alpha
     supabase_persistence --> persistence_assets
     supabase_persistence --> persistence_client
     supabase_persistence --> persistence_grants
@@ -493,6 +501,8 @@ graph TD
     tests_test_outline_sections --> workspace_api
     tests_test_parser_tags --> graph_cc_parser
     tests_test_parser_tags --> graph_schema
+    tests_test_persistence_alpha --> persistence_alpha
+    tests_test_persistence_alpha --> supabase_persistence
     tests_test_persistence_assets --> persistence_assets
     tests_test_persistence_assets --> supabase_persistence
     tests_test_persistence_grants --> persistence_grants

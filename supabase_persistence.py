@@ -66,6 +66,21 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
+from persistence.alpha import (
+    ALPHA_FEEDBACK_COLUMNS,
+    ALPHA_FEEDBACK_TABLE,
+    BETA_SIGNUP_COLUMNS,
+    BETA_SIGNUPS_TABLE,
+    CONTACT_REQUEST_COLUMNS,
+    CONTACT_REQUESTS_TABLE,
+    Alpha,
+    AlphaFeedback,
+    BetaSignups,
+    ContactRequests,
+    Whitelist,
+    normalize_public_email,
+    normalize_request_status,
+)
 from persistence.usage import (
     MODEL_PRICING_COLUMNS,
     SCREENWIRE_MODEL_PRICING_TABLE,
@@ -128,7 +143,7 @@ def prefer_remote_graph_source() -> bool:
     return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
 
 
-class SupabasePersistence(Assets):
+class SupabasePersistence(Alpha):
     def __init__(self, settings: SupabaseSettings, *, http_client: httpx.AsyncClient | None = None) -> None:
         super().__init__(settings, http_client=http_client)
         # Per-project hydration lock. When N concurrent callers all try

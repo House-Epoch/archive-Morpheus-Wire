@@ -249,7 +249,8 @@
   - Added `persistence.usage.Usage` for usage jobs, token usage, usage alerts, quota overrides, quota/MTD RPC wrappers, pricing reads, usage table constants, and status/kind/severity normalization. The background `usage_tracking.py` queue remains in place until the 5.1m caller migration.
 - [x] **5.1j** Create `persistence/assets/` sub-package (`Assets`)
   - Extracted asset table constants, asset-kind/path helpers, signed URL/storage upload/download helpers, asset sync, mirror cache, project tree sync/hydrate, and rehydrate retry behavior into `persistence.assets.Assets`. `SupabasePersistence` now inherits the assets mixin and re-exports the legacy helper names.
-- [ ] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
+- [x] **5.1k** Create `persistence/alpha/` sub-package (`Whitelist`, `ContactRequests`, `BetaSignups`)
+  - Added `persistence.alpha` with whitelist access-state helpers, contact request create/list/status helpers, beta signup create/list/status helpers, alpha feedback create/list/resolve helpers, table constants, and public-email/status normalization. Route caller migration remains deferred to 5.1m.
 - [ ] **5.1l** Create `PersistenceBundle` composition root in `persistence/__init__.py`
 - [ ] **5.1m** Swap callers from `get_supabase_persistence()` to `persistence.<domain>`
 - [ ] **5.1n** Delete `supabase_persistence.py`
