@@ -240,6 +240,7 @@ graph TD
     tests_test_schema_roundtrip["tests.test_schema_roundtrip"]
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_sidecar_entrypoint["tests.test_sidecar_entrypoint"]
+    tests_test_sidecar_health_route["tests.test_sidecar_health_route"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
     tests_test_stale_running_repair["tests.test_stale_running_repair"]
     tests_test_storyboard_export["tests.test_storyboard_export"]
@@ -260,6 +261,8 @@ graph TD
     usage_tracking["usage_tracking"]
     video_prompt_projection["video_prompt_projection"]
     web["web"]
+    web_routes["web.routes"]
+    web_routes_health["web.routes.health"]
     web_sidecar["web.sidecar"]
     web_gateway["web_gateway"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
@@ -608,6 +611,7 @@ graph TD
     server --> telemetry
     server --> tier_guard
     server --> usage_tracking
+    server --> web_routes_health
     server --> workspace_api
     team_console_api --> gateway_metrics
     team_console_api --> observability_anomaly_detector
@@ -770,6 +774,7 @@ graph TD
     tests_test_sidecar_entrypoint --> server
     tests_test_sidecar_entrypoint --> web
     tests_test_sidecar_entrypoint --> web_sidecar
+    tests_test_sidecar_health_route --> web_routes_health
     tests_test_slash_outline_parser --> graph_schema
     tests_test_slash_outline_parser --> pipeline_graph_parser
     tests_test_stale_running_repair --> workers_supabase_pipeline_worker

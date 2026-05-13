@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T21:22:37.643672+00:00`
+- Generated at: `2026-05-13T21:25:19.359644+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `687`
-- Text files embedded: `653`
+- Included files: `690`
+- Text files embedded: `656`
 - Binary files summarized: `34`
-- Total bytes scanned: `12642421`
+- Total bytes scanned: `12645445`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -168110,6 +168110,7 @@ from persistence.runtime import (
     prefer_remote_graph_source,
     sync_graph_snapshot_to_local,
 )
+from web.routes.health import HealthRouteDependencies, create_health_router
 
 from pipeline.handlers import (
     get_handler,
@@ -169408,6 +169409,19 @@ app.add_middleware(
     allow_credentials=ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+app.include_router(
+    create_health_router(
+        HealthRouteDependencies(
+            get_pipeline_jobs_persistence=get_pipeline_jobs_persistence,
+            get_http_client=lambda: http_client,
+            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+            hosted_mode=HOSTED_MODE,
+            execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
+            replicate_configured=bool(REPLICATE_API_TOKEN),
+            xai_configured=bool(XAI_API_KEY),
+        )
+    )
 )
 
 
@@ -174391,59 +174405,6 @@ async def _spawn_pipeline_phase_job(
 # ---------------------------------------------------------------------------
 # Public API Routes
 # ---------------------------------------------------------------------------
-
-@app.get("/health")
-async def health():
-    """Deep readiness probe (Pillar 2.3A).
-
-    Verifies the web process is alive AND that Supabase is reachable by
-    issuing a lightweight SELECT-1-equivalent query through PostgREST.
-    Returns 503 when the dependency check fails so orchestrators never see
-    a green status while the database is unreachable. This handler MUST
-    never raise — any failure is captured and reported as a degraded state.
-    """
-    persistence = get_pipeline_jobs_persistence(http_client)
-    supabase_configured = persistence is not None
-    supabase_status: str = "ok"
-
-    if persistence is None:
-        supabase_status = "error: not_configured"
-    else:
-        try:
-            # Readiness probe (not liveness): round-trip a minimal SELECT to
-            # Supabase/PostgREST so a broken DB connection surfaces as 503
-            # instead of a false-green liveness response. `select=id&limit=1`
-            # is the cheapest real query we can issue against a known table.
-            await asyncio.wait_for(
-                persistence.select_rows(
-                    SCREENWIRE_PIPELINE_JOBS_TABLE,
-                    filters={"limit": "1"},
-                    columns="id",
-                ),
-                timeout=2.0,
-            )
-        except asyncio.TimeoutError:
-            supabase_status = "error: timeout"
-        except Exception as exc:  # noqa: BLE001 — probe must never raise
-            raw_reason = (str(exc).splitlines() or [""])[0].strip()
-            reason = raw_reason[:120] if raw_reason else exc.__class__.__name__
-            supabase_status = f"error: {reason}"
-
-    overall_ok = supabase_status == "ok"
-    body = {
-        # Readiness contract (Pillar 2.3A)
-        "status": "ok" if overall_ok else "degraded",
-        "service": "web",
-        "dependencies": {"supabase": supabase_status},
-        # Legacy fields preserved for backward compatibility with existing callers.
-        "mode": "hosted" if HOSTED_MODE else "single-project",
-        "executionMode": QUEUE_EXECUTION_MODE_LABEL,
-        "supabaseConfigured": supabase_configured,
-        "replicateConfigured": bool(REPLICATE_API_TOKEN),
-        "xaiConfigured": bool(XAI_API_KEY),
-    }
-    return JSONResponse(status_code=200 if overall_ok else 503, content=body)
-
 
 @app.get("/api/project/current")
 async def get_current_project():
@@ -207680,6 +207641,85 @@ def test_sidecar_entrypoint_reexports_server_app() -> None:
     assert sidecar.__all__ == ["app"]
 ```
 
+## `tests/test_sidecar_health_route.py`
+
+```python
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from web.routes.health import HealthRouteDependencies, create_health_router
+
+
+class _FakePipelineJobsPersistence:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    async def select_rows(self, table: str, *, filters: dict, columns: str) -> list[dict]:
+        self.calls.append({"table": table, "filters": filters, "columns": columns})
+        return []
+
+
+def _client_for(deps: HealthRouteDependencies) -> TestClient:
+    app = FastAPI()
+    app.include_router(create_health_router(deps))
+    return TestClient(app)
+
+
+def test_health_route_reports_ok_after_dependency_probe() -> None:
+    persistence = _FakePipelineJobsPersistence()
+    client = _client_for(
+        HealthRouteDependencies(
+            get_pipeline_jobs_persistence=lambda _client: persistence,
+            get_http_client=lambda: object(),
+            pipeline_jobs_table="pipeline_jobs",
+            hosted_mode=True,
+            execution_mode_label="queue",
+            replicate_configured=True,
+            xai_configured=False,
+        )
+    )
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "web",
+        "dependencies": {"supabase": "ok"},
+        "mode": "hosted",
+        "executionMode": "queue",
+        "supabaseConfigured": True,
+        "replicateConfigured": True,
+        "xaiConfigured": False,
+    }
+    assert persistence.calls == [
+        {"table": "pipeline_jobs", "filters": {"limit": "1"}, "columns": "id"}
+    ]
+
+
+def test_health_route_reports_degraded_without_persistence() -> None:
+    client = _client_for(
+        HealthRouteDependencies(
+            get_pipeline_jobs_persistence=lambda _client: None,
+            get_http_client=lambda: None,
+            pipeline_jobs_table="pipeline_jobs",
+            hosted_mode=False,
+            execution_mode_label="queue",
+            replicate_configured=False,
+            xai_configured=False,
+        )
+    )
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json()["status"] == "degraded"
+    assert response.json()["dependencies"] == {"supabase": "error: not_configured"}
+    assert response.json()["mode"] == "single-project"
+```
+
 ## `tests/test_slash_outline_parser.py`
 
 ```python
@@ -212354,6 +212394,82 @@ if __name__ == "__main__":
 
 ```python
 """Web runtime entrypoints and route modules."""
+```
+
+## `web/routes/__init__.py`
+
+```python
+"""FastAPI route modules for gateway and sidecar entrypoints."""
+```
+
+## `web/routes/health.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+
+
+@dataclass(frozen=True)
+class HealthRouteDependencies:
+    get_pipeline_jobs_persistence: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    pipeline_jobs_table: str
+    hosted_mode: bool
+    execution_mode_label: str
+    replicate_configured: bool
+    xai_configured: bool
+
+
+def create_health_router(deps: HealthRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/health")
+    async def health() -> JSONResponse:
+        """Deep readiness probe used by sidecar orchestrators."""
+        persistence = deps.get_pipeline_jobs_persistence(deps.get_http_client())
+        supabase_configured = persistence is not None
+        supabase_status: str = "ok"
+
+        if persistence is None:
+            supabase_status = "error: not_configured"
+        else:
+            try:
+                await asyncio.wait_for(
+                    persistence.select_rows(
+                        deps.pipeline_jobs_table,
+                        filters={"limit": "1"},
+                        columns="id",
+                    ),
+                    timeout=2.0,
+                )
+            except asyncio.TimeoutError:
+                supabase_status = "error: timeout"
+            except Exception as exc:  # noqa: BLE001 - readiness probe must not raise
+                raw_reason = (str(exc).splitlines() or [""])[0].strip()
+                reason = raw_reason[:120] if raw_reason else exc.__class__.__name__
+                supabase_status = f"error: {reason}"
+
+        overall_ok = supabase_status == "ok"
+        body = {
+            "status": "ok" if overall_ok else "degraded",
+            "service": "web",
+            "dependencies": {"supabase": supabase_status},
+            "mode": "hosted" if deps.hosted_mode else "single-project",
+            "executionMode": deps.execution_mode_label,
+            "supabaseConfigured": supabase_configured,
+            "replicateConfigured": deps.replicate_configured,
+            "xaiConfigured": deps.xai_configured,
+        }
+        return JSONResponse(status_code=200 if overall_ok else 503, content=body)
+
+    return router
 ```
 
 ## `web/sidecar.py`
