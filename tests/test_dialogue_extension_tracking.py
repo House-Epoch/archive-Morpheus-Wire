@@ -3,20 +3,21 @@ from __future__ import annotations
 import subprocess
 
 import run_pipeline
-from run_pipeline import (
-    _build_transcript_dialogue_extension_plan,
-    _clean_dialogue_for_tracking,
-    _dialogue_completion_after_transcript,
-    _dialogue_transcription_can_track,
-    _remaining_dialogue_after_transcript,
-    _replicate_model_reference_parts,
-    _transcript_text_from_model_output,
+from pipeline import whisper_check
+from pipeline.whisper_check import (
+    build_transcript_dialogue_extension_plan,
+    clean_dialogue_for_tracking,
+    dialogue_completion_after_transcript,
+    dialogue_transcription_can_track,
+    remaining_dialogue_after_transcript,
+    replicate_model_reference_parts,
+    transcript_text_from_model_output,
 )
 
 
 def test_clean_dialogue_for_tracking_removes_speaker_label() -> None:
     assert (
-        _clean_dialogue_for_tracking('Danny: "Yeah ma, I just got off work."')
+        clean_dialogue_for_tracking('Danny: "Yeah ma, I just got off work."')
         == 'Yeah ma, I just got off work.'
     )
 
@@ -26,7 +27,7 @@ def test_remaining_dialogue_after_transcript_preserves_unsaid_suffix() -> None:
     transcript = "Yeah ma I just got off work"
 
     assert (
-        _remaining_dialogue_after_transcript(original, transcript)
+        remaining_dialogue_after_transcript(original, transcript)
         == "I will pick up the dry cleaning."
     )
 
@@ -35,13 +36,13 @@ def test_remaining_dialogue_after_empty_transcript_keeps_original_line() -> None
     original = "Marshall: We still have time before the train."
 
     assert (
-        _remaining_dialogue_after_transcript(original, "")
+        remaining_dialogue_after_transcript(original, "")
         == "We still have time before the train."
     )
 
 
 def test_dialogue_completion_accepts_ending_phrase_green() -> None:
-    result = _dialogue_completion_after_transcript(
+    result = dialogue_completion_after_transcript(
         "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
         "I will pick up the dry cleaning",
         ending_phrase="pick up the dry cleaning",
@@ -53,17 +54,16 @@ def test_dialogue_completion_accepts_ending_phrase_green() -> None:
 
 
 def test_transcript_extension_plan_derives_ending_phrase() -> None:
-    plan = _build_transcript_dialogue_extension_plan(
+    plan = build_transcript_dialogue_extension_plan(
         dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
         fallback_prompt="Continue the shot.",
-        duration=6,
     )
 
     assert plan is not None
     assert plan["ending_phrase"] == "will pick up the dry cleaning"
-    assert plan["extension_count"] == run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+    assert plan["extension_count"] == whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
     assert plan["extension_segment_duration_sec"] == 7
-    assert plan["extension_total_duration_sec"] == 7.0 * run_pipeline._VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS
+    assert plan["extension_total_duration_sec"] == 7.0 * whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
 
 
 def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:
@@ -75,20 +75,20 @@ def test_replicate_transcript_output_parser_handles_chunk_dict() -> None:
         ],
     }
 
-    assert _transcript_text_from_model_output(output) == "Yeah ma, I just got off work."
+    assert transcript_text_from_model_output(output) == "Yeah ma, I just got off work."
 
 
 def test_replicate_provider_can_track_with_replicate_token(monkeypatch) -> None:
-    monkeypatch.setattr(run_pipeline, "_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER", "replicate")
+    monkeypatch.setattr(whisper_check, "VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER", "replicate")
     monkeypatch.setenv("REPLICATE_API_TOKEN", "r8_test")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("WHISPER_API_KEY", raising=False)
 
-    assert _dialogue_transcription_can_track(dry_run=False) is True
+    assert dialogue_transcription_can_track(dry_run=False) is True
 
 
 def test_replicate_model_reference_parts_supports_community_version_url() -> None:
-    owner_name, version = _replicate_model_reference_parts(
+    owner_name, version = replicate_model_reference_parts(
         "https://replicate.com/vaibhavs10/incredibly-fast-whisper/versions/3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c/api"
     )
 
@@ -97,7 +97,7 @@ def test_replicate_model_reference_parts_supports_community_version_url() -> Non
 
 
 def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
-    owner_name, version = _replicate_model_reference_parts(
+    owner_name, version = replicate_model_reference_parts(
         "vaibhavs10/incredibly-fast-whisper:3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
     )
 

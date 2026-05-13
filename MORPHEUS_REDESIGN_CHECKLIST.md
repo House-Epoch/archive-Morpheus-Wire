@@ -156,20 +156,20 @@
   - Guarded by `tests/test_scene_beat_compatibility_allowlist.py`.
 
 ### Cluster 3 Part A — Dialogue Collapse
-- [ ] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
-- [ ] **3.19** Migrate dialogue fields to `FrameNode`
-  - In progress: schema/load migration, frame context, graph dialogue queries, materializer, dialogue validator summaries, QA tidier, prompt assembly, continuity checks, graph API dialogue ordering, workspace timeline/context fallbacks, run-pipeline dialogue gates, and video bundle planner now read frame-owned dialogue first.
-  - Remaining: reroute/delete legacy `DialogueNode` callsites in parser and graph mutation/provenance compatibility surfaces.
+- [x] **3.18** Delete `DialogueNode`, `DialogueFrameSegment`
+- [x] **3.19** Migrate dialogue fields to `FrameNode`
+  - Parser, graph API mutation/provenance, frame context, materializer, prompt assembly, video bundle planning, workspace timeline/context fallbacks, run-pipeline dialogue gates, and validators now read/write frame-owned dialogue first.
 - [x] **3.20** Add `dialogue_environment` sub-field to `FrameNode`
   - `FrameNode` now owns `dialogue_environment` plus dialogue video-extension runtime fields.
 
 ### Cluster 3 Part B — Whisper Loop
-- [ ] **3.21** Create `pipeline/whisper_check.py`
-- [ ] **3.22** Integrate with existing 3s tail extraction
-- [ ] **3.23** Add `_VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0`
-- [ ] **3.24** Implement subtract-covered-text loop
-- [ ] **3.25** Add `_VIDEO_EXTENSION_MAX_ITERATIONS` safety cap
-- [ ] **3.26** Choose Whisper model variant + coverage threshold
+- [x] **3.21** Create `pipeline/whisper_check.py`
+- [x] **3.22** Integrate with existing 3s tail extraction
+- [x] **3.23** Add `_VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0`
+- [x] **3.24** Implement subtract-covered-text loop
+- [x] **3.25** Add `_VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS` safety cap
+- [x] **3.26** Choose Whisper model variant + coverage threshold
+  - Defaults: Replicate `vaibhavs10/incredibly-fast-whisper`, OpenAI `whisper-1` fallback, 0.96 completion threshold, 7s extension segments, 3s tail seed.
 
 ### Cluster 1 — Shot/Storyboard
 - [ ] **3.27** Delete `ShotNeighborBeat`, `ShotAudioTurn`, `ShotAudioBeat`, `ShotPacket`, `ShotMatchGroup`, `StoryboardGrid`

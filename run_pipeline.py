@@ -75,6 +75,7 @@ from screenwire_contracts import (
 )
 from telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
 from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
+from pipeline import whisper_check as _whisper_check
 
 # ---------------------------------------------------------------------------
 # Process tracking & graceful shutdown
@@ -12789,113 +12790,22 @@ def _extend_video_clip(frame_id: str, video_path: Path, prompt: str,
     )
 
 
-_VIDEO_EXTENSION_TAIL_SECONDS = 3.0
-_VIDEO_EXTENSION_SEGMENT_SECONDS = 7.0
-_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = str(
-    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED") or "1"
-).strip().lower() not in {"0", "false", "no", "off"}
-_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER = (
-    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER") or "replicate"
-).strip().lower()
-_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = (
-    os.getenv("SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL")
-    or (
-        "vaibhavs10/incredibly-fast-whisper"
-        if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "replicate"
-        else "whisper-1"
-    )
-).strip()
-_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS = max(
-    1,
-    int(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS") or "4"),
-)
-try:
-    _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = max(
-        0.5,
-        min(1.0, float(os.getenv("SCREENWIRE_VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD") or "0.96")),
-    )
-except (TypeError, ValueError):
-    _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = 0.96
-
-_WORD_TOKEN_RE = re.compile(r"[A-Za-z0-9']+")
+_VIDEO_EXTENSION_TAIL_SECONDS = _whisper_check.VIDEO_EXTENSION_TAIL_SECONDS
+_VIDEO_EXTENSION_SEGMENT_SECONDS = _whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
+_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED = _whisper_check.VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED
+_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER = _whisper_check.VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER
+_VIDEO_DIALOGUE_TRANSCRIPTION_MODEL = _whisper_check.VIDEO_DIALOGUE_TRANSCRIPTION_MODEL
+_VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS = _whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
+_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS = _VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
+_VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD = _whisper_check.VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD
 
 
 def _clean_dialogue_for_tracking(text: str) -> str:
-    """Return dialogue text without speaker labels for transcript matching."""
-    cleaned_lines: list[str] = []
-    for raw_line in str(text or "").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        # Projection usually emits speaker-prefixed lines for Grok lip-sync.
-        # Keep the spoken words only so Whisper output can match them.
-        line = re.sub(r"^\s*[A-Za-z][A-Za-z0-9 _.'-]{0,48}\s*:\s*", "", line).strip()
-        if line:
-            cleaned_lines.append(line)
-    cleaned = " ".join(cleaned_lines)
-    cleaned = cleaned.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
-    return re.sub(r"\s+", " ", cleaned).strip().strip('"')
-
-
-def _word_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
-
-
-def _dialogue_word_matches(text: str) -> list[re.Match[str]]:
-    return list(_WORD_TOKEN_RE.finditer(text or ""))
-
-
-def _dialogue_word_keys(text: str) -> list[str]:
-    return [_word_key(match.group(0)) for match in _dialogue_word_matches(text) if _word_key(match.group(0))]
-
-
-def _matched_dialogue_prefix_word_count(original: str, transcript: str) -> int:
-    transcript_words = [_word_key(match.group(0)) for match in _WORD_TOKEN_RE.finditer(transcript or "")]
-    transcript_words = [word for word in transcript_words if word]
-    if not transcript_words:
-        return 0
-
-    original_matches = _dialogue_word_matches(original)
-    original_words = [_word_key(match.group(0)) for match in original_matches]
-    consumed = 0
-    for spoken in transcript_words:
-        if consumed >= len(original_words):
-            break
-        if spoken == original_words[consumed]:
-            consumed += 1
-            continue
-        # Whisper often drops short function words. Allow the match to
-        # catch up within the next few authored words without claiming
-        # the whole line was spoken.
-        lookahead = original_words[consumed + 1 : consumed + 5]
-        if spoken in lookahead:
-            consumed += lookahead.index(spoken) + 2
-
-    return consumed
+    return _whisper_check.clean_dialogue_for_tracking(text)
 
 
 def _default_dialogue_ending_phrase(original_dialogue: str) -> str:
-    """Return a compact final phrase that can stand in for full-line completion."""
-    original = _clean_dialogue_for_tracking(original_dialogue)
-    if not original:
-        return ""
-    segments = [segment.strip() for segment in re.split(r"[.!?;:]+", original) if segment.strip()]
-    candidate = segments[-1] if segments else original
-    words = [match.group(0) for match in _dialogue_word_matches(candidate)]
-    if len(words) < 3:
-        words = [match.group(0) for match in _dialogue_word_matches(original)]
-    return " ".join(words[-6:]).strip()
-
-
-def _dialogue_phrase_in_transcript(phrase: str, transcript: str) -> bool:
-    phrase_words = _dialogue_word_keys(phrase)
-    transcript_words = _dialogue_word_keys(transcript)
-    if not phrase_words or not transcript_words or len(phrase_words) > len(transcript_words):
-        return False
-    for index in range(0, len(transcript_words) - len(phrase_words) + 1):
-        if transcript_words[index:index + len(phrase_words)] == phrase_words:
-            return True
-    return False
+    return _whisper_check.default_dialogue_ending_phrase(original_dialogue)
 
 
 def _dialogue_completion_after_transcript(
@@ -12904,83 +12814,27 @@ def _dialogue_completion_after_transcript(
     *,
     ending_phrase: str = "",
 ) -> dict[str, Any]:
-    """Measure whether Whisper indicates the authored dialogue is complete."""
-    original = _clean_dialogue_for_tracking(original_dialogue)
-    if not original:
-        return {
-            "status": "green:no_dialogue",
-            "is_green": True,
-            "remaining_dialogue": "",
-            "match_ratio": 1.0,
-            "matched_word_count": 0,
-            "total_word_count": 0,
-            "ending_phrase": "",
-            "ending_phrase_completed": True,
-        }
-
-    original_matches = _dialogue_word_matches(original)
-    total_words = len(original_matches)
-    consumed = _matched_dialogue_prefix_word_count(original, transcript)
-    match_ratio = (consumed / total_words) if total_words else 1.0
-    resolved_ending_phrase = (ending_phrase or _default_dialogue_ending_phrase(original)).strip()
-    ending_phrase_completed = _dialogue_phrase_in_transcript(resolved_ending_phrase, transcript)
-    full_line_green = bool(total_words and consumed >= total_words)
-    threshold_green = bool(total_words and match_ratio >= _VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD and ending_phrase_completed)
-    is_green = full_line_green or threshold_green or ending_phrase_completed
-
-    if is_green:
-        remaining = ""
-    elif consumed <= 0:
-        remaining = original
-    else:
-        remaining = original[original_matches[min(consumed, total_words - 1)].start() :].lstrip(" \t\n\r,.;:!?-")
-
-    if full_line_green:
-        status = "green:full_dialogue"
-    elif ending_phrase_completed:
-        status = "green:ending_phrase"
-    elif transcript and transcript.strip():
-        status = "needs_extension"
-    else:
-        status = "needs_extension:no_transcript"
-
-    return {
-        "status": status,
-        "is_green": is_green,
-        "remaining_dialogue": remaining,
-        "match_ratio": round(match_ratio, 4),
-        "matched_word_count": consumed,
-        "total_word_count": total_words,
-        "ending_phrase": resolved_ending_phrase,
-        "ending_phrase_completed": ending_phrase_completed,
-    }
+    return _whisper_check.dialogue_completion_after_transcript(
+        original_dialogue,
+        transcript,
+        ending_phrase=ending_phrase,
+        threshold=_VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD,
+    )
 
 
 def _remaining_dialogue_after_transcript(original_dialogue: str, transcript: str) -> str:
-    """Subtract the spoken transcript from the front of the authored line.
-
-    Whisper rarely returns a perfect string match. This uses ordered word
-    matching against the authored dialogue prefix, then returns the remaining
-    original text with punctuation preserved.
-    """
-    return str(
-        _dialogue_completion_after_transcript(
-            original_dialogue,
-            transcript,
-        ).get("remaining_dialogue") or ""
+    return _whisper_check.remaining_dialogue_after_transcript(
+        original_dialogue,
+        transcript,
+        threshold=_VIDEO_DIALOGUE_COMPLETION_GREEN_THRESHOLD,
     )
 
 
 def _dialogue_transcription_can_track(*, dry_run: bool = False) -> bool:
-    if dry_run or not _VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED:
-        return False
-    if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "replicate":
-        return bool(os.getenv("REPLICATE_API_TOKEN"))
-    if _VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER == "openai":
-        return bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
-    return (
-        bool(os.getenv("REPLICATE_API_TOKEN"))
-        or bool(os.getenv("OPENAI_API_KEY") or os.getenv("WHISPER_API_KEY"))
+    return _whisper_check.dialogue_transcription_can_track(
+        dry_run=dry_run,
+        enabled=_VIDEO_DIALOGUE_TRANSCRIPTION_ENABLED,
+        provider=_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER,
     )
 
 
@@ -12990,22 +12844,12 @@ def _build_transcript_dialogue_extension_plan(
     fallback_prompt: str,
     duration: int,
 ) -> dict[str, Any] | None:
-    clean_dialogue = _clean_dialogue_for_tracking(dialogue_text)
-    if not clean_dialogue:
-        return None
-    return {
-        "dialogue_id": "",
-        "dialogue_text": clean_dialogue,
-        "speaker": "",
-        "extension_count": _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-        "extension_total_duration_sec": float(
-            _VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS * _VIDEO_EXTENSION_SEGMENT_SECONDS
-        ),
-        "extension_segment_duration_sec": int(_VIDEO_EXTENSION_SEGMENT_SECONDS),
-        "extension_prompt": fallback_prompt,
-        "ending_phrase": _default_dialogue_ending_phrase(clean_dialogue),
-        "extension_reason": "whisper_dialogue_completion_check",
-    }
+    return _whisper_check.build_transcript_dialogue_extension_plan(
+        dialogue_text=dialogue_text,
+        fallback_prompt=fallback_prompt,
+        max_iterations=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+        segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+    )
 
 
 def _video_duration_seconds(path: Path) -> float:
@@ -13072,32 +12916,7 @@ def _file_to_data_uri(file_path: Path) -> str:
 
 
 def _transcript_text_from_model_output(output: Any) -> str:
-    if output is None:
-        return ""
-    if isinstance(output, str):
-        return output.strip()
-    if isinstance(output, dict):
-        for key in ("text", "transcription", "transcript", "output"):
-            value = output.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-            if isinstance(value, (dict, list)):
-                nested = _transcript_text_from_model_output(value)
-                if nested:
-                    return nested
-        for key in ("chunks", "segments", "words"):
-            value = output.get(key)
-            if isinstance(value, list):
-                text = " ".join(
-                    _transcript_text_from_model_output(item)
-                    for item in value
-                ).strip()
-                if text:
-                    return re.sub(r"\s+", " ", text)
-    if isinstance(output, list):
-        text = " ".join(_transcript_text_from_model_output(item) for item in output).strip()
-        return re.sub(r"\s+", " ", text)
-    return str(output).strip()
+    return _whisper_check.transcript_text_from_model_output(output)
 
 
 def _poll_replicate_prediction_sync(prediction_id: str, headers: dict[str, str]) -> dict[str, Any]:
@@ -13116,20 +12935,7 @@ def _poll_replicate_prediction_sync(prediction_id: str, headers: dict[str, str])
 
 
 def _replicate_model_reference_parts(model: str) -> tuple[str, str]:
-    normalized = str(model or "").strip()
-    if not normalized:
-        return "", ""
-    if "/versions/" in normalized:
-        before, version_tail = normalized.rsplit("/versions/", 1)
-        version = version_tail.split("/", 1)[0].strip()
-        owner_name = before.split("replicate.com/", 1)[-1].strip("/")
-        return owner_name, version
-    if ":" in normalized and not normalized.startswith(("http://", "https://")):
-        owner_name, version = normalized.rsplit(":", 1)
-        return owner_name.strip("/"), version.strip()
-    if re.fullmatch(r"[0-9a-fA-F]{32,}", normalized):
-        return "", normalized
-    return normalized.strip("/"), ""
+    return _whisper_check.replicate_model_reference_parts(model)
 
 
 def _replicate_latest_model_version(client: Any, model: str, headers: dict[str, str]) -> str:
@@ -13363,28 +13169,12 @@ def _dialogue_extension_prompt(
     fallback_prompt: str,
     transcript: str = "",
 ) -> str:
-    speaker = str(extension_plan.get("speaker") or "").strip()
-    speaker_prefix = f" for {speaker}" if speaker else ""
-    remaining = _clean_dialogue_for_tracking(remaining_dialogue)
-    ending_phrase = str(
-        extension_plan.get("ending_phrase")
-        or extension_plan.get("completion_ending_phrase")
-        or _default_dialogue_ending_phrase(extension_plan.get("dialogue_text") or remaining)
-        or ""
-    ).strip()
-    if not remaining:
-        return str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
-    prompt = (
-        f"Continue the exact same shot and performance{speaker_prefix}. "
-        "Use the provided clip tail as the visual and audio continuity anchor. "
-        "Keep the same camera angle, blocking, lighting, cast identity, wardrobe, and room tone. "
-        f"Continue only the remaining unsaid dialogue, without repeating earlier words: {remaining}"
+    return _whisper_check.dialogue_extension_prompt(
+        extension_plan,
+        remaining_dialogue,
+        fallback_prompt=fallback_prompt,
+        transcript=transcript,
     )
-    if ending_phrase:
-        prompt += f" End cleanly once this final phrase is spoken: {ending_phrase}"
-    if transcript:
-        prompt += f" Already spoken/transcribed so far: {transcript.strip()}"
-    return prompt.strip()
 
 
 def _write_dialogue_extension_audit(

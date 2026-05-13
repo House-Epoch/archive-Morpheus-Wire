@@ -74,6 +74,8 @@ graph TD
     observability_health_score["observability.health_score"]
     observability_otel_setup["observability.otel_setup"]
     observability_pii_redactor["observability.pii_redactor"]
+    pipeline["pipeline"]
+    pipeline_whisper_check["pipeline.whisper_check"]
     project_report["project_report"]
     rep_health_coordinator["rep_health_coordinator"]
     run_pipeline["run_pipeline"]
@@ -337,6 +339,8 @@ graph TD
     run_pipeline --> llm_xai_client
     run_pipeline --> media_ffmpeg_runner
     run_pipeline --> media_paths
+    run_pipeline --> pipeline
+    run_pipeline --> pipeline_whisper_check
     run_pipeline --> screenwire_contracts
     run_pipeline --> supabase_persistence
     run_pipeline --> telemetry
@@ -378,6 +382,8 @@ graph TD
     team_console_api --> observability_health_score
     team_console_api --> supabase_persistence
     team_console_api --> web_gateway
+    tests_test_dialogue_extension_tracking --> pipeline
+    tests_test_dialogue_extension_tracking --> pipeline_whisper_check
     tests_test_dialogue_extension_tracking --> run_pipeline
     tests_test_entity_media_canonicalization --> graph_prompt_assembler
     tests_test_entity_media_canonicalization --> graph_runtime_state
