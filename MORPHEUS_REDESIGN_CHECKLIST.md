@@ -217,7 +217,8 @@
   - `python3 -m py_compile graph/coordinator.py graph/schema_keeper_sensitivities.py run_pipeline.py tests/test_scene_beat_compatibility_allowlist.py`
   - `pytest tests/test_scene_beat_compatibility_allowlist.py tests/test_pipeline_smoke_e2e.py -q` passed: 1 passed, 3 skipped.
   - `pytest -q` passed: 287 passed, 3 skipped. The existing background Supabase 409/logging noise still appears after pytest exits, but the suite exits 0.
-- [ ] **4.8** Smoke run produces mp4
+- [x] **4.8** Smoke run produces mp4
+  - Live harness executed against `bin/local-dev.sh web` + `scripts/test_harness.py`: env validation passed, server health passed, live pipeline smoke passed (`3 passed in 104.98s`). Generated `tests/projects/test-20260513T074955685030Z/video/clips/f_002.mp4` at 2,681,521 bytes via `xai/grok-imagine-r2v`.
 
 **Exit criteria:** Single `coordinator.py`; tests green; smoke run produces mp4.
 
