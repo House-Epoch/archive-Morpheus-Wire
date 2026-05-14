@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:51:42.666337+00:00`
+- Generated at: `2026-05-14T07:59:09.718992+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `810`
-- Text files embedded: `780`
+- Included files: `812`
+- Text files embedded: `782`
 - Binary files summarized: `30`
-- Total bytes scanned: `13300733`
+- Total bytes scanned: `13312088`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188217,6 +188217,186 @@ def test_r2v_downsample_route_downsamples_and_syncs_applied_outputs(tmp_path: Pa
     ]
 ```
 
+## `tests/test_sidecar_replicate.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_replicate import (
+    CompositionLedgerDependencies,
+    GenerateFallbackDependencies,
+    PredictionErrorDependencies,
+    adapt_input_for_model,
+    build_prediction_error,
+    build_pro_capacity_rescue_input,
+    can_use_pro_capacity_rescue,
+    classify_replicate_error,
+    extract_replicate_error_code,
+    generate_with_fallback,
+    log_composition,
+)
+
+
+def test_replicate_error_classification_handles_safety_and_capacity() -> None:
+    safety = classify_replicate_error("Content Blocked (E005)", "")
+    capacity = classify_replicate_error("service at capacity", "")
+
+    assert extract_replicate_error_code("Prediction interrupted (code: PA)") == "PA"
+    assert safety["failure_type"] == "SAFETY_FILTER"
+    assert safety["is_retryable"] is True
+    assert capacity["failure_type"] == "UPSTREAM_TRANSIENT"
+    assert capacity["is_retryable"] is True
+
+
+def test_model_input_adapter_strips_unsupported_fields() -> None:
+    base = {
+        "prompt": "p",
+        "image_input": ["data"],
+        "aspect_ratio": "16:9",
+        "resolution": "1K",
+        "google_search": True,
+        "image_search": True,
+        "safety_filter_level": "block_only_high",
+        "allow_fallback_model": True,
+        "output_format": "png",
+    }
+
+    nano2 = adapt_input_for_model("google/nano-banana-2", base)
+    pro = adapt_input_for_model("google/nano-banana-pro", base)
+    base_model = adapt_input_for_model("google/nano-banana", base)
+
+    assert "allow_fallback_model" not in nano2
+    assert "safety_filter_level" not in nano2
+    assert "google_search" not in pro
+    assert pro["safety_filter_level"] == "block_only_high"
+    assert set(base_model) == {"prompt", "image_input", "aspect_ratio", "output_format"}
+
+
+def test_capacity_rescue_downshifts_transient_4k_pro_request() -> None:
+    pred_input = {"resolution": "4K", "prompt": "p"}
+    detail = {"failure_type": "UPSTREAM_TRANSIENT"}
+
+    assert can_use_pro_capacity_rescue("google/nano-banana-pro", pred_input, detail) is True
+    assert build_pro_capacity_rescue_input(pred_input) == {
+        "resolution": "1K",
+        "prompt": "p",
+        "allow_fallback_model": True,
+        "safety_filter_level": "block_only_high",
+    }
+
+
+def test_log_composition_writes_prompt_and_ledger(tmp_path: Path) -> None:
+    output = tmp_path / "frames/composed/f_001_gen.png"
+    deps = CompositionLedgerDependencies(
+        project_dir=lambda: tmp_path,
+        current_run_id=lambda: "run-1",
+        current_phase=lambda: "phase_5",
+        log=lambda *_args, **_kwargs: None,
+    )
+
+    log_composition(
+        output_path=str(output),
+        prompt="A rooftop frame",
+        model="google/nano-banana-2",
+        prediction_id="pred-1",
+        reference_images=["/tmp/ref.png"],
+        success=True,
+        deps=deps,
+        aspect_ratio="16:9",
+        seed=42,
+        duration_ms=9,
+    )
+
+    prompt_path = output.parent / "prompts/f_001_gen_prompt.txt"
+    ledger_path = tmp_path / "logs/production_coordinator/composition_ledger.jsonl"
+    entry = json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[0])
+    assert prompt_path.read_text(encoding="utf-8") == "A rooftop frame"
+    assert entry["run_id"] == "run-1"
+    assert entry["frame_id"] == "f_001"
+    assert entry["reference_images"] == ["ref.png"]
+
+
+def test_build_prediction_error_writes_failure_report_and_event(tmp_path: Path) -> None:
+    events: list[dict[str, Any]] = []
+
+    def emit_event(_project_dir: Path, **payload: Any) -> None:
+        events.append(payload)
+
+    deps = PredictionErrorDependencies(
+        project_dir=lambda: tmp_path,
+        current_run_id=lambda: "run-1",
+        current_phase=lambda: "phase_5",
+        emit_event=emit_event,
+        log=lambda *_args, **_kwargs: None,
+    )
+
+    report = build_prediction_error(
+        {"id": "pred-1", "model": "m", "error": "timeout (E004)", "logs": ""},
+        "original",
+        deps=deps,
+    )
+
+    failure_path = tmp_path / "logs/prediction_failures/pred-1.json"
+    assert report["failure_type"] == "TIMEOUT"
+    assert json.loads(failure_path.read_text(encoding="utf-8"))["original_prompt"] == "original"
+    assert events[0]["event"] == "prediction_failure"
+
+
+def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    compositions: list[dict[str, Any]] = []
+    downloads: list[tuple[str, Path]] = []
+
+    async def predict(model: str, pred_input: dict[str, Any], _headers: dict[str, Any]) -> dict[str, Any]:
+        calls.append((model, pred_input))
+        return {
+            "id": "pred-1",
+            "status": "succeeded",
+            "output": ["https://example.test/out.png"],
+            "metrics": {"seed": 7},
+        }
+
+    async def poll(_prediction_id: str, _headers: dict[str, Any]) -> dict[str, Any]:
+        raise AssertionError("poll should not be needed for an immediate success")
+
+    async def download(url: str, output: Path) -> None:
+        downloads.append((url, output))
+
+    deps = GenerateFallbackDependencies(
+        log=lambda *_args, **_kwargs: None,
+        replicate_predict=predict,
+        poll_replicate_prediction=poll,
+        build_prediction_error=lambda _pred, _prompt: {},
+        log_composition=lambda **payload: compositions.append(payload),
+        download_file=download,
+    )
+
+    result = asyncio.run(
+        generate_with_fallback(
+            {"prompt": "p", "resolution": "1K", "allow_fallback_model": True},
+            {"Authorization": "Bearer token"},
+            tmp_path / "out.png",
+            "p",
+            [],
+            "16:9",
+            time.monotonic(),
+            deps=deps,
+        )
+    )
+
+    assert result["success"] is True
+    assert result["seed"] == 7
+    assert calls == [("google/nano-banana-2", {"prompt": "p", "resolution": "1K"})]
+    assert downloads == [("https://example.test/out.png", tmp_path / "out.png")]
+    assert compositions[0]["success"] is True
+```
+
 ## `tests/test_sidecar_report_routes.py`
 
 ```python
@@ -203026,7 +203206,6 @@ agent process management, and Layer 1 programmatic gateways.
 
 import asyncio
 import atexit
-import base64
 import contextvars
 import hashlib
 import json
@@ -203052,13 +203231,6 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, We
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
-from tenacity import (
-    retry,
-    retry_if_exception,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
@@ -203216,6 +203388,29 @@ from web.sidecar_project_context import (
     set_project_context as _context_set_project_context,
 )
 from web.sidecar_chat_state import SidecarChatState
+from web.sidecar_replicate import (
+    IMAGE_MODEL_CHAIN,
+    REPLICATE_ERROR_CODES as _REPLICATE_ERROR_CODES,
+    CompositionLedgerDependencies,
+    GenerateFallbackDependencies,
+    PredictionErrorDependencies,
+    ReplicateApiDependencies,
+    adapt_input_for_model as _replicate_adapt_input_for_model,
+    build_prediction_error as _replicate_build_prediction_error,
+    build_pro_capacity_rescue_input as _replicate_build_pro_capacity_rescue_input,
+    can_use_pro_capacity_rescue as _replicate_can_use_pro_capacity_rescue,
+    classify_replicate_error as _replicate_classify_replicate_error,
+    download_file as _replicate_download_file,
+    extract_replicate_error_code as _replicate_extract_replicate_error_code,
+    gateway_retry as _gateway_retry,
+    generate_with_fallback as _replicate_generate_with_fallback,
+    is_retryable_prediction_failure as _replicate_is_retryable_prediction_failure,
+    log_composition as _replicate_log_composition,
+    poll_replicate_prediction as _replicate_poll_replicate_prediction,
+    replicate_predict as _replicate_predict_impl,
+    retryable_status as _retryable_status,
+    upload_to_replicate as _replicate_upload_to_replicate,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -203990,22 +204185,27 @@ server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
 
-
-# ---------------------------------------------------------------------------
-# Retry predicate — only retry on 429 / 500 / 503
-# ---------------------------------------------------------------------------
-
-def _retryable_status(exc: BaseException) -> bool:
-    if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in (429, 500, 503)
-    return False
-
-
-_gateway_retry = retry(
-    retry=retry_if_exception(_retryable_status),
-    wait=wait_exponential(min=2, max=30),
-    stop=stop_after_attempt(3),
-    reraise=True,
+_replicate_api_deps = ReplicateApiDependencies(
+    get_http_client=lambda: http_client,
+    log=log,
+    log_event=log_event,
+    log_exception=log_exception,
+    log_exception_with_context=log_exception_with_context,
+    replicate_trace_fields=_replicate_trace_fields,
+    tail_text=_tail_text,
+)
+_replicate_composition_deps = CompositionLedgerDependencies(
+    project_dir=_current_project_dir,
+    current_run_id=current_run_id,
+    current_phase=current_phase,
+    log=log,
+)
+_replicate_prediction_error_deps = PredictionErrorDependencies(
+    project_dir=_current_project_dir,
+    current_run_id=current_run_id,
+    current_phase=current_phase,
+    emit_event=emit_event,
+    log=log,
 )
 
 
@@ -209331,39 +209531,8 @@ async def generate_image(req: GenerateImageRequest):
 # Layer 1: POST /internal/generate-frame
 # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# Fallback chain: nano-banana-2 → nano-banana-pro → nano-banana
-# ---------------------------------------------------------------------------
-
-IMAGE_MODEL_CHAIN = [
-    "google/nano-banana-2",
-    "google/nano-banana-pro",
-]
-
-
 def _adapt_input_for_model(model: str, base_input: dict[str, Any]) -> dict[str, Any]:
-    """Adapt prediction input params for each model's supported schema.
-
-    nano-banana-2:  prompt, image_input, aspect_ratio, resolution, google_search, image_search, output_format
-    nano-banana-pro: prompt, image_input, aspect_ratio, resolution, safety_filter_level, allow_fallback_model, output_format
-    nano-banana:     prompt, image_input, aspect_ratio, output_format
-    """
-    inp = dict(base_input)
-    if model == "google/nano-banana-2":
-        # nano-banana-2 supports google_search + image_search natively
-        # Strip params it doesn't know about
-        inp.pop("safety_filter_level", None)
-        inp.pop("allow_fallback_model", None)
-    elif model == "google/nano-banana-pro":
-        # Pro has safety_filter_level but NOT google_search/image_search
-        inp.pop("google_search", None)
-        inp.pop("image_search", None)
-        inp.setdefault("safety_filter_level", "block_only_high")
-    elif model == "google/nano-banana":
-        # Base model only supports: prompt, image_input, aspect_ratio, output_format
-        allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
-        inp = {k: v for k, v in inp.items() if k in allowed}
-    return inp
+    return _replicate_adapt_input_for_model(model, base_input)
 
 
 async def _generate_with_fallback(
@@ -209375,115 +209544,22 @@ async def _generate_with_fallback(
     aspect_ratio: str,
     t0: float,
 ) -> dict:
-    """Try each model in IMAGE_MODEL_CHAIN until one succeeds."""
-    import time as _time
-    max_retries = 3
-    last_error = None
-    last_error_status: int | None = None
-
-    for model in IMAGE_MODEL_CHAIN:
-        adapted = _adapt_input_for_model(model, pred_input)
-        succeeded = False
-        for attempt in range(1, max_retries + 1):
-            try:
-                log("Fallback", f"Trying {model}..." + (f" (attempt {attempt})" if attempt > 1 else ""))
-                pred_data = await _replicate_predict(model, adapted, headers)
-            except httpx.HTTPStatusError as exc:
-                log("Fallback", f"{model} HTTP error: {exc.response.status_code}")
-                _log_composition(
-                    output_path=str(output), prompt=prompt, model=model,
-                    prediction_id="", reference_images=reference_images, success=False,
-                    aspect_ratio=aspect_ratio, error=str(exc),
-                    duration_ms=int((_time.monotonic() - t0) * 1000),
-                )
-                last_error = exc
-                last_error_status = exc.response.status_code
-                if exc.response.status_code in (502, 503, 429) and attempt < max_retries:
-                    await asyncio.sleep(5 * attempt)
-                    continue
-                break
-
-            prediction_id = pred_data.get("id", "")
-            if pred_data.get("status") != "succeeded":
-                pred_data = await _poll_replicate_prediction(prediction_id, headers)
-
-            if pred_data.get("status") != "succeeded":
-                error_detail = _build_prediction_error(pred_data, prompt)
-                err_type = error_detail.get("failure_type", "UNKNOWN")
-                err_msg = str(pred_data.get("error", ""))
-                log("Fallback", f"{model} failed: {err_type}")
-                _log_composition(
-                    output_path=str(output), prompt=prompt, model=model,
-                    prediction_id=prediction_id, reference_images=reference_images, success=False,
-                    aspect_ratio=aspect_ratio, error=err_type,
-                    duration_ms=int((_time.monotonic() - t0) * 1000),
-                )
-                last_error = error_detail
-                last_error_status = 503 if error_detail.get("failure_type") == "UPSTREAM_TRANSIENT" else 502
-                if _is_retryable_prediction_failure(error_detail, err_msg) and attempt < max_retries:
-                    await asyncio.sleep(5 * attempt)
-                    continue
-                break
-            succeeded = True
-            break
-
-        if not succeeded and _can_use_pro_capacity_rescue(model, adapted, last_error if isinstance(last_error, dict) else {}):
-            rescue_input = _build_pro_capacity_rescue_input(adapted)
-            log("Fallback", f"{model} transient 4K failure -> retrying with 2K + allow_fallback_model=true")
-            try:
-                pred_data = await _replicate_predict(model, rescue_input, headers)
-                prediction_id = pred_data.get("id", "")
-                if pred_data.get("status") != "succeeded":
-                    pred_data = await _poll_replicate_prediction(prediction_id, headers)
-                if pred_data.get("status") == "succeeded":
-                    succeeded = True
-                    log("Fallback", f"{model} rescue path succeeded")
-                else:
-                    error_detail = _build_prediction_error(pred_data, prompt)
-                    last_error = error_detail
-                    last_error_status = 503 if error_detail.get("failure_type") == "UPSTREAM_TRANSIENT" else 502
-                    log("Fallback", f"{model} rescue path failed: {error_detail.get('failure_type', 'UNKNOWN')}")
-            except httpx.HTTPStatusError as exc:
-                last_error = exc
-                last_error_status = 503 if exc.response.status_code in (429, 502, 503) else exc.response.status_code
-                log("Fallback", f"{model} rescue HTTP error: {exc.response.status_code}")
-        if not succeeded:
-            continue
-
-        # Success
-        output_url = pred_data.get("output")
-        if isinstance(output_url, list):
-            output_url = output_url[0]
-
-        seed_val = pred_data.get("metrics", {}).get("seed") or pred_data.get("input", {}).get("seed")
-        await _download_file(output_url, output)
-
-        elapsed = int((_time.monotonic() - t0) * 1000)
-        _log_composition(
-            output_path=str(output), prompt=prompt, model=model,
-            prediction_id=prediction_id, reference_images=reference_images, success=True,
-            aspect_ratio=aspect_ratio, seed=seed_val, duration_ms=elapsed,
-        )
-
-        return {"success": True, "path": str(output), "seed": seed_val,
-                "prediction_id": prediction_id, "model": model}
-
-    # All models exhausted
-    if isinstance(last_error, httpx.HTTPStatusError):
-        if last_error.response.status_code in (429, 502, 503):
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "error": "Replicate image service is temporarily unavailable",
-                    "failure_type": "UPSTREAM_TRANSIENT",
-                    "is_retryable": True,
-                    "upstream_status": last_error.response.status_code,
-                },
-            )
-        raise HTTPException(status_code=last_error.response.status_code, detail=last_error.response.text)
-    raise HTTPException(
-        status_code=last_error_status or 502,
-        detail=last_error if isinstance(last_error, dict) else {"error": "All models failed"},
+    return await _replicate_generate_with_fallback(
+        pred_input,
+        headers,
+        output,
+        prompt,
+        reference_images,
+        aspect_ratio,
+        t0,
+        deps=GenerateFallbackDependencies(
+            log=log,
+            replicate_predict=_replicate_predict,
+            poll_replicate_prediction=_poll_replicate_prediction,
+            build_prediction_error=_build_prediction_error,
+            log_composition=_log_composition,
+            download_file=_download_file,
+        ),
     )
 
 
@@ -210377,109 +210453,24 @@ app.include_router(
 )
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers: Replicate prediction error reporting
-# ---------------------------------------------------------------------------
-
-# Known Replicate error codes and their meanings
-_REPLICATE_ERROR_CODES = {
-    "E005": "NSFW/safety filter triggered — the prompt or generated output was flagged as sensitive content",
-    "E004": "Model timeout — prediction took too long",
-    "E003": "Service unavailable or model at capacity — retry later",
-    "PA": "Prediction interrupted before execution — retry later",
-}
-
-
 def _extract_replicate_error_code(error_msg: str) -> str:
-    """Extract Replicate's symbolic error code from an error message."""
-    error_msg = error_msg or ""
-    import re as _re
-
-    code_match = _re.search(r"\((E\d+)\)", error_msg)
-    if code_match:
-        return code_match.group(1)
-
-    pa_match = _re.search(r"\(code:\s*([A-Z]+)\)", error_msg)
-    if pa_match:
-        return pa_match.group(1)
-
-    return "UNKNOWN"
+    return _replicate_extract_replicate_error_code(error_msg)
 
 
 def _classify_replicate_error(error_msg: str, logs: str) -> dict:
-    """Parse Replicate error message and logs to classify the failure type."""
-    error_msg = error_msg or ""
-    logs = logs or ""
-    error_code = _extract_replicate_error_code(error_msg)
-
-    # Detect specific failure types
-    is_safety = ("NSFW" in logs or "flagged as sensitive" in error_msg or error_code == "E005"
-                 or "Content Blocked" in error_msg or "IMAGE_SAFETY" in error_msg
-                 or "blockReason" in error_msg)
-    is_timeout = "timeout" in error_msg.lower() or error_code == "E004"
-    is_capacity = ("high demand" in error_msg.lower() or "at capacity" in error_msg.lower()
-                   or error_code in {"E003", "PA"})
-    is_retryable_transient = ("please retry" in error_msg.lower() or is_capacity)
-
-    if is_safety:
-        failure_type = "SAFETY_FILTER"
-    elif is_timeout:
-        failure_type = "TIMEOUT"
-    elif is_retryable_transient:
-        failure_type = "UPSTREAM_TRANSIENT"
-    else:
-        failure_type = "MODEL_ERROR"
-
-    # Build trigger words list for safety failures
-    trigger_hints = []
-    if is_safety:
-        # Common words that trigger safety filters in military/action contexts
-        trigger_hints = [
-            "Avoid: blood, wound, gunshot, gore, corpse, dead body, kill",
-            "Avoid: weapon aimed at camera, violence in progress",
-            "Rephrase: 'injured soldier' → 'battle-worn soldier with torn uniform'",
-            "Rephrase: 'gunshot wound' → 'damaged combat gear'",
-            "Rephrase: 'blood' → 'dirt and grime'",
-            "Tip: Focus on emotion and atmosphere rather than explicit injury",
-            "Tip: Use 'war photography' or 'documentary style' framing",
-        ]
-
-    return {
-        "failure_type": failure_type,
-        "error_code": error_code,
-        "description": _REPLICATE_ERROR_CODES.get(error_code, error_msg),
-        "is_retryable": is_safety or is_retryable_transient,
-        "rephrase_hints": trigger_hints,
-    }
+    return _replicate_classify_replicate_error(error_msg, logs)
 
 
 def _is_retryable_prediction_failure(error_detail: dict, error_msg: str) -> bool:
-    """Return True when Replicate explicitly indicates the prediction should be retried."""
-    return bool(error_detail.get("is_retryable")) or "please retry" in (error_msg or "").lower()
+    return _replicate_is_retryable_prediction_failure(error_detail, error_msg)
 
 
 def _can_use_pro_capacity_rescue(model: str, pred_input: dict[str, Any], error_detail: dict) -> bool:
-    """Use Replicate Pro's fallback model path only for transient 4K failures."""
-    return (
-        model == "google/nano-banana-pro"
-        and pred_input.get("resolution") == "4K"
-        and error_detail.get("failure_type") == "UPSTREAM_TRANSIENT"
-    )
+    return _replicate_can_use_pro_capacity_rescue(model, pred_input, error_detail)
 
 
 def _build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any]:
-    """Downshift a 1K Pro request so Replicate can use its fallback capacity path.
-
-    Historically rescued 4K → 2K. Now generations start at 1K already
-    (RESOLUTION_SPECS) so the rescue stays at 1K and just toggles the
-    `allow_fallback_model` + permissive safety flag for the bytedance/seedream-5
-    rescue path.
-    """
-    rescue = dict(pred_input)
-    rescue["resolution"] = "1K"
-    rescue["allow_fallback_model"] = True
-    rescue.setdefault("safety_filter_level", "block_only_high")
-    return rescue
+    return _replicate_build_pro_capacity_rescue_input(pred_input)
 
 
 def _log_composition(
@@ -210494,257 +210485,46 @@ def _log_composition(
     error: str | None = None,
     duration_ms: int | None = None,
 ) -> None:
-    """Write a composition ledger entry for every frame generation attempt.
-
-    Creates two outputs:
-    1. Individual prompt file: frames/composed/prompts/{frameId}_prompt.txt
-    2. Append to ledger JSONL: logs/production_coordinator/composition_ledger.jsonl
-    """
-    out_p = Path(output_path)
-    frame_id = out_p.stem.replace("_gen", "").split("_v")[0]  # f_001_gen.png → f_001
-    timestamp = datetime.now().isoformat()
-
-    # --- Individual prompt file ---
-    prompts_dir = out_p.parent / "prompts"
-    prompts_dir.mkdir(parents=True, exist_ok=True)
-    prompt_file = prompts_dir / f"{out_p.stem}_prompt.txt"
-    try:
-        prompt_file.write_text(prompt, encoding="utf-8")
-    except Exception as exc:
-        log("CompositionLedger", f"Failed to write prompt file: {exc}")
-
-    # --- Ledger JSONL entry ---
-    ledger_dir = PROJECT_DIR / "logs" / "production_coordinator"
-    ledger_dir.mkdir(parents=True, exist_ok=True)
-    ledger_path = ledger_dir / "composition_ledger.jsonl"
-
-    # Shorten ref image paths for readability
-    short_refs = [Path(r).name for r in reference_images]
-
-    entry = {
-        "timestamp": timestamp,
-        "run_id": current_run_id() or None,
-        "phase": current_phase() or None,
-        "frame_id": frame_id,
-        "output_path": output_path,
-        "model": model,
-        "prediction_id": prediction_id,
-        "success": success,
-        "prompt": prompt,
-        "prompt_length": len(prompt),
-        "prompt_language": "zh" if any("\u4e00" <= c <= "\u9fff" for c in prompt[:50]) else "en",
-        "reference_images": short_refs,
-        "ref_count": len(short_refs),
-        "aspect_ratio": aspect_ratio,
-        "seed": seed,
-    }
-    if error:
-        entry["error"] = error
-    if duration_ms is not None:
-        entry["duration_ms"] = duration_ms
-
-    try:
-        with open(ledger_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        log("CompositionLedger", f"{'✓' if success else '✗'} {frame_id} [{model.split('/')[-1]}] refs={len(short_refs)} lang={entry['prompt_language']}")
-    except Exception as exc:
-        log("CompositionLedger", f"Failed to write ledger: {exc}")
+    _replicate_log_composition(
+        output_path=output_path,
+        prompt=prompt,
+        model=model,
+        prediction_id=prediction_id,
+        reference_images=reference_images,
+        success=success,
+        deps=_replicate_composition_deps,
+        aspect_ratio=aspect_ratio,
+        seed=seed,
+        error=error,
+        duration_ms=duration_ms,
+    )
 
 
 def _build_prediction_error(pred_data: dict, original_prompt: str) -> dict:
-    """Build a structured error response from a failed Replicate prediction."""
-    error_msg = pred_data.get("error", "Unknown error")
-    logs = pred_data.get("logs", "")
-    prediction_id = pred_data.get("id", "")
-    model = pred_data.get("model", "")
-
-    classification = _classify_replicate_error(error_msg, logs)
-
-    # Write failure report to project dispatch for agent visibility
-    report = {
-        "run_id": current_run_id() or None,
-        "phase": current_phase() or None,
-        "prediction_id": prediction_id,
-        "model": model,
-        "original_prompt": original_prompt,
-        "error": error_msg,
-        "failure_type": classification["failure_type"],
-        "error_code": classification["error_code"],
-        "is_retryable": classification["is_retryable"],
-        "rephrase_hints": classification["rephrase_hints"],
-        "timestamp": datetime.now().isoformat(),
-    }
-
-    # Write to project failures log
-    failures_dir = PROJECT_DIR / "logs" / "prediction_failures"
-    failures_dir.mkdir(parents=True, exist_ok=True)
-    failure_path = failures_dir / f"{prediction_id or 'unknown'}.json"
-    try:
-        failure_path.write_text(json.dumps(report, indent=2))
-        log("PredictionError", f"{classification['failure_type']} → {failure_path.name}")
-        emit_event(
-            PROJECT_DIR,
-            event="prediction_failure",
-            level="ERROR",
-            run_id=report.get("run_id") or "",
-            phase=report.get("phase") or "",
-            handler=model,
-            details={
-                "prediction_id": prediction_id,
-                "failure_type": classification["failure_type"],
-                "error_code": classification["error_code"],
-                "failure_path": str(failure_path),
-            },
-        )
-    except Exception as exc:
-        log("PredictionError", f"Failed to write failure report: {exc}")
-
-    return report
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers: Replicate API
-# ---------------------------------------------------------------------------
-
-@_gateway_retry
-async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
-    """Create a Replicate prediction with retry on 429/500/503."""
-    logger = logging.getLogger("Replicate")
-    log_event(
-        logger,
-        logging.DEBUG,
-        "replicate_prediction_create",
-        model=model,
-        input_keys=sorted(str(key) for key in pred_input.keys()),
-        **_replicate_trace_fields(headers),
+    return _replicate_build_prediction_error(
+        pred_data,
+        original_prompt,
+        deps=_replicate_prediction_error_deps,
     )
-    try:
-        resp = await http_client.post(
-            f"https://api.replicate.com/v1/models/{model}/predictions",
-            json={"input": pred_input},
-            headers=headers,
-        )
-        if resp.status_code in (429, 500, 503):
-            resp.raise_for_status()
-        elif resp.status_code >= 400:
-            resp.raise_for_status()
-        payload = resp.json()
-        log_event(
-            logger,
-            logging.INFO,
-            "replicate_prediction_created",
-            model=model,
-            prediction_id=str(payload.get("id") or ""),
-            status=str(payload.get("status") or ""),
-            **_replicate_trace_fields(headers),
-        )
-        return payload
-    except Exception as exc:
-        response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
-        log_exception(
-            logger,
-            "replicate_prediction_create_failed",
-            exc,
-            model=model,
-            input_keys=sorted(str(key) for key in pred_input.keys()),
-            status_code=response.status_code if response is not None else None,
-            response_preview=_tail_text(response.text if response is not None else ""),
-            **_replicate_trace_fields(headers),
-        )
-        raise
+
+
+async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
+    return await _replicate_predict_impl(model, pred_input, headers, deps=_replicate_api_deps)
 
 
 async def _upload_to_replicate(file_path: Path) -> str:
-    """Convert a local file to a data URI for Replicate prediction inputs.
-
-    Replicate's files API returns metadata URLs that models cannot fetch directly.
-    Data URIs work reliably across all Replicate-hosted models.
-    """
-    if not file_path.exists():
-        raise HTTPException(status_code=400, detail=f"File not found: {file_path}")
-
-    logger = logging.getLogger("Replicate")
-    try:
-        mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-        file_bytes = file_path.read_bytes()
-        size_mb = len(file_bytes) / (1024 * 1024)
-        log_event(
-            logger,
-            logging.DEBUG,
-            "replicate_upload_prepare",
-            file_path=str(file_path),
-            file_name=file_path.name,
-            mime_type=mime_type,
-            size_bytes=len(file_bytes),
-            size_mb=round(size_mb, 3),
-        )
-        if size_mb > 10:
-            log("Upload", f"WARNING: Large file ({size_mb:.1f} MB) being sent as data URI: {file_path.name}")
-        b64 = base64.b64encode(file_bytes).decode()
-        return f"data:{mime_type};base64,{b64}"
-    except Exception as exc:
-        log_exception_with_context(
-            "Replicate",
-            "replicate_upload_prepare_failed",
-            exc,
-            file_path=str(file_path),
-            file_name=file_path.name,
-        )
-        raise
+    return await _replicate_upload_to_replicate(file_path, deps=_replicate_api_deps)
 
 
 async def _poll_replicate_prediction(prediction_id: str, headers: dict) -> dict:
-    """Poll a Replicate prediction until terminal state."""
-    url = f"https://api.replicate.com/v1/predictions/{prediction_id}"
-    logger = logging.getLogger("Replicate")
-    for attempt in range(1, 121):  # up to 10 minutes
-        await asyncio.sleep(5)
-        try:
-            resp = await http_client.get(url, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as exc:
-            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
-            log_exception(
-                logger,
-                "replicate_prediction_poll_failed",
-                exc,
-                prediction_id=prediction_id,
-                attempt=attempt,
-                status_code=response.status_code if response is not None else None,
-                response_preview=_tail_text(response.text if response is not None else ""),
-                **_replicate_trace_fields(headers),
-            )
-            raise
-        status = data.get("status")
-        log_event(
-            logger,
-            logging.INFO,
-            "replicate_prediction_status",
-            prediction_id=prediction_id,
-            status=status,
-            attempt=attempt,
-            **_replicate_trace_fields(headers),
-        )
-        if status in ("succeeded", "failed", "canceled"):
-            return data
-    return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers: File download
-# ---------------------------------------------------------------------------
+    return await _replicate_poll_replicate_prediction(
+        prediction_id,
+        headers,
+        deps=_replicate_api_deps,
+    )
 
 async def _download_file(url: str, output: Path) -> None:
-    """Download a URL to a local path using atomic write."""
-    tmp = output.with_suffix(output.suffix + ".tmp")
-    async with http_client.stream("GET", url) as resp:
-        resp.raise_for_status()
-        with open(tmp, "wb") as f:
-            async for chunk in resp.aiter_bytes(8192):
-                f.write(chunk)
-    os.replace(tmp, output)
-    log("Download", f"Saved {output}")
+    await _replicate_download_file(url, output, deps=_replicate_api_deps)
 
 
 mount_static_web(app, WEB_DIST_DIR)
@@ -211414,6 +211194,619 @@ class ProjectDirProxy:
 def extract_project_id_from_path(path: str) -> str | None:
     match = re.match(r"^/api/projects/([^/]+)(?:/|$)", str(path or ""))
     return match.group(1) if match else None
+```
+
+## `web/sidecar_replicate.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import mimetypes
+import os
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
+
+IMAGE_MODEL_CHAIN = [
+    "google/nano-banana-2",
+    "google/nano-banana-pro",
+]
+
+REPLICATE_ERROR_CODES = {
+    "E005": "NSFW/safety filter triggered - the prompt or generated output was flagged as sensitive content",
+    "E004": "Model timeout - prediction took too long",
+    "E003": "Service unavailable or model at capacity - retry later",
+    "PA": "Prediction interrupted before execution - retry later",
+}
+
+
+def retryable_status(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 500, 503)
+    return False
+
+
+gateway_retry = retry(
+    retry=retry_if_exception(retryable_status),
+    wait=wait_exponential(min=2, max=30),
+    stop=stop_after_attempt(3),
+    reraise=True,
+)
+
+
+@dataclass(frozen=True)
+class ReplicateApiDependencies:
+    get_http_client: Callable[[], httpx.AsyncClient | None]
+    log: Callable[..., None]
+    log_event: Callable[..., None]
+    log_exception: Callable[..., None]
+    log_exception_with_context: Callable[..., None]
+    replicate_trace_fields: Callable[[dict[str, Any]], dict[str, Any]]
+    tail_text: Callable[[str], str]
+
+
+@dataclass(frozen=True)
+class CompositionLedgerDependencies:
+    project_dir: Callable[[], Path]
+    current_run_id: Callable[[], str | None]
+    current_phase: Callable[[], str | None]
+    log: Callable[..., None]
+
+
+@dataclass(frozen=True)
+class PredictionErrorDependencies:
+    project_dir: Callable[[], Path]
+    current_run_id: Callable[[], str | None]
+    current_phase: Callable[[], str | None]
+    emit_event: Callable[..., Any]
+    log: Callable[..., None]
+
+
+@dataclass(frozen=True)
+class GenerateFallbackDependencies:
+    log: Callable[..., None]
+    replicate_predict: Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
+    poll_replicate_prediction: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+    build_prediction_error: Callable[[dict[str, Any], str], dict[str, Any]]
+    log_composition: Callable[..., None]
+    download_file: Callable[[str, Path], Awaitable[None]]
+
+
+def extract_replicate_error_code(error_msg: str) -> str:
+    """Extract Replicate's symbolic error code from an error message."""
+    error_msg = error_msg or ""
+    import re as _re
+
+    code_match = _re.search(r"\((E\d+)\)", error_msg)
+    if code_match:
+        return code_match.group(1)
+
+    pa_match = _re.search(r"\(code:\s*([A-Z]+)\)", error_msg)
+    if pa_match:
+        return pa_match.group(1)
+
+    return "UNKNOWN"
+
+
+def classify_replicate_error(error_msg: str, logs: str) -> dict[str, Any]:
+    """Parse Replicate error message and logs to classify the failure type."""
+    error_msg = error_msg or ""
+    logs = logs or ""
+    error_code = extract_replicate_error_code(error_msg)
+
+    is_safety = (
+        "NSFW" in logs
+        or "flagged as sensitive" in error_msg
+        or error_code == "E005"
+        or "Content Blocked" in error_msg
+        or "IMAGE_SAFETY" in error_msg
+        or "blockReason" in error_msg
+    )
+    is_timeout = "timeout" in error_msg.lower() or error_code == "E004"
+    is_capacity = (
+        "high demand" in error_msg.lower()
+        or "at capacity" in error_msg.lower()
+        or error_code in {"E003", "PA"}
+    )
+    is_retryable_transient = "please retry" in error_msg.lower() or is_capacity
+
+    if is_safety:
+        failure_type = "SAFETY_FILTER"
+    elif is_timeout:
+        failure_type = "TIMEOUT"
+    elif is_retryable_transient:
+        failure_type = "UPSTREAM_TRANSIENT"
+    else:
+        failure_type = "MODEL_ERROR"
+
+    trigger_hints = []
+    if is_safety:
+        trigger_hints = [
+            "Avoid: blood, wound, gunshot, gore, corpse, dead body, kill",
+            "Avoid: weapon aimed at camera, violence in progress",
+            "Rephrase: 'injured soldier' -> 'battle-worn soldier with torn uniform'",
+            "Rephrase: 'gunshot wound' -> 'damaged combat gear'",
+            "Rephrase: 'blood' -> 'dirt and grime'",
+            "Tip: Focus on emotion and atmosphere rather than explicit injury",
+            "Tip: Use 'war photography' or 'documentary style' framing",
+        ]
+
+    return {
+        "failure_type": failure_type,
+        "error_code": error_code,
+        "description": REPLICATE_ERROR_CODES.get(error_code, error_msg),
+        "is_retryable": is_safety or is_retryable_transient,
+        "rephrase_hints": trigger_hints,
+    }
+
+
+def is_retryable_prediction_failure(error_detail: dict[str, Any], error_msg: str) -> bool:
+    """Return True when Replicate explicitly indicates the prediction should be retried."""
+    return bool(error_detail.get("is_retryable")) or "please retry" in (error_msg or "").lower()
+
+
+def can_use_pro_capacity_rescue(model: str, pred_input: dict[str, Any], error_detail: dict[str, Any]) -> bool:
+    """Use Replicate Pro's fallback model path only for transient 4K failures."""
+    return (
+        model == "google/nano-banana-pro"
+        and pred_input.get("resolution") == "4K"
+        and error_detail.get("failure_type") == "UPSTREAM_TRANSIENT"
+    )
+
+
+def build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any]:
+    rescue = dict(pred_input)
+    rescue["resolution"] = "1K"
+    rescue["allow_fallback_model"] = True
+    rescue.setdefault("safety_filter_level", "block_only_high")
+    return rescue
+
+
+def adapt_input_for_model(model: str, base_input: dict[str, Any]) -> dict[str, Any]:
+    """Adapt prediction input params for each model's supported schema."""
+    inp = dict(base_input)
+    if model == "google/nano-banana-2":
+        inp.pop("safety_filter_level", None)
+        inp.pop("allow_fallback_model", None)
+    elif model == "google/nano-banana-pro":
+        inp.pop("google_search", None)
+        inp.pop("image_search", None)
+        inp.setdefault("safety_filter_level", "block_only_high")
+    elif model == "google/nano-banana":
+        allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
+        inp = {k: v for k, v in inp.items() if k in allowed}
+    return inp
+
+
+async def generate_with_fallback(
+    pred_input: dict[str, Any],
+    headers: dict[str, Any],
+    output: Path,
+    prompt: str,
+    reference_images: list[str],
+    aspect_ratio: str,
+    t0: float,
+    *,
+    deps: GenerateFallbackDependencies,
+) -> dict[str, Any]:
+    """Try each image model in the fallback chain until one succeeds."""
+    max_retries = 3
+    last_error: Any = None
+    last_error_status: int | None = None
+
+    for model in IMAGE_MODEL_CHAIN:
+        adapted = adapt_input_for_model(model, pred_input)
+        succeeded = False
+        for attempt in range(1, max_retries + 1):
+            try:
+                deps.log("Fallback", f"Trying {model}..." + (f" (attempt {attempt})" if attempt > 1 else ""))
+                pred_data = await deps.replicate_predict(model, adapted, headers)
+            except httpx.HTTPStatusError as exc:
+                deps.log("Fallback", f"{model} HTTP error: {exc.response.status_code}")
+                deps.log_composition(
+                    output_path=str(output),
+                    prompt=prompt,
+                    model=model,
+                    prediction_id="",
+                    reference_images=reference_images,
+                    success=False,
+                    aspect_ratio=aspect_ratio,
+                    error=str(exc),
+                    duration_ms=int((time.monotonic() - t0) * 1000),
+                )
+                last_error = exc
+                last_error_status = exc.response.status_code
+                if exc.response.status_code in (502, 503, 429) and attempt < max_retries:
+                    await asyncio.sleep(5 * attempt)
+                    continue
+                break
+
+            prediction_id = pred_data.get("id", "")
+            if pred_data.get("status") != "succeeded":
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+
+            if pred_data.get("status") != "succeeded":
+                error_detail = deps.build_prediction_error(pred_data, prompt)
+                err_type = error_detail.get("failure_type", "UNKNOWN")
+                err_msg = str(pred_data.get("error", ""))
+                deps.log("Fallback", f"{model} failed: {err_type}")
+                deps.log_composition(
+                    output_path=str(output),
+                    prompt=prompt,
+                    model=model,
+                    prediction_id=prediction_id,
+                    reference_images=reference_images,
+                    success=False,
+                    aspect_ratio=aspect_ratio,
+                    error=err_type,
+                    duration_ms=int((time.monotonic() - t0) * 1000),
+                )
+                last_error = error_detail
+                last_error_status = 503 if error_detail.get("failure_type") == "UPSTREAM_TRANSIENT" else 502
+                if is_retryable_prediction_failure(error_detail, err_msg) and attempt < max_retries:
+                    await asyncio.sleep(5 * attempt)
+                    continue
+                break
+            succeeded = True
+            break
+
+        if not succeeded and can_use_pro_capacity_rescue(
+            model,
+            adapted,
+            last_error if isinstance(last_error, dict) else {},
+        ):
+            rescue_input = build_pro_capacity_rescue_input(adapted)
+            deps.log("Fallback", f"{model} transient 4K failure -> retrying with 1K + allow_fallback_model=true")
+            try:
+                pred_data = await deps.replicate_predict(model, rescue_input, headers)
+                prediction_id = pred_data.get("id", "")
+                if pred_data.get("status") != "succeeded":
+                    pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+                if pred_data.get("status") == "succeeded":
+                    succeeded = True
+                    deps.log("Fallback", f"{model} rescue path succeeded")
+                else:
+                    error_detail = deps.build_prediction_error(pred_data, prompt)
+                    last_error = error_detail
+                    last_error_status = 503 if error_detail.get("failure_type") == "UPSTREAM_TRANSIENT" else 502
+                    deps.log("Fallback", f"{model} rescue path failed: {error_detail.get('failure_type', 'UNKNOWN')}")
+            except httpx.HTTPStatusError as exc:
+                last_error = exc
+                last_error_status = 503 if exc.response.status_code in (429, 502, 503) else exc.response.status_code
+                deps.log("Fallback", f"{model} rescue HTTP error: {exc.response.status_code}")
+        if not succeeded:
+            continue
+
+        output_url = pred_data.get("output")
+        if isinstance(output_url, list):
+            output_url = output_url[0]
+
+        seed_val = pred_data.get("metrics", {}).get("seed") or pred_data.get("input", {}).get("seed")
+        await deps.download_file(output_url, output)
+
+        elapsed = int((time.monotonic() - t0) * 1000)
+        deps.log_composition(
+            output_path=str(output),
+            prompt=prompt,
+            model=model,
+            prediction_id=prediction_id,
+            reference_images=reference_images,
+            success=True,
+            aspect_ratio=aspect_ratio,
+            seed=seed_val,
+            duration_ms=elapsed,
+        )
+
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": seed_val,
+            "prediction_id": prediction_id,
+            "model": model,
+        }
+
+    if isinstance(last_error, httpx.HTTPStatusError):
+        if last_error.response.status_code in (429, 502, 503):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "Replicate image service is temporarily unavailable",
+                    "failure_type": "UPSTREAM_TRANSIENT",
+                    "is_retryable": True,
+                    "upstream_status": last_error.response.status_code,
+                },
+            )
+        raise HTTPException(status_code=last_error.response.status_code, detail=last_error.response.text)
+    raise HTTPException(
+        status_code=last_error_status or 502,
+        detail=last_error if isinstance(last_error, dict) else {"error": "All models failed"},
+    )
+
+
+def log_composition(
+    output_path: str,
+    prompt: str,
+    model: str,
+    prediction_id: str,
+    reference_images: list[str],
+    success: bool,
+    *,
+    deps: CompositionLedgerDependencies,
+    aspect_ratio: str = "",
+    seed: Any = None,
+    error: str | None = None,
+    duration_ms: int | None = None,
+) -> None:
+    """Write a composition ledger entry for every frame generation attempt."""
+    out_p = Path(output_path)
+    frame_id = out_p.stem.replace("_gen", "").split("_v")[0]
+    timestamp = datetime.now().isoformat()
+
+    prompts_dir = out_p.parent / "prompts"
+    prompts_dir.mkdir(parents=True, exist_ok=True)
+    prompt_file = prompts_dir / f"{out_p.stem}_prompt.txt"
+    try:
+        prompt_file.write_text(prompt, encoding="utf-8")
+    except Exception as exc:
+        deps.log("CompositionLedger", f"Failed to write prompt file: {exc}")
+
+    ledger_dir = deps.project_dir() / "logs" / "production_coordinator"
+    ledger_dir.mkdir(parents=True, exist_ok=True)
+    ledger_path = ledger_dir / "composition_ledger.jsonl"
+
+    short_refs = [Path(r).name for r in reference_images]
+    entry = {
+        "timestamp": timestamp,
+        "run_id": deps.current_run_id() or None,
+        "phase": deps.current_phase() or None,
+        "frame_id": frame_id,
+        "output_path": output_path,
+        "model": model,
+        "prediction_id": prediction_id,
+        "success": success,
+        "prompt": prompt,
+        "prompt_length": len(prompt),
+        "prompt_language": "zh" if any("\u4e00" <= c <= "\u9fff" for c in prompt[:50]) else "en",
+        "reference_images": short_refs,
+        "ref_count": len(short_refs),
+        "aspect_ratio": aspect_ratio,
+        "seed": seed,
+    }
+    if error:
+        entry["error"] = error
+    if duration_ms is not None:
+        entry["duration_ms"] = duration_ms
+
+    try:
+        with open(ledger_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        status = "ok" if success else "failed"
+        deps.log(
+            "CompositionLedger",
+            f"{status} {frame_id} [{model.split('/')[-1]}] refs={len(short_refs)} lang={entry['prompt_language']}",
+        )
+    except Exception as exc:
+        deps.log("CompositionLedger", f"Failed to write ledger: {exc}")
+
+
+def build_prediction_error(
+    pred_data: dict[str, Any],
+    original_prompt: str,
+    *,
+    deps: PredictionErrorDependencies,
+) -> dict[str, Any]:
+    """Build a structured error response from a failed Replicate prediction."""
+    error_msg = pred_data.get("error", "Unknown error")
+    logs = pred_data.get("logs", "")
+    prediction_id = pred_data.get("id", "")
+    model = pred_data.get("model", "")
+
+    classification = classify_replicate_error(error_msg, logs)
+    report = {
+        "run_id": deps.current_run_id() or None,
+        "phase": deps.current_phase() or None,
+        "prediction_id": prediction_id,
+        "model": model,
+        "original_prompt": original_prompt,
+        "error": error_msg,
+        "failure_type": classification["failure_type"],
+        "error_code": classification["error_code"],
+        "is_retryable": classification["is_retryable"],
+        "rephrase_hints": classification["rephrase_hints"],
+        "timestamp": datetime.now().isoformat(),
+    }
+
+    project_dir = deps.project_dir()
+    failures_dir = project_dir / "logs" / "prediction_failures"
+    failures_dir.mkdir(parents=True, exist_ok=True)
+    failure_path = failures_dir / f"{prediction_id or 'unknown'}.json"
+    try:
+        failure_path.write_text(json.dumps(report, indent=2))
+        deps.log("PredictionError", f"{classification['failure_type']} -> {failure_path.name}")
+        deps.emit_event(
+            project_dir,
+            event="prediction_failure",
+            level="ERROR",
+            run_id=report.get("run_id") or "",
+            phase=report.get("phase") or "",
+            handler=model,
+            details={
+                "prediction_id": prediction_id,
+                "failure_type": classification["failure_type"],
+                "error_code": classification["error_code"],
+                "failure_path": str(failure_path),
+            },
+        )
+    except Exception as exc:
+        deps.log("PredictionError", f"Failed to write failure report: {exc}")
+
+    return report
+
+
+def _require_http_client(deps: ReplicateApiDependencies) -> httpx.AsyncClient:
+    client = deps.get_http_client()
+    if client is None:
+        raise RuntimeError("Replicate HTTP client is not initialized")
+    return client
+
+
+@gateway_retry
+async def replicate_predict(
+    model: str,
+    pred_input: dict[str, Any],
+    headers: dict[str, Any],
+    *,
+    deps: ReplicateApiDependencies,
+) -> dict[str, Any]:
+    """Create a Replicate prediction with retry on 429/500/503."""
+    client = _require_http_client(deps)
+    logger = logging.getLogger("Replicate")
+    deps.log_event(
+        logger,
+        logging.DEBUG,
+        "replicate_prediction_create",
+        model=model,
+        input_keys=sorted(str(key) for key in pred_input.keys()),
+        **deps.replicate_trace_fields(headers),
+    )
+    try:
+        resp = await client.post(
+            f"https://api.replicate.com/v1/models/{model}/predictions",
+            json={"input": pred_input},
+            headers=headers,
+        )
+        if resp.status_code in (429, 500, 503):
+            resp.raise_for_status()
+        elif resp.status_code >= 400:
+            resp.raise_for_status()
+        payload = resp.json()
+        deps.log_event(
+            logger,
+            logging.INFO,
+            "replicate_prediction_created",
+            model=model,
+            prediction_id=str(payload.get("id") or ""),
+            status=str(payload.get("status") or ""),
+            **deps.replicate_trace_fields(headers),
+        )
+        return payload
+    except Exception as exc:
+        response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+        deps.log_exception(
+            logger,
+            "replicate_prediction_create_failed",
+            exc,
+            model=model,
+            input_keys=sorted(str(key) for key in pred_input.keys()),
+            status_code=response.status_code if response is not None else None,
+            response_preview=deps.tail_text(response.text if response is not None else ""),
+            **deps.replicate_trace_fields(headers),
+        )
+        raise
+
+
+async def upload_to_replicate(file_path: Path, *, deps: ReplicateApiDependencies) -> str:
+    """Convert a local file to a data URI for Replicate prediction inputs."""
+    if not file_path.exists():
+        raise HTTPException(status_code=400, detail=f"File not found: {file_path}")
+
+    logger = logging.getLogger("Replicate")
+    try:
+        mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        file_bytes = file_path.read_bytes()
+        size_mb = len(file_bytes) / (1024 * 1024)
+        deps.log_event(
+            logger,
+            logging.DEBUG,
+            "replicate_upload_prepare",
+            file_path=str(file_path),
+            file_name=file_path.name,
+            mime_type=mime_type,
+            size_bytes=len(file_bytes),
+            size_mb=round(size_mb, 3),
+        )
+        if size_mb > 10:
+            deps.log("Upload", f"WARNING: Large file ({size_mb:.1f} MB) being sent as data URI: {file_path.name}")
+        b64 = base64.b64encode(file_bytes).decode()
+        return f"data:{mime_type};base64,{b64}"
+    except Exception as exc:
+        deps.log_exception_with_context(
+            "Replicate",
+            "replicate_upload_prepare_failed",
+            exc,
+            file_path=str(file_path),
+            file_name=file_path.name,
+        )
+        raise
+
+
+async def poll_replicate_prediction(
+    prediction_id: str,
+    headers: dict[str, Any],
+    *,
+    deps: ReplicateApiDependencies,
+) -> dict[str, Any]:
+    """Poll a Replicate prediction until terminal state."""
+    client = _require_http_client(deps)
+    url = f"https://api.replicate.com/v1/predictions/{prediction_id}"
+    logger = logging.getLogger("Replicate")
+    for attempt in range(1, 121):
+        await asyncio.sleep(5)
+        try:
+            resp = await client.get(url, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            deps.log_exception(
+                logger,
+                "replicate_prediction_poll_failed",
+                exc,
+                prediction_id=prediction_id,
+                attempt=attempt,
+                status_code=response.status_code if response is not None else None,
+                response_preview=deps.tail_text(response.text if response is not None else ""),
+                **deps.replicate_trace_fields(headers),
+            )
+            raise
+        status = data.get("status")
+        deps.log_event(
+            logger,
+            logging.INFO,
+            "replicate_prediction_status",
+            prediction_id=prediction_id,
+            status=status,
+            attempt=attempt,
+            **deps.replicate_trace_fields(headers),
+        )
+        if status in ("succeeded", "failed", "canceled"):
+            return data
+    return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
+
+
+async def download_file(url: str, output: Path, *, deps: ReplicateApiDependencies) -> None:
+    """Download a URL to a local path using atomic write."""
+    client = _require_http_client(deps)
+    tmp = output.with_suffix(output.suffix + ".tmp")
+    async with client.stream("GET", url) as resp:
+        resp.raise_for_status()
+        with open(tmp, "wb") as f:
+            async for chunk in resp.aiter_bytes(8192):
+                f.write(chunk)
+    os.replace(tmp, output)
+    deps.log("Download", f"Saved {output}")
 ```
 
 ## `web/team_console_api.py`

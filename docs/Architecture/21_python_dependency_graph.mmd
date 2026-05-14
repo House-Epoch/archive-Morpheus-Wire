@@ -312,6 +312,7 @@ graph TD
     tests_test_sidecar_project_file_routes["tests.test_sidecar_project_file_routes"]
     tests_test_sidecar_project_ws_route["tests.test_sidecar_project_ws_route"]
     tests_test_sidecar_r2v_route["tests.test_sidecar_r2v_route"]
+    tests_test_sidecar_replicate["tests.test_sidecar_replicate"]
     tests_test_sidecar_report_routes["tests.test_sidecar_report_routes"]
     tests_test_sidecar_schema_routes["tests.test_sidecar_schema_routes"]
     tests_test_sidecar_skeleton_route["tests.test_sidecar_skeleton_route"]
@@ -414,6 +415,7 @@ graph TD
     web_sidecar_identity_context["web.sidecar_identity_context"]
     web_sidecar_logging["web.sidecar_logging"]
     web_sidecar_project_context["web.sidecar_project_context"]
+    web_sidecar_replicate["web.sidecar_replicate"]
     web_team_console_api["web.team_console_api"]
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
@@ -1033,6 +1035,7 @@ graph TD
     tests_test_sidecar_project_file_routes --> web_routes_project_files
     tests_test_sidecar_project_ws_route --> web_routes_project_ws
     tests_test_sidecar_r2v_route --> web_routes_r2v
+    tests_test_sidecar_replicate --> web_sidecar_replicate
     tests_test_sidecar_report_routes --> web_routes_reports
     tests_test_sidecar_schema_routes --> web_routes_schema
     tests_test_sidecar_skeleton_route --> web_routes_skeleton
@@ -1257,6 +1260,7 @@ graph TD
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_logging
     web_sidecar_app --> web_sidecar_project_context
+    web_sidecar_app --> web_sidecar_replicate
     web_sidecar_app --> web_workspace_api
     web_sidecar_app --> web_workspace_sources
     web_sidecar_project_context --> core_usage_tracking
