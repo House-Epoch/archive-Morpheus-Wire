@@ -48,7 +48,6 @@ from alpha_gating.routes import feedback as _alpha_feedback_routes
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pipeline.graph.api import (
     bind_correlation_id,
@@ -266,13 +265,7 @@ class WriteLeaseState:
 _write_leases: dict[str, WriteLeaseState] = {}
 
 
-class BridgeCreateProjectRequest(BaseModel):
-    name: str
-    description: str = ""
-    creativityLevel: str = "balanced"
-    frameBudget: str | int = "auto"
-    mediaStyle: str = "live_clear"
-    seedFile: str | None = None
+BridgeCreateProjectRequest = _gateway_bridge_projects.BridgeCreateProjectRequest
 
 
 def auth_enabled() -> bool:
@@ -2457,6 +2450,16 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         should_force_cloud_scaffold=_should_force_cloud_scaffold,
         ensure_runtime_backend=ensure_runtime_backend,
         current_correlation_id=current_correlation_id,
+        projects_root=PROJECTS_ROOT,
+        app_dir=APP_DIR,
+        template_root=TEMPLATE_ROOT,
+        create_project_script=CREATE_PROJECT_SCRIPT,
+        slugify_project_id=slugify_project_id,
+        normalize_creativity=normalize_creativity,
+        update_onboarding_description=update_onboarding_description,
+        upsert_user_project_row=upsert_user_project_row,
+        read_json_if_exists=read_json_if_exists,
+        get_assets_persistence=get_assets_persistence,
         delete_user_project_row=delete_user_project_row,
         normalize_email=normalize_email,
         super_admin_emails=SUPER_ADMIN_EMAILS,
@@ -2633,161 +2636,16 @@ async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
     )
 
 
-@app.post("/bridge/projects")
+
 async def bridge_create_project(
     payload: BridgeCreateProjectRequest,
     request: Request,
 ) -> dict[str, Any]:
-    """Create a project owned by the authenticated user.
-
-    On-disk artifacts go under PROJECTS_ROOT/{owner_user_id}/{project_id}/,
-    and a public.user_projects row is upserted so the project appears in the
-    owner's listing from any replica.
-    """
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-
-    if not payload.name.strip():
-        raise HTTPException(status_code=400, detail="Project name is required.")
-
-    # `slugify_project_id` already appends a millisecond timestamp so the id is
-    # unique per-user even when two users pick the same name. No extra suffix.
-    project_id = slugify_project_id(payload.name)
-    owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
-    owner_root.mkdir(parents=True, exist_ok=True)
-
-    args = [
-        sys.executable,
-        str(CREATE_PROJECT_SCRIPT),
-        "--name",
-        payload.name.strip(),
-        "--id",
-        project_id,
-        "--creative-freedom",
-        normalize_creativity(payload.creativityLevel),
-        "--frame-budget",
-        str(payload.frameBudget or "auto"),
-        "--media-style",
-        payload.mediaStyle or "live_clear",
-    ]
-    if payload.seedFile:
-        args.extend(["--seed", payload.seedFile])
-
-    process = await asyncio.create_subprocess_exec(
-        *args,
-        cwd=str(APP_DIR),
-        env={
-            **os.environ,
-            "SCREENWIRE_APP_ROOT": str(APP_DIR),
-            # Point create_project.py at the per-user namespace so artifacts
-            # land under PROJECTS_ROOT/{owner_user_id}/{project_id}/ from the
-            # start — no migration of a legacy flat layout required.
-            "SCREENWIRE_PROJECTS_ROOT": str(owner_root),
-            "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
-            "PYTHONPATH": os.pathsep.join(value for value in [str(APP_DIR), os.environ.get("PYTHONPATH", "")] if value),
-        },
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    return await _gateway_bridge_projects.bridge_create_project(
+        payload,
+        request,
+        deps=_gateway_bridge_project_dependencies(),
     )
-    stdout, stderr = await process.communicate()
-    if process.returncode != 0:
-        detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
-        raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
-
-    project_dir = user_project_dir(owner_user_id, project_id)
-    if payload.description.strip():
-        update_onboarding_description(project_dir, payload.description)
-
-    summary = build_project_summary_scoped(owner_user_id, project_id)
-    await upsert_user_project_row(
-        owner_user_id,
-        owner_email,
-        project_id,
-        name=summary["name"],
-        description=summary["description"],
-        status=summary["status"],
-        progress=int(summary["progress"] or 0),
-        concept=read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
-        manifest_summary={"coverSummary": summary.get("coverSummary")},
-        cover_image_url=summary.get("coverImageUrl"),
-        current_gate=summary.get("currentGate"),
-    )
-    # Mirror the freshly-scaffolded project tree to Supabase Storage so
-    # another replica (or the worker on a different container) can hydrate
-    # from Storage on claim. Previously this was fire-and-forget which made
-    # the worker claim an incomplete tree and raise "project_manifest.json
-    # missing" — we now block on the upload and fail the create if the
-    # worker-critical files (project_manifest.json + onboarding_config.json)
-    # didn't land. Everything else is still best-effort.
-    required_rel_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
-    if media_mirror.is_available():
-        try:
-            mirror_result = await media_mirror.upload_project_tree(
-                owner_user_id, project_id, project_dir
-            )
-            failed_rel_paths = {
-                item.split(":", 1)[0] if isinstance(item, str) else ""
-                for item in (mirror_result.get("failed") or [])
-            }
-            required_missing = required_rel_paths & failed_rel_paths
-            if required_missing:
-                gateway_log(
-                    logging.ERROR,
-                    "mirror_create_required_file_missing",
-                    project_id=project_id,
-                    missing=sorted(required_missing),
-                )
-                raise HTTPException(
-                    status_code=502,
-                    detail=(
-                        "Project scaffold did not fully sync to storage; the worker "
-                        f"will not be able to claim this project (missing: {', '.join(sorted(required_missing))}). "
-                        "Retry the create to regenerate the tree."
-                    ),
-                )
-            gateway_log(
-                logging.INFO,
-                "mirror_create_complete",
-                project_id=project_id,
-                uploaded=mirror_result["uploaded"],
-                failed=len(mirror_result["failed"]),
-                bytes=mirror_result["bytes"],
-            )
-        except HTTPException:
-            raise
-        except Exception as exc:  # pragma: no cover - best-effort
-            gateway_log(
-                logging.WARNING,
-                "mirror_create_failed",
-                project_id=project_id,
-                error_type=type(exc).__name__,
-                error=str(exc),
-            )
-    # Dual-storage bootstrap: create_project.py syncs these into the
-    # user-media mirror, but the worker hydrates from screenwire_project_assets.
-    # Ensure the required files land in the logical-asset table too so the
-    # worker's hydrate_project_tree finds them with a non-null
-    # storage_object_path instead of silently skipping them.
-    _pers = get_assets_persistence(None)
-    if _pers is not None:
-        for _rel in sorted(required_rel_paths):
-            _local = project_dir / _rel
-            if _local.is_file():
-                try:
-                    await _pers.ensure_asset_synced(project_dir, _rel, local_path=_local)
-                except Exception as exc:  # pragma: no cover - best-effort
-                    gateway_log(
-                        logging.WARNING,
-                        "required_asset_sync_failed",
-                        project_id=project_id,
-                        rel_path=_rel,
-                        error_type=type(exc).__name__,
-                        error=str(exc),
-                    )
-    return summary
-
-
 
 async def bridge_select_project(project_id: str, request: Request) -> dict[str, Any]:
     return await _gateway_bridge_projects.bridge_select_project(

@@ -21,6 +21,7 @@ def _deps(
     require_authenticated_user=None,
     resolve_authorized_project_dir=None,
     get_projects_persistence=None,
+    get_assets_persistence=None,
     touch_user_project_row=None,
     supabase_rest_write=None,
     supabase_rest_select=None,
@@ -29,6 +30,7 @@ def _deps(
     delete_user_project_row=None,
     should_force_cloud_scaffold=None,
     media_mirror=None,
+    upsert_user_project_row=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -61,6 +63,10 @@ def _deps(
     async def default_delete_user_project_row(owner_user_id: str, project_id: str):
         calls.setdefault("deleted_user_rows", []).append((owner_user_id, project_id))
 
+    async def default_upsert_user_project_row(*args, **kwargs):
+        calls.setdefault("upserts", []).append((args, kwargs))
+        return {}
+
     return gateway_bridge_projects.GatewayBridgeProjectDependencies(
         require_authenticated_user=require_authenticated_user or default_require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
@@ -83,11 +89,42 @@ def _deps(
         should_force_cloud_scaffold=should_force_cloud_scaffold or (lambda: False),
         ensure_runtime_backend=ensure_runtime_backend or default_ensure_runtime_backend,
         current_correlation_id=lambda: "cid-1",
+        projects_root=tmp_path,
+        app_dir=tmp_path,
+        template_root=tmp_path / "_template",
+        create_project_script=tmp_path / "scripts" / "create_project.py",
+        slugify_project_id=lambda name: f"{name.strip().lower().replace(' ', '_')}_1",
+        normalize_creativity=lambda value: value if value in {"strict", "balanced", "creative", "unbounded"} else "balanced",
+        update_onboarding_description=lambda project_dir, description: calls.setdefault(
+            "description_updates", []
+        ).append((project_dir, description)),
+        upsert_user_project_row=upsert_user_project_row or default_upsert_user_project_row,
+        read_json_if_exists=lambda _path, fallback: fallback,
+        get_assets_persistence=get_assets_persistence or (lambda _client: None),
         delete_user_project_row=delete_user_project_row or default_delete_user_project_row,
         normalize_email=lambda value: str(value or "").strip().lower(),
         super_admin_emails={"admin@example.com"},
         gateway_log=lambda *_args, **_kwargs: None,
     )
+
+
+def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(name="   ")
+
+    try:
+        asyncio.run(
+            gateway_bridge_projects.bridge_create_project(
+                payload,
+                object(),
+                deps=deps,
+            )
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 400
+        assert exc.detail == "Project name is required."
+    else:
+        raise AssertionError("blank project names should be rejected")
 
 
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:

@@ -2,13 +2,25 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel
+
+
+class BridgeCreateProjectRequest(BaseModel):
+    name: str
+    description: str = ""
+    creativityLevel: str = "balanced"
+    frameBudget: str | int = "auto"
+    mediaStyle: str = "live_clear"
+    seedFile: str | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +46,16 @@ class GatewayBridgeProjectDependencies:
     should_force_cloud_scaffold: Callable[[], bool]
     ensure_runtime_backend: Callable[..., Awaitable[int]]
     current_correlation_id: Callable[[], str | None]
+    projects_root: Path
+    app_dir: Path
+    template_root: Path
+    create_project_script: Path
+    slugify_project_id: Callable[[str], str]
+    normalize_creativity: Callable[[str | None], str]
+    update_onboarding_description: Callable[[Path, str], None]
+    upsert_user_project_row: Callable[..., Awaitable[dict[str, Any]]]
+    read_json_if_exists: Callable[[Path, Any], Any]
+    get_assets_persistence: Callable[[Any], Any]
     delete_user_project_row: Callable[[str, str], Awaitable[None]]
     normalize_email: Callable[[str | None], str]
     super_admin_emails: set[str]
@@ -71,6 +93,144 @@ def summary_from_row(
         "coverImageUrl": cover_image_url,
         "coverSummary": manifest_summary.get("coverSummary"),
     }
+
+
+async def bridge_create_project(
+    payload: BridgeCreateProjectRequest,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Create a project owned by the authenticated user."""
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
+
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Project name is required.")
+
+    project_id = deps.slugify_project_id(payload.name)
+    owner_root = (deps.projects_root / owner_user_id).resolve()
+    owner_root.mkdir(parents=True, exist_ok=True)
+
+    args = [
+        sys.executable,
+        str(deps.create_project_script),
+        "--name",
+        payload.name.strip(),
+        "--id",
+        project_id,
+        "--creative-freedom",
+        deps.normalize_creativity(payload.creativityLevel),
+        "--frame-budget",
+        str(payload.frameBudget or "auto"),
+        "--media-style",
+        payload.mediaStyle or "live_clear",
+    ]
+    if payload.seedFile:
+        args.extend(["--seed", payload.seedFile])
+
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        cwd=str(deps.app_dir),
+        env={
+            **os.environ,
+            "SCREENWIRE_APP_ROOT": str(deps.app_dir),
+            "SCREENWIRE_PROJECTS_ROOT": str(owner_root),
+            "SCREENWIRE_TEMPLATE_ROOT": str(deps.template_root),
+            "PYTHONPATH": os.pathsep.join(
+                value for value in [str(deps.app_dir), os.environ.get("PYTHONPATH", "")] if value
+            ),
+        },
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await process.communicate()
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
+        raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
+
+    project_dir = deps.user_project_dir(owner_user_id, project_id)
+    if payload.description.strip():
+        deps.update_onboarding_description(project_dir, payload.description)
+
+    summary = deps.build_project_summary_scoped(owner_user_id, project_id)
+    await deps.upsert_user_project_row(
+        owner_user_id,
+        owner_email,
+        project_id,
+        name=summary["name"],
+        description=summary["description"],
+        status=summary["status"],
+        progress=int(summary["progress"] or 0),
+        concept=deps.read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
+        manifest_summary={"coverSummary": summary.get("coverSummary")},
+        cover_image_url=summary.get("coverImageUrl"),
+        current_gate=summary.get("currentGate"),
+    )
+
+    required_rel_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
+    if deps.media_mirror.is_available():
+        try:
+            mirror_result = await deps.media_mirror.upload_project_tree(
+                owner_user_id, project_id, project_dir
+            )
+            failed_rel_paths = {
+                item.split(":", 1)[0] if isinstance(item, str) else ""
+                for item in (mirror_result.get("failed") or [])
+            }
+            required_missing = required_rel_paths & failed_rel_paths
+            if required_missing:
+                deps.gateway_log(
+                    logging.ERROR,
+                    "mirror_create_required_file_missing",
+                    project_id=project_id,
+                    missing=sorted(required_missing),
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Project scaffold did not fully sync to storage; the worker "
+                        f"will not be able to claim this project (missing: {', '.join(sorted(required_missing))}). "
+                        "Retry the create to regenerate the tree."
+                    ),
+                )
+            deps.gateway_log(
+                logging.INFO,
+                "mirror_create_complete",
+                project_id=project_id,
+                uploaded=mirror_result["uploaded"],
+                failed=len(mirror_result["failed"]),
+                bytes=mirror_result["bytes"],
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "mirror_create_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+
+    persistence = deps.get_assets_persistence(None)
+    if persistence is not None:
+        for rel_path in sorted(required_rel_paths):
+            local_path = project_dir / rel_path
+            if local_path.is_file():
+                try:
+                    await persistence.ensure_asset_synced(project_dir, rel_path, local_path=local_path)
+                except Exception as exc:
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "required_asset_sync_failed",
+                        project_id=project_id,
+                        rel_path=rel_path,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
+    return summary
 
 
 async def bridge_list_projects(
@@ -698,6 +858,13 @@ def register_gateway_bridge_project_routes(
             offset=offset,
             deps=deps_factory(),
         )
+
+    @app.post("/bridge/projects")
+    async def bridge_create_project_route(
+        payload: BridgeCreateProjectRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        return await bridge_create_project(payload, request, deps=deps_factory())
 
     @app.patch("/bridge/projects/{project_id}")
     async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
