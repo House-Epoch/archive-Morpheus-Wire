@@ -39,6 +39,7 @@ from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
+from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
 from pipeline.orchestrator import ORCHESTRATOR_PATH
@@ -1689,27 +1690,7 @@ def _job_sub_progress(
 
 
 def _video_generation_preflight_error() -> str | None:
-    try:
-        from pipeline.graph.api import build_shot_packet
-        from pipeline.graph.store import GraphStore
-
-        graph = GraphStore(PROJECT_DIR).load()
-    except Exception as exc:
-        return f"Video generation preflight failed while loading graph state: {exc}"
-
-    frame_ids = list(getattr(graph, "frame_order", None) or list(getattr(graph, "frames", {}).keys()))
-    for frame_id in frame_ids:
-        try:
-            packet = build_shot_packet(graph, frame_id)
-        except Exception as exc:
-            return f"Video generation preflight failed for {frame_id}: {exc}"
-
-        missing: list[str] = []
-        if not str(getattr(packet, "shot_description", "") or "").strip():
-            missing.append("shot_description")
-        if missing:
-            return f"{frame_id}: incomplete shot packet for video prompt assembly; missing {', '.join(missing)}"
-    return None
+    return _sidecar_video_preflight.video_generation_preflight_error(PROJECT_DIR)
 
 
 async def _clear_invalid_video_generation_state(
@@ -2254,74 +2235,14 @@ async def _cancel_queue_job(
 
 
 async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) -> None:
-    from pipeline.graph.store import GraphStore
-
-    store = GraphStore(PROJECT_DIR)
-    if not store.exists():
-        raise RuntimeError("Video generation preflight repair failed: graph is missing.")
-
-    graph = store.load()
-    frame_ids = list(getattr(graph, "frame_order", []) or list(getattr(graph, "frames", {}).keys()))
-    missing_direction = [
-        frame_id
-        for frame_id in frame_ids
-        if (
-            (frame := graph.frames.get(frame_id)) is not None
-            and not str(getattr(frame, "shot_description", "") or "").strip()
-        )
-    ]
-    if job is not None:
-        job["progress"] = max(int(job.get("progress") or 0), 12)
-        job["message"] = (
-            f"Repairing video direction on {len(missing_direction) or len(frame_ids)} frame(s)..."
-        )
-
-
-    await _run_project_script(
-        str(SKILLS_DIR / "graph_validate_video_direction"),
-        "--project-dir",
-        str(PROJECT_DIR),
-        "--fix",
-        label="video_preflight_graph_validate_video_direction",
+    await _sidecar_video_preflight.repair_video_preflight_blockers(
+        PROJECT_DIR,
+        skills_dir=SKILLS_DIR,
+        app_dir=APP_DIR,
+        run_project_script=_run_project_script,
+        video_generation_preflight_error=_video_generation_preflight_error,
         job=job,
     )
-
-    if job is not None:
-        job["progress"] = max(int(job.get("progress") or 0), 68)
-        job["message"] = "Rebuilding prompts and materialized timeline output..."
-
-    await _run_project_script(
-        str(SKILLS_DIR / "graph_assemble_prompts"),
-        "--project-dir",
-        str(PROJECT_DIR),
-        label="video_preflight_graph_assemble_prompts",
-        job=job,
-    )
-    await _run_project_script(
-        str(SKILLS_DIR / "graph_validate_dialogue"),
-        "--project-dir",
-        str(PROJECT_DIR),
-        label="video_preflight_graph_validate_dialogue",
-        job=job,
-    )
-    await _run_project_script(
-        str(APP_DIR / "pipeline" / "graph" / "prompt_pair_validator.py"),
-        "--project-dir",
-        str(PROJECT_DIR),
-        label="video_preflight_prompt_pair_validator",
-        job=job,
-    )
-    await _run_project_script(
-        str(SKILLS_DIR / "graph_materialize"),
-        "--project-dir",
-        str(PROJECT_DIR),
-        label="video_preflight_graph_materialize",
-        job=job,
-    )
-
-    final_error = _video_generation_preflight_error()
-    if final_error:
-        raise RuntimeError(final_error)
 
 
 async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
