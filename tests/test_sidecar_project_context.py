@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextvars
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -37,8 +36,11 @@ def test_default_project_dir_prefers_single_then_default_then_newest(tmp_path: P
     older = tmp_path / "older"
     newer = tmp_path / "newer"
     older.mkdir()
-    time.sleep(0.001)
     newer.mkdir()
+    os.utime(single, (50, 50))
+    os.utime(selected, (100, 100))
+    os.utime(older, (200, 200))
+    os.utime(newer, (300, 300))
     assert iter_local_project_dirs(None, tmp_path)[0] == newer
     assert default_project_dir(None, tmp_path, "") == newer
 
