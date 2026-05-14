@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:07:56.600375+00:00`
+- Generated at: `2026-05-14T06:10:34.717632+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `758`
-- Text files embedded: `728`
+- Included files: `760`
+- Text files embedded: `730`
 - Binary files summarized: `30`
-- Total bytes scanned: `13231635`
+- Total bytes scanned: `13233133`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190683,6 +190683,43 @@ def test_timeline_frames_annotate_adjacent_shared_video_push(tmp_path):
     assert frames[2]["videoShape"] == "single"
 ```
 
+## `tests/test_workspace_utils.py`
+
+```python
+from __future__ import annotations
+
+import web.workspace_api as workspace_api
+import web.workspace_utils as workspace_utils
+
+
+def test_safe_number_helpers_preserve_workspace_api_surface() -> None:
+    assert workspace_utils._safe_int("12.8", 0) == 12
+    assert workspace_utils._safe_int("nope", 7) == 7
+    assert workspace_utils._safe_float("3.5", 0.0) == 3.5
+    assert workspace_utils._safe_float("nope", 2.25) == 2.25
+    assert workspace_api._safe_int is workspace_utils._safe_int
+    assert workspace_api._safe_float is workspace_utils._safe_float
+
+
+def test_graph_registry_filters_to_dict_nodes() -> None:
+    graph = {
+        "frames": {
+            1: {"frame_id": "f_001"},
+            "bad": "not-a-node",
+        },
+    }
+
+    assert workspace_utils._graph_registry(graph, "frames") == {"1": {"frame_id": "f_001"}}
+    assert workspace_utils._graph_registry({"frames": []}, "frames") == {}
+    assert workspace_api._graph_registry is workspace_utils._graph_registry
+
+
+def test_sentence_limited_summary_keeps_first_two_sentences() -> None:
+    assert workspace_utils._sentence_limited_summary("One. Two.", "Three.") == "One. Two."
+    assert workspace_utils._sentence_limited_summary("", None) == ""
+    assert workspace_api._sentence_limited_summary is workspace_utils._sentence_limited_summary
+```
+
 ## `tests/test_xai_client_json_parse.py`
 
 ```python
@@ -212754,6 +212791,12 @@ from web.workspace_sources import (
     _build_source_documents,
     _read_source_document_text,
 )
+from web.workspace_utils import (
+    _graph_registry,
+    _safe_float,
+    _safe_int,
+    _sentence_limited_summary,
+)
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -212962,23 +213005,6 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
         "propStates": frame_prop_states,
         "locationStates": frame_location_states,
     }
-
-
-def _safe_int(value: Any, fallback: int = 0) -> int:
-    try:
-        return int(value)
-    except Exception:
-        try:
-            return int(float(str(value).strip()))
-        except Exception:
-            return fallback
-
-
-def _safe_float(value: Any, fallback: float = 0.0) -> float:
-    try:
-        return float(value)
-    except Exception:
-        return fallback
 
 
 def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
@@ -215870,13 +215896,6 @@ def _resolve_existing_rel_path(
     return None
 
 
-def _graph_registry(graph: dict[str, Any], registry_name: str) -> dict[str, dict[str, Any]]:
-    registry = graph.get(registry_name) or {}
-    if not isinstance(registry, dict):
-        return {}
-    return {str(key): value for key, value in registry.items() if isinstance(value, dict)}
-
-
 def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
     """Return dialogue.json-shaped rows from frame-owned dialogue or legacy registry."""
     frames = _graph_registry(graph, "frames")
@@ -216069,21 +216088,6 @@ def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: s
         {id_field: entity_id, **item}
         for entity_id, item in registry.items()
     ]
-
-
-def _sentence_limited_summary(*parts: Any) -> str:
-    fragments: list[str] = []
-    for part in parts:
-        text = str(part or "").strip()
-        if text:
-            fragments.append(text)
-    if not fragments:
-        return ""
-    summary = " ".join(fragments)
-    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
-    if not sentences:
-        sentences = [summary]
-    return " ".join(sentences[:2]).strip()
 
 
 def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest_item: dict[str, Any] | None = None) -> str:
@@ -218316,6 +218320,54 @@ def save_timeline_overrides(project_dir: Path, overrides: dict[str, Any], *, mar
             source="timeline_override",
             clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
         )
+```
+
+## `web/workspace_utils.py`
+
+```python
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def _safe_int(value: Any, fallback: int = 0) -> int:
+    try:
+        return int(value)
+    except Exception:
+        try:
+            return int(float(str(value).strip()))
+        except Exception:
+            return fallback
+
+
+def _safe_float(value: Any, fallback: float = 0.0) -> float:
+    try:
+        return float(value)
+    except Exception:
+        return fallback
+
+
+def _graph_registry(graph: dict[str, Any], registry_name: str) -> dict[str, dict[str, Any]]:
+    registry = graph.get(registry_name) or {}
+    if not isinstance(registry, dict):
+        return {}
+    return {str(key): value for key, value in registry.items() if isinstance(value, dict)}
+
+
+def _sentence_limited_summary(*parts: Any) -> str:
+    fragments: list[str] = []
+    for part in parts:
+        text = str(part or "").strip()
+        if text:
+            fragments.append(text)
+    if not fragments:
+        return ""
+    summary = " ".join(fragments)
+    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
+    if not sentences:
+        sentences = [summary]
+    return " ".join(sentences[:2]).strip()
 ```
 
 ## `web/ws.py`

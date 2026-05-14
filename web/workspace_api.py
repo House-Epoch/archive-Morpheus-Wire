@@ -60,6 +60,12 @@ from web.workspace_sources import (
     _build_source_documents,
     _read_source_document_text,
 )
+from web.workspace_utils import (
+    _graph_registry,
+    _safe_float,
+    _safe_int,
+    _sentence_limited_summary,
+)
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -268,23 +274,6 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
         "propStates": frame_prop_states,
         "locationStates": frame_location_states,
     }
-
-
-def _safe_int(value: Any, fallback: int = 0) -> int:
-    try:
-        return int(value)
-    except Exception:
-        try:
-            return int(float(str(value).strip()))
-        except Exception:
-            return fallback
-
-
-def _safe_float(value: Any, fallback: float = 0.0) -> float:
-    try:
-        return float(value)
-    except Exception:
-        return fallback
 
 
 def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
@@ -3176,13 +3165,6 @@ def _resolve_existing_rel_path(
     return None
 
 
-def _graph_registry(graph: dict[str, Any], registry_name: str) -> dict[str, dict[str, Any]]:
-    registry = graph.get(registry_name) or {}
-    if not isinstance(registry, dict):
-        return {}
-    return {str(key): value for key, value in registry.items() if isinstance(value, dict)}
-
-
 def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
     """Return dialogue.json-shaped rows from frame-owned dialogue or legacy registry."""
     frames = _graph_registry(graph, "frames")
@@ -3375,21 +3357,6 @@ def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: s
         {id_field: entity_id, **item}
         for entity_id, item in registry.items()
     ]
-
-
-def _sentence_limited_summary(*parts: Any) -> str:
-    fragments: list[str] = []
-    for part in parts:
-        text = str(part or "").strip()
-        if text:
-            fragments.append(text)
-    if not fragments:
-        return ""
-    summary = " ".join(fragments)
-    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
-    if not sentences:
-        sentences = [summary]
-    return " ".join(sentences[:2]).strip()
 
 
 def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest_item: dict[str, Any] | None = None) -> str:

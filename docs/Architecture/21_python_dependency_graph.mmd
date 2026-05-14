@@ -330,6 +330,7 @@ graph TD
     tests_test_workspace_sources["tests.test_workspace_sources"]
     tests_test_workspace_state["tests.test_workspace_state"]
     tests_test_workspace_timeline_video_pushes["tests.test_workspace_timeline_video_pushes"]
+    tests_test_workspace_utils["tests.test_workspace_utils"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
     tests_test_xai_image_handler["tests.test_xai_image_handler"]
     web["web"]
@@ -385,6 +386,7 @@ graph TD
     web_workspace_graph["web.workspace_graph"]
     web_workspace_sources["web.workspace_sources"]
     web_workspace_state["web.workspace_state"]
+    web_workspace_utils["web.workspace_utils"]
     web_ws["web.ws"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
     core_logging --> observability
@@ -1007,6 +1009,8 @@ graph TD
     tests_test_workspace_sources --> web_workspace_sources
     tests_test_workspace_state --> web_workspace_state
     tests_test_workspace_timeline_video_pushes --> web_workspace_api
+    tests_test_workspace_utils --> web_workspace_api
+    tests_test_workspace_utils --> web_workspace_utils
     tests_test_xai_client_json_parse --> pipeline_llm_xai_client
     tests_test_xai_image_handler --> pipeline_handlers
     tests_test_xai_image_handler --> web_sidecar_app
@@ -1123,6 +1127,7 @@ graph TD
     web_workspace_api --> web_workspace_graph
     web_workspace_api --> web_workspace_sources
     web_workspace_api --> web_workspace_state
+    web_workspace_api --> web_workspace_utils
     web_workspace_assets --> media_paths
     web_workspace_graph --> persistence_runtime
     web_workspace_graph --> pipeline_graph_api
