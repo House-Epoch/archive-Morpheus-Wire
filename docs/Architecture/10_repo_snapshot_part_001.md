@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:53:19.707218+00:00`
+- Generated at: `2026-05-14T18:55:02.143493+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `853`
 - Text files embedded: `823`
 - Binary files summarized: `30`
-- Total bytes scanned: `13413393`
+- Total bytes scanned: `13412241`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -206315,20 +206315,8 @@ DEPLOY_WORKER_ORIGIN_ALIASES = _sidecar_worker_payloads.DEPLOY_WORKER_ORIGIN_ALI
 WORKER_HEALTH_TABLE = _sidecar_worker_payloads.WORKER_HEALTH_TABLE
 
 
-def _queue_job_worker_origin(job: dict[str, Any]) -> str:
-    return _sidecar_worker_payloads.queue_job_worker_origin(job)
-
-
 def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
     return _sidecar_worker_payloads.queue_job_matches_worker_origin(job, _resolve_worker_origin())
-
-
-def _positive_int_env(*names: str, default: int) -> int:
-    return _sidecar_worker_payloads.positive_int_env(*names, default=default)
-
-
-def _configured_worker_queue_capacity() -> int:
-    return _sidecar_worker_payloads.configured_worker_queue_capacity()
 
 
 async def _current_worker_queue_capacity(persistence: Any) -> int:
@@ -206999,26 +206987,6 @@ def _asset_persistence_deps() -> _sidecar_upload_helpers.AssetPersistenceDepende
         get_assets_persistence=get_assets_persistence,
         http_client=http_client,
         should_persist_rel_path=should_persist_rel_path,
-        log_exception=log_exception_with_context,
-    )
-
-
-def _entity_image_candidate_rels(entity_type: str, entity_id: str) -> list[str]:
-    return _sidecar_upload_helpers.entity_image_candidate_rels(entity_type, entity_id)
-
-
-def _remove_stale_entity_image_files(
-    project_dir: Path,
-    entity_type: str,
-    entity_id: str,
-    *,
-    keep: Path,
-) -> list[str]:
-    return _sidecar_upload_helpers.remove_stale_entity_image_files(
-        project_dir,
-        entity_type,
-        entity_id,
-        keep=keep,
         log_exception=log_exception_with_context,
     )
 
@@ -207803,13 +207771,6 @@ async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> 
             exc,
             extra={"event": "asset_index_overlay_failed", "project_id": project_id},
         )
-
-
-_ASSET_KINDS_FOR_GRAPH_OVERLAY = _sidecar_asset_overlay.ASSET_KINDS_FOR_GRAPH_OVERLAY
-
-
-def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None:
-    return _sidecar_asset_overlay.parse_logical_path_for_overlay(logical_path)
 
 
 async def _overlay_asset_index_onto_local_graph(
