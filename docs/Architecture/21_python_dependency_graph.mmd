@@ -359,6 +359,7 @@ graph TD
     web_admin_console_news_more["web.admin_console.news_more"]
     web_admin_console_news_posts["web.admin_console.news_posts"]
     web_admin_console_postgrest["web.admin_console.postgrest"]
+    web_admin_console_projects["web.admin_console.projects"]
     web_admin_console_state["web.admin_console.state"]
     web_admin_console_trials["web.admin_console.trials"]
     web_auth_middleware["web.auth_middleware"]
@@ -1040,6 +1041,7 @@ graph TD
     tests_test_team_console_split --> web_admin_console_news_more
     tests_test_team_console_split --> web_admin_console_news_posts
     tests_test_team_console_split --> web_admin_console_postgrest
+    tests_test_team_console_split --> web_admin_console_projects
     tests_test_team_console_split --> web_admin_console_state
     tests_test_team_console_split --> web_admin_console_trials
     tests_test_team_console_split --> web_team_console_api
@@ -1131,6 +1133,9 @@ graph TD
     web_admin_console_news_posts --> web_admin_console_postgrest
     web_admin_console_postgrest --> web_admin_console_state
     web_admin_console_postgrest --> web_gateway_app
+    web_admin_console_projects --> web_admin_console_api
+    web_admin_console_projects --> web_admin_console_auth
+    web_admin_console_projects --> web_admin_console_postgrest
     web_admin_console_trials --> web_admin_console_api
     web_admin_console_trials --> web_admin_console_auth
     web_admin_console_trials --> web_admin_console_content
@@ -1253,6 +1258,7 @@ graph TD
     web_team_console_api --> web_admin_console_news_more
     web_team_console_api --> web_admin_console_news_posts
     web_team_console_api --> web_admin_console_postgrest
+    web_team_console_api --> web_admin_console_projects
     web_team_console_api --> web_admin_console_state
     web_team_console_api --> web_admin_console_trials
     web_team_console_api --> web_gateway_app

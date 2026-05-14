@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:33:36.098816+00:00`
+- Generated at: `2026-05-14T07:35:27.635488+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `803`
-- Text files embedded: `773`
+- Included files: `804`
+- Text files embedded: `774`
 - Binary files summarized: `30`
-- Total bytes scanned: `13288073`
+- Total bytes scanned: `13288496`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -189342,7 +189342,7 @@ def test_running_job_payload_preserves_dispatch_metadata():
 from __future__ import annotations
 
 from web import team_console_api
-from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, state, trials
+from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, projects, state, trials
 
 
 def test_team_console_api_uses_admin_console_router() -> None:
@@ -189437,6 +189437,19 @@ def test_team_console_import_registers_packaged_infra_routes() -> None:
     assert ("/api/team/{team_id}/infra-costs/mtd", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/infra-costs/sessions", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/infra-pricing", frozenset({"GET"})) in routes
+
+
+def test_team_console_import_registers_packaged_project_admin_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/admin/projects" in getattr(route, "path", "") or "/admin/all-projects" in getattr(route, "path", "")
+    }
+
+    assert projects.list_admin_projects is not None
+    assert ("/api/team/{team_id}/admin/projects", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/admin/all-projects", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/admin/projects/{project_id}", frozenset({"PATCH"})) in routes
 ```
 
 ## `tests/test_top_level_taxonomy.py`
@@ -193221,6 +193234,109 @@ async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
     if not rows:
         raise HTTPException(status_code=404, detail="team_not_found")
     return rows[0]
+```
+
+## `web/admin_console/projects.py`
+
+```python
+"""Team Console project directory admin routes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+
+from web.admin_console.api import router
+from web.admin_console.auth import _require_admin_viewer
+from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
+
+
+@router.get("/{team_id}/admin/projects")
+async def list_admin_projects(
+    team_id: str,
+    request: Request,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List projects visible to team members for admin curation."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "projects",
+        params={
+            "select": "id,slug,title,tagline,summary,cover_path,owner_email,project_kind,demo_token,featured_rank,status,created_at,updated_at",
+            "order": "featured_rank.asc,created_at.desc",
+            "limit": str(limit),
+            "offset": str(offset),
+        },
+    )
+    return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/admin/all-projects")
+async def list_all_platform_projects(
+    team_id: str,
+    request: Request,
+    limit: int = Query(500, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """Every pipeline project on the platform."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_service_get(
+        "user_projects",
+        params={
+            "select": (
+                "id,name,description,owner_user_id,owner_email,"
+                "status,progress,current_gate,cover_image_url,"
+                "created_at,updated_at"
+            ),
+            "order": "updated_at.desc",
+            "limit": str(limit),
+            "offset": str(offset),
+        },
+    )
+    return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
+
+
+@router.patch("/{team_id}/admin/projects/{project_id}")
+async def update_admin_project(
+    team_id: str,
+    project_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Update project metadata."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    allowed_fields = {"title", "tagline", "summary", "featured_rank", "status", "project_kind"}
+    patch: dict[str, Any] = {}
+    for field in allowed_fields:
+        if field in (body or {}):
+            patch[field] = body[field]
+
+    if not patch:
+        raise HTTPException(status_code=400, detail="no_fields_to_update")
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "projects",
+        body=patch,
+        params={"id": f"eq.{project_id}"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"project": result})
 ```
 
 ## `web/admin_console/state.py`
@@ -211726,104 +211842,6 @@ async def download_pipeline_report(
 
 
 # ---------------------------------------------------------------------------
-# Project Admin — directory curation for team projects
-# ---------------------------------------------------------------------------
-
-@router.get("/{team_id}/admin/projects")
-async def list_admin_projects(
-    team_id: str,
-    request: Request,
-    limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-) -> JSONResponse:
-    """List projects visible to team members for admin curation."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    rows = await _pgrest_service_get(
-        "projects",
-        params={
-            "select": "id,slug,title,tagline,summary,cover_path,owner_email,project_kind,demo_token,featured_rank,status,created_at,updated_at",
-            "order": "featured_rank.asc,created_at.desc",
-            "limit": str(limit),
-            "offset": str(offset),
-        },
-    )
-    return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
-
-
-@router.get("/{team_id}/admin/all-projects")
-async def list_all_platform_projects(
-    team_id: str,
-    request: Request,
-    limit: int = Query(500, ge=1, le=2000),
-    offset: int = Query(0, ge=0),
-) -> JSONResponse:
-    """Every pipeline project on the platform — owner, status, progress.
-
-    Operator-view counterpart to /admin/projects (which only lists the
-    curated marketing directory). Reads from user_projects which carries
-    the per-user pipeline rows with owner_email + progress + status. The
-    Projects tab in Team Console renders this so super_admin / admin can
-    see who built what across morpheuswire.io, including
-    in-flight runs, drafts, and finished exports.
-    """
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    rows = await _pgrest_service_get(
-        "user_projects",
-        params={
-            "select": (
-                "id,name,description,owner_user_id,owner_email,"
-                "status,progress,current_gate,cover_image_url,"
-                "created_at,updated_at"
-            ),
-            "order": "updated_at.desc",
-            "limit": str(limit),
-            "offset": str(offset),
-        },
-    )
-    return JSONResponse({"projects": rows, "limit": limit, "offset": offset})
-
-
-@router.patch("/{team_id}/admin/projects/{project_id}")
-async def update_admin_project(
-    team_id: str,
-    project_id: str,
-    request: Request,
-) -> JSONResponse:
-    """Update project metadata — title, tagline, summary, featured_rank, status."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    try:
-        body = await request.json()
-    except Exception:  # noqa: bare-except-ok
-        body = {}
-
-    allowed_fields = {"title", "tagline", "summary", "featured_rank", "status", "project_kind"}
-    patch: dict[str, Any] = {}
-    for field in allowed_fields:
-        if field in (body or {}):
-            patch[field] = body[field]
-
-    if not patch:
-        raise HTTPException(status_code=400, detail="no_fields_to_update")
-
-    rows = await _pgrest_write(
-        "PATCH",
-        "projects",
-        body=patch,
-        params={"id": f"eq.{project_id}"},
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="project_not_found")
-    result = rows[0] if isinstance(rows, list) else rows
-    return JSONResponse({"project": result})
-
-
-# ---------------------------------------------------------------------------
 # Requests — contact_requests + beta_signups review queue
 # ---------------------------------------------------------------------------
 
@@ -214207,6 +214225,7 @@ from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
+from web.admin_console import projects as _projects  # noqa: E402,F401
 from web.admin_console import trials as _trials  # noqa: E402,F401
 ```
 
