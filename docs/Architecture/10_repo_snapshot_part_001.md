@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:06:29.920285+00:00`
+- Generated at: `2026-05-14T20:09:01.207095+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13504740`
+- Total bytes scanned: `13511098`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188826,6 +188826,7 @@ from web.sidecar_internal_generation import (
     batch_generate_location_grid,
     batch_generate_video,
     edit_image,
+    extend_video,
     fresh_generation,
     generate_frame,
     generate_image,
@@ -188967,6 +188968,11 @@ def _location_deps(
     fallback_result: dict[str, Any] | None = None,
     inferred_aspect_ratio: str = "16:9",
     aspect_calls: list[dict[str, Any]] | None = None,
+    replicate_calls: list[dict[str, Any]] | None = None,
+    poll_calls: list[dict[str, Any]] | None = None,
+    download_calls: list[dict[str, Any]] | None = None,
+    replicate_result: dict[str, Any] | None = None,
+    poll_result: dict[str, Any] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -189042,6 +189048,22 @@ def _location_deps(
             aspect_calls.append({"output": output, **kwargs})
         return inferred_aspect_ratio
 
+    async def replicate_predict(model: str, pred_input: dict[str, Any], headers: dict[str, Any]) -> dict[str, Any]:
+        if replicate_calls is not None:
+            replicate_calls.append({"model": model, "pred_input": pred_input, "headers": headers})
+        return dict(replicate_result or {"id": "pred_1", "status": "succeeded", "output": "https://example/out.mp4"})
+
+    async def poll_replicate_prediction(prediction_id: str, headers: dict[str, Any]) -> dict[str, Any]:
+        if poll_calls is not None:
+            poll_calls.append({"prediction_id": prediction_id, "headers": headers})
+        return dict(poll_result or {"id": prediction_id, "status": "succeeded", "output": "https://example/out.mp4"})
+
+    async def download_file(url: str, output: Path) -> None:
+        if download_calls is not None:
+            download_calls.append({"url": url, "output": output})
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"video")
+
     return InternalGenerationHandlerDependencies(
         project_dir=lambda: project_dir,
         current_project_dir=lambda: project_dir,
@@ -189052,6 +189074,9 @@ def _location_deps(
         infer_xai_image_aspect_ratio=infer_aspect,
         upload_to_replicate=upload,
         generate_with_fallback=generate_with_fallback,
+        replicate_predict=replicate_predict,
+        poll_replicate_prediction=poll_replicate_prediction,
+        download_file=download_file,
         entity_type_for_asset_kind=lambda asset_kind: {
             "cast_asset": "cast",
             "prop_asset": "prop",
@@ -189947,6 +189972,133 @@ async def test_generate_video_emits_failure_and_raises_augmented_error(tmp_path:
     assert events[0]["event"] == "video_generation_failed"
     assert events[0]["frame_id"] == "f_001"
     assert events[0]["details"] == {"error": "blocked", "model": "grok-imagine-r2v"}
+
+
+@pytest.mark.asyncio
+async def test_extend_video_requires_existing_video(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await extend_video(
+            SimpleNamespace(
+                video_path="video/clips/missing.mp4",
+                output_path="video/clips/f_001_ext.mp4",
+                duration=5,
+                prompt="",
+                extra_params={},
+                run_id="run_1",
+                phase="phase_6",
+            ),
+            deps=_location_deps(tmp_path),
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "video_path is required" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path: Path) -> None:
+    source_video = tmp_path / "video/clips/f_001.mp4"
+    source_video.parent.mkdir(parents=True)
+    source_video.write_bytes(b"source")
+    upload_calls: list[Path] = []
+    replicate_calls: list[dict[str, Any]] = []
+    poll_calls: list[dict[str, Any]] = []
+    download_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await extend_video(
+        SimpleNamespace(
+            video_path="video/clips/f_001.mp4",
+            output_path="video/clips/f_001_ext.mp4",
+            duration=6.7,
+            prompt="  extend the move  ",
+            extra_params={"camera": "pan"},
+            run_id="run_1",
+            phase="phase_6",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            replicate_calls=replicate_calls,
+            poll_calls=poll_calls,
+            download_calls=download_calls,
+            replicate_result={"id": "pred_1", "status": "processing"},
+            poll_result={"id": "pred_1", "status": "succeeded", "output": ["https://example/ext.mp4"]},
+            events=events,
+        ),
+    )
+
+    assert upload_calls == [source_video]
+    assert replicate_calls == [
+        {
+            "model": "xai/grok-imagine-video-extension",
+            "pred_input": {
+                "video": "data://f_001.mp4",
+                "duration": 6,
+                "prompt": "extend the move",
+                "camera": "pan",
+            },
+            "headers": {
+                "Authorization": "Bearer rep-token",
+                "Content-Type": "application/json",
+                "Prefer": "wait",
+            },
+        }
+    ]
+    assert poll_calls == [
+        {
+            "prediction_id": "pred_1",
+            "headers": {
+                "Authorization": "Bearer rep-token",
+                "Content-Type": "application/json",
+                "Prefer": "wait",
+            },
+        }
+    ]
+    assert download_calls == [
+        {"url": "https://example/ext.mp4", "output": tmp_path / "video/clips/f_001_ext.mp4"}
+    ]
+    assert (tmp_path / "video/clips/f_001_ext.mp4").read_bytes() == b"video"
+    assert events[0]["event"] == "video_extended"
+    assert events[0]["details"] == {
+        "path": str(tmp_path / "video/clips/f_001_ext.mp4"),
+        "model": "xai/grok-imagine-video-extension",
+        "duration": 6,
+        "source": str(source_video),
+    }
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "video/clips/f_001_ext.mp4"),
+        "prediction_id": "pred_1",
+        "model": "xai/grok-imagine-video-extension",
+        "duration": 6,
+    }
+
+
+@pytest.mark.asyncio
+async def test_extend_video_rejects_failed_prediction(tmp_path: Path) -> None:
+    source_video = tmp_path / "video/clips/f_001.mp4"
+    source_video.parent.mkdir(parents=True)
+    source_video.write_bytes(b"source")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await extend_video(
+            SimpleNamespace(
+                video_path="video/clips/f_001.mp4",
+                output_path="video/clips/f_001_ext.mp4",
+                duration=5,
+                prompt="",
+                extra_params={},
+                run_id="run_1",
+                phase="phase_6",
+            ),
+            deps=_location_deps(
+                tmp_path,
+                replicate_result={"id": "pred_1", "status": "failed", "error": "blocked"},
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == "blocked"
 
 
 @pytest.mark.asyncio
@@ -209020,6 +209172,9 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         infer_xai_image_aspect_ratio=_infer_xai_image_aspect_ratio,
         upload_to_replicate=_upload_to_replicate,
         generate_with_fallback=_generate_with_fallback,
+        replicate_predict=_replicate_predict,
+        poll_replicate_prediction=_poll_replicate_prediction,
+        download_file=_download_file,
         entity_type_for_asset_kind=_entity_type_for_asset_kind,
         entity_reference_is_locked=_entity_reference_is_locked,
         temp_handler_output_dir=_temp_handler_output_dir,
@@ -211599,88 +211754,10 @@ async def generate_video(req: GenerateVideoRequest):
 # ---------------------------------------------------------------------------
 
 async def extend_video(req: ExtendVideoRequest):
-    """Extend a generated Grok video clip via Replicate."""
-    output = _resolve_output(req.output_path)
-    input_video = Path(req.video_path)
-    if not input_video.is_absolute():
-        input_video = PROJECT_DIR / input_video
-    if not input_video.exists():
-        raise HTTPException(
-            status_code=400,
-            detail="video_path is required and must exist for video extension",
-        )
-
-    duration = _normalize_video_request_duration(req.duration)
-
-    try:
-        video_uri = await _upload_to_replicate(input_video)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to upload video for extension: {exc}") from exc
-
-    pred_input: dict[str, Any] = {
-        "video": video_uri,
-        "duration": duration,
-    }
-    if req.prompt.strip():
-        pred_input["prompt"] = req.prompt.strip()
-    if isinstance(req.extra_params, dict):
-        pred_input.update(req.extra_params)
-
-    headers = {
-        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
-        "Content-Type": "application/json",
-        "Prefer": "wait",
-    }
-
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-        try:
-            pred_data = await _replicate_predict(
-                "xai/grok-imagine-video-extension",
-                pred_input,
-                headers,
-            )
-            prediction_id = pred_data.get("id")
-            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
-                pred_data = await _poll_replicate_prediction(prediction_id, headers)
-        except httpx.HTTPError as exc:
-            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
-            raise HTTPException(status_code=502, detail=detail) from exc
-
-    if pred_data.get("status") != "succeeded":
-        detail = pred_data.get("error") or pred_data
-        raise HTTPException(status_code=502, detail=detail)
-
-    out = pred_data.get("output")
-    if isinstance(out, list):
-        output_url = next((item for item in out if isinstance(item, str)), "")
-    else:
-        output_url = out if isinstance(out, str) else ""
-    if not output_url:
-        raise HTTPException(status_code=502, detail="Video extension returned no output URL")
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    await _download_file(output_url, output)
-
-    emit_event(
-        PROJECT_DIR,
-        event="video_extended",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        handler="video_extension",
-        details={
-            "path": str(output),
-            "model": "xai/grok-imagine-video-extension",
-            "duration": duration,
-            "source": str(input_video),
-        },
+    return await _sidecar_internal_generation.extend_video(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    return {
-        "success": True,
-        "path": str(output),
-        "prediction_id": pred_data.get("id", ""),
-        "model": "xai/grok-imagine-video-extension",
-        "duration": duration,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -213224,6 +213301,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 
 from core.telemetry import activate_run_context
@@ -213262,6 +213340,9 @@ class InternalGenerationHandlerDependencies:
     infer_xai_image_aspect_ratio: Callable[..., str]
     upload_to_replicate: Callable[[Path], Awaitable[str]]
     generate_with_fallback: Callable[..., Awaitable[dict[str, Any]]]
+    replicate_predict: Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
+    poll_replicate_prediction: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+    download_file: Callable[[str, Path], Awaitable[None]]
     entity_type_for_asset_kind: Callable[[str], str]
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
@@ -213285,6 +213366,8 @@ ASPECT_RATIO_BY_SIZE = {
     "square": "1:1",
     "square_hd": "1:1",
 }
+
+VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
 
 
 def _aspect_ratio_for_size(size: str) -> str:
@@ -213822,6 +213905,91 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "duration": result.duration or duration,
+    }
+
+
+async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    input_video = Path(req.video_path)
+    if not input_video.is_absolute():
+        input_video = project_dir / input_video
+    if not input_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="video_path is required and must exist for video extension",
+        )
+
+    duration = deps.normalize_video_request_duration(req.duration)
+
+    try:
+        video_uri = await deps.upload_to_replicate(input_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload video for extension: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "video": video_uri,
+        "duration": duration,
+    }
+    if req.prompt.strip():
+        pred_input["prompt"] = req.prompt.strip()
+    if isinstance(req.extra_params, dict):
+        pred_input.update(req.extra_params)
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        try:
+            pred_data = await deps.replicate_predict(
+                VIDEO_EXTENSION_MODEL,
+                pred_input,
+                headers,
+            )
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Video extension returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    deps.emit_event(
+        project_dir,
+        event="video_extended",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_extension",
+        details={
+            "path": str(output),
+            "model": VIDEO_EXTENSION_MODEL,
+            "duration": duration,
+            "source": str(input_video),
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": VIDEO_EXTENSION_MODEL,
+        "duration": duration,
     }
 
 

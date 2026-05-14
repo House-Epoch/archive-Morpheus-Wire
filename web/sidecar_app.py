@@ -830,6 +830,9 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         infer_xai_image_aspect_ratio=_infer_xai_image_aspect_ratio,
         upload_to_replicate=_upload_to_replicate,
         generate_with_fallback=_generate_with_fallback,
+        replicate_predict=_replicate_predict,
+        poll_replicate_prediction=_poll_replicate_prediction,
+        download_file=_download_file,
         entity_type_for_asset_kind=_entity_type_for_asset_kind,
         entity_reference_is_locked=_entity_reference_is_locked,
         temp_handler_output_dir=_temp_handler_output_dir,
@@ -3409,88 +3412,10 @@ async def generate_video(req: GenerateVideoRequest):
 # ---------------------------------------------------------------------------
 
 async def extend_video(req: ExtendVideoRequest):
-    """Extend a generated Grok video clip via Replicate."""
-    output = _resolve_output(req.output_path)
-    input_video = Path(req.video_path)
-    if not input_video.is_absolute():
-        input_video = PROJECT_DIR / input_video
-    if not input_video.exists():
-        raise HTTPException(
-            status_code=400,
-            detail="video_path is required and must exist for video extension",
-        )
-
-    duration = _normalize_video_request_duration(req.duration)
-
-    try:
-        video_uri = await _upload_to_replicate(input_video)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to upload video for extension: {exc}") from exc
-
-    pred_input: dict[str, Any] = {
-        "video": video_uri,
-        "duration": duration,
-    }
-    if req.prompt.strip():
-        pred_input["prompt"] = req.prompt.strip()
-    if isinstance(req.extra_params, dict):
-        pred_input.update(req.extra_params)
-
-    headers = {
-        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
-        "Content-Type": "application/json",
-        "Prefer": "wait",
-    }
-
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-        try:
-            pred_data = await _replicate_predict(
-                "xai/grok-imagine-video-extension",
-                pred_input,
-                headers,
-            )
-            prediction_id = pred_data.get("id")
-            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
-                pred_data = await _poll_replicate_prediction(prediction_id, headers)
-        except httpx.HTTPError as exc:
-            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
-            raise HTTPException(status_code=502, detail=detail) from exc
-
-    if pred_data.get("status") != "succeeded":
-        detail = pred_data.get("error") or pred_data
-        raise HTTPException(status_code=502, detail=detail)
-
-    out = pred_data.get("output")
-    if isinstance(out, list):
-        output_url = next((item for item in out if isinstance(item, str)), "")
-    else:
-        output_url = out if isinstance(out, str) else ""
-    if not output_url:
-        raise HTTPException(status_code=502, detail="Video extension returned no output URL")
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    await _download_file(output_url, output)
-
-    emit_event(
-        PROJECT_DIR,
-        event="video_extended",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        handler="video_extension",
-        details={
-            "path": str(output),
-            "model": "xai/grok-imagine-video-extension",
-            "duration": duration,
-            "source": str(input_video),
-        },
+    return await _sidecar_internal_generation.extend_video(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    return {
-        "success": True,
-        "path": str(output),
-        "prediction_id": pred_data.get("id", ""),
-        "model": "xai/grok-imagine-video-extension",
-        "duration": duration,
-    }
 
 
 # ---------------------------------------------------------------------------

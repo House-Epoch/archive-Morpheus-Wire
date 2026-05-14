@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 
 from core.telemetry import activate_run_context
@@ -47,6 +48,9 @@ class InternalGenerationHandlerDependencies:
     infer_xai_image_aspect_ratio: Callable[..., str]
     upload_to_replicate: Callable[[Path], Awaitable[str]]
     generate_with_fallback: Callable[..., Awaitable[dict[str, Any]]]
+    replicate_predict: Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
+    poll_replicate_prediction: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+    download_file: Callable[[str, Path], Awaitable[None]]
     entity_type_for_asset_kind: Callable[[str], str]
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
@@ -70,6 +74,8 @@ ASPECT_RATIO_BY_SIZE = {
     "square": "1:1",
     "square_hd": "1:1",
 }
+
+VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
 
 
 def _aspect_ratio_for_size(size: str) -> str:
@@ -607,6 +613,91 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "duration": result.duration or duration,
+    }
+
+
+async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    input_video = Path(req.video_path)
+    if not input_video.is_absolute():
+        input_video = project_dir / input_video
+    if not input_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="video_path is required and must exist for video extension",
+        )
+
+    duration = deps.normalize_video_request_duration(req.duration)
+
+    try:
+        video_uri = await deps.upload_to_replicate(input_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload video for extension: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "video": video_uri,
+        "duration": duration,
+    }
+    if req.prompt.strip():
+        pred_input["prompt"] = req.prompt.strip()
+    if isinstance(req.extra_params, dict):
+        pred_input.update(req.extra_params)
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        try:
+            pred_data = await deps.replicate_predict(
+                VIDEO_EXTENSION_MODEL,
+                pred_input,
+                headers,
+            )
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Video extension returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    deps.emit_event(
+        project_dir,
+        event="video_extended",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_extension",
+        details={
+            "path": str(output),
+            "model": VIDEO_EXTENSION_MODEL,
+            "duration": duration,
+            "source": str(input_video),
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": VIDEO_EXTENSION_MODEL,
+        "duration": duration,
     }
 
 
