@@ -26,7 +26,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 
 from web import sidecar_agent_process as _sidecar_agent_process
-from web import sidecar_approval_gates as _sidecar_approval_gates
+from web import sidecar_approval_runtime as _sidecar_approval_runtime
 from web import sidecar_asset_runtime as _sidecar_asset_runtime
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
@@ -1876,45 +1876,17 @@ _finalize_review_and_resume_phase4 = _review_runtime.finalize_review_and_resume_
 _finalize_entity_edits_before_phase5 = _review_runtime.finalize_entity_edits_before_phase5
 
 
-def _approval_key(gate: str) -> str:
-    key = _sidecar_approval_gates.approval_key(gate)
-    if key is None:
-        raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
-    return key
-
-
-def _current_gate_for_approval_gate(gate: str) -> str | None:
-    return _sidecar_approval_gates.current_gate_for_approval_gate(gate)
-
-
-def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
-    return _sidecar_approval_gates.target_phase_threshold_for_gate_revoke(gate)
-
-
-def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
-    try:
-        return _sidecar_approval_gates.apply_gate_approval(
-            state,
-            gate,
-            save_workspace_state_file=_save_workspace_state_file,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-async def _sync_checkpoint_state_to_supabase(
-    project_id: str,
-    approvals: dict[str, Any] | None,
-    *,
-    current_gate: str | None,
-) -> None:
-    await _sidecar_approval_gates.sync_checkpoint_state_to_supabase(
-        project_id,
-        approvals,
-        current_gate=current_gate,
-        persistence=get_projects_persistence(http_client),
-        log_exception=log_exception_with_context,
-    )
+_approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
+    save_workspace_state_file=_save_workspace_state_file,
+    get_projects_persistence=get_projects_persistence,
+    get_http_client=lambda: http_client,
+    log_exception=log_exception_with_context,
+)
+_approval_key = _approval_runtime.approval_key
+_current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
+_target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
+_apply_gate_approval = _approval_runtime.apply_gate_approval
+_sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:36:42.810938+00:00`
+- Generated at: `2026-05-14T20:38:20.771780+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `881`
-- Text files embedded: `851`
+- Included files: `883`
+- Text files embedded: `853`
 - Binary files summarized: `30`
-- Total bytes scanned: `13548626`
+- Total bytes scanned: `13552302`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -186620,6 +186620,88 @@ async def test_sync_checkpoint_state_to_supabase_logs_failures() -> None:
     assert logs[0][1]["current_gate"] is None
 ```
 
+## `tests/test_sidecar_approval_runtime.py`
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from fastapi import HTTPException
+
+from web.sidecar_approval_runtime import SidecarApprovalRuntime
+
+
+class FakeProjectsPersistence:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def update_user_project_checkpoint_state(
+        self,
+        project_id: str,
+        approvals: dict[str, Any],
+        *,
+        current_gate: str | None,
+    ) -> None:
+        self.calls.append(
+            {
+                "project_id": project_id,
+                "approvals": approvals,
+                "current_gate": current_gate,
+            }
+        )
+
+
+def _runtime(saved: list[dict[str, Any]], persistence: FakeProjectsPersistence | None = None) -> SidecarApprovalRuntime:
+    return SidecarApprovalRuntime(
+        save_workspace_state_file=lambda state: saved.append(dict(state)),
+        get_projects_persistence=lambda _client: persistence,
+        get_http_client=lambda: object(),
+        log_exception=lambda *_args, **_kwargs: None,
+    )
+
+
+def test_approval_runtime_maps_gates_and_rejects_unknown() -> None:
+    runtime = _runtime([])
+
+    assert runtime.approval_key("references") == "referencesApprovedAt"
+    assert runtime.current_gate_for_approval_gate("reference") == "references"
+    assert runtime.target_phase_threshold_for_gate_revoke("timeline") == 6
+    with pytest.raises(HTTPException) as exc_info:
+        runtime.approval_key("missing")
+    assert exc_info.value.status_code == 400
+
+
+def test_approval_runtime_applies_gate_and_saves_workspace_state() -> None:
+    saved: list[dict[str, Any]] = []
+    state: dict[str, Any] = {}
+
+    approvals = _runtime(saved).apply_gate_approval(state, "timeline")
+
+    assert "timelineApprovedAt" in approvals
+    assert saved == [{"approvals": approvals}]
+
+
+@pytest.mark.asyncio
+async def test_approval_runtime_syncs_checkpoint_state_to_persistence() -> None:
+    persistence = FakeProjectsPersistence()
+
+    await _runtime([], persistence).sync_checkpoint_state_to_supabase(
+        "project_1",
+        {"timelineApprovedAt": "now"},
+        current_gate="timeline",
+    )
+
+    assert persistence.calls == [
+        {
+            "project_id": "project_1",
+            "approvals": {"timelineApprovedAt": "now"},
+            "current_gate": "timeline",
+        }
+    ]
+```
+
 ## `tests/test_sidecar_asset_events.py`
 
 ```python
@@ -208954,7 +209036,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 
 from web import sidecar_agent_process as _sidecar_agent_process
-from web import sidecar_approval_gates as _sidecar_approval_gates
+from web import sidecar_approval_runtime as _sidecar_approval_runtime
 from web import sidecar_asset_runtime as _sidecar_asset_runtime
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
@@ -210804,45 +210886,17 @@ _finalize_review_and_resume_phase4 = _review_runtime.finalize_review_and_resume_
 _finalize_entity_edits_before_phase5 = _review_runtime.finalize_entity_edits_before_phase5
 
 
-def _approval_key(gate: str) -> str:
-    key = _sidecar_approval_gates.approval_key(gate)
-    if key is None:
-        raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
-    return key
-
-
-def _current_gate_for_approval_gate(gate: str) -> str | None:
-    return _sidecar_approval_gates.current_gate_for_approval_gate(gate)
-
-
-def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
-    return _sidecar_approval_gates.target_phase_threshold_for_gate_revoke(gate)
-
-
-def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
-    try:
-        return _sidecar_approval_gates.apply_gate_approval(
-            state,
-            gate,
-            save_workspace_state_file=_save_workspace_state_file,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-async def _sync_checkpoint_state_to_supabase(
-    project_id: str,
-    approvals: dict[str, Any] | None,
-    *,
-    current_gate: str | None,
-) -> None:
-    await _sidecar_approval_gates.sync_checkpoint_state_to_supabase(
-        project_id,
-        approvals,
-        current_gate=current_gate,
-        persistence=get_projects_persistence(http_client),
-        log_exception=log_exception_with_context,
-    )
+_approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
+    save_workspace_state_file=_save_workspace_state_file,
+    get_projects_persistence=get_projects_persistence,
+    get_http_client=lambda: http_client,
+    log_exception=log_exception_with_context,
+)
+_approval_key = _approval_runtime.approval_key
+_current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
+_target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
+_apply_gate_approval = _approval_runtime.apply_gate_approval
+_sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
@@ -212265,6 +212319,66 @@ async def sync_checkpoint_state_to_supabase(
             level=logging.WARNING,
             project_id=project_id,
             current_gate=current_gate,
+        )
+```
+
+## `web/sidecar_approval_runtime.py`
+
+```python
+"""Runtime adapter for sidecar approval gate persistence wiring."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import HTTPException
+
+from web import sidecar_approval_gates as _approval_gates
+
+
+@dataclass(frozen=True)
+class SidecarApprovalRuntime:
+    save_workspace_state_file: Callable[[dict[str, Any]], None]
+    get_projects_persistence: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    log_exception: Callable[..., None]
+
+    def approval_key(self, gate: str) -> str:
+        key = _approval_gates.approval_key(gate)
+        if key is None:
+            raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
+        return key
+
+    def current_gate_for_approval_gate(self, gate: str) -> str | None:
+        return _approval_gates.current_gate_for_approval_gate(gate)
+
+    def target_phase_threshold_for_gate_revoke(self, gate: str) -> int | None:
+        return _approval_gates.target_phase_threshold_for_gate_revoke(gate)
+
+    def apply_gate_approval(self, state: dict[str, Any], gate: str) -> dict[str, Any]:
+        try:
+            return _approval_gates.apply_gate_approval(
+                state,
+                gate,
+                save_workspace_state_file=self.save_workspace_state_file,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def sync_checkpoint_state_to_supabase(
+        self,
+        project_id: str,
+        approvals: dict[str, Any] | None,
+        *,
+        current_gate: str | None,
+    ) -> None:
+        await _approval_gates.sync_checkpoint_state_to_supabase(
+            project_id,
+            approvals,
+            current_gate=current_gate,
+            persistence=self.get_projects_persistence(self.get_http_client()),
+            log_exception=self.log_exception,
         )
 ```
 

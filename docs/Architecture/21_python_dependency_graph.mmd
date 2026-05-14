@@ -296,6 +296,7 @@ graph TD
     tests_test_sidecar_agent_process["tests.test_sidecar_agent_process"]
     tests_test_sidecar_agent_routes["tests.test_sidecar_agent_routes"]
     tests_test_sidecar_approval_gates["tests.test_sidecar_approval_gates"]
+    tests_test_sidecar_approval_runtime["tests.test_sidecar_approval_runtime"]
     tests_test_sidecar_asset_events["tests.test_sidecar_asset_events"]
     tests_test_sidecar_asset_overlay["tests.test_sidecar_asset_overlay"]
     tests_test_sidecar_asset_runtime["tests.test_sidecar_asset_runtime"]
@@ -447,6 +448,7 @@ graph TD
     web_sidecar_agent_process["web.sidecar_agent_process"]
     web_sidecar_app["web.sidecar_app"]
     web_sidecar_approval_gates["web.sidecar_approval_gates"]
+    web_sidecar_approval_runtime["web.sidecar_approval_runtime"]
     web_sidecar_asset_events["web.sidecar_asset_events"]
     web_sidecar_asset_overlay["web.sidecar_asset_overlay"]
     web_sidecar_asset_runtime["web.sidecar_asset_runtime"]
@@ -1088,6 +1090,7 @@ graph TD
     tests_test_sidecar_agent_process --> web_sidecar_agent_process
     tests_test_sidecar_agent_routes --> web_routes_agents
     tests_test_sidecar_approval_gates --> web_sidecar_approval_gates
+    tests_test_sidecar_approval_runtime --> web_sidecar_approval_runtime
     tests_test_sidecar_asset_events --> media_paths
     tests_test_sidecar_asset_events --> web_sidecar_asset_events
     tests_test_sidecar_asset_overlay --> web_sidecar_asset_overlay
@@ -1361,7 +1364,7 @@ graph TD
     web_sidecar_app --> web_routes_workers
     web_sidecar_app --> web_routes_workspace
     web_sidecar_app --> web_sidecar_agent_process
-    web_sidecar_app --> web_sidecar_approval_gates
+    web_sidecar_app --> web_sidecar_approval_runtime
     web_sidecar_app --> web_sidecar_asset_events
     web_sidecar_app --> web_sidecar_asset_overlay
     web_sidecar_app --> web_sidecar_asset_runtime
@@ -1392,6 +1395,8 @@ graph TD
     web_sidecar_app --> web_sidecar_worker_payloads
     web_sidecar_app --> web_workspace_api
     web_sidecar_app --> web_workspace_sources
+    web_sidecar_approval_runtime --> web
+    web_sidecar_approval_runtime --> web_sidecar_approval_gates
     web_sidecar_asset_events --> media_paths
     web_sidecar_asset_overlay --> core_logging
     web_sidecar_asset_overlay --> media_paths

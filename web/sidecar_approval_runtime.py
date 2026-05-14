@@ -1,0 +1,55 @@
+"""Runtime adapter for sidecar approval gate persistence wiring."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import HTTPException
+
+from web import sidecar_approval_gates as _approval_gates
+
+
+@dataclass(frozen=True)
+class SidecarApprovalRuntime:
+    save_workspace_state_file: Callable[[dict[str, Any]], None]
+    get_projects_persistence: Callable[[Any], Any | None]
+    get_http_client: Callable[[], Any]
+    log_exception: Callable[..., None]
+
+    def approval_key(self, gate: str) -> str:
+        key = _approval_gates.approval_key(gate)
+        if key is None:
+            raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
+        return key
+
+    def current_gate_for_approval_gate(self, gate: str) -> str | None:
+        return _approval_gates.current_gate_for_approval_gate(gate)
+
+    def target_phase_threshold_for_gate_revoke(self, gate: str) -> int | None:
+        return _approval_gates.target_phase_threshold_for_gate_revoke(gate)
+
+    def apply_gate_approval(self, state: dict[str, Any], gate: str) -> dict[str, Any]:
+        try:
+            return _approval_gates.apply_gate_approval(
+                state,
+                gate,
+                save_workspace_state_file=self.save_workspace_state_file,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def sync_checkpoint_state_to_supabase(
+        self,
+        project_id: str,
+        approvals: dict[str, Any] | None,
+        *,
+        current_gate: str | None,
+    ) -> None:
+        await _approval_gates.sync_checkpoint_state_to_supabase(
+            project_id,
+            approvals,
+            current_gate=current_gate,
+            persistence=self.get_projects_persistence(self.get_http_client()),
+            log_exception=self.log_exception,
+        )
