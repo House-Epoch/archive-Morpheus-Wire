@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 
-from web.workspace_api import (
+import web.workspace_api as workspace_api
+from web.workspace_dialogue import (
     _build_dialogue_blocks,
     _frame_dialogue_records_from_graph,
     _graph_dialogue_lines,
@@ -105,3 +106,9 @@ def test_workspace_reaction_frame_context_resolves_frame_owned_dialogue() -> Non
             "performanceNote": "hushed",
         }
     ]
+
+
+def test_workspace_api_reexports_workspace_dialogue_helpers() -> None:
+    assert workspace_api._build_dialogue_blocks is _build_dialogue_blocks
+    assert workspace_api._frame_dialogue_records_from_graph is _frame_dialogue_records_from_graph
+    assert workspace_api._graph_dialogue_lines is _graph_dialogue_lines

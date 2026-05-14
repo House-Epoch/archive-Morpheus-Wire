@@ -383,6 +383,7 @@ graph TD
     web_team_console_api["web.team_console_api"]
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
+    web_workspace_dialogue["web.workspace_dialogue"]
     web_workspace_graph["web.workspace_graph"]
     web_workspace_sources["web.workspace_sources"]
     web_workspace_state["web.workspace_state"]
@@ -1003,6 +1004,7 @@ graph TD
     tests_test_worker_pipeline_command --> workers_supabase_pipeline_worker
     tests_test_workspace_assets --> web_workspace_assets
     tests_test_workspace_frame_dialogue --> web_workspace_api
+    tests_test_workspace_frame_dialogue --> web_workspace_dialogue
     tests_test_workspace_graph --> web_workspace_api
     tests_test_workspace_graph --> web_workspace_graph
     tests_test_workspace_sources --> web_workspace_api
@@ -1124,11 +1126,14 @@ graph TD
     web_team_console_api --> web_gateway_app
     web_workspace_api --> media_paths
     web_workspace_api --> web_workspace_assets
+    web_workspace_api --> web_workspace_dialogue
     web_workspace_api --> web_workspace_graph
     web_workspace_api --> web_workspace_sources
     web_workspace_api --> web_workspace_state
     web_workspace_api --> web_workspace_utils
     web_workspace_assets --> media_paths
+    web_workspace_dialogue --> web_workspace_state
+    web_workspace_dialogue --> web_workspace_utils
     web_workspace_graph --> persistence_runtime
     web_workspace_graph --> pipeline_graph_api
     web_workspace_graph --> pipeline_graph_frame_dialogue

@@ -1,12 +1,12 @@
 # Architecture Summary
 
-- Generated at: `2026-05-14T06:10:34.739516+00:00`
+- Generated at: `2026-05-14T06:14:59.988002+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `760`
-- Python modules indexed: `390`
-- Internal dependency edges: `761`
+- Files scanned: `761`
+- Python modules indexed: `391`
+- Internal dependency edges: `765`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
@@ -14,9 +14,9 @@
 
 - `apps`: `217` files, `7122332` bytes
 - `pipeline`: `154` files, `2695488` bytes
-- `tests`: `150` files, `769263` bytes
+- `tests`: `150` files, `769627` bytes
 - `supabase`: `69` files, `253976` bytes
-- `web`: `55` files, `1089473` bytes
+- `web`: `56` files, `1090024` bytes
 - `agent_prompts`: `27` files, `324143` bytes
 - `scripts`: `19` files, `262479` bytes
 - `persistence`: `16` files, `180569` bytes
@@ -48,9 +48,9 @@
 - `apps/morpheus-studio/public/media-styles/new_digital_anime.jpg`: `207252` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_anime.jpg`: `206917` bytes
 - `apps/morpheus-studio/public/media-styles/black_ink_anime.jpg`: `200780` bytes
-- `web/workspace_api.py`: `196119` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_live.jpg`: `188187` bytes
 - `pipeline/graph/phase2_node_rep.py`: `179089` bytes
+- `web/workspace_api.py`: `179031` bytes
 - `apps/morpheus-studio/public/media-styles/live_clear.jpg`: `177213` bytes
 - `workers/supabase_pipeline_worker.py`: `176808` bytes
 - `web/team_console_api.py`: `168604` bytes
@@ -58,11 +58,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260514T061033Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260514T061033Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260514T061033Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260514T061033Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260514T061033Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260514T061459Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260514T061459Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260514T061459Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260514T061459Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260514T061459Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 
