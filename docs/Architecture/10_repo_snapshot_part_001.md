@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:40:08.441897+00:00`
+- Generated at: `2026-05-14T19:42:00.836962+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13462522`
+- Total bytes scanned: `13467317`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188821,6 +188821,7 @@ from fastapi import HTTPException
 from web.sidecar_internal_generation import (
     InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    batch_generate_location_grid,
     generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
@@ -188925,10 +188926,17 @@ class FakeLocationGridHandler:
     def __init__(self, result: Any) -> None:
         self.result = result
         self.inputs: list[Any] = []
+        self.batch_inputs: list[Any] = []
+        self.batch_max_concurrent: int | None = None
         self.closed = False
 
     async def generate(self, item: Any) -> Any:
         self.inputs.append(item)
+        return self.result
+
+    async def generate_batch(self, items: list[Any], max_concurrent: int) -> Any:
+        self.batch_inputs = items
+        self.batch_max_concurrent = max_concurrent
         return self.result
 
     async def close(self) -> None:
@@ -188941,6 +188949,7 @@ def _location_deps(
     handler: FakeLocationGridHandler | None = None,
     locked: bool = False,
     publish_calls: list[dict[str, Any]] | None = None,
+    publish_batch_calls: list[dict[str, Any]] | None = None,
     events: list[dict[str, Any]] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
@@ -188953,6 +188962,24 @@ def _location_deps(
             )
         return requested_output
 
+    def publish_batch(entry: dict[str, Any], generated_path: Path | None, requested_output: Path, **kwargs: Any) -> bool:
+        if publish_batch_calls is not None:
+            publish_batch_calls.append(
+                {
+                    "entry": dict(entry),
+                    "generated_path": generated_path,
+                    "requested_output": requested_output,
+                    **kwargs,
+                }
+            )
+        return generated_path is not None
+
+    def batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "success": all(bool(item.get("success")) for item in results),
+            "results": results,
+        }
+
     def emit(project_dir_arg: Path, **kwargs: Any) -> None:
         if events is not None:
             events.append({"project_dir": project_dir_arg, **kwargs})
@@ -188960,7 +188987,8 @@ def _location_deps(
     def handler_factory(*args: Any, **kwargs: Any) -> FakeLocationGridHandler:
         assert args == ("location_grid",)
         assert kwargs["replicate_token"] == "rep-token"
-        assert kwargs["xai_key"] == "xai-key"
+        if "xai_key" in kwargs:
+            assert kwargs["xai_key"] == "xai-key"
         assert kwargs["http_client"] == "client"
         assert handler is not None
         return handler
@@ -188975,6 +189003,8 @@ def _location_deps(
         entity_reference_is_locked=entity_locked,
         temp_handler_output_dir=lambda _project_dir, category, entity_id: project_dir / "tmp" / category / entity_id,
         publish_handler_output=publish,
+        publish_batch_handler_output=publish_batch,
+        batch_response=batch_response,
         emit_event=emit,
         handler_factory=handler_factory,
     )
@@ -189092,6 +189122,95 @@ async def test_generate_location_grid_emits_failure_and_raises_http_error(tmp_pa
     assert exc_info.value.detail == {"failure_type": "MODEL_ERROR", "error": "blocked"}
     assert handler.closed is True
     assert events[0]["event"] == "location_generation_failed"
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_path: Path) -> None:
+    success_path = tmp_path / "tmp/loc_lab.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    image_path=success_path,
+                    model_used="nano-banana-pro",
+                    resolution="2K",
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    image_path=None,
+                    model_used="nano-banana-pro",
+                    resolution="",
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_location_grid(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="locations/primary/loc_lab.png",
+                    location_id="loc_lab",
+                    prompt="lab exterior",
+                    template_type="exterior",
+                    media_style="cinematic",
+                    seed=1,
+                    output_format="png",
+                    run_id="run_1",
+                    phase="phase_4",
+                ),
+                SimpleNamespace(
+                    output_path="locations/primary/loc_street.png",
+                    location_id="loc_street",
+                    prompt="street exterior",
+                    template_type="exterior",
+                    media_style="cinematic",
+                    seed=2,
+                    output_format="png",
+                    run_id="run_1",
+                    phase="phase_4",
+                ),
+            ],
+        ),
+        deps=_location_deps(tmp_path, handler=handler, publish_batch_calls=publish_batch_calls),
+    )
+
+    assert handler.closed is True
+    assert handler.batch_max_concurrent == 2
+    assert [item.location_id for item in handler.batch_inputs] == ["loc_lab", "loc_street"]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "locations/primary/loc_lab.png")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "locations/primary/loc_lab.png",
+            "handler": "location_grid",
+            "asset_id": "loc_lab",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "locations/primary/loc_lab.png"),
+                "model": "nano-banana-pro",
+                "resolution": "2K",
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
 ```
 
 ## `tests/test_sidecar_internal_routes.py`
@@ -207886,6 +208005,8 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         entity_reference_is_locked=_entity_reference_is_locked,
         temp_handler_output_dir=_temp_handler_output_dir,
         publish_handler_output=_publish_handler_output,
+        publish_batch_handler_output=_publish_batch_handler_output,
+        batch_response=_batch_response,
         emit_event=emit_event,
     )
 
@@ -211170,48 +211291,10 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
 
 
 async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
-    """Batch location grid generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "location_grid", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
+    return await _sidecar_internal_generation.batch_generate_location_grid(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        inputs = []
-        for item in req.items:
-            inputs.append(LocationGridInput(
-                location_id=item.location_id,
-                prompt=item.prompt,
-                template_type=item.template_type,
-                media_style=item.media_style,
-                output_dir=_current_project_dir(),
-                seed=item.seed,
-                output_format=item.output_format,
-                run_id=item.run_id,
-                phase=item.phase,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.image_path,
-                output,
-                handler="location_grid",
-                asset_id=item.location_id,
-            ):
-                entry["model"] = result.model_used
-                entry["resolution"] = getattr(result, "resolution", "")
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
 
 
 # ---------------------------------------------------------------------------
@@ -212734,6 +212817,8 @@ class InternalGenerationHandlerDependencies:
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
     publish_handler_output: Callable[..., Path]
+    publish_batch_handler_output: Callable[..., bool]
+    batch_response: Callable[[list[dict[str, Any]]], dict[str, Any]]
     emit_event: Callable[..., Any]
     handler_factory: Callable[..., Any] = get_handler
 
@@ -212884,6 +212969,56 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
         "model": result.model_used,
         "resolution": result.resolution,
     }
+
+
+async def batch_generate_location_grid(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    handler = deps.handler_factory(
+        "location_grid",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            inputs.append(LocationGridInput(
+                location_id=item.location_id,
+                prompt=item.prompt,
+                template_type=item.template_type,
+                media_style=item.media_style,
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+                output_format=item.output_format,
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="location_grid",
+                asset_id=item.location_id,
+            ):
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
 ```
 
 ## `web/sidecar_job_sync.py`

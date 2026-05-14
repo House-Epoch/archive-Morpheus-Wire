@@ -33,6 +33,8 @@ class InternalGenerationHandlerDependencies:
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
     publish_handler_output: Callable[..., Path]
+    publish_batch_handler_output: Callable[..., bool]
+    batch_response: Callable[[list[dict[str, Any]]], dict[str, Any]]
     emit_event: Callable[..., Any]
     handler_factory: Callable[..., Any] = get_handler
 
@@ -183,3 +185,53 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
         "model": result.model_used,
         "resolution": result.resolution,
     }
+
+
+async def batch_generate_location_grid(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    handler = deps.handler_factory(
+        "location_grid",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            inputs.append(LocationGridInput(
+                location_id=item.location_id,
+                prompt=item.prompt,
+                template_type=item.template_type,
+                media_style=item.media_style,
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+                output_format=item.output_format,
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="location_grid",
+                asset_id=item.location_id,
+            ):
+                entry["model"] = result.model_used
+                entry["resolution"] = getattr(result, "resolution", "")
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)

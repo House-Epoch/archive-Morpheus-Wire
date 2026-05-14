@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from web.sidecar_internal_generation import (
     InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    batch_generate_location_grid,
     generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
@@ -115,10 +116,17 @@ class FakeLocationGridHandler:
     def __init__(self, result: Any) -> None:
         self.result = result
         self.inputs: list[Any] = []
+        self.batch_inputs: list[Any] = []
+        self.batch_max_concurrent: int | None = None
         self.closed = False
 
     async def generate(self, item: Any) -> Any:
         self.inputs.append(item)
+        return self.result
+
+    async def generate_batch(self, items: list[Any], max_concurrent: int) -> Any:
+        self.batch_inputs = items
+        self.batch_max_concurrent = max_concurrent
         return self.result
 
     async def close(self) -> None:
@@ -131,6 +139,7 @@ def _location_deps(
     handler: FakeLocationGridHandler | None = None,
     locked: bool = False,
     publish_calls: list[dict[str, Any]] | None = None,
+    publish_batch_calls: list[dict[str, Any]] | None = None,
     events: list[dict[str, Any]] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
@@ -143,6 +152,24 @@ def _location_deps(
             )
         return requested_output
 
+    def publish_batch(entry: dict[str, Any], generated_path: Path | None, requested_output: Path, **kwargs: Any) -> bool:
+        if publish_batch_calls is not None:
+            publish_batch_calls.append(
+                {
+                    "entry": dict(entry),
+                    "generated_path": generated_path,
+                    "requested_output": requested_output,
+                    **kwargs,
+                }
+            )
+        return generated_path is not None
+
+    def batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "success": all(bool(item.get("success")) for item in results),
+            "results": results,
+        }
+
     def emit(project_dir_arg: Path, **kwargs: Any) -> None:
         if events is not None:
             events.append({"project_dir": project_dir_arg, **kwargs})
@@ -150,7 +177,8 @@ def _location_deps(
     def handler_factory(*args: Any, **kwargs: Any) -> FakeLocationGridHandler:
         assert args == ("location_grid",)
         assert kwargs["replicate_token"] == "rep-token"
-        assert kwargs["xai_key"] == "xai-key"
+        if "xai_key" in kwargs:
+            assert kwargs["xai_key"] == "xai-key"
         assert kwargs["http_client"] == "client"
         assert handler is not None
         return handler
@@ -165,6 +193,8 @@ def _location_deps(
         entity_reference_is_locked=entity_locked,
         temp_handler_output_dir=lambda _project_dir, category, entity_id: project_dir / "tmp" / category / entity_id,
         publish_handler_output=publish,
+        publish_batch_handler_output=publish_batch,
+        batch_response=batch_response,
         emit_event=emit,
         handler_factory=handler_factory,
     )
@@ -282,3 +312,92 @@ async def test_generate_location_grid_emits_failure_and_raises_http_error(tmp_pa
     assert exc_info.value.detail == {"failure_type": "MODEL_ERROR", "error": "blocked"}
     assert handler.closed is True
     assert events[0]["event"] == "location_generation_failed"
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_path: Path) -> None:
+    success_path = tmp_path / "tmp/loc_lab.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    image_path=success_path,
+                    model_used="nano-banana-pro",
+                    resolution="2K",
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    image_path=None,
+                    model_used="nano-banana-pro",
+                    resolution="",
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_location_grid(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="locations/primary/loc_lab.png",
+                    location_id="loc_lab",
+                    prompt="lab exterior",
+                    template_type="exterior",
+                    media_style="cinematic",
+                    seed=1,
+                    output_format="png",
+                    run_id="run_1",
+                    phase="phase_4",
+                ),
+                SimpleNamespace(
+                    output_path="locations/primary/loc_street.png",
+                    location_id="loc_street",
+                    prompt="street exterior",
+                    template_type="exterior",
+                    media_style="cinematic",
+                    seed=2,
+                    output_format="png",
+                    run_id="run_1",
+                    phase="phase_4",
+                ),
+            ],
+        ),
+        deps=_location_deps(tmp_path, handler=handler, publish_batch_calls=publish_batch_calls),
+    )
+
+    assert handler.closed is True
+    assert handler.batch_max_concurrent == 2
+    assert [item.location_id for item in handler.batch_inputs] == ["loc_lab", "loc_street"]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "locations/primary/loc_lab.png")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "locations/primary/loc_lab.png",
+            "handler": "location_grid",
+            "asset_id": "loc_lab",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "locations/primary/loc_lab.png"),
+                "model": "nano-banana-pro",
+                "resolution": "2K",
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
