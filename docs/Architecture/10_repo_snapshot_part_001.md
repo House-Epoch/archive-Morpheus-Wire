@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:04:11.285232+00:00`
+- Generated at: `2026-05-14T20:06:29.920285+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13499432`
+- Total bytes scanned: `13504740`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188831,6 +188831,7 @@ from web.sidecar_internal_generation import (
     generate_image,
     generate_image_xai,
     generate_location_grid,
+    generate_video,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -189794,6 +189795,158 @@ async def test_generate_image_xai_emits_failure_and_raises_http_error(tmp_path: 
     assert events[0]["event"] == "xai_image_generation_failed"
     assert events[0]["frame_id"] == "f_001"
     assert events[0]["details"] == {"error": "blocked", "model": "grok-imagine-image-pro"}
+
+
+@pytest.mark.asyncio
+async def test_generate_video_requires_existing_image(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_video(
+            SimpleNamespace(
+                output_path="video/clips/f_001_clip.mp4",
+                frame_id=None,
+                image_path="frames/composed/missing.png",
+                reference_images=[],
+                duration=5,
+                dialogue_text="",
+                prompt="motion",
+                prompt_sheet_video_text="video nodes",
+                run_id="run_1",
+                phase="phase_6",
+            ),
+            deps=_location_deps(tmp_path),
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "image_path is required" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_generate_video_resolves_media_publishes_and_emits_success(tmp_path: Path) -> None:
+    image_path = tmp_path / "frames/composed/f_001_gen.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"frame")
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    generated_video = tmp_path / "tmp/f_001.mp4"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            video_path=generated_video,
+            model_used="grok-imagine-r2v",
+            duration=8,
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_video(
+        SimpleNamespace(
+            output_path="video/clips/f_001_clip.mp4",
+            frame_id=None,
+            image_path="frames/composed/f_001_gen.png",
+            reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+            duration=14.2,
+            dialogue_text=None,
+            prompt="motion",
+            prompt_sheet_video_text="video nodes",
+            run_id="run_1",
+            phase="phase_6",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="video_clip",
+            publish_calls=publish_calls,
+            events=events,
+        ),
+    )
+
+    assert handler.closed is True
+    assert len(handler.inputs) == 1
+    inp = handler.inputs[0]
+    assert inp.frame_id == "f_001"
+    assert inp.dialogue_text == ""
+    assert inp.motion_prompt == "motion"
+    assert inp.frame_image_path == image_path
+    assert inp.reference_images == [ref_path]
+    assert inp.prompt_sheet_video_text == "video nodes"
+    assert inp.suggested_duration == 10
+    assert inp.output_dir == tmp_path
+    assert publish_calls == [
+        {
+            "generated_path": generated_video,
+            "requested_output": tmp_path / "video/clips/f_001_clip.mp4",
+            "handler": "video_clip",
+            "asset_id": "f_001",
+        }
+    ]
+    assert events[0]["event"] == "video_generated"
+    assert events[0]["details"] == {
+        "path": str(tmp_path / "video/clips/f_001_clip.mp4"),
+        "model": "grok-imagine-r2v",
+        "duration": 8,
+    }
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "video/clips/f_001_clip.mp4"),
+        "prediction_id": "",
+        "model": "grok-imagine-r2v",
+        "duration": 8,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_video_emits_failure_and_raises_augmented_error(tmp_path: Path) -> None:
+    image_path = tmp_path / "frames/composed/f_001_gen.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"frame")
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            video_path=None,
+            model_used="grok-imagine-r2v",
+            duration=0,
+            error="blocked",
+            error_detail={"failure_type": "MODEL_ERROR"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_video(
+            SimpleNamespace(
+                output_path="video/clips/f_001_clip.mp4",
+                frame_id="f_001",
+                image_path="frames/composed/f_001_gen.png",
+                reference_images=[],
+                duration=1,
+                dialogue_text="hello",
+                prompt="motion",
+                prompt_sheet_video_text="video nodes",
+                run_id="run_1",
+                phase="phase_6",
+            ),
+            deps=_location_deps(
+                tmp_path,
+                handler=handler,
+                expected_handler="video_clip",
+                events=events,
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {
+        "failure_type": "MODEL_ERROR",
+        "error": "blocked",
+        "model": "grok-imagine-r2v",
+    }
+    assert handler.closed is True
+    assert events[0]["event"] == "video_generation_failed"
+    assert events[0]["frame_id"] == "f_001"
+    assert events[0]["details"] == {"error": "blocked", "model": "grok-imagine-r2v"}
 
 
 @pytest.mark.asyncio
@@ -208268,11 +208421,6 @@ from web.sidecar_replicate import (
     upload_to_replicate as _replicate_upload_to_replicate,
 )
 
-from pipeline.handlers import (
-    get_handler,
-    VideoClipInput,
-)
-
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -211440,94 +211588,10 @@ async def generate_image_xai(req: XAIImageRequest):
 # ---------------------------------------------------------------------------
 
 async def generate_video(req: GenerateVideoRequest):
-    """Video generation via video_clip handler (xai/grok-imagine-r2v)."""
-    output = _resolve_output(req.output_path)
-    frame_id = req.frame_id or frame_id_from_frame_video_path(output)
-
-    # Resolve frame image path
-    frame_image: Path | None = None
-    if req.image_path:
-        frame_image = Path(req.image_path)
-        if not frame_image.is_absolute():
-            frame_image = PROJECT_DIR / frame_image
-
-    if not frame_image or not frame_image.exists():
-        raise HTTPException(
-            status_code=400,
-            detail="image_path is required and must exist for video generation",
-        )
-
-    ref_paths: list[Path] = []
-    for ref in req.reference_images:
-        p = Path(ref)
-        if not p.is_absolute():
-            p = PROJECT_DIR / p
-        if p.exists():
-            ref_paths.append(p)
-
-    duration = max(2, min(10, _normalize_video_request_duration(req.duration)))
-
-    handler = get_handler(
-        "video_clip",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
+    return await _sidecar_internal_generation.generate_video(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(VideoClipInput(
-                frame_id=frame_id,
-                dialogue_text=req.dialogue_text or "",
-                motion_prompt=req.prompt,
-                frame_image_path=frame_image,
-                reference_images=ref_paths,
-                prompt_sheet_video_text=req.prompt_sheet_video_text,
-                suggested_duration=duration,
-                output_dir=_current_project_dir(),
-                run_id=req.run_id,
-                phase=req.phase,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        emit_event(
-            PROJECT_DIR,
-            event="video_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            frame_id=frame_id,
-            handler="video_clip",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        if isinstance(error_detail, dict):
-            error_detail = dict(error_detail)
-            if result.error:
-                error_detail.setdefault("error", result.error)
-            if result.model_used:
-                error_detail.setdefault("model", result.model_used)
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    _publish_handler_output(result.video_path, output, handler="video_clip", asset_id=frame_id)
-
-    emit_event(
-        PROJECT_DIR,
-        event="video_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        frame_id=frame_id,
-        handler="video_clip",
-        details={"path": str(output), "model": result.model_used, "duration": result.duration},
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "prediction_id": "",
-        "model": result.model_used,
-        "duration": result.duration or duration,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -213668,6 +213732,96 @@ async def generate_image_xai(req: Any, *, deps: InternalGenerationHandlerDepende
         "endpoint": result.endpoint,
         "reference_count": result.reference_count,
         "aspect_ratio": aspect_ratio,
+    }
+
+
+async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    frame_id = req.frame_id or frame_id_from_frame_video_path(output)
+
+    frame_image: Path | None = None
+    if req.image_path:
+        frame_image = Path(req.image_path)
+        if not frame_image.is_absolute():
+            frame_image = project_dir / frame_image
+
+    if not frame_image or not frame_image.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="image_path is required and must exist for video generation",
+        )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        if path.exists():
+            ref_paths.append(path)
+
+    duration = max(2, min(10, deps.normalize_video_request_duration(req.duration)))
+
+    handler = deps.handler_factory(
+        "video_clip",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(VideoClipInput(
+                frame_id=frame_id,
+                dialogue_text=req.dialogue_text or "",
+                motion_prompt=req.prompt,
+                frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=req.prompt_sheet_video_text,
+                suggested_duration=duration,
+                output_dir=deps.current_project_dir(),
+                run_id=req.run_id,
+                phase=req.phase,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="video_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            handler="video_clip",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        if isinstance(error_detail, dict):
+            error_detail = dict(error_detail)
+            if result.error:
+                error_detail.setdefault("error", result.error)
+            if result.model_used:
+                error_detail.setdefault("model", result.model_used)
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.publish_handler_output(result.video_path, output, handler="video_clip", asset_id=frame_id)
+
+    deps.emit_event(
+        project_dir,
+        event="video_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        handler="video_clip",
+        details={"path": str(output), "model": result.model_used, "duration": result.duration},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": "",
+        "model": result.model_used,
+        "duration": result.duration or duration,
     }
 
 

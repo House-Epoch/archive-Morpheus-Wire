@@ -520,6 +520,96 @@ async def generate_image_xai(req: Any, *, deps: InternalGenerationHandlerDepende
     }
 
 
+async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    frame_id = req.frame_id or frame_id_from_frame_video_path(output)
+
+    frame_image: Path | None = None
+    if req.image_path:
+        frame_image = Path(req.image_path)
+        if not frame_image.is_absolute():
+            frame_image = project_dir / frame_image
+
+    if not frame_image or not frame_image.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="image_path is required and must exist for video generation",
+        )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        if path.exists():
+            ref_paths.append(path)
+
+    duration = max(2, min(10, deps.normalize_video_request_duration(req.duration)))
+
+    handler = deps.handler_factory(
+        "video_clip",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(VideoClipInput(
+                frame_id=frame_id,
+                dialogue_text=req.dialogue_text or "",
+                motion_prompt=req.prompt,
+                frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=req.prompt_sheet_video_text,
+                suggested_duration=duration,
+                output_dir=deps.current_project_dir(),
+                run_id=req.run_id,
+                phase=req.phase,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="video_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            handler="video_clip",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        if isinstance(error_detail, dict):
+            error_detail = dict(error_detail)
+            if result.error:
+                error_detail.setdefault("error", result.error)
+            if result.model_used:
+                error_detail.setdefault("model", result.model_used)
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.publish_handler_output(result.video_path, output, handler="video_clip", asset_id=frame_id)
+
+    deps.emit_event(
+        project_dir,
+        event="video_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        handler="video_clip",
+        details={"path": str(output), "model": result.model_used, "duration": result.duration},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": "",
+        "model": result.model_used,
+        "duration": result.duration or duration,
+    }
+
+
 async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
     project_dir = deps.project_dir()
     output = deps.resolve_output(req.output_path)

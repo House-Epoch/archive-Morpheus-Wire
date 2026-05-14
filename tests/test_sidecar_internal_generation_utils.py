@@ -21,6 +21,7 @@ from web.sidecar_internal_generation import (
     generate_image,
     generate_image_xai,
     generate_location_grid,
+    generate_video,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -984,6 +985,158 @@ async def test_generate_image_xai_emits_failure_and_raises_http_error(tmp_path: 
     assert events[0]["event"] == "xai_image_generation_failed"
     assert events[0]["frame_id"] == "f_001"
     assert events[0]["details"] == {"error": "blocked", "model": "grok-imagine-image-pro"}
+
+
+@pytest.mark.asyncio
+async def test_generate_video_requires_existing_image(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_video(
+            SimpleNamespace(
+                output_path="video/clips/f_001_clip.mp4",
+                frame_id=None,
+                image_path="frames/composed/missing.png",
+                reference_images=[],
+                duration=5,
+                dialogue_text="",
+                prompt="motion",
+                prompt_sheet_video_text="video nodes",
+                run_id="run_1",
+                phase="phase_6",
+            ),
+            deps=_location_deps(tmp_path),
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "image_path is required" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_generate_video_resolves_media_publishes_and_emits_success(tmp_path: Path) -> None:
+    image_path = tmp_path / "frames/composed/f_001_gen.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"frame")
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    generated_video = tmp_path / "tmp/f_001.mp4"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            video_path=generated_video,
+            model_used="grok-imagine-r2v",
+            duration=8,
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_video(
+        SimpleNamespace(
+            output_path="video/clips/f_001_clip.mp4",
+            frame_id=None,
+            image_path="frames/composed/f_001_gen.png",
+            reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+            duration=14.2,
+            dialogue_text=None,
+            prompt="motion",
+            prompt_sheet_video_text="video nodes",
+            run_id="run_1",
+            phase="phase_6",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="video_clip",
+            publish_calls=publish_calls,
+            events=events,
+        ),
+    )
+
+    assert handler.closed is True
+    assert len(handler.inputs) == 1
+    inp = handler.inputs[0]
+    assert inp.frame_id == "f_001"
+    assert inp.dialogue_text == ""
+    assert inp.motion_prompt == "motion"
+    assert inp.frame_image_path == image_path
+    assert inp.reference_images == [ref_path]
+    assert inp.prompt_sheet_video_text == "video nodes"
+    assert inp.suggested_duration == 10
+    assert inp.output_dir == tmp_path
+    assert publish_calls == [
+        {
+            "generated_path": generated_video,
+            "requested_output": tmp_path / "video/clips/f_001_clip.mp4",
+            "handler": "video_clip",
+            "asset_id": "f_001",
+        }
+    ]
+    assert events[0]["event"] == "video_generated"
+    assert events[0]["details"] == {
+        "path": str(tmp_path / "video/clips/f_001_clip.mp4"),
+        "model": "grok-imagine-r2v",
+        "duration": 8,
+    }
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "video/clips/f_001_clip.mp4"),
+        "prediction_id": "",
+        "model": "grok-imagine-r2v",
+        "duration": 8,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_video_emits_failure_and_raises_augmented_error(tmp_path: Path) -> None:
+    image_path = tmp_path / "frames/composed/f_001_gen.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"frame")
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            video_path=None,
+            model_used="grok-imagine-r2v",
+            duration=0,
+            error="blocked",
+            error_detail={"failure_type": "MODEL_ERROR"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_video(
+            SimpleNamespace(
+                output_path="video/clips/f_001_clip.mp4",
+                frame_id="f_001",
+                image_path="frames/composed/f_001_gen.png",
+                reference_images=[],
+                duration=1,
+                dialogue_text="hello",
+                prompt="motion",
+                prompt_sheet_video_text="video nodes",
+                run_id="run_1",
+                phase="phase_6",
+            ),
+            deps=_location_deps(
+                tmp_path,
+                handler=handler,
+                expected_handler="video_clip",
+                events=events,
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {
+        "failure_type": "MODEL_ERROR",
+        "error": "blocked",
+        "model": "grok-imagine-r2v",
+    }
+    assert handler.closed is True
+    assert events[0]["event"] == "video_generation_failed"
+    assert events[0]["frame_id"] == "f_001"
+    assert events[0]["details"] == {"error": "blocked", "model": "grok-imagine-r2v"}
 
 
 @pytest.mark.asyncio
