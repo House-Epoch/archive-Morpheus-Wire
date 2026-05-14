@@ -138,6 +138,7 @@ from web.workspace_graph import (
     record_review_entity_change,
     save_graph,
 )
+from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 
 
 def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
@@ -1513,11 +1514,6 @@ def _build_project_summary(
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
         "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
     }
-
-
-def _graph_data(project_dir: Path) -> dict[str, Any]:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    return load_json(graph_path, {})
 
 
 def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:

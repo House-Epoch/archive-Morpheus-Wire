@@ -13,12 +13,9 @@ from web.workspace_media import (
     _resolve_frame_image_rel,
     _resolve_frame_video_rel,
 )
+from web.workspace_graph_data import load_workspace_graph_data as _load_graph_data
 from web.workspace_state import load_json, load_timeline_overrides
 from web.workspace_utils import _graph_registry, _safe_float
-
-
-def _load_graph_data(project_dir: Path) -> dict[str, Any]:
-    return load_json(project_dir / "graph" / "narrative_graph.json", {})
 
 
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:

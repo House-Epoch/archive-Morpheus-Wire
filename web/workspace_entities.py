@@ -11,12 +11,8 @@ from web.workspace_media import (
     _resolve_entity_image_display_rel,
     _resolve_entity_image_rel,
 )
-from web.workspace_state import load_json
+from web.workspace_graph_data import load_workspace_graph_data as _load_graph_data
 from web.workspace_utils import _graph_registry, _sentence_limited_summary
-
-
-def _load_graph_data(project_dir: Path) -> dict[str, Any]:
-    return load_json(project_dir / "graph" / "narrative_graph.json", {})
 
 
 def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: str) -> list[dict[str, Any]]:

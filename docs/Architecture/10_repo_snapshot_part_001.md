@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:47:22.038103+00:00`
+- Generated at: `2026-05-14T06:49:38.460103+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `779`
-- Text files embedded: `749`
+- Included files: `781`
+- Text files embedded: `751`
 - Binary files summarized: `30`
-- Total bytes scanned: `13261133`
+- Total bytes scanned: `13262247`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190906,6 +190906,35 @@ def test_workspace_api_reexports_workspace_graph_helpers() -> None:
     assert workspace_api.attach_entity_image is workspace_graph.attach_entity_image
 ```
 
+## `tests/test_workspace_graph_data.py`
+
+```python
+from __future__ import annotations
+
+import json
+
+from web import workspace_api
+from web.workspace_graph_data import load_workspace_graph_data, workspace_graph_data_path
+
+
+def test_workspace_graph_data_path_points_to_local_snapshot(tmp_path):
+    assert workspace_graph_data_path(tmp_path) == tmp_path / "graph" / "narrative_graph.json"
+
+
+def test_load_workspace_graph_data_reads_dict_or_returns_empty(tmp_path):
+    assert load_workspace_graph_data(tmp_path) == {}
+
+    graph_path = workspace_graph_data_path(tmp_path)
+    graph_path.parent.mkdir(parents=True)
+    graph_path.write_text(json.dumps({"frames": {"f_001": {"scene_id": "scene_1"}}}), encoding="utf-8")
+
+    assert load_workspace_graph_data(tmp_path) == {"frames": {"f_001": {"scene_id": "scene_1"}}}
+
+
+def test_workspace_api_graph_data_alias_uses_shared_loader(tmp_path):
+    assert workspace_api._graph_data is load_workspace_graph_data
+```
+
 ## `tests/test_workspace_media.py`
 
 ```python
@@ -213651,6 +213680,7 @@ from web.workspace_graph import (
     record_review_entity_change,
     save_graph,
 )
+from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 
 
 def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
@@ -215026,11 +215056,6 @@ def _build_project_summary(
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
         "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
     }
-
-
-def _graph_data(project_dir: Path) -> dict[str, Any]:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    return load_json(graph_path, {})
 
 
 def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
@@ -216933,12 +216958,8 @@ from web.workspace_media import (
     _resolve_entity_image_display_rel,
     _resolve_entity_image_rel,
 )
-from web.workspace_state import load_json
+from web.workspace_graph_data import load_workspace_graph_data as _load_graph_data
 from web.workspace_utils import _graph_registry, _sentence_limited_summary
-
-
-def _load_graph_data(project_dir: Path) -> dict[str, Any]:
-    return load_json(project_dir / "graph" / "narrative_graph.json", {})
 
 
 def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: str) -> list[dict[str, Any]]:
@@ -217937,6 +217958,27 @@ def attach_entity_image(
             clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     return updated
+```
+
+## `web/workspace_graph_data.py`
+
+```python
+"""Shared workspace graph snapshot loading helpers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_state import load_json
+
+
+def workspace_graph_data_path(project_dir: Path) -> Path:
+    return project_dir / "graph" / "narrative_graph.json"
+
+
+def load_workspace_graph_data(project_dir: Path) -> dict[str, Any]:
+    return load_json(workspace_graph_data_path(project_dir), {})
 ```
 
 ## `web/workspace_media.py`
@@ -218974,12 +219016,9 @@ from web.workspace_media import (
     _resolve_frame_image_rel,
     _resolve_frame_video_rel,
 )
+from web.workspace_graph_data import load_workspace_graph_data as _load_graph_data
 from web.workspace_state import load_json, load_timeline_overrides
 from web.workspace_utils import _graph_registry, _safe_float
-
-
-def _load_graph_data(project_dir: Path) -> dict[str, Any]:
-    return load_json(project_dir / "graph" / "narrative_graph.json", {})
 
 
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
