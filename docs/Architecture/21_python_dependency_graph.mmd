@@ -419,6 +419,7 @@ graph TD
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
     web_sidecar_chat_coordination["web.sidecar_chat_coordination"]
     web_sidecar_chat_state["web.sidecar_chat_state"]
+    web_sidecar_generation_helpers["web.sidecar_generation_helpers"]
     web_sidecar_identity_context["web.sidecar_identity_context"]
     web_sidecar_logging["web.sidecar_logging"]
     web_sidecar_project_context["web.sidecar_project_context"]
@@ -1281,6 +1282,7 @@ graph TD
     web_sidecar_app --> web_sidecar_audit_middleware
     web_sidecar_app --> web_sidecar_chat_coordination
     web_sidecar_app --> web_sidecar_chat_state
+    web_sidecar_app --> web_sidecar_generation_helpers
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_logging
     web_sidecar_app --> web_sidecar_project_context
@@ -1291,6 +1293,8 @@ graph TD
     web_sidecar_app --> web_sidecar_worker_payloads
     web_sidecar_app --> web_workspace_api
     web_sidecar_app --> web_workspace_sources
+    web_sidecar_generation_helpers --> media_paths
+    web_sidecar_generation_helpers --> pipeline_graph_store
     web_sidecar_project_context --> core_usage_tracking
     web_sidecar_upload_helpers --> media_paths
     web_sidecar_upload_helpers --> web_workspace_assets

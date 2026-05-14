@@ -14,7 +14,6 @@ import re
 import shutil
 import signal
 import sys
-import tempfile
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -29,6 +28,7 @@ from fastapi.responses import FileResponse
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
+from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
@@ -1144,44 +1144,11 @@ signal.signal(signal.SIGTERM, _signal_handler)
 # ---------------------------------------------------------------------------
 
 def _resolve_output(output_path: str) -> Path:
-    p = Path(output_path)
-    if not p.is_absolute():
-        p = PROJECT_DIR / p
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-_IMAGE_SIZE_ASPECT_MAP = {
-    "landscape_16_9": "16:9",
-    "landscape_4_3": "4:3",
-    "landscape_3_2": "3:2",
-    "portrait_9_16": "9:16",
-    "portrait_3_4": "3:4",
-    "portrait_2_3": "2:3",
-    "square": "1:1",
-    "square_hd": "1:1",
-}
+    return _sidecar_generation_helpers.resolve_output(PROJECT_DIR, output_path)
 
 
 def _project_aspect_ratio(project_dir: Path | None = None) -> str:
-    base = project_dir or PROJECT_DIR
-    for name in ("onboarding_config.json", "project_manifest.json"):
-        path = base / name
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        project = data.get("project") if isinstance(data, dict) and isinstance(data.get("project"), dict) else {}
-        for value in (
-            data.get("aspectRatio") if isinstance(data, dict) else None,
-            data.get("aspect_ratio") if isinstance(data, dict) else None,
-            project.get("aspectRatio"),
-            project.get("aspect_ratio"),
-        ):
-            ar = str(value or "").strip()
-            if ar in {"16:9", "9:16", "4:3", "3:2", "1:1"}:
-                return ar
-    return ""
+    return _sidecar_generation_helpers.project_aspect_ratio(project_dir or PROJECT_DIR)
 
 
 def _infer_xai_image_aspect_ratio(
@@ -1191,31 +1158,13 @@ def _infer_xai_image_aspect_ratio(
     frame_id: str = "",
     asset_id: str = "",
 ) -> str:
-    """Choose the closest xAI aspect ratio for the item being rescued."""
-    requested = str(size or "").strip().lower()
-    if requested in _IMAGE_SIZE_ASPECT_MAP:
-        return _IMAGE_SIZE_ASPECT_MAP[requested]
-    if ":" in requested and requested != "auto":
-        return requested
-
-    descriptor: tuple[str, str] | None = None
-    try:
-        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
-    except ValueError:
-        descriptor = entity_descriptor_from_relative_path(output)
-
-    asset_kind = str((descriptor or ("", ""))[0])
-    entity_id = str((descriptor or ("", ""))[1])
-    target_id = (asset_id or frame_id or entity_id).strip().lower()
-    project_ar = _project_aspect_ratio(PROJECT_DIR)
-
-    if asset_kind == "cast_asset" or target_id.startswith("cast_"):
-        return "9:16"
-    if asset_kind == "frame_image" or target_id.startswith("f_"):
-        return "16:9"
-    if asset_kind in {"location_asset", "prop_asset"} or target_id.startswith(("loc_", "prop_")):
-        return project_ar or "16:9"
-    return project_ar or "16:9"
+    return _sidecar_generation_helpers.infer_xai_image_aspect_ratio(
+        PROJECT_DIR,
+        output,
+        size=size,
+        frame_id=frame_id,
+        asset_id=asset_id,
+    )
 
 
 def _publish_handler_output(
@@ -1225,81 +1174,31 @@ def _publish_handler_output(
     handler: str,
     asset_id: str,
 ) -> Path:
-    """Publish a handler-owned output path to the caller-requested path.
-
-    Canonical handlers write to paths derived from `media_paths.py`. Internal
-    CLI tools can still request an explicit output path; keeping the relocation
-    in one helper makes that compatibility bridge visible and auditable.
-    """
-    if generated_path is None:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "error": f"{handler} succeeded without an output path",
-                "asset_id": asset_id,
-                "failure_type": "HANDLER_CONTRACT_ERROR",
-            },
-        )
-    generated = Path(generated_path)
-    if generated.resolve() != requested_output.resolve():
-        requested_output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(generated), str(requested_output))
-    return requested_output
-
-
-LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
-
-
-def _entity_type_for_asset_kind(asset_kind: str) -> str:
-    if asset_kind == "location_asset":
-        return "location"
-    if asset_kind == "prop_asset":
-        return "prop"
-    return "cast"
-
-
-def _entity_reference_status(project_dir: Path, entity_type: str, entity_id: str) -> tuple[str, str]:
-    try:
-        from pipeline.graph.store import GraphStore
-
-        graph = GraphStore(project_dir).load()
-    except Exception:
-        return "", ""
-
-    if entity_type == "cast":
-        node = graph.cast.get(entity_id)
-        return (
-            str(getattr(node, "composite_status", "") or "").strip().lower(),
-            str(getattr(node, "composite_path", "") or "").strip(),
-        )
-    if entity_type == "location":
-        node = graph.locations.get(entity_id)
-        return (
-            str(getattr(node, "image_status", "") or "").strip().lower(),
-            str(getattr(node, "primary_image_path", "") or "").strip(),
-        )
-    node = graph.props.get(entity_id)
-    return (
-        str(getattr(node, "image_status", "") or "").strip().lower(),
-        str(getattr(node, "image_path", "") or "").strip(),
+    return _sidecar_generation_helpers.publish_handler_output(
+        generated_path,
+        requested_output,
+        handler=handler,
+        asset_id=asset_id,
     )
 
 
+LOCKED_ENTITY_IMAGE_STATUSES = _sidecar_generation_helpers.LOCKED_ENTITY_IMAGE_STATUSES
+
+
+def _entity_type_for_asset_kind(asset_kind: str) -> str:
+    return _sidecar_generation_helpers.entity_type_for_asset_kind(asset_kind)
+
+
+def _entity_reference_status(project_dir: Path, entity_type: str, entity_id: str) -> tuple[str, str]:
+    return _sidecar_generation_helpers.entity_reference_status(project_dir, entity_type, entity_id)
+
+
 def _entity_reference_is_locked(project_dir: Path, entity_type: str, entity_id: str, output: Path) -> bool:
-    status, rel_path = _entity_reference_status(project_dir, entity_type, entity_id)
-    if status not in LOCKED_ENTITY_IMAGE_STATUSES:
-        return False
-    try:
-        requested_rel = output.relative_to(project_dir).as_posix()
-    except ValueError:
-        requested_rel = output.as_posix()
-    return not rel_path or rel_path == requested_rel
+    return _sidecar_generation_helpers.entity_reference_is_locked(project_dir, entity_type, entity_id, output)
 
 
 def _temp_handler_output_dir(project_dir: Path, category: str, entity_id: str) -> Path:
-    root = project_dir / ".tmp" / "handler_outputs"
-    root.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix=f"{category}_{entity_id}_", dir=str(root)))
+    return _sidecar_generation_helpers.temp_handler_output_dir(project_dir, category, entity_id)
 
 
 def _publish_batch_handler_output(
@@ -1310,36 +1209,17 @@ def _publish_batch_handler_output(
     handler: str,
     asset_id: str,
 ) -> bool:
-    """Publish one batch item without letting a bad item abort the batch."""
-    try:
-        _publish_handler_output(generated_path, requested_output, handler=handler, asset_id=asset_id)
-        return True
-    except HTTPException as exc:
-        detail = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
-        entry["success"] = False
-        entry["error"] = detail.get("error") or f"{handler} output publish failed"
-        entry["error_detail"] = detail
-        return False
-    except Exception as exc:
-        entry["success"] = False
-        entry["error"] = f"{handler} output publish failed"
-        entry["error_detail"] = {
-            "error": str(exc),
-            "asset_id": asset_id,
-            "failure_type": "OUTPUT_PUBLISH_ERROR",
-        }
-        return False
+    return _sidecar_generation_helpers.publish_batch_handler_output(
+        entry,
+        generated_path,
+        requested_output,
+        handler=handler,
+        asset_id=asset_id,
+    )
 
 
 def _batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
-    total = len(results)
-    succeeded = sum(1 for entry in results if entry.get("success") is True)
-    return {
-        "results": results,
-        "total": total,
-        "succeeded": succeeded,
-        "failed": total - succeeded,
-    }
+    return _sidecar_generation_helpers.batch_response(results)
 
 
 def _assert_project(project_id: str) -> Path:
