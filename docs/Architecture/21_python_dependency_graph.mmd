@@ -326,6 +326,7 @@ graph TD
     tests_test_worker_pipeline_command["tests.test_worker_pipeline_command"]
     tests_test_workspace_assets["tests.test_workspace_assets"]
     tests_test_workspace_chat["tests.test_workspace_chat"]
+    tests_test_workspace_context_review["tests.test_workspace_context_review"]
     tests_test_workspace_cover["tests.test_workspace_cover"]
     tests_test_workspace_frame_dialogue["tests.test_workspace_frame_dialogue"]
     tests_test_workspace_graph["tests.test_workspace_graph"]
@@ -387,6 +388,7 @@ graph TD
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
     web_workspace_chat["web.workspace_chat"]
+    web_workspace_context_review["web.workspace_context_review"]
     web_workspace_cover["web.workspace_cover"]
     web_workspace_dialogue["web.workspace_dialogue"]
     web_workspace_graph["web.workspace_graph"]
@@ -1011,6 +1013,8 @@ graph TD
     tests_test_workspace_assets --> web_workspace_assets
     tests_test_workspace_chat --> web_workspace_api
     tests_test_workspace_chat --> web_workspace_chat
+    tests_test_workspace_context_review --> web_workspace_api
+    tests_test_workspace_context_review --> web_workspace_context_review
     tests_test_workspace_cover --> web_workspace_api
     tests_test_workspace_cover --> web_workspace_cover
     tests_test_workspace_frame_dialogue --> web_workspace_api
@@ -1139,6 +1143,7 @@ graph TD
     web_workspace_api --> media_paths
     web_workspace_api --> web_workspace_assets
     web_workspace_api --> web_workspace_chat
+    web_workspace_api --> web_workspace_context_review
     web_workspace_api --> web_workspace_cover
     web_workspace_api --> web_workspace_dialogue
     web_workspace_api --> web_workspace_graph
@@ -1148,6 +1153,9 @@ graph TD
     web_workspace_api --> web_workspace_utils
     web_workspace_assets --> media_paths
     web_workspace_chat --> web_workspace_state
+    web_workspace_context_review --> web_workspace_graph
+    web_workspace_context_review --> web_workspace_state
+    web_workspace_context_review --> web_workspace_utils
     web_workspace_cover --> web_workspace_state
     web_workspace_dialogue --> web_workspace_state
     web_workspace_dialogue --> web_workspace_utils
