@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T10:02:03.786980+00:00`
+- Generated at: `2026-05-14T10:04:18.346139+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `828`
-- Text files embedded: `798`
+- Included files: `830`
+- Text files embedded: `800`
 - Binary files summarized: `30`
-- Total bytes scanned: `13350252`
+- Total bytes scanned: `13354028`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -186285,6 +186285,104 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
     assert persisted["phases"]["phase_5"]["status"] == "ready"
 ```
 
+## `tests/test_sidecar_agent_process.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_agent_process import AgentProcessManager
+
+
+class FakeStdin:
+    def __init__(self) -> None:
+        self.writes: list[bytes] = []
+
+    def write(self, payload: bytes) -> None:
+        self.writes.append(payload)
+
+    async def drain(self) -> None:
+        return None
+
+
+class FakeProcess:
+    def __init__(self, *, pid: int = 4242, returncode: int | None = None) -> None:
+        self.pid = pid
+        self.returncode = returncode
+        self.stdin = FakeStdin()
+        self.terminated = False
+        self.killed = False
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.returncode = 0
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+    async def wait(self) -> int | None:
+        return self.returncode
+
+
+@pytest.mark.asyncio
+async def test_agent_process_manager_spawns_with_repo_pythonpath(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+    fake_process = FakeProcess()
+
+    async def fake_create_subprocess_exec(*cmd: str, **kwargs: Any) -> FakeProcess:
+        captured["cmd"] = cmd
+        captured["kwargs"] = kwargs
+        return fake_process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+    monkeypatch.setenv("PYTHONPATH", "existing")
+    manager = AgentProcessManager(app_dir=tmp_path, default_model="default-model")
+
+    proc = await manager.spawn_agent("agent-1", "System", "/tmp/project", model="custom-model")
+
+    assert proc is fake_process
+    assert manager.registry["agent-1"] is fake_process
+    assert "--model" in captured["cmd"]
+    assert captured["cmd"][captured["cmd"].index("--model") + 1] == "custom-model"
+    assert captured["kwargs"]["cwd"] == "/tmp/project"
+    assert captured["kwargs"]["env"]["PYTHONPATH"] == f"{tmp_path}:existing"
+
+
+@pytest.mark.asyncio
+async def test_agent_process_manager_directive_status_and_kill(tmp_path: Path) -> None:
+    logs: list[tuple[str, str]] = []
+    manager = AgentProcessManager(
+        app_dir=tmp_path,
+        default_model="default-model",
+        log=lambda module, message: logs.append((module, message)),
+    )
+    fake_process = FakeProcess()
+    manager.registry["agent-1"] = fake_process  # type: ignore[assignment]
+
+    await manager.send_directive("agent-1", "Continue")
+    assert fake_process.stdin.writes == [b"Continue\n"]
+    assert manager.get_status("agent-1") == "alive"
+
+    await manager.kill_agent("agent-1")
+    assert fake_process.terminated is True
+    assert manager.get_status("agent-1") == "dead"
+    assert ("AgentProcessManager", "Killed agent 'agent-1'") in logs
+
+
+@pytest.mark.asyncio
+async def test_agent_process_manager_missing_directive_raises(tmp_path: Path) -> None:
+    manager = AgentProcessManager(app_dir=tmp_path, default_model="default-model")
+
+    with pytest.raises(ValueError, match="Agent 'missing' not found"):
+        await manager.send_directive("missing", "Continue")
+```
+
 ## `tests/test_sidecar_agent_routes.py`
 
 ```python
@@ -204166,6 +204264,104 @@ from web.sidecar_app import app
 __all__ = ["app"]
 ```
 
+## `web/sidecar_agent_process.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+
+LogFn = Callable[[str, str], None]
+
+
+def _noop_log(_module: str, _message: str) -> None:
+    return None
+
+
+class AgentProcessManager:
+    """Spawn, message, and kill local agent subprocesses."""
+
+    def __init__(self, *, app_dir: Path, default_model: str, log: LogFn | None = None) -> None:
+        self.app_dir = app_dir
+        self.default_model = default_model
+        self.log = log or _noop_log
+        self.registry: dict[str, asyncio.subprocess.Process] = {}
+
+    async def spawn_agent(
+        self,
+        agent_id: str,
+        system_prompt: str,
+        cwd: str,
+        model: str | None = None,
+    ) -> asyncio.subprocess.Process:
+        env = dict(os.environ)
+        existing_pythonpath = env.get("PYTHONPATH", "")
+        repo_root = str(self.app_dir)
+        env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
+        cmd = [
+            sys.executable,
+            "-m",
+            "pipeline.agent.runner",
+            "--system-prompt",
+            system_prompt,
+            "--dangerously-skip-permissions",
+            "--output-format",
+            "stream-json",
+            "--model",
+            model or self.default_model,
+            "--task-hint",
+            agent_id,
+        ]
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+            env=env,
+        )
+        self.registry[agent_id] = proc
+        self.log("AgentProcessManager", f"Spawned agent '{agent_id}' (pid={proc.pid})")
+        return proc
+
+    async def send_directive(self, agent_id: str, message: str) -> None:
+        proc = self.registry.get(agent_id)
+        if proc is None or proc.stdin is None:
+            raise ValueError(f"Agent '{agent_id}' not found or stdin unavailable")
+        proc.stdin.write(f"{message}\n".encode())
+        await proc.stdin.drain()
+        self.log("AgentProcessManager", f"Sent directive to '{agent_id}'")
+
+    async def kill_agent(self, agent_id: str) -> None:
+        proc = self.registry.pop(agent_id, None)
+        if proc is None:
+            return
+        proc.terminate()
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+        self.log("AgentProcessManager", f"Killed agent '{agent_id}'")
+
+    async def kill_all(self) -> None:
+        agent_ids = list(self.registry.keys())
+        for agent_id in agent_ids:
+            await self.kill_agent(agent_id)
+        self.log("AgentProcessManager", "All agents killed")
+
+    def get_status(self, agent_id: str) -> str:
+        proc = self.registry.get(agent_id)
+        if proc is None:
+            return "dead"
+        return "alive" if proc.returncode is None else "dead"
+```
+
 ## `web/sidecar_app.py`
 
 ```python
@@ -204197,6 +204393,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from web import sidecar_agent_process as _sidecar_agent_process
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_sentinel as _sidecar_sentinel
@@ -204728,75 +204925,7 @@ Sentinel = _sidecar_sentinel.Sentinel
 # Module C: Agent Process Manager
 # ---------------------------------------------------------------------------
 
-class AgentProcessManager:
-    """Spawn, message, and kill local Grok-backed agent subprocesses."""
-
-    def __init__(self) -> None:
-        self.registry: dict[str, asyncio.subprocess.Process] = {}
-
-    async def spawn_agent(
-        self,
-        agent_id: str,
-        system_prompt: str,
-        cwd: str,
-        model: str = DEFAULT_REASONING_MODEL,
-    ) -> asyncio.subprocess.Process:
-        env = dict(os.environ)
-        existing_pythonpath = env.get("PYTHONPATH", "")
-        repo_root = str(APP_DIR)
-        env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
-        cmd = [
-            sys.executable,
-            "-m", "pipeline.agent.runner",
-            "--system-prompt", system_prompt,
-            "--dangerously-skip-permissions",
-            "--output-format", "stream-json",
-            "--model", model,
-            "--task-hint", agent_id,
-        ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-        )
-        self.registry[agent_id] = proc
-        log("AgentProcessManager", f"Spawned agent '{agent_id}' (pid={proc.pid})")
-        return proc
-
-    async def send_directive(self, agent_id: str, message: str) -> None:
-        proc = self.registry.get(agent_id)
-        if proc is None or proc.stdin is None:
-            raise ValueError(f"Agent '{agent_id}' not found or stdin unavailable")
-        proc.stdin.write(f"{message}\n".encode())
-        await proc.stdin.drain()
-        log("AgentProcessManager", f"Sent directive to '{agent_id}'")
-
-    async def kill_agent(self, agent_id: str) -> None:
-        proc = self.registry.pop(agent_id, None)
-        if proc is None:
-            return
-        proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=5)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
-        log("AgentProcessManager", f"Killed agent '{agent_id}'")
-
-    async def kill_all(self) -> None:
-        agent_ids = list(self.registry.keys())
-        for agent_id in agent_ids:
-            await self.kill_agent(agent_id)
-        log("AgentProcessManager", "All agents killed")
-
-    def get_status(self, agent_id: str) -> str:
-        proc = self.registry.get(agent_id)
-        if proc is None:
-            return "dead"
-        return "alive" if proc.returncode is None else "dead"
+AgentProcessManager = _sidecar_agent_process.AgentProcessManager
 
 
 # ---------------------------------------------------------------------------
@@ -204809,7 +204938,7 @@ sentinel = (
     if SINGLE_PROJECT_DIR is not None
     else None
 )
-agent_mgr = AgentProcessManager()
+agent_mgr = AgentProcessManager(app_dir=APP_DIR, default_model=DEFAULT_REASONING_MODEL, log=log)
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
 _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()

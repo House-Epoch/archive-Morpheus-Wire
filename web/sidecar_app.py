@@ -26,6 +26,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from web import sidecar_agent_process as _sidecar_agent_process
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_sentinel as _sidecar_sentinel
@@ -557,75 +558,7 @@ Sentinel = _sidecar_sentinel.Sentinel
 # Module C: Agent Process Manager
 # ---------------------------------------------------------------------------
 
-class AgentProcessManager:
-    """Spawn, message, and kill local Grok-backed agent subprocesses."""
-
-    def __init__(self) -> None:
-        self.registry: dict[str, asyncio.subprocess.Process] = {}
-
-    async def spawn_agent(
-        self,
-        agent_id: str,
-        system_prompt: str,
-        cwd: str,
-        model: str = DEFAULT_REASONING_MODEL,
-    ) -> asyncio.subprocess.Process:
-        env = dict(os.environ)
-        existing_pythonpath = env.get("PYTHONPATH", "")
-        repo_root = str(APP_DIR)
-        env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
-        cmd = [
-            sys.executable,
-            "-m", "pipeline.agent.runner",
-            "--system-prompt", system_prompt,
-            "--dangerously-skip-permissions",
-            "--output-format", "stream-json",
-            "--model", model,
-            "--task-hint", agent_id,
-        ]
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-        )
-        self.registry[agent_id] = proc
-        log("AgentProcessManager", f"Spawned agent '{agent_id}' (pid={proc.pid})")
-        return proc
-
-    async def send_directive(self, agent_id: str, message: str) -> None:
-        proc = self.registry.get(agent_id)
-        if proc is None or proc.stdin is None:
-            raise ValueError(f"Agent '{agent_id}' not found or stdin unavailable")
-        proc.stdin.write(f"{message}\n".encode())
-        await proc.stdin.drain()
-        log("AgentProcessManager", f"Sent directive to '{agent_id}'")
-
-    async def kill_agent(self, agent_id: str) -> None:
-        proc = self.registry.pop(agent_id, None)
-        if proc is None:
-            return
-        proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=5)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
-        log("AgentProcessManager", f"Killed agent '{agent_id}'")
-
-    async def kill_all(self) -> None:
-        agent_ids = list(self.registry.keys())
-        for agent_id in agent_ids:
-            await self.kill_agent(agent_id)
-        log("AgentProcessManager", "All agents killed")
-
-    def get_status(self, agent_id: str) -> str:
-        proc = self.registry.get(agent_id)
-        if proc is None:
-            return "dead"
-        return "alive" if proc.returncode is None else "dead"
+AgentProcessManager = _sidecar_agent_process.AgentProcessManager
 
 
 # ---------------------------------------------------------------------------
@@ -638,7 +571,7 @@ sentinel = (
     if SINGLE_PROJECT_DIR is not None
     else None
 )
-agent_mgr = AgentProcessManager()
+agent_mgr = AgentProcessManager(app_dir=APP_DIR, default_model=DEFAULT_REASONING_MODEL, log=log)
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
 _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
