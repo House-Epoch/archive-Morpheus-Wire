@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:17:45.537909+00:00`
+- Generated at: `2026-05-14T20:23:51.815987+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `871`
-- Text files embedded: `841`
+- Included files: `873`
+- Text files embedded: `843`
 - Binary files summarized: `30`
-- Total bytes scanned: `13521218`
+- Total bytes scanned: `13526338`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -193391,6 +193391,76 @@ def test_skeleton_edit_request_appends_feedback_and_returns_plan(tmp_path: Path)
     assert "timestamp" in logged[1]
 ```
 
+## `tests/test_sidecar_state_runtime.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_state_runtime import SidecarStateRuntime
+
+
+class FakeGraphSnapshotsPersistence:
+    def __init__(self) -> None:
+        self.snapshots: list[tuple[Path, str]] = []
+
+    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> None:
+        self.snapshots.append((project_dir, reason))
+
+
+def _runtime(tmp_path: Path, synced: list[tuple[Path, str | Path]] | None = None) -> SidecarStateRuntime:
+    async def sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> None:
+        if synced is not None:
+            synced.append((project_dir, rel_path))
+
+    def load_json(path: Path, fallback: Any) -> Any:
+        if not path.exists():
+            return fallback
+        import json
+
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    persistence = FakeGraphSnapshotsPersistence()
+    return SidecarStateRuntime(
+        project_dir=lambda: tmp_path,
+        load_json=load_json,
+        sync_project_asset_if_needed=sync_project_asset_if_needed,
+        get_graph_snapshots_persistence=lambda _client: persistence,
+        get_http_client=lambda: None,
+        log_exception=lambda *_args, **_kwargs: None,
+    )
+
+
+def test_state_runtime_delegates_chat_and_workspace_state(tmp_path: Path) -> None:
+    runtime = _runtime(tmp_path)
+
+    runtime.save_conversation_history("conv_1", [{"role": "user", "content": "hello"}])
+    runtime.save_workspace_state_file({"approvals": {"timeline": True}})
+
+    assert runtime.load_conversation_history("conv_1") == [{"role": "user", "content": "hello"}]
+    assert runtime.conversation_preview([{"role": "user", "content": "hello world"}]) == "hello world"
+    assert runtime.workspace_state()["approvals"] == {"timeline": True}
+    assert runtime.chat_focus_path() == tmp_path / "logs" / "ui_chat_focus.json"
+
+
+@pytest.mark.asyncio
+async def test_state_runtime_syncs_changed_coordination_files(tmp_path: Path) -> None:
+    synced: list[tuple[Path, str | Path]] = []
+    runtime = _runtime(tmp_path, synced)
+    state_path = tmp_path / "logs" / "ui_workspace_state.json"
+    state_path.parent.mkdir(parents=True)
+
+    before = runtime.coordination_file_signature(tmp_path)
+    runtime.save_workspace_state_file({"pipelineInvalidations": {"phase_5": True}})
+    await runtime.sync_changed_chat_coordination_files(tmp_path, before)
+
+    assert synced == [(tmp_path, "logs/ui_workspace_state.json")]
+```
+
 ## `tests/test_sidecar_static_route.py`
 
 ```python
@@ -208526,6 +208596,7 @@ from web import sidecar_review_finalization as _sidecar_review_finalization
 from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
+from web import sidecar_state_runtime as _sidecar_state_runtime
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
@@ -208683,12 +208754,6 @@ from web.sidecar_project_files import (
     project_file_response as _sidecar_project_file_response,
     thumbnail_response as _sidecar_thumbnail_response,
 )
-from web.sidecar_chat_coordination import (
-    ChatCoordinationDependencies,
-    coordination_file_signature as _chat_coordination_file_signature,
-    sync_changed_chat_coordination_files,
-)
-from web.sidecar_chat_state import SidecarChatState
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -209391,122 +209456,6 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     return _workspace_snapshot(project_id, workers=workers)
 
 
-_chat_state: SidecarChatState | None = None
-
-
-def _require_chat_state() -> SidecarChatState:
-    if _chat_state is None:
-        raise RuntimeError("Sidecar chat state is not configured")
-    return _chat_state
-
-
-def _chat_history_path() -> Path:
-    return _require_chat_state().chat_history_path()
-
-
-def _conversations_dir() -> Path:
-    return _require_chat_state().conversations_dir()
-
-
-def _conversations_index_path() -> Path:
-    return _require_chat_state().conversations_index_path()
-
-
-def _conversation_path(conversation_id: str) -> Path:
-    return _require_chat_state().conversation_path(conversation_id)
-
-
-def _new_conversation_id() -> str:
-    return _require_chat_state().new_conversation_id()
-
-
-def _load_conversations_index() -> list[dict[str, Any]]:
-    return _require_chat_state().load_conversations_index()
-
-
-def _save_conversations_index(index: list[dict[str, Any]]) -> None:
-    _require_chat_state().save_conversations_index(index)
-
-
-def _load_conversation_history(conversation_id: str) -> list[dict[str, Any]]:
-    return _require_chat_state().load_conversation_history(conversation_id)
-
-
-def _save_conversation_history(conversation_id: str, history: list[dict[str, Any]]) -> None:
-    _require_chat_state().save_conversation_history(conversation_id, history)
-
-
-def _conversation_preview(history: list[dict[str, Any]]) -> str:
-    return _require_chat_state().conversation_preview(history)
-
-
-def _touch_conversation_in_index(
-    conversation_id: str,
-    *,
-    title: str | None = None,
-    preview: str | None = None,
-    message_count: int | None = None,
-) -> dict[str, Any]:
-    return _require_chat_state().touch_conversation_in_index(
-        conversation_id,
-        title=title,
-        preview=preview,
-        message_count=message_count,
-    )
-
-
-def _ensure_default_conversation() -> str:
-    return _require_chat_state().ensure_default_conversation()
-
-
-def _resolve_conversation_id(conversation_id: str | None) -> str:
-    return _require_chat_state().resolve_conversation_id(conversation_id)
-
-
-def _load_chat_history(conversation_id: str | None = None) -> list[dict[str, Any]]:
-    return _require_chat_state().load_chat_history(conversation_id)
-
-
-def _save_chat_history(history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
-    _require_chat_state().save_chat_history(history, conversation_id)
-
-
-def _chat_focus_path() -> Path:
-    return _require_chat_state().chat_focus_path()
-
-
-def _save_chat_focus(focus: dict[str, Any] | None) -> None:
-    _require_chat_state().save_chat_focus(focus)
-
-
-def _workspace_state() -> dict[str, Any]:
-    return load_workspace_state(PROJECT_DIR)
-
-
-def _save_workspace_state_file(state: dict[str, Any]) -> None:
-    save_workspace_state(PROJECT_DIR, state)
-
-
-def _coordination_file_signature(project_dir: Path) -> dict[str, tuple[int, int] | None]:
-    return _chat_coordination_file_signature(project_dir)
-
-
-async def _sync_changed_chat_coordination_files(
-    project_dir: Path,
-    before_signature: dict[str, tuple[int, int] | None],
-) -> None:
-    await sync_changed_chat_coordination_files(
-        project_dir,
-        before_signature,
-        deps=ChatCoordinationDependencies(
-            get_graph_snapshots_persistence=get_graph_snapshots_persistence,
-            http_client=http_client,
-            sync_project_asset_if_needed=_sync_project_asset_if_needed,
-            log_exception=log_exception_with_context,
-        ),
-    )
-
-
 def _timeline_overrides() -> dict[str, Any]:
     return load_timeline_overrides(PROJECT_DIR)
 
@@ -209620,11 +209569,35 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
     )
 
 
-_chat_state = SidecarChatState(
+_state_runtime = _sidecar_state_runtime.SidecarStateRuntime(
     project_dir=_current_project_dir,
     load_json=load_json,
     sync_project_asset_if_needed=_sync_project_asset_if_needed,
+    get_graph_snapshots_persistence=get_graph_snapshots_persistence,
+    get_http_client=lambda: http_client,
+    log_exception=log_exception_with_context,
 )
+_chat_history_path = _state_runtime.chat_history_path
+_conversations_dir = _state_runtime.conversations_dir
+_conversations_index_path = _state_runtime.conversations_index_path
+_conversation_path = _state_runtime.conversation_path
+_new_conversation_id = _state_runtime.new_conversation_id
+_load_conversations_index = _state_runtime.load_conversations_index
+_save_conversations_index = _state_runtime.save_conversations_index
+_load_conversation_history = _state_runtime.load_conversation_history
+_save_conversation_history = _state_runtime.save_conversation_history
+_conversation_preview = _state_runtime.conversation_preview
+_touch_conversation_in_index = _state_runtime.touch_conversation_in_index
+_ensure_default_conversation = _state_runtime.ensure_default_conversation
+_resolve_conversation_id = _state_runtime.resolve_conversation_id
+_load_chat_history = _state_runtime.load_chat_history
+_save_chat_history = _state_runtime.save_chat_history
+_chat_focus_path = _state_runtime.chat_focus_path
+_save_chat_focus = _state_runtime.save_chat_focus
+_workspace_state = _state_runtime.workspace_state
+_save_workspace_state_file = _state_runtime.save_workspace_state_file
+_coordination_file_signature = _state_runtime.coordination_file_signature
+_sync_changed_chat_coordination_files = _state_runtime.sync_changed_chat_coordination_files
 
 
 async def _project_file_response(project_dir: Path, requested_path: str):
@@ -217605,6 +217578,131 @@ class _ImageTagHandler(FileSystemEventHandler):
         if event.is_directory:
             return
         self._handle_path(Path(event.dest_path))
+```
+
+## `web/sidecar_state_runtime.py`
+
+```python
+"""State helper adapter for sidecar chat and workspace routes."""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_chat_coordination import (
+    ChatCoordinationDependencies,
+    coordination_file_signature as _coordination_file_signature,
+    sync_changed_chat_coordination_files as _sync_changed_chat_coordination_files,
+)
+from web.sidecar_chat_state import SidecarChatState
+from web.workspace_state import load_workspace_state, save_workspace_state
+
+
+@dataclass(frozen=True)
+class SidecarStateRuntime:
+    project_dir: Callable[[], Path]
+    load_json: Callable[[Path, Any], Any]
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[Any]]
+    get_graph_snapshots_persistence: Callable[..., Any]
+    get_http_client: Callable[[], Any]
+    log_exception: Callable[..., None]
+
+    def _chat_state(self) -> SidecarChatState:
+        return SidecarChatState(
+            project_dir=self.project_dir,
+            load_json=self.load_json,
+            sync_project_asset_if_needed=self.sync_project_asset_if_needed,
+        )
+
+    def chat_history_path(self) -> Path:
+        return self._chat_state().chat_history_path()
+
+    def conversations_dir(self) -> Path:
+        return self._chat_state().conversations_dir()
+
+    def conversations_index_path(self) -> Path:
+        return self._chat_state().conversations_index_path()
+
+    def conversation_path(self, conversation_id: str) -> Path:
+        return self._chat_state().conversation_path(conversation_id)
+
+    def new_conversation_id(self) -> str:
+        return self._chat_state().new_conversation_id()
+
+    def load_conversations_index(self) -> list[dict[str, Any]]:
+        return self._chat_state().load_conversations_index()
+
+    def save_conversations_index(self, index: list[dict[str, Any]]) -> None:
+        self._chat_state().save_conversations_index(index)
+
+    def load_conversation_history(self, conversation_id: str) -> list[dict[str, Any]]:
+        return self._chat_state().load_conversation_history(conversation_id)
+
+    def save_conversation_history(self, conversation_id: str, history: list[dict[str, Any]]) -> None:
+        self._chat_state().save_conversation_history(conversation_id, history)
+
+    def conversation_preview(self, history: list[dict[str, Any]]) -> str:
+        return self._chat_state().conversation_preview(history)
+
+    def touch_conversation_in_index(
+        self,
+        conversation_id: str,
+        *,
+        title: str | None = None,
+        preview: str | None = None,
+        message_count: int | None = None,
+    ) -> dict[str, Any]:
+        return self._chat_state().touch_conversation_in_index(
+            conversation_id,
+            title=title,
+            preview=preview,
+            message_count=message_count,
+        )
+
+    def ensure_default_conversation(self) -> str:
+        return self._chat_state().ensure_default_conversation()
+
+    def resolve_conversation_id(self, conversation_id: str | None) -> str:
+        return self._chat_state().resolve_conversation_id(conversation_id)
+
+    def load_chat_history(self, conversation_id: str | None = None) -> list[dict[str, Any]]:
+        return self._chat_state().load_chat_history(conversation_id)
+
+    def save_chat_history(self, history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
+        self._chat_state().save_chat_history(history, conversation_id)
+
+    def chat_focus_path(self) -> Path:
+        return self._chat_state().chat_focus_path()
+
+    def save_chat_focus(self, focus: dict[str, Any] | None) -> None:
+        self._chat_state().save_chat_focus(focus)
+
+    def workspace_state(self) -> dict[str, Any]:
+        return load_workspace_state(self.project_dir())
+
+    def save_workspace_state_file(self, state: dict[str, Any]) -> None:
+        save_workspace_state(self.project_dir(), state)
+
+    def coordination_file_signature(self, project_dir: Path) -> dict[str, tuple[int, int] | None]:
+        return _coordination_file_signature(project_dir)
+
+    async def sync_changed_chat_coordination_files(
+        self,
+        project_dir: Path,
+        before_signature: dict[str, tuple[int, int] | None],
+    ) -> None:
+        await _sync_changed_chat_coordination_files(
+            project_dir,
+            before_signature,
+            deps=ChatCoordinationDependencies(
+                get_graph_snapshots_persistence=self.get_graph_snapshots_persistence,
+                http_client=self.get_http_client(),
+                sync_project_asset_if_needed=self.sync_project_asset_if_needed,
+                log_exception=self.log_exception,
+            ),
+        )
 ```
 
 ## `web/sidecar_timeline_helpers.py`

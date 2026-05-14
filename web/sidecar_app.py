@@ -47,6 +47,7 @@ from web import sidecar_review_finalization as _sidecar_review_finalization
 from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
+from web import sidecar_state_runtime as _sidecar_state_runtime
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
@@ -204,12 +205,6 @@ from web.sidecar_project_files import (
     project_file_response as _sidecar_project_file_response,
     thumbnail_response as _sidecar_thumbnail_response,
 )
-from web.sidecar_chat_coordination import (
-    ChatCoordinationDependencies,
-    coordination_file_signature as _chat_coordination_file_signature,
-    sync_changed_chat_coordination_files,
-)
-from web.sidecar_chat_state import SidecarChatState
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -912,122 +907,6 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     return _workspace_snapshot(project_id, workers=workers)
 
 
-_chat_state: SidecarChatState | None = None
-
-
-def _require_chat_state() -> SidecarChatState:
-    if _chat_state is None:
-        raise RuntimeError("Sidecar chat state is not configured")
-    return _chat_state
-
-
-def _chat_history_path() -> Path:
-    return _require_chat_state().chat_history_path()
-
-
-def _conversations_dir() -> Path:
-    return _require_chat_state().conversations_dir()
-
-
-def _conversations_index_path() -> Path:
-    return _require_chat_state().conversations_index_path()
-
-
-def _conversation_path(conversation_id: str) -> Path:
-    return _require_chat_state().conversation_path(conversation_id)
-
-
-def _new_conversation_id() -> str:
-    return _require_chat_state().new_conversation_id()
-
-
-def _load_conversations_index() -> list[dict[str, Any]]:
-    return _require_chat_state().load_conversations_index()
-
-
-def _save_conversations_index(index: list[dict[str, Any]]) -> None:
-    _require_chat_state().save_conversations_index(index)
-
-
-def _load_conversation_history(conversation_id: str) -> list[dict[str, Any]]:
-    return _require_chat_state().load_conversation_history(conversation_id)
-
-
-def _save_conversation_history(conversation_id: str, history: list[dict[str, Any]]) -> None:
-    _require_chat_state().save_conversation_history(conversation_id, history)
-
-
-def _conversation_preview(history: list[dict[str, Any]]) -> str:
-    return _require_chat_state().conversation_preview(history)
-
-
-def _touch_conversation_in_index(
-    conversation_id: str,
-    *,
-    title: str | None = None,
-    preview: str | None = None,
-    message_count: int | None = None,
-) -> dict[str, Any]:
-    return _require_chat_state().touch_conversation_in_index(
-        conversation_id,
-        title=title,
-        preview=preview,
-        message_count=message_count,
-    )
-
-
-def _ensure_default_conversation() -> str:
-    return _require_chat_state().ensure_default_conversation()
-
-
-def _resolve_conversation_id(conversation_id: str | None) -> str:
-    return _require_chat_state().resolve_conversation_id(conversation_id)
-
-
-def _load_chat_history(conversation_id: str | None = None) -> list[dict[str, Any]]:
-    return _require_chat_state().load_chat_history(conversation_id)
-
-
-def _save_chat_history(history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
-    _require_chat_state().save_chat_history(history, conversation_id)
-
-
-def _chat_focus_path() -> Path:
-    return _require_chat_state().chat_focus_path()
-
-
-def _save_chat_focus(focus: dict[str, Any] | None) -> None:
-    _require_chat_state().save_chat_focus(focus)
-
-
-def _workspace_state() -> dict[str, Any]:
-    return load_workspace_state(PROJECT_DIR)
-
-
-def _save_workspace_state_file(state: dict[str, Any]) -> None:
-    save_workspace_state(PROJECT_DIR, state)
-
-
-def _coordination_file_signature(project_dir: Path) -> dict[str, tuple[int, int] | None]:
-    return _chat_coordination_file_signature(project_dir)
-
-
-async def _sync_changed_chat_coordination_files(
-    project_dir: Path,
-    before_signature: dict[str, tuple[int, int] | None],
-) -> None:
-    await sync_changed_chat_coordination_files(
-        project_dir,
-        before_signature,
-        deps=ChatCoordinationDependencies(
-            get_graph_snapshots_persistence=get_graph_snapshots_persistence,
-            http_client=http_client,
-            sync_project_asset_if_needed=_sync_project_asset_if_needed,
-            log_exception=log_exception_with_context,
-        ),
-    )
-
-
 def _timeline_overrides() -> dict[str, Any]:
     return load_timeline_overrides(PROJECT_DIR)
 
@@ -1141,11 +1020,35 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
     )
 
 
-_chat_state = SidecarChatState(
+_state_runtime = _sidecar_state_runtime.SidecarStateRuntime(
     project_dir=_current_project_dir,
     load_json=load_json,
     sync_project_asset_if_needed=_sync_project_asset_if_needed,
+    get_graph_snapshots_persistence=get_graph_snapshots_persistence,
+    get_http_client=lambda: http_client,
+    log_exception=log_exception_with_context,
 )
+_chat_history_path = _state_runtime.chat_history_path
+_conversations_dir = _state_runtime.conversations_dir
+_conversations_index_path = _state_runtime.conversations_index_path
+_conversation_path = _state_runtime.conversation_path
+_new_conversation_id = _state_runtime.new_conversation_id
+_load_conversations_index = _state_runtime.load_conversations_index
+_save_conversations_index = _state_runtime.save_conversations_index
+_load_conversation_history = _state_runtime.load_conversation_history
+_save_conversation_history = _state_runtime.save_conversation_history
+_conversation_preview = _state_runtime.conversation_preview
+_touch_conversation_in_index = _state_runtime.touch_conversation_in_index
+_ensure_default_conversation = _state_runtime.ensure_default_conversation
+_resolve_conversation_id = _state_runtime.resolve_conversation_id
+_load_chat_history = _state_runtime.load_chat_history
+_save_chat_history = _state_runtime.save_chat_history
+_chat_focus_path = _state_runtime.chat_focus_path
+_save_chat_focus = _state_runtime.save_chat_focus
+_workspace_state = _state_runtime.workspace_state
+_save_workspace_state_file = _state_runtime.save_workspace_state_file
+_coordination_file_signature = _state_runtime.coordination_file_signature
+_sync_changed_chat_coordination_files = _state_runtime.sync_changed_chat_coordination_files
 
 
 async def _project_file_response(project_dir: Path, requested_path: str):
