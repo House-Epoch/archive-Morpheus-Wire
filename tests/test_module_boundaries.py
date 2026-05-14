@@ -84,11 +84,16 @@ def _iter_import_edges() -> list[ImportEdge]:
     return edges
 
 
+def _is_admin_console_module(module: str) -> bool:
+    return module.startswith("web.admin_console.")
+
+
 def _is_route_module(module: str) -> bool:
     return (
         module.startswith("web.routes.")
         or module.startswith("access.routes.")
         or module.startswith("alpha_gating.routes.")
+        or _is_admin_console_module(module)
         or module == "admin_console.api"
     )
 
@@ -102,7 +107,12 @@ def _is_core_module(module: str) -> bool:
 
 
 def _is_route_import(module: str) -> bool:
-    return _is_route_module(module)
+    return (
+        module.startswith("web.routes.")
+        or module.startswith("access.routes.")
+        or module.startswith("alpha_gating.routes.")
+        or module == "admin_console.api"
+    )
 
 
 def _is_web_entry_import(module: str) -> bool:

@@ -26,488 +26,55 @@ from __future__ import annotations
 
 import asyncio
 import csv
-import hashlib
 import io
-import logging
 import os
-import re as _re_module
-import secrets
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, TypedDict
-from urllib.parse import urlencode
 
 import httpx
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core.project_paths import default_projects_root
 
-logger = logging.getLogger("team_console.api")
-APP_DIR = Path(__file__).resolve().parents[1]
-
-# The router-level dependency runs BEFORE every endpoint in this router,
-# so a non-elevated user's request fails fast at the boundary with 403
-# instead of leaking through to handlers that then have to re-check.
-# Defined further down (the helper has to come first by source order),
-# so we attach the dependency in a post-init step right after declaration.
-router = APIRouter(prefix="/api/team", tags=["team-console"])
-
-# Valid roles for access_grants (from schema.sql app_role enum).
-# 'promoter' added 2026-05-01 via 20260501020000_add_promoter_role.sql.
-_VALID_GRANT_ROLES = {"super_admin", "admin", "promoter", "premium", "basic", "member", "beta_user", "trial"}
-_INTERNAL_GRANT_ROLES = {"super_admin", "admin", "promoter"}
-_MEMBER_TIER_PERMISSIONS = {"view_directory", "view_beta_news"}
-# Valid permission IDs that can be assigned to a grant.
-_VALID_PERMISSIONS = {
-    "view_directory", "view_beta_news", "manage_members",
-    "front_house", "manage_projects", "review_requests", "advertising_trials",
-}
-
-_TRIAL_INVITE_TOKEN_PREFIX = "mw-trial-"
-
-# ---------------------------------------------------------------------------
-# Lightweight in-memory TTL cache for the operations snapshot endpoint.
-# Safe for single-replica Railway deployments; swap for Redis when scaling
-# to multiple gateway replicas.
-# ---------------------------------------------------------------------------
-_snapshot_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-_SNAPSHOT_TTL_SECONDS = 3.0
-
-
-# ---------------------------------------------------------------------------
-# Helpers — auth + Supabase PostgREST with the viewer's bearer token.
-# ---------------------------------------------------------------------------
-
-def _require_bearer(request: Request) -> str:
-    # Lazy import avoids a circular dependency at module load time.
-    from web.gateway_app import bearer_token_from_request, auth_enabled
-
-    if not auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
-    token = bearer_token_from_request(request)
-    if not token:
-        raise HTTPException(status_code=401, detail="missing_bearer_token")
-    return token
-
-
-async def _fetch_viewer(request: Request) -> dict[str, Any]:
-    from web.gateway_app import (
-        SupabaseAuthTransientError,
-        fetch_access_grants,
-        fetch_supabase_user,
-        normalize_email,
-        SUPER_ADMIN_EMAILS,
-    )
-
-    token = _require_bearer(request)
-    try:
-        user = await fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        # Same contract as /bridge/* and /auth/bootstrap: surface a
-        # Supabase GoTrue blip as 503 Retry-After rather than letting
-        # the unhandled exception turn into a 500. Every team-console
-        # read would otherwise hard-fail during a Supabase outage.
-        logger.warning("team_console_auth_transient error=%s", exc)
-        raise HTTPException(
-            status_code=503,
-            detail="auth_backend_transient",
-            headers={"Retry-After": "2"},
-        ) from exc
-    if not user:
-        raise HTTPException(status_code=401, detail="unauthenticated")
-
-    # Router-wide role gate: every Team Console endpoint must be either
-    # super_admin / admin / promoter. Lower-tier accounts
-    # (member / basic / beta_user / trial / locked) hit 403 here, so the
-    # console URL can't be opened by an ordinary signed-in member who
-    # happens to know the path. Implemented here (not as a router
-    # Depends) because every endpoint already calls _fetch_viewer — one
-    # change covers all 30+ routes.
-    email = normalize_email(str(user.get("email") or ""))
-    if email in SUPER_ADMIN_EMAILS:
-        role = "super_admin"
-    else:
-        try:
-            grants = await fetch_access_grants(email) if email else []
-        except Exception as exc:
-            logger.warning("team_console_role_lookup_failed email=%s error=%s", email or "?", exc)
-            grants = []
-        role = (grants[0].get("role") if grants else "locked") or "locked"
-    if role not in _CONSOLE_ACCESS_ROLES:
-        logger.info(
-            "team_console_access_denied email=%s role=%s path=%s",
-            email or "(unknown)",
-            role,
-            request.url.path,
-        )
-        raise HTTPException(status_code=403, detail="console_access_required")
-    return {
-        "token": token,
-        "user": user,
-        "user_id": str(user.get("id") or ""),
-        "email": email,
-        "role": role,
-    }
-
-
-async def _require_admin_viewer(request: Request) -> dict[str, Any]:
-    """Fetch viewer and verify they hold an admin or super_admin role."""
-    viewer = await _fetch_viewer(request)
-    from web.gateway_app import (
-        fetch_access_grants,
-        normalize_email,
-        ROLE_PRIORITY,
-        SUPER_ADMIN_EMAILS,
-    )
-
-    email = normalize_email(str(viewer["user"].get("email") or ""))
-    if email in SUPER_ADMIN_EMAILS:
-        viewer["role"] = "super_admin"
-        viewer["email"] = email
-        return viewer
-    grants = await fetch_access_grants(email)
-    role = grants[0].get("role", "locked") if grants else "locked"
-    if ROLE_PRIORITY.get(role, 0) < ROLE_PRIORITY.get("admin", 6):
-        raise HTTPException(status_code=403, detail="admin_required")
-    viewer["role"] = role
-    viewer["email"] = email
-    return viewer
-
-
-# Allow-list of roles that may access ANY Team Console endpoint.
-#
-# Per the 2026-05-01 architectural clarification: there is ONE owning
-# team (the internal Morpheuse organization), and Team Console is an
-# internal staff tool. External tiers (premium/basic/member/beta_user/
-# trial/locked) get news + updates + build visibility only — they MUST
-# NOT see costs, jobs, requests, infra spend, or any other internal-ops
-# data. The role gate enforces that hard line at the auth boundary.
-#
-# Internal staff roles:
-#   - super_admin : full read + write everywhere
-#   - admin       : full read + write on team + project mutations
-#   - promoter    : trial invite creation only
-_CONSOLE_ACCESS_ROLES = {"super_admin", "admin", "promoter"}
-
-
-async def _require_console_viewer(request: Request) -> dict[str, Any]:
-    """Router-level gate: any Team Console endpoint must be one of the
-    elevated roles (super_admin / admin / promoter)."""
-    viewer = await _fetch_viewer(request)
-    from web.gateway_app import (
-        fetch_access_grants,
-        normalize_email,
-        SUPER_ADMIN_EMAILS,
-    )
-
-    email = normalize_email(str(viewer["user"].get("email") or ""))
-    if email in SUPER_ADMIN_EMAILS:
-        viewer["role"] = "super_admin"
-        viewer["email"] = email
-        return viewer
-    grants = await fetch_access_grants(email)
-    role = (grants[0].get("role") if grants else "locked") or "locked"
-    if role not in _CONSOLE_ACCESS_ROLES:
-        logger.info(
-            "team_console_access_denied email=%s role=%s",
-            email or "(unknown)",
-            role,
-        )
-        raise HTTPException(status_code=403, detail="console_access_required")
-    viewer["role"] = role
-    viewer["email"] = email
-    return viewer
-
-
-async def _require_trial_invite_viewer(request: Request) -> dict[str, Any]:
-    """Promoters can create trial invites; admin+ can also create them."""
-    viewer = await _fetch_viewer(request)
-    if viewer.get("role") not in _CONSOLE_ACCESS_ROLES:
-        raise HTTPException(status_code=403, detail="console_access_required")
-    return viewer
-
-
-def _viewer_is_super_admin(viewer: dict[str, Any]) -> bool:
-    return viewer.get("role") == "super_admin"
-
-
-def _assert_member_grant_write_allowed(
-    viewer: dict[str, Any],
-    *,
-    role: str | None = None,
-    permissions: list[str] | None = None,
-    existing_role: str | None = None,
-) -> None:
-    """Admins may manage external member tiers only.
-
-    Super admins are the only role allowed to create, update, or revoke
-    internal staff grants (promoter/admin/super_admin) or elevated console
-    permissions.
-    """
-    if _viewer_is_super_admin(viewer):
-        return
-
-    if existing_role in _INTERNAL_GRANT_ROLES or role in _INTERNAL_GRANT_ROLES:
-        raise HTTPException(status_code=403, detail="super_admin_required_for_internal_roles")
-
-    if permissions is not None:
-        elevated = sorted(set(permissions) - _MEMBER_TIER_PERMISSIONS)
-        if elevated:
-            raise HTTPException(status_code=403, detail="super_admin_required_for_elevated_permissions")
-
-
-def _supabase_config() -> tuple[str, str]:
-    from web.gateway_app import SUPABASE_URL, SUPABASE_ANON_KEY
-
-    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
-        raise HTTPException(status_code=503, detail="supabase_not_configured")
-    return SUPABASE_URL, SUPABASE_ANON_KEY
-
-
-def _service_role_config() -> tuple[str, str]:
-    from web.gateway_app import SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-
-    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
-        raise HTTPException(status_code=503, detail="supabase_not_configured")
-    return SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-
-
-def _auth_headers(token: str) -> dict[str, str]:
-    _, anon = _supabase_config()
-    return {
-        "apikey": anon,
-        "Authorization": f"Bearer {token}",
-    }
-
-
-def _service_headers() -> dict[str, str]:
-    _, key = _service_role_config()
-    return {
-        "apikey": key,
-        "Authorization": f"Bearer {key}",
-    }
-
-
-async def _pgrest_write(
-    method: str,
-    path: str,
-    *,
-    body: dict[str, Any] | list[dict[str, Any]] | None = None,
-    params: dict[str, Any] | None = None,
-    prefer: str = "return=representation",
-) -> Any:
-    """Issue a PostgREST write using the service-role key (bypasses RLS)."""
-    url_base, _ = _service_role_config()
-    headers = {
-        **_service_headers(),
-        "Content-Type": "application/json",
-        "Prefer": prefer,
-    }
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.request(
-            method,
-            f"{url_base}/rest/v1/{path.lstrip('/')}",
-            headers=headers,
-            params=params or {},
-            json=body,
-        )
-    if response.status_code >= 400:
-        logger.warning(
-            "team_console_pgrest_write_failed method=%s path=%s status=%s body=%s",
-            method, path, response.status_code, response.text[:400],
-        )
-        raise HTTPException(status_code=response.status_code, detail="supabase_write_failed")
-    try:
-        return response.json()
-    except Exception:  # noqa: bare-except-ok
-        return []
-
-
-async def _pgrest_service_get(
-    path: str,
-    *,
-    params: dict[str, Any] | None = None,
-) -> Any:
-    """Issue a PostgREST read using the service-role key (bypasses RLS)."""
-    url_base, _ = _service_role_config()
-    headers = {**_service_headers(), "Accept": "application/json"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.get(
-            f"{url_base}/rest/v1/{path.lstrip('/')}",
-            headers=headers,
-            params=params or {},
-        )
-    if response.status_code >= 400:
-        logger.warning(
-            "team_console_pgrest_service_get_failed path=%s status=%s body=%s",
-            path, response.status_code, response.text[:400],
-        )
-        raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
-    return response.json()
-
-
-async def _pgrest_get(
-    path: str,
-    *,
-    token: str,
-    params: dict[str, Any] | None = None,
-    accept: str = "application/json",
-) -> Any:
-    url_base, _ = _supabase_config()
-    headers = _auth_headers(token)
-    if accept:
-        headers["Accept"] = accept
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.get(f"{url_base}/rest/v1/{path.lstrip('/')}", headers=headers, params=params or {})
-    if response.status_code >= 400:
-        logger.warning("team_console_pgrest_failed path=%s status=%s body=%s", path, response.status_code, response.text[:400])
-        raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
-    if accept.startswith("application/json"):
-        return response.json()
-    return response.text
-
-
-def _sanitize_embedded_html(value: Any, *, max_length: int = 20000) -> str:
-    """Allow authored HTML/CSS while blocking executable script entrypoints.
-
-    Team Console posts are staff-authored, but the News & More page renders
-    these blocks into the DOM. We keep CSS animations and inline SVG usable
-    while stripping script tags, inline event handlers, and javascript: URLs.
-    """
-    text = str(value or "")[:max_length]
-    text = _re_module.sub(r"(?is)<\s*script\b[^>]*>.*?<\s*/\s*script\s*>", "", text)
-    text = _re_module.sub(r"(?is)<\s*iframe\b[^>]*>.*?<\s*/\s*iframe\s*>", "", text)
-    text = _re_module.sub(r"(?i)\s+on[a-z]+\s*=\s*(['\"]).*?\1", "", text)
-    text = _re_module.sub(r"(?i)\s+on[a-z]+\s*=\s*[^\s>]+", "", text)
-    text = _re_module.sub(r"(?i)javascript\s*:", "", text)
-    return text.strip()
-
-
-def _plain_text(value: Any, *, max_length: int = 4000) -> str:
-    return str(value or "").strip()[:max_length]
-
-
-def _new_trial_invite_token() -> str:
-    return f"{_TRIAL_INVITE_TOKEN_PREFIX}{secrets.token_urlsafe(24)}"
-
-
-def _hash_trial_invite_token(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def _request_origin(request: Request) -> str:
-    forwarded_proto = request.headers.get("x-forwarded-proto")
-    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-    if forwarded_host:
-        proto = (forwarded_proto or request.url.scheme or "https").split(",")[0].strip()
-        host = forwarded_host.split(",")[0].strip()
-        return f"{proto}://{host}".rstrip("/")
-    return str(request.base_url).rstrip("/")
-
-
-def _trial_invite_url(request: Request, *, email: str, token: str) -> str:
-    return f"{_request_origin(request)}/?{urlencode({'trial_invite': token, 'email': email})}"
-
-
-def _serialize_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": row.get("id"),
-        "title": row.get("title") or "",
-        "eyebrow": row.get("eyebrow") or "Update",
-        "summary": row.get("summary") or "",
-        "body_html": row.get("body_html") or "",
-        "code_block": row.get("code_block") or "",
-        "code_language": row.get("code_language") or "html",
-        "status": row.get("status") or "draft",
-        "featured": bool(row.get("featured")),
-        "sort_order": int(row.get("sort_order") or 100),
-        "published_at": row.get("published_at"),
-        "created_by_email": row.get("created_by_email"),
-        "created_at": row.get("created_at"),
-        "updated_at": row.get("updated_at"),
-    }
-
-
-def _news_more_payload_from_body(body: dict[str, Any], viewer: dict[str, Any]) -> dict[str, Any]:
-    title = _plain_text(body.get("title"), max_length=180)
-    if not title:
-        raise HTTPException(status_code=400, detail="title_required")
-
-    status = _plain_text(body.get("status") or "published", max_length=20).lower()
-    if status not in {"draft", "published"}:
-        raise HTTPException(status_code=400, detail="invalid_status")
-
-    raw_sort_order = body.get("sort_order", body.get("sortOrder", 100))
-    try:
-        sort_order = int(raw_sort_order)
-    except (TypeError, ValueError):
-        sort_order = 100
-
-    code_language = _plain_text(
-        body.get("code_language") or body.get("codeLanguage") or "html",
-        max_length=40,
-    ).lower() or "html"
-    body_html = _sanitize_embedded_html(body.get("body_html") or body.get("bodyHtml"))
-    raw_code_block = body.get("code_block") if "code_block" in body else body.get("codeBlock")
-    code_block = (
-        _sanitize_embedded_html(raw_code_block, max_length=24000)
-        if code_language in {"html", "svg"}
-        else _plain_text(raw_code_block, max_length=24000)
-    )
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    return {
-        "title": title,
-        "eyebrow": _plain_text(body.get("eyebrow") or "Update", max_length=80) or "Update",
-        "summary": _plain_text(body.get("summary"), max_length=800),
-        "body_html": body_html,
-        "code_block": code_block,
-        "code_language": code_language,
-        "status": status,
-        "featured": bool(body.get("featured")),
-        "sort_order": sort_order,
-        "published_at": now_iso if status == "published" else None,
-        "created_by_user_id": viewer.get("user_id") or None,
-        "created_by_email": viewer.get("email") or None,
-    }
-
-
-async def _pgrest_rpc(
-    function_name: str,
-    *,
-    token: str,
-    payload: dict[str, Any] | None = None,
-) -> Any:
-    url_base, _ = _supabase_config()
-    headers = {**_auth_headers(token), "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.post(
-            f"{url_base}/rest/v1/rpc/{function_name}",
-            headers=headers,
-            json=payload or {},
-        )
-    if response.status_code >= 400:
-        logger.warning("team_console_rpc_failed fn=%s status=%s body=%s", function_name, response.status_code, response.text[:400])
-        raise HTTPException(status_code=response.status_code, detail="supabase_rpc_failed")
-    return response.json()
-
-
-async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
-    """Verify the viewer is a member of `team_id` and return the team row.
-
-    Uses service-role read to avoid RLS stack-depth issues on
-    screenwire_teams, then verifies membership via screenwire_team_members.
-    """
-    rows = await _pgrest_service_get(
-        "screenwire_teams",
-        params={"id": f"eq.{team_id}", "select": "id,slug,name,tier,owner_user_id,metadata,created_at"},
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="team_not_found")
-    return rows[0]
+from web.admin_console.api import router
+from web.admin_console.auth import (
+    _assert_member_grant_write_allowed,
+    _fetch_viewer,
+    _require_admin_viewer,
+    _require_trial_invite_viewer,
+    _viewer_is_super_admin,
+)
+from web.admin_console.content import (
+    _hash_trial_invite_token,
+    _new_trial_invite_token,
+    _news_more_payload_from_body,
+    _plain_text,
+    _serialize_news_more_post,
+    _trial_invite_url,
+)
+from web.admin_console.postgrest import (
+    _auth_headers,
+    _ensure_team_member,
+    _pgrest_get,
+    _pgrest_rpc,
+    _pgrest_service_get,
+    _pgrest_write,
+    _service_headers,
+    _service_role_config,
+    _supabase_config,
+)
+from web.admin_console.state import (
+    APP_DIR,
+    _SNAPSHOT_TTL_SECONDS,
+    _VALID_GRANT_ROLES,
+    _VALID_PERMISSIONS,
+    _snapshot_cache,
+    logger,
+)
 
 
 # ---------------------------------------------------------------------------

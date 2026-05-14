@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+from web import team_console_api
+from web.admin_console import api, auth, content, postgrest, state
+
+
+def test_team_console_api_uses_admin_console_router() -> None:
+    assert team_console_api.router is api.router
+
+
+def test_team_console_api_reexports_admin_console_helpers() -> None:
+    assert team_console_api._fetch_viewer is auth._fetch_viewer
+    assert team_console_api._require_admin_viewer is auth._require_admin_viewer
+    assert team_console_api._assert_member_grant_write_allowed is auth._assert_member_grant_write_allowed
+    assert team_console_api._pgrest_write is postgrest._pgrest_write
+    assert team_console_api._pgrest_service_get is postgrest._pgrest_service_get
+    assert team_console_api._ensure_team_member is postgrest._ensure_team_member
+    assert team_console_api._plain_text is content._plain_text
+    assert team_console_api._serialize_news_more_post is content._serialize_news_more_post
+    assert team_console_api._VALID_GRANT_ROLES is state._VALID_GRANT_ROLES
+    assert team_console_api._snapshot_cache is state._snapshot_cache
+
+
+def test_admin_console_content_sanitizes_executable_html() -> None:
+    sanitized = content._sanitize_embedded_html(
+        '<section onclick="boom()"><script>alert(1)</script><a href="javascript:bad">Read</a></section>'
+    )
+
+    assert "<script" not in sanitized.lower()
+    assert "onclick" not in sanitized.lower()
+    assert "javascript:" not in sanitized.lower()
+
