@@ -4213,34 +4213,13 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _phase4_asset_validation_context() -> _phase4_asset_validation.Phase4AssetValidationContext:
-    from pipeline.graph.prompt_assembler import (
-        assemble_composite_prompt,
-        assemble_location_prompt,
-        assemble_prop_prompt,
-    )
-    from pipeline.graph.runtime_state import (
-        mark_cast_asset,
-        mark_location_asset,
-        mark_prop_asset,
-        save_graph_projection,
-    )
-    from pipeline.graph.store import GraphStore
-
-    return _phase4_asset_validation.Phase4AssetValidationContext(
+    return _phase4_asset_validation.build_phase4_asset_validation_context(
         skills_dir=SKILLS_DIR,
         pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
         phase=os.environ.get(PHASE_ENV, ""),
-        graph_store_factory=GraphStore,
         read_onboarding_config=_project_runtime_config.read_onboarding_config,
         resolve_regen_image_size=_resolve_regen_image_size,
         stream_subprocess=_stream_subprocess,
-        assemble_composite_prompt=assemble_composite_prompt,
-        assemble_location_prompt=assemble_location_prompt,
-        assemble_prop_prompt=assemble_prop_prompt,
-        mark_cast_asset=mark_cast_asset,
-        mark_location_asset=mark_location_asset,
-        mark_prop_asset=mark_prop_asset,
-        save_graph_projection=save_graph_projection,
         log=log,
         log_ok=log_ok,
         log_warn=log_warn,

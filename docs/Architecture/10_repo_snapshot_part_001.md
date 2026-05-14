@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T08:48:48.912612+00:00`
+- Generated at: `2026-05-14T08:50:36.683085+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `815`
 - Text files embedded: `785`
 - Binary files summarized: `30`
-- Total bytes scanned: `13318954`
+- Total bytes scanned: `13323398`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -136310,34 +136310,13 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _phase4_asset_validation_context() -> _phase4_asset_validation.Phase4AssetValidationContext:
-    from pipeline.graph.prompt_assembler import (
-        assemble_composite_prompt,
-        assemble_location_prompt,
-        assemble_prop_prompt,
-    )
-    from pipeline.graph.runtime_state import (
-        mark_cast_asset,
-        mark_location_asset,
-        mark_prop_asset,
-        save_graph_projection,
-    )
-    from pipeline.graph.store import GraphStore
-
-    return _phase4_asset_validation.Phase4AssetValidationContext(
+    return _phase4_asset_validation.build_phase4_asset_validation_context(
         skills_dir=SKILLS_DIR,
         pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
         phase=os.environ.get(PHASE_ENV, ""),
-        graph_store_factory=GraphStore,
         read_onboarding_config=_project_runtime_config.read_onboarding_config,
         resolve_regen_image_size=_resolve_regen_image_size,
         stream_subprocess=_stream_subprocess,
-        assemble_composite_prompt=assemble_composite_prompt,
-        assemble_location_prompt=assemble_location_prompt,
-        assemble_prop_prompt=assemble_prop_prompt,
-        mark_cast_asset=mark_cast_asset,
-        mark_location_asset=mark_location_asset,
-        mark_prop_asset=mark_prop_asset,
-        save_graph_projection=save_graph_projection,
         log=log,
         log_ok=log_ok,
         log_warn=log_warn,
@@ -147983,6 +147962,85 @@ class Phase4AssetValidationContext:
     log_ok: Callable[[str], None]
     log_warn: Callable[[str], None]
     python_executable: str = sys.executable
+
+
+def build_phase4_asset_validation_context(
+    *,
+    skills_dir: Path,
+    pipeline_run_id: str,
+    phase: str,
+    read_onboarding_config: Callable[[Path], dict[str, Any]],
+    resolve_regen_image_size: Callable[..., str],
+    stream_subprocess: Callable[..., Any],
+    log: Callable[[str], None],
+    log_ok: Callable[[str], None],
+    log_warn: Callable[[str], None],
+    graph_store_factory: Callable[[str], Any] | None = None,
+    assemble_composite_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
+    assemble_location_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
+    assemble_prop_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
+    mark_cast_asset_fn: Callable[..., None] | None = None,
+    mark_location_asset_fn: Callable[..., None] | None = None,
+    mark_prop_asset_fn: Callable[..., None] | None = None,
+    save_graph_projection_fn: Callable[..., None] | None = None,
+    python_executable: str = sys.executable,
+) -> Phase4AssetValidationContext:
+    if graph_store_factory is None:
+        from pipeline.graph.store import GraphStore
+
+        graph_store_factory = GraphStore
+    if (
+        assemble_composite_prompt_fn is None
+        or assemble_location_prompt_fn is None
+        or assemble_prop_prompt_fn is None
+    ):
+        from pipeline.graph.prompt_assembler import (
+            assemble_composite_prompt,
+            assemble_location_prompt,
+            assemble_prop_prompt,
+        )
+
+        assemble_composite_prompt_fn = assemble_composite_prompt_fn or assemble_composite_prompt
+        assemble_location_prompt_fn = assemble_location_prompt_fn or assemble_location_prompt
+        assemble_prop_prompt_fn = assemble_prop_prompt_fn or assemble_prop_prompt
+    if (
+        mark_cast_asset_fn is None
+        or mark_location_asset_fn is None
+        or mark_prop_asset_fn is None
+        or save_graph_projection_fn is None
+    ):
+        from pipeline.graph.runtime_state import (
+            mark_cast_asset,
+            mark_location_asset,
+            mark_prop_asset,
+            save_graph_projection,
+        )
+
+        mark_cast_asset_fn = mark_cast_asset_fn or mark_cast_asset
+        mark_location_asset_fn = mark_location_asset_fn or mark_location_asset
+        mark_prop_asset_fn = mark_prop_asset_fn or mark_prop_asset
+        save_graph_projection_fn = save_graph_projection_fn or save_graph_projection
+
+    return Phase4AssetValidationContext(
+        skills_dir=skills_dir,
+        pipeline_run_id=pipeline_run_id,
+        phase=phase,
+        graph_store_factory=graph_store_factory,
+        read_onboarding_config=read_onboarding_config,
+        resolve_regen_image_size=resolve_regen_image_size,
+        stream_subprocess=stream_subprocess,
+        assemble_composite_prompt=assemble_composite_prompt_fn,
+        assemble_location_prompt=assemble_location_prompt_fn,
+        assemble_prop_prompt=assemble_prop_prompt_fn,
+        mark_cast_asset=mark_cast_asset_fn,
+        mark_location_asset=mark_location_asset_fn,
+        mark_prop_asset=mark_prop_asset_fn,
+        save_graph_projection=save_graph_projection_fn,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        python_executable=python_executable,
+    )
 
 
 def programmatic_image_checks(base: Path) -> list[str]:
@@ -180055,6 +180113,7 @@ from pipeline.phase4_asset_validation import (
     MIN_VALID_SIZE,
     Phase4AssetValidationContext,
     audit_phase4_assets,
+    build_phase4_asset_validation_context,
     phase4_preserve_locked_entity_from_disk,
     programmatic_asset_validation_and_regen,
     programmatic_image_checks,
@@ -180115,6 +180174,44 @@ def test_phase4_preserve_locked_entity_from_disk_copies_upload_metadata() -> Non
     assert worker_graph.cast["cast_a"].composite_path == "cast/composites/cast_a_upload.png"
     assert worker_graph.cast["cast_a"].storage_object_path == "project/cast/cast_a_upload.png"
     assert worker_graph.cast["cast_a"].storage_bucket == "assets"
+
+
+def test_build_phase4_asset_validation_context_accepts_runtime_wiring(tmp_path: Path) -> None:
+    store_factory = lambda project_dir: FakeStore(SimpleNamespace(cast={}, locations={}, props={}))
+    stream_calls: list[str] = []
+    save_calls: list[Any] = []
+
+    context = build_phase4_asset_validation_context(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run_4",
+        phase="phase_4",
+        graph_store_factory=store_factory,
+        read_onboarding_config=lambda project_dir: {"aspectRatio": "16:9"},
+        resolve_regen_image_size=lambda prompt_data, *, prompt_file: "landscape_16_9",
+        stream_subprocess=lambda *_args, **_kwargs: stream_calls.append("stream"),
+        assemble_composite_prompt_fn=lambda graph, entity_id: {"out_path": "cast/composites/a.png"},
+        assemble_location_prompt_fn=lambda graph, entity_id: {"out_path": "locations/primary/a.png"},
+        assemble_prop_prompt_fn=lambda graph, entity_id: {"out_path": "props/generated/a.png"},
+        mark_cast_asset_fn=lambda *args, **kwargs: None,
+        mark_location_asset_fn=lambda *args, **kwargs: None,
+        mark_prop_asset_fn=lambda *args, **kwargs: None,
+        save_graph_projection_fn=lambda *args, **kwargs: save_calls.append(args),
+        log=lambda message: None,
+        log_ok=lambda message: None,
+        log_warn=lambda message: None,
+        python_executable="python-test",
+    )
+
+    assert context.skills_dir == tmp_path / "skills"
+    assert context.pipeline_run_id == "run_4"
+    assert context.phase == "phase_4"
+    assert context.graph_store_factory is store_factory
+    assert context.python_executable == "python-test"
+    assert context.read_onboarding_config(tmp_path)["aspectRatio"] == "16:9"
+    context.stream_subprocess([])
+    context.save_graph_projection("graph", tmp_path)
+    assert stream_calls == ["stream"]
+    assert save_calls == [("graph", tmp_path)]
 
 
 def test_programmatic_asset_validation_skips_locked_valid_upload(tmp_path: Path) -> None:

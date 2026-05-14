@@ -9,6 +9,7 @@ from pipeline.phase4_asset_validation import (
     MIN_VALID_SIZE,
     Phase4AssetValidationContext,
     audit_phase4_assets,
+    build_phase4_asset_validation_context,
     phase4_preserve_locked_entity_from_disk,
     programmatic_asset_validation_and_regen,
     programmatic_image_checks,
@@ -69,6 +70,44 @@ def test_phase4_preserve_locked_entity_from_disk_copies_upload_metadata() -> Non
     assert worker_graph.cast["cast_a"].composite_path == "cast/composites/cast_a_upload.png"
     assert worker_graph.cast["cast_a"].storage_object_path == "project/cast/cast_a_upload.png"
     assert worker_graph.cast["cast_a"].storage_bucket == "assets"
+
+
+def test_build_phase4_asset_validation_context_accepts_runtime_wiring(tmp_path: Path) -> None:
+    store_factory = lambda project_dir: FakeStore(SimpleNamespace(cast={}, locations={}, props={}))
+    stream_calls: list[str] = []
+    save_calls: list[Any] = []
+
+    context = build_phase4_asset_validation_context(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run_4",
+        phase="phase_4",
+        graph_store_factory=store_factory,
+        read_onboarding_config=lambda project_dir: {"aspectRatio": "16:9"},
+        resolve_regen_image_size=lambda prompt_data, *, prompt_file: "landscape_16_9",
+        stream_subprocess=lambda *_args, **_kwargs: stream_calls.append("stream"),
+        assemble_composite_prompt_fn=lambda graph, entity_id: {"out_path": "cast/composites/a.png"},
+        assemble_location_prompt_fn=lambda graph, entity_id: {"out_path": "locations/primary/a.png"},
+        assemble_prop_prompt_fn=lambda graph, entity_id: {"out_path": "props/generated/a.png"},
+        mark_cast_asset_fn=lambda *args, **kwargs: None,
+        mark_location_asset_fn=lambda *args, **kwargs: None,
+        mark_prop_asset_fn=lambda *args, **kwargs: None,
+        save_graph_projection_fn=lambda *args, **kwargs: save_calls.append(args),
+        log=lambda message: None,
+        log_ok=lambda message: None,
+        log_warn=lambda message: None,
+        python_executable="python-test",
+    )
+
+    assert context.skills_dir == tmp_path / "skills"
+    assert context.pipeline_run_id == "run_4"
+    assert context.phase == "phase_4"
+    assert context.graph_store_factory is store_factory
+    assert context.python_executable == "python-test"
+    assert context.read_onboarding_config(tmp_path)["aspectRatio"] == "16:9"
+    context.stream_subprocess([])
+    context.save_graph_projection("graph", tmp_path)
+    assert stream_calls == ["stream"]
+    assert save_calls == [("graph", tmp_path)]
 
 
 def test_programmatic_asset_validation_skips_locked_valid_upload(tmp_path: Path) -> None:

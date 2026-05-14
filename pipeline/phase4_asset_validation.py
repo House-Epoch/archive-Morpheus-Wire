@@ -50,6 +50,85 @@ class Phase4AssetValidationContext:
     python_executable: str = sys.executable
 
 
+def build_phase4_asset_validation_context(
+    *,
+    skills_dir: Path,
+    pipeline_run_id: str,
+    phase: str,
+    read_onboarding_config: Callable[[Path], dict[str, Any]],
+    resolve_regen_image_size: Callable[..., str],
+    stream_subprocess: Callable[..., Any],
+    log: Callable[[str], None],
+    log_ok: Callable[[str], None],
+    log_warn: Callable[[str], None],
+    graph_store_factory: Callable[[str], Any] | None = None,
+    assemble_composite_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
+    assemble_location_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
+    assemble_prop_prompt_fn: Callable[[Any, str], dict[str, Any]] | None = None,
+    mark_cast_asset_fn: Callable[..., None] | None = None,
+    mark_location_asset_fn: Callable[..., None] | None = None,
+    mark_prop_asset_fn: Callable[..., None] | None = None,
+    save_graph_projection_fn: Callable[..., None] | None = None,
+    python_executable: str = sys.executable,
+) -> Phase4AssetValidationContext:
+    if graph_store_factory is None:
+        from pipeline.graph.store import GraphStore
+
+        graph_store_factory = GraphStore
+    if (
+        assemble_composite_prompt_fn is None
+        or assemble_location_prompt_fn is None
+        or assemble_prop_prompt_fn is None
+    ):
+        from pipeline.graph.prompt_assembler import (
+            assemble_composite_prompt,
+            assemble_location_prompt,
+            assemble_prop_prompt,
+        )
+
+        assemble_composite_prompt_fn = assemble_composite_prompt_fn or assemble_composite_prompt
+        assemble_location_prompt_fn = assemble_location_prompt_fn or assemble_location_prompt
+        assemble_prop_prompt_fn = assemble_prop_prompt_fn or assemble_prop_prompt
+    if (
+        mark_cast_asset_fn is None
+        or mark_location_asset_fn is None
+        or mark_prop_asset_fn is None
+        or save_graph_projection_fn is None
+    ):
+        from pipeline.graph.runtime_state import (
+            mark_cast_asset,
+            mark_location_asset,
+            mark_prop_asset,
+            save_graph_projection,
+        )
+
+        mark_cast_asset_fn = mark_cast_asset_fn or mark_cast_asset
+        mark_location_asset_fn = mark_location_asset_fn or mark_location_asset
+        mark_prop_asset_fn = mark_prop_asset_fn or mark_prop_asset
+        save_graph_projection_fn = save_graph_projection_fn or save_graph_projection
+
+    return Phase4AssetValidationContext(
+        skills_dir=skills_dir,
+        pipeline_run_id=pipeline_run_id,
+        phase=phase,
+        graph_store_factory=graph_store_factory,
+        read_onboarding_config=read_onboarding_config,
+        resolve_regen_image_size=resolve_regen_image_size,
+        stream_subprocess=stream_subprocess,
+        assemble_composite_prompt=assemble_composite_prompt_fn,
+        assemble_location_prompt=assemble_location_prompt_fn,
+        assemble_prop_prompt=assemble_prop_prompt_fn,
+        mark_cast_asset=mark_cast_asset_fn,
+        mark_location_asset=mark_location_asset_fn,
+        mark_prop_asset=mark_prop_asset_fn,
+        save_graph_projection=save_graph_projection_fn,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        python_executable=python_executable,
+    )
+
+
 def programmatic_image_checks(base: Path) -> list[str]:
     """Run programmatic checks on generated images."""
     issues: list[str] = []

@@ -763,6 +763,9 @@ graph TD
     pipeline_phase3_simplified_contract --> pipeline_graph_schema
     pipeline_phase3_simplified_contract --> pipeline_graph_store
     pipeline_phase4_asset_validation --> media_paths
+    pipeline_phase4_asset_validation --> pipeline_graph_prompt_assembler
+    pipeline_phase4_asset_validation --> pipeline_graph_runtime_state
+    pipeline_phase4_asset_validation --> pipeline_graph_store
     pipeline_phase6_dialogue_extension --> pipeline
     pipeline_phase6_dialogue_extension --> pipeline_whisper_check
     pipeline_phase6_video_driver --> pipeline
