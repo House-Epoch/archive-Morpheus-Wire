@@ -27,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
+from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
@@ -2708,42 +2709,11 @@ async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> 
         )
 
 
-# Asset kinds whose storage pointers should be overlaid onto the local
-# narrative graph so the snapshot builder can hand out signed URLs even
-# when the worker's graph PATCH raced with the Storage upload.
-_ASSET_KINDS_FOR_GRAPH_OVERLAY: tuple[str, ...] = (
-    "frame_image",
-    "video_clip",
-    "cast_asset",
-    "location_asset",
-    "prop_asset",
-)
+_ASSET_KINDS_FOR_GRAPH_OVERLAY = _sidecar_asset_overlay.ASSET_KINDS_FOR_GRAPH_OVERLAY
 
 
 def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None:
-    """Parse a logical_path into (collection_name, node_id) for graph overlay.
-
-    Returns a pseudo-collection `frames_video` for clip rows so the caller
-    can patch `video_storage_*` instead of the image storage fields. The
-    actual path parsing lives in `media_paths.entity_descriptor_from_relative_path`
-    so that the overlay layer and the worker's `sync_project_tree` patcher
-    cannot drift apart on subdirectory or suffix conventions.
-    """
-    descriptor = entity_descriptor_from_relative_path(logical_path)
-    if descriptor is None:
-        return None
-    asset_kind, entity_id = descriptor
-    if asset_kind == "frame_image":
-        return ("frames", entity_id)
-    if asset_kind == "video_clip":
-        return ("frames_video", entity_id)
-    if asset_kind == "cast_asset":
-        return ("cast", entity_id)
-    if asset_kind == "location_asset":
-        return ("locations", entity_id)
-    if asset_kind == "prop_asset":
-        return ("props", entity_id)
-    return None
+    return _sidecar_asset_overlay.parse_logical_path_for_overlay(logical_path)
 
 
 async def _overlay_asset_index_onto_local_graph(
@@ -2751,216 +2721,12 @@ async def _overlay_asset_index_onto_local_graph(
     persistence: Any,
     projects_root: Path,
 ) -> None:
-    """Fill in `storage_object_path` / `storage_bucket` on graph frames and
-    entities from the `screenwire_project_assets` table.
-
-    Closes the window where the worker uploads a frame image / video clip /
-    entity asset to Supabase Storage but fails to PATCH the pointer back
-    into `narrative_graph.json` (transient Supabase 5xx, worker crash
-    between the two ops, etc.). Without this overlay the asset is physically
-    stored and served by the CDN but invisible to the UI.
-
-    Scope:
-    - Only patches fields that are currently missing/empty. Never
-      overwrites an existing graph pointer, so if the worker did write
-      the graph successfully its values win.
-    - Only touches bulk-media kinds. Scaffold coordination files already
-      hydrate to disk directly via `hydrate_project_tree`.
-    - Bumps the mtime on the graph file when anything changes, which
-      invalidates the workspace snapshot cache automatically via the
-      existing signature mechanism.
-    """
-    rows = await persistence.list_project_assets(
+    await _sidecar_asset_overlay.overlay_asset_index_onto_local_graph(
         project_id,
-        asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
+        persistence,
+        projects_root,
+        log_event=log_event,
     )
-    if not rows:
-        # Empty asset_index is the normal state for pre-Phase-4 projects
-        # (skeleton complete, scenes/frames not yet enriched). The overlay
-        # is polled every few seconds, so a WARNING here floods the
-        # Errors UI and pipeline_events table with non-actionable noise.
-        # Drop to DEBUG; operators who actually need this can grep stdout.
-        log_event(
-            logging.getLogger("AssetIndexOverlay"),
-            logging.DEBUG,
-            "asset_index_overlay_no_rows",
-            project_id=project_id,
-        )
-        return
-    project_dir = projects_root / project_id
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    if not graph_path.exists():
-        # Self-hydrate the graph from `screenwire_project_graph_snapshots`
-        # before bailing. Catchup runs BEFORE scaffold-refresh hydrates
-        # files, so on a cold web pod (or any request that hits a freshly-
-        # spun replica) the graph file isn't on disk yet — bailing here
-        # meant the overlay never patched anything for the lifetime of
-        # that replica. Fetching the snapshot row directly bypasses the
-        # scaffold-refresh ordering issue.
-        try:
-            snapshot = await persistence.fetch_graph_snapshot(project_id)
-        except Exception as exc:
-            log_event(
-                logging.getLogger("AssetIndexOverlay"),
-                logging.WARNING,
-                "asset_index_overlay_graph_fetch_failed",
-                project_id=project_id,
-                error_type=type(exc).__name__,
-            )
-            return
-        snapshot_graph = (snapshot or {}).get("graph") if isinstance(snapshot, dict) else None
-        if not isinstance(snapshot_graph, dict):
-            log_event(
-                logging.getLogger("AssetIndexOverlay"),
-                logging.WARNING,
-                "asset_index_overlay_graph_missing",
-                project_id=project_id,
-                graph_path=str(graph_path),
-                snapshot_returned=bool(snapshot),
-            )
-            return
-        graph_path.parent.mkdir(parents=True, exist_ok=True)
-        graph_path.write_text(
-            json.dumps(snapshot_graph, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        log_event(
-            logging.getLogger("AssetIndexOverlay"),
-            logging.WARNING,
-            "asset_index_overlay_graph_hydrated_from_snapshot",
-            project_id=project_id,
-        )
-    try:
-        graph = json.loads(graph_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        log_event(
-            logging.getLogger("AssetIndexOverlay"),
-            logging.WARNING,
-            "asset_index_overlay_graph_parse_failed",
-            project_id=project_id,
-            error_type=type(exc).__name__,
-        )
-        return
-    if not isinstance(graph, dict):
-        return
-
-    collections = {
-        "frames": graph.get("frames") if isinstance(graph.get("frames"), dict) else None,
-        "cast": graph.get("cast") if isinstance(graph.get("cast"), dict) else None,
-        "locations": graph.get("locations") if isinstance(graph.get("locations"), dict) else None,
-        "props": graph.get("props") if isinstance(graph.get("props"), dict) else None,
-    }
-
-    changed = False
-    decisions: list[str] = []
-    for row in rows:
-        logical = str(row.get("logical_path") or "")
-        logical_norm = Path(logical).as_posix().lstrip("./")
-        parsed = _parse_logical_path_for_overlay(logical_norm)
-        if parsed is None:
-            decisions.append(f"skip_unparsed:{logical}")
-            continue
-        collection_name, node_id = parsed
-        bucket = str(row.get("storage_bucket") or "").strip()
-        object_path = str(row.get("storage_object_path") or "").strip()
-        if not bucket or not object_path:
-            decisions.append(f"skip_no_bucket_or_path:{logical}")
-            continue
-        if collection_name == "frames_video":
-            frames = collections.get("frames")
-            if not isinstance(frames, dict):
-                decisions.append(f"skip_no_frames_coll:{logical}")
-                continue
-            node = frames.get(node_id)
-            if not isinstance(node, dict):
-                decisions.append(f"skip_frame_node_missing:{node_id}")
-                continue
-            if not node.get("video_storage_object_path"):
-                node["video_storage_object_path"] = object_path
-                changed = True
-                decisions.append(f"patched_vsop:{node_id}")
-            if not node.get("video_storage_bucket"):
-                node["video_storage_bucket"] = bucket
-                changed = True
-            continue
-        coll = collections.get(collection_name)
-        if not isinstance(coll, dict):
-            decisions.append(f"skip_no_coll:{collection_name}/{node_id}")
-            continue
-        node = coll.get(node_id)
-        if not isinstance(node, dict):
-            decisions.append(f"skip_node_missing:{collection_name}/{node_id}")
-            continue
-        entity_path_field = {
-            "cast": "composite_path",
-            "locations": "primary_image_path",
-            "props": "image_path",
-        }.get(collection_name)
-        if entity_path_field:
-            canonical_rel = Path(str(node.get(entity_path_field) or "").strip()).as_posix().lstrip("./")
-            if canonical_rel and canonical_rel != logical_norm:
-                decisions.append(f"skip_noncanonical_entity_asset:{collection_name}/{node_id}:{logical_norm}")
-                continue
-        existing_sop = node.get("storage_object_path")
-        if not existing_sop or (entity_path_field and existing_sop != object_path):
-            node["storage_object_path"] = object_path
-            changed = True
-            decisions.append(f"patched_sop:{collection_name}/{node_id}")
-        else:
-            decisions.append(f"already_set:{collection_name}/{node_id}")
-        if not node.get("storage_bucket"):
-            node["storage_bucket"] = bucket
-            changed = True
-    # Iteration summary is emitted at WARNING only when something
-    # actually changed (or row_count is suspiciously zero) — otherwise
-    # at INFO so we don't flood `screenwire_pipeline_events` with
-    # idempotent no-op runs (which is the steady-state on a healthy
-    # project: catchup fires on every workspace GET, but the overlay
-    # is a no-op once pointers are populated).
-    summary_level = logging.WARNING if changed or len(rows) == 0 else logging.INFO
-    log_event(
-        logging.getLogger("AssetIndexOverlay"),
-        summary_level,
-        "asset_index_overlay_iteration_summary",
-        project_id=project_id,
-        row_count=len(rows),
-        changed=changed,
-        decisions=decisions[:30],  # cap to keep payload small
-    )
-
-    if changed:
-        graph_path.write_text(
-            json.dumps(graph, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        try:
-            await persistence.upsert_graph_snapshot(project_dir, reason="asset_index_overlay")
-        except Exception as exc:
-            logging.getLogger("ScaffoldRefresh").warning(
-                "Asset-index graph snapshot sync failed for %s: %s",
-                project_id,
-                exc,
-                extra={"event": "asset_index_graph_snapshot_sync_failed", "project_id": project_id},
-            )
-        # Also re-upload the raw `narrative_graph.json` storage object so
-        # `screenwire_project_assets` matches the snapshot table we just
-        # pushed. Workers hydrate from the storage object, not the
-        # snapshot table; without this resync the next worker reads a
-        # pre-patch graph and (on its next ensure_project) clobbers the
-        # snapshot back to the stale state we just self-healed.
-        try:
-            await persistence.ensure_asset_synced(
-                project_dir,
-                "graph/narrative_graph.json",
-                local_path=graph_path,
-            )
-        except Exception as exc:
-            logging.getLogger("ScaffoldRefresh").warning(
-                "Asset-index graph object resync failed for %s: %s",
-                project_id,
-                exc,
-                extra={"event": "asset_index_graph_object_resync_failed", "project_id": project_id},
-            )
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
