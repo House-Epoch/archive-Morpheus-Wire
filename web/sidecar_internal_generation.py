@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,8 @@ class InternalGenerationHandlerDependencies:
     replicate_api_token: Callable[[], str]
     xai_api_key: Callable[[], str]
     resolve_output: Callable[[str], Path]
+    upload_to_replicate: Callable[[Path], Awaitable[str]]
+    generate_with_fallback: Callable[..., Awaitable[dict[str, Any]]]
     entity_type_for_asset_kind: Callable[[str], str]
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
@@ -45,7 +48,24 @@ class InternalGenerationHandlerDependencies:
     normalize_video_request_duration: Callable[[float | int | None], int]
     emit_event: Callable[..., Any]
     log: Callable[..., None]
+    monotonic: Callable[[], float] = time.monotonic
     handler_factory: Callable[..., Any] = get_handler
+
+
+ASPECT_RATIO_BY_SIZE = {
+    "landscape_16_9": "16:9",
+    "landscape_4_3": "4:3",
+    "landscape_3_2": "3:2",
+    "portrait_9_16": "9:16",
+    "portrait_3_4": "3:4",
+    "portrait_2_3": "2:3",
+    "square": "1:1",
+    "square_hd": "1:1",
+}
+
+
+def _aspect_ratio_for_size(size: str) -> str:
+    return ASPECT_RATIO_BY_SIZE.get(size, "16:9")
 
 
 async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
@@ -277,6 +297,66 @@ async def generate_frame(req: Any, *, deps: InternalGenerationHandlerDependencie
         "model": result.model_used,
         "downshifted": result.downshifted,
     }
+
+
+async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    t0 = deps.monotonic()
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+
+    input_path = Path(req.input_path)
+    if not input_path.is_absolute():
+        input_path = project_dir / input_path
+    if not input_path.exists():
+        raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
+
+    source_uri = await deps.upload_to_replicate(input_path)
+    aspect_ratio = _aspect_ratio_for_size(req.size)
+    pred_input: dict[str, Any] = {
+        "prompt": req.prompt,
+        "image_input": [source_uri],
+        "aspect_ratio": aspect_ratio,
+        "resolution": "1K",
+        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
+    }
+    if req.seed is not None:
+        pred_input["seed"] = req.seed
+    if req.image_search:
+        pred_input["image_search"] = True
+    if req.google_search:
+        pred_input["google_search"] = True
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await deps.generate_with_fallback(
+            pred_input,
+            headers,
+            output,
+            req.prompt,
+            [],
+            aspect_ratio,
+            t0,
+        )
+
+    grounding = []
+    if req.image_search:
+        grounding.append("image_search")
+    if req.google_search:
+        grounding.append("google_search")
+
+    deps.log(
+        "EditImage",
+        f"Edited {input_path.name} \u2192 {output.name}"
+        + (f" (grounding: {','.join(grounding)})" if grounding else ""),
+    )
+    result["source"] = str(input_path)
+    result["grounding"] = grounding
+    return result
 
 
 async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:

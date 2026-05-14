@@ -840,6 +840,8 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         replicate_api_token=lambda: REPLICATE_API_TOKEN,
         xai_api_key=lambda: XAI_API_KEY,
         resolve_output=_resolve_output,
+        upload_to_replicate=_upload_to_replicate,
+        generate_with_fallback=_generate_with_fallback,
         entity_type_for_asset_kind=_entity_type_for_asset_kind,
         entity_reference_is_locked=_entity_reference_is_locked,
         temp_handler_output_dir=_temp_handler_output_dir,
@@ -3375,68 +3377,10 @@ async def generate_frame(req: GenerateFrameRequest):
 # ---------------------------------------------------------------------------
 
 async def edit_image(req: EditImageRequest):
-    """Edit an existing image with fallback chain: nano-banana-2 → nano-banana-pro → nano-banana.
-
-    The source image is passed as the primary image_input. The prompt describes
-    the desired modification (e.g. "Add heavy sweat streaking through face paint").
-    """
-    import time as _time
-    _t0 = _time.monotonic()
-
-    output = _resolve_output(req.output_path)
-
-    # Resolve and upload the source image
-    input_path = Path(req.input_path)
-    if not input_path.is_absolute():
-        input_path = PROJECT_DIR / input_path
-    if not input_path.exists():
-        raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
-
-    source_uri = await _upload_to_replicate(input_path)
-
-    aspect_map = {
-        "landscape_16_9": "16:9", "landscape_4_3": "4:3", "landscape_3_2": "3:2",
-        "portrait_9_16": "9:16", "portrait_3_4": "3:4", "portrait_2_3": "2:3",
-        "square": "1:1", "square_hd": "1:1",
-    }
-    aspect_ratio = aspect_map.get(req.size, "16:9")
-
-    pred_input: dict[str, Any] = {
-        "prompt": req.prompt,
-        "image_input": [source_uri],
-        "aspect_ratio": aspect_ratio,
-        "resolution": "1K",
-        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
-    }
-    if req.seed is not None:
-        pred_input["seed"] = req.seed
-    if req.image_search:
-        pred_input["image_search"] = True
-    if req.google_search:
-        pred_input["google_search"] = True
-
-    headers = {
-        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
-        "Content-Type": "application/json",
-        "Prefer": "wait",
-    }
-
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-        result = await _generate_with_fallback(
-            pred_input, headers, output, req.prompt,
-            [], aspect_ratio, _t0,
-        )
-
-    grounding = []
-    if req.image_search:
-        grounding.append("image_search")
-    if req.google_search:
-        grounding.append("google_search")
-
-    log("EditImage", f"Edited {input_path.name} → {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""))
-    result["source"] = str(input_path)
-    result["grounding"] = grounding
-    return result
+    return await _sidecar_internal_generation.edit_image(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
 
 
 # ---------------------------------------------------------------------------

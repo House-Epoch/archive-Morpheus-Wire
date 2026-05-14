@@ -15,6 +15,7 @@ from web.sidecar_internal_generation import (
     batch_generate_image,
     batch_generate_location_grid,
     batch_generate_video,
+    edit_image,
     generate_frame,
     generate_image,
     generate_location_grid,
@@ -148,6 +149,9 @@ def _location_deps(
     publish_batch_calls: list[dict[str, Any]] | None = None,
     events: list[dict[str, Any]] | None = None,
     log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] | None = None,
+    upload_calls: list[Path] | None = None,
+    fallback_calls: list[dict[str, Any]] | None = None,
+    fallback_result: dict[str, Any] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -190,6 +194,34 @@ def _location_deps(
         assert handler is not None
         return handler
 
+    async def upload(path: Path) -> str:
+        if upload_calls is not None:
+            upload_calls.append(path)
+        return f"data://{path.name}"
+
+    async def generate_with_fallback(
+        pred_input: dict[str, Any],
+        headers: dict[str, Any],
+        output: Path,
+        prompt: str,
+        reference_images: list[str],
+        aspect_ratio: str,
+        t0: float,
+    ) -> dict[str, Any]:
+        if fallback_calls is not None:
+            fallback_calls.append(
+                {
+                    "pred_input": pred_input,
+                    "headers": headers,
+                    "output": output,
+                    "prompt": prompt,
+                    "reference_images": reference_images,
+                    "aspect_ratio": aspect_ratio,
+                    "t0": t0,
+                }
+            )
+        return dict(fallback_result or {"success": True, "path": str(output), "model": "fallback-model"})
+
     return InternalGenerationHandlerDependencies(
         project_dir=lambda: project_dir,
         current_project_dir=lambda: project_dir,
@@ -197,6 +229,8 @@ def _location_deps(
         replicate_api_token=lambda: "rep-token",
         xai_api_key=lambda: "xai-key",
         resolve_output=lambda output_path: project_dir / output_path,
+        upload_to_replicate=upload,
+        generate_with_fallback=generate_with_fallback,
         entity_type_for_asset_kind=lambda asset_kind: {
             "cast_asset": "cast",
             "prop_asset": "prop",
@@ -210,6 +244,7 @@ def _location_deps(
         normalize_video_request_duration=lambda value: int(value or 0),
         emit_event=emit,
         log=lambda *args, **kwargs: log_calls.append((args, kwargs)) if log_calls is not None else None,
+        monotonic=lambda: 12.5,
         handler_factory=handler_factory,
     )
 
@@ -644,6 +679,97 @@ async def test_generate_frame_emits_failure_and_raises_http_error(tmp_path: Path
     assert exc_info.value.detail == {"error": "blocked"}
     assert handler.closed is True
     assert events[0]["event"] == "frame_generation_failed"
+
+
+@pytest.mark.asyncio
+async def test_edit_image_uploads_source_uses_fallback_and_augments_result(tmp_path: Path) -> None:
+    source = tmp_path / "source.png"
+    source.write_bytes(b"source")
+    upload_calls: list[Path] = []
+    fallback_calls: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    result = await edit_image(
+        SimpleNamespace(
+            input_path="source.png",
+            prompt="edit prompt",
+            size="portrait_3_4",
+            output_path="frames/edited/f_001.png",
+            seed=77,
+            output_format="gif",
+            image_search=True,
+            google_search=True,
+            run_id="run_1",
+            phase="phase_5",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            fallback_calls=fallback_calls,
+            fallback_result={"success": True, "path": "out", "model": "nano-banana-2"},
+            log_calls=log_calls,
+        ),
+    )
+
+    assert upload_calls == [source]
+    assert fallback_calls == [
+        {
+            "pred_input": {
+                "prompt": "edit prompt",
+                "image_input": ["data://source.png"],
+                "aspect_ratio": "3:4",
+                "resolution": "1K",
+                "output_format": "png",
+                "seed": 77,
+                "image_search": True,
+                "google_search": True,
+            },
+            "headers": {
+                "Authorization": "Bearer rep-token",
+                "Content-Type": "application/json",
+                "Prefer": "wait",
+            },
+            "output": tmp_path / "frames/edited/f_001.png",
+            "prompt": "edit prompt",
+            "reference_images": [],
+            "aspect_ratio": "3:4",
+            "t0": 12.5,
+        }
+    ]
+    assert result == {
+        "success": True,
+        "path": "out",
+        "model": "nano-banana-2",
+        "source": str(source),
+        "grounding": ["image_search", "google_search"],
+    }
+    assert log_calls[0][0] == (
+        "EditImage",
+        "Edited source.png \u2192 f_001.png (grounding: image_search,google_search)",
+    )
+
+
+@pytest.mark.asyncio
+async def test_edit_image_rejects_missing_source(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await edit_image(
+            SimpleNamespace(
+                input_path="missing.png",
+                output_path="frames/edited/f_001.png",
+                prompt="edit prompt",
+                size="landscape_16_9",
+                seed=None,
+                output_format="png",
+                image_search=False,
+                google_search=False,
+                run_id=None,
+                phase="",
+            ),
+            deps=_location_deps(tmp_path),
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "Source image not found" in str(exc_info.value.detail)
 
 
 @pytest.mark.asyncio

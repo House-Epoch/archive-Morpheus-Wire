@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:51:27.589940+00:00`
+- Generated at: `2026-05-14T19:58:57.487963+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13487511`
+- Total bytes scanned: `13492107`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188825,6 +188825,7 @@ from web.sidecar_internal_generation import (
     batch_generate_image,
     batch_generate_location_grid,
     batch_generate_video,
+    edit_image,
     generate_frame,
     generate_image,
     generate_location_grid,
@@ -188958,6 +188959,9 @@ def _location_deps(
     publish_batch_calls: list[dict[str, Any]] | None = None,
     events: list[dict[str, Any]] | None = None,
     log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] | None = None,
+    upload_calls: list[Path] | None = None,
+    fallback_calls: list[dict[str, Any]] | None = None,
+    fallback_result: dict[str, Any] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -189000,6 +189004,34 @@ def _location_deps(
         assert handler is not None
         return handler
 
+    async def upload(path: Path) -> str:
+        if upload_calls is not None:
+            upload_calls.append(path)
+        return f"data://{path.name}"
+
+    async def generate_with_fallback(
+        pred_input: dict[str, Any],
+        headers: dict[str, Any],
+        output: Path,
+        prompt: str,
+        reference_images: list[str],
+        aspect_ratio: str,
+        t0: float,
+    ) -> dict[str, Any]:
+        if fallback_calls is not None:
+            fallback_calls.append(
+                {
+                    "pred_input": pred_input,
+                    "headers": headers,
+                    "output": output,
+                    "prompt": prompt,
+                    "reference_images": reference_images,
+                    "aspect_ratio": aspect_ratio,
+                    "t0": t0,
+                }
+            )
+        return dict(fallback_result or {"success": True, "path": str(output), "model": "fallback-model"})
+
     return InternalGenerationHandlerDependencies(
         project_dir=lambda: project_dir,
         current_project_dir=lambda: project_dir,
@@ -189007,6 +189039,8 @@ def _location_deps(
         replicate_api_token=lambda: "rep-token",
         xai_api_key=lambda: "xai-key",
         resolve_output=lambda output_path: project_dir / output_path,
+        upload_to_replicate=upload,
+        generate_with_fallback=generate_with_fallback,
         entity_type_for_asset_kind=lambda asset_kind: {
             "cast_asset": "cast",
             "prop_asset": "prop",
@@ -189020,6 +189054,7 @@ def _location_deps(
         normalize_video_request_duration=lambda value: int(value or 0),
         emit_event=emit,
         log=lambda *args, **kwargs: log_calls.append((args, kwargs)) if log_calls is not None else None,
+        monotonic=lambda: 12.5,
         handler_factory=handler_factory,
     )
 
@@ -189454,6 +189489,97 @@ async def test_generate_frame_emits_failure_and_raises_http_error(tmp_path: Path
     assert exc_info.value.detail == {"error": "blocked"}
     assert handler.closed is True
     assert events[0]["event"] == "frame_generation_failed"
+
+
+@pytest.mark.asyncio
+async def test_edit_image_uploads_source_uses_fallback_and_augments_result(tmp_path: Path) -> None:
+    source = tmp_path / "source.png"
+    source.write_bytes(b"source")
+    upload_calls: list[Path] = []
+    fallback_calls: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    result = await edit_image(
+        SimpleNamespace(
+            input_path="source.png",
+            prompt="edit prompt",
+            size="portrait_3_4",
+            output_path="frames/edited/f_001.png",
+            seed=77,
+            output_format="gif",
+            image_search=True,
+            google_search=True,
+            run_id="run_1",
+            phase="phase_5",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            fallback_calls=fallback_calls,
+            fallback_result={"success": True, "path": "out", "model": "nano-banana-2"},
+            log_calls=log_calls,
+        ),
+    )
+
+    assert upload_calls == [source]
+    assert fallback_calls == [
+        {
+            "pred_input": {
+                "prompt": "edit prompt",
+                "image_input": ["data://source.png"],
+                "aspect_ratio": "3:4",
+                "resolution": "1K",
+                "output_format": "png",
+                "seed": 77,
+                "image_search": True,
+                "google_search": True,
+            },
+            "headers": {
+                "Authorization": "Bearer rep-token",
+                "Content-Type": "application/json",
+                "Prefer": "wait",
+            },
+            "output": tmp_path / "frames/edited/f_001.png",
+            "prompt": "edit prompt",
+            "reference_images": [],
+            "aspect_ratio": "3:4",
+            "t0": 12.5,
+        }
+    ]
+    assert result == {
+        "success": True,
+        "path": "out",
+        "model": "nano-banana-2",
+        "source": str(source),
+        "grounding": ["image_search", "google_search"],
+    }
+    assert log_calls[0][0] == (
+        "EditImage",
+        "Edited source.png \u2192 f_001.png (grounding: image_search,google_search)",
+    )
+
+
+@pytest.mark.asyncio
+async def test_edit_image_rejects_missing_source(tmp_path: Path) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await edit_image(
+            SimpleNamespace(
+                input_path="missing.png",
+                output_path="frames/edited/f_001.png",
+                prompt="edit prompt",
+                size="landscape_16_9",
+                seed=None,
+                output_format="png",
+                image_search=False,
+                google_search=False,
+                run_id=None,
+                phase="",
+            ),
+            deps=_location_deps(tmp_path),
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "Source image not found" in str(exc_info.value.detail)
 
 
 @pytest.mark.asyncio
@@ -208537,6 +208663,8 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         replicate_api_token=lambda: REPLICATE_API_TOKEN,
         xai_api_key=lambda: XAI_API_KEY,
         resolve_output=_resolve_output,
+        upload_to_replicate=_upload_to_replicate,
+        generate_with_fallback=_generate_with_fallback,
         entity_type_for_asset_kind=_entity_type_for_asset_kind,
         entity_reference_is_locked=_entity_reference_is_locked,
         temp_handler_output_dir=_temp_handler_output_dir,
@@ -211072,68 +211200,10 @@ async def generate_frame(req: GenerateFrameRequest):
 # ---------------------------------------------------------------------------
 
 async def edit_image(req: EditImageRequest):
-    """Edit an existing image with fallback chain: nano-banana-2 → nano-banana-pro → nano-banana.
-
-    The source image is passed as the primary image_input. The prompt describes
-    the desired modification (e.g. "Add heavy sweat streaking through face paint").
-    """
-    import time as _time
-    _t0 = _time.monotonic()
-
-    output = _resolve_output(req.output_path)
-
-    # Resolve and upload the source image
-    input_path = Path(req.input_path)
-    if not input_path.is_absolute():
-        input_path = PROJECT_DIR / input_path
-    if not input_path.exists():
-        raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
-
-    source_uri = await _upload_to_replicate(input_path)
-
-    aspect_map = {
-        "landscape_16_9": "16:9", "landscape_4_3": "4:3", "landscape_3_2": "3:2",
-        "portrait_9_16": "9:16", "portrait_3_4": "3:4", "portrait_2_3": "2:3",
-        "square": "1:1", "square_hd": "1:1",
-    }
-    aspect_ratio = aspect_map.get(req.size, "16:9")
-
-    pred_input: dict[str, Any] = {
-        "prompt": req.prompt,
-        "image_input": [source_uri],
-        "aspect_ratio": aspect_ratio,
-        "resolution": "1K",
-        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
-    }
-    if req.seed is not None:
-        pred_input["seed"] = req.seed
-    if req.image_search:
-        pred_input["image_search"] = True
-    if req.google_search:
-        pred_input["google_search"] = True
-
-    headers = {
-        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
-        "Content-Type": "application/json",
-        "Prefer": "wait",
-    }
-
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-        result = await _generate_with_fallback(
-            pred_input, headers, output, req.prompt,
-            [], aspect_ratio, _t0,
-        )
-
-    grounding = []
-    if req.image_search:
-        grounding.append("image_search")
-    if req.google_search:
-        grounding.append("google_search")
-
-    log("EditImage", f"Edited {input_path.name} → {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""))
-    result["source"] = str(input_path)
-    result["grounding"] = grounding
-    return result
+    return await _sidecar_internal_generation.edit_image(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -213026,6 +213096,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -213059,6 +213130,8 @@ class InternalGenerationHandlerDependencies:
     replicate_api_token: Callable[[], str]
     xai_api_key: Callable[[], str]
     resolve_output: Callable[[str], Path]
+    upload_to_replicate: Callable[[Path], Awaitable[str]]
+    generate_with_fallback: Callable[..., Awaitable[dict[str, Any]]]
     entity_type_for_asset_kind: Callable[[str], str]
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
@@ -213068,7 +213141,24 @@ class InternalGenerationHandlerDependencies:
     normalize_video_request_duration: Callable[[float | int | None], int]
     emit_event: Callable[..., Any]
     log: Callable[..., None]
+    monotonic: Callable[[], float] = time.monotonic
     handler_factory: Callable[..., Any] = get_handler
+
+
+ASPECT_RATIO_BY_SIZE = {
+    "landscape_16_9": "16:9",
+    "landscape_4_3": "4:3",
+    "landscape_3_2": "3:2",
+    "portrait_9_16": "9:16",
+    "portrait_3_4": "3:4",
+    "portrait_2_3": "2:3",
+    "square": "1:1",
+    "square_hd": "1:1",
+}
+
+
+def _aspect_ratio_for_size(size: str) -> str:
+    return ASPECT_RATIO_BY_SIZE.get(size, "16:9")
 
 
 async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
@@ -213300,6 +213390,66 @@ async def generate_frame(req: Any, *, deps: InternalGenerationHandlerDependencie
         "model": result.model_used,
         "downshifted": result.downshifted,
     }
+
+
+async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    t0 = deps.monotonic()
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+
+    input_path = Path(req.input_path)
+    if not input_path.is_absolute():
+        input_path = project_dir / input_path
+    if not input_path.exists():
+        raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
+
+    source_uri = await deps.upload_to_replicate(input_path)
+    aspect_ratio = _aspect_ratio_for_size(req.size)
+    pred_input: dict[str, Any] = {
+        "prompt": req.prompt,
+        "image_input": [source_uri],
+        "aspect_ratio": aspect_ratio,
+        "resolution": "1K",
+        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
+    }
+    if req.seed is not None:
+        pred_input["seed"] = req.seed
+    if req.image_search:
+        pred_input["image_search"] = True
+    if req.google_search:
+        pred_input["google_search"] = True
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await deps.generate_with_fallback(
+            pred_input,
+            headers,
+            output,
+            req.prompt,
+            [],
+            aspect_ratio,
+            t0,
+        )
+
+    grounding = []
+    if req.image_search:
+        grounding.append("image_search")
+    if req.google_search:
+        grounding.append("google_search")
+
+    deps.log(
+        "EditImage",
+        f"Edited {input_path.name} \u2192 {output.name}"
+        + (f" (grounding: {','.join(grounding)})" if grounding else ""),
+    )
+    result["source"] = str(input_path)
+    result["grounding"] = grounding
+    return result
 
 
 async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
