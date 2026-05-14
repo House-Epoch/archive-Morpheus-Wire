@@ -295,6 +295,7 @@ graph TD
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_sidecar_agent_routes["tests.test_sidecar_agent_routes"]
     tests_test_sidecar_audit_middleware["tests.test_sidecar_audit_middleware"]
+    tests_test_sidecar_chat_coordination["tests.test_sidecar_chat_coordination"]
     tests_test_sidecar_chat_route["tests.test_sidecar_chat_route"]
     tests_test_sidecar_chat_state["tests.test_sidecar_chat_state"]
     tests_test_sidecar_concept_route["tests.test_sidecar_concept_route"]
@@ -414,6 +415,7 @@ graph TD
     web_sidecar["web.sidecar"]
     web_sidecar_app["web.sidecar_app"]
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
+    web_sidecar_chat_coordination["web.sidecar_chat_coordination"]
     web_sidecar_chat_state["web.sidecar_chat_state"]
     web_sidecar_identity_context["web.sidecar_identity_context"]
     web_sidecar_logging["web.sidecar_logging"]
@@ -1021,6 +1023,7 @@ graph TD
     tests_test_server_phase_gate_routing --> web_sidecar_app
     tests_test_sidecar_agent_routes --> web_routes_agents
     tests_test_sidecar_audit_middleware --> web_sidecar_audit_middleware
+    tests_test_sidecar_chat_coordination --> web_sidecar_chat_coordination
     tests_test_sidecar_chat_route --> web_routes_chat
     tests_test_sidecar_chat_state --> web_sidecar_chat_state
     tests_test_sidecar_chat_state --> web_workspace_state
@@ -1267,6 +1270,7 @@ graph TD
     web_sidecar_app --> web_routes_workers
     web_sidecar_app --> web_routes_workspace
     web_sidecar_app --> web_sidecar_audit_middleware
+    web_sidecar_app --> web_sidecar_chat_coordination
     web_sidecar_app --> web_sidecar_chat_state
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_logging

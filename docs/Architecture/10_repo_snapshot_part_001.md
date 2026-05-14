@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T08:52:34.055766+00:00`
+- Generated at: `2026-05-14T08:56:12.904590+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `815`
-- Text files embedded: `785`
+- Included files: `817`
+- Text files embedded: `787`
 - Binary files summarized: `30`
-- Total bytes scanned: `13326481`
+- Total bytes scanned: `13330849`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -77001,6 +77001,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "cancel_and_drain_select_transient",
     "catchup_debounced",
     "catchup_entered",
+    "chat_graph_snapshot_sync_failed",
     "checkpoint_sync_failed",
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
@@ -186465,6 +186466,93 @@ def test_sidecar_audit_middleware_binds_context_and_records_ui_event(tmp_path: P
     assert resets == [("cid-in", "web")]
 ```
 
+## `tests/test_sidecar_chat_coordination.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_chat_coordination import (
+    ChatCoordinationDependencies,
+    coordination_file_signature,
+    sync_changed_chat_coordination_files,
+)
+
+
+class FakeGraphSnapshotsPersistence:
+    def __init__(self) -> None:
+        self.upserts: list[tuple[Path, str]] = []
+
+    async def upsert_graph_snapshot(self, project_dir: Path, *, reason: str) -> None:
+        self.upserts.append((project_dir, reason))
+
+
+def test_coordination_file_signature_tracks_existing_and_missing_files(tmp_path: Path) -> None:
+    graph_path = tmp_path / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True)
+    graph_path.write_text("{}", encoding="utf-8")
+
+    signature = coordination_file_signature(tmp_path)
+
+    assert signature["graph/narrative_graph.json"] is not None
+    assert signature["project_manifest.json"] is None
+    assert signature["logs/ui_workspace_state.json"] is None
+
+
+def test_sync_changed_chat_coordination_files_upserts_graph_and_assets(tmp_path: Path) -> None:
+    persistence = FakeGraphSnapshotsPersistence()
+    synced: list[tuple[Path, str]] = []
+    logged: list[tuple[Any, ...]] = []
+
+    before = coordination_file_signature(tmp_path)
+    graph_path = tmp_path / "graph" / "narrative_graph.json"
+    manifest_path = tmp_path / "project_manifest.json"
+    graph_path.parent.mkdir(parents=True)
+    graph_path.write_text("{}", encoding="utf-8")
+    manifest_path.write_text("{}", encoding="utf-8")
+
+    async def sync_project_asset(project_dir: Path, rel_path: str) -> None:
+        synced.append((project_dir, rel_path))
+
+    deps = ChatCoordinationDependencies(
+        get_graph_snapshots_persistence=lambda _client: persistence,
+        http_client=object(),
+        sync_project_asset_if_needed=sync_project_asset,
+        log_exception=lambda *args, **kwargs: logged.append(args),
+    )
+
+    asyncio.run(sync_changed_chat_coordination_files(tmp_path, before, deps=deps))
+
+    assert persistence.upserts == [(tmp_path, "morpheus_chat_edit")]
+    assert synced == [
+        (tmp_path, "graph/narrative_graph.json"),
+        (tmp_path, "project_manifest.json"),
+    ]
+    assert logged == []
+
+
+def test_sync_changed_chat_coordination_files_noops_without_changes(tmp_path: Path) -> None:
+    before = coordination_file_signature(tmp_path)
+    calls: list[str] = []
+
+    async def sync_project_asset(_project_dir: Path, _rel_path: str) -> None:
+        calls.append("sync")
+
+    deps = ChatCoordinationDependencies(
+        get_graph_snapshots_persistence=lambda _client: calls.append("persistence"),
+        http_client=object(),
+        sync_project_asset_if_needed=sync_project_asset,
+        log_exception=lambda *args, **kwargs: calls.append("log"),
+    )
+
+    asyncio.run(sync_changed_chat_coordination_files(tmp_path, before, deps=deps))
+
+    assert calls == []
+```
+
 ## `tests/test_sidecar_chat_route.py`
 
 ```python
@@ -203940,6 +204028,11 @@ from web.sidecar_project_context import (
     sanitize_project_id as _context_sanitize_project_id,
     set_project_context as _context_set_project_context,
 )
+from web.sidecar_chat_coordination import (
+    ChatCoordinationDependencies,
+    coordination_file_signature as _chat_coordination_file_signature,
+    sync_changed_chat_coordination_files,
+)
 from web.sidecar_chat_state import SidecarChatState
 from web.sidecar_replicate import (
     IMAGE_MODEL_CHAIN,
@@ -205355,58 +205448,24 @@ def _save_workspace_state_file(state: dict[str, Any]) -> None:
     save_workspace_state(PROJECT_DIR, state)
 
 
-_CHAT_COORDINATION_FILES = (
-    "graph/narrative_graph.json",
-    "project_manifest.json",
-    "logs/ui_workspace_state.json",
-)
-
-
 def _coordination_file_signature(project_dir: Path) -> dict[str, tuple[int, int] | None]:
-    signature: dict[str, tuple[int, int] | None] = {}
-    for rel_path in _CHAT_COORDINATION_FILES:
-        target = project_dir / rel_path
-        try:
-            stat = target.stat()
-        except OSError:
-            signature[rel_path] = None
-            continue
-        signature[rel_path] = (int(stat.st_mtime_ns), int(stat.st_size))
-    return signature
+    return _chat_coordination_file_signature(project_dir)
 
 
 async def _sync_changed_chat_coordination_files(
     project_dir: Path,
     before_signature: dict[str, tuple[int, int] | None],
 ) -> None:
-    """Flush graph/manifest edits before the client rehydrates workspace."""
-    after_signature = _coordination_file_signature(project_dir)
-    changed = [
-        rel_path
-        for rel_path, signature in after_signature.items()
-        if signature is not None and signature != before_signature.get(rel_path)
-    ]
-    if not changed:
-        return
-
-    persistence = get_graph_snapshots_persistence(http_client)
-    if persistence is None:
-        return
-
-    if "graph/narrative_graph.json" in changed:
-        try:
-            await persistence.upsert_graph_snapshot(project_dir, reason="morpheus_chat_edit")
-        except Exception as exc:
-            log_exception_with_context(
-                "SupabasePersistence",
-                "chat_graph_snapshot_sync_failed",
-                exc,
-                level=logging.WARNING,
-                project_id=project_dir.name,
-            )
-
-    for rel_path in changed:
-        await _sync_project_asset_if_needed(project_dir, rel_path)
+    await sync_changed_chat_coordination_files(
+        project_dir,
+        before_signature,
+        deps=ChatCoordinationDependencies(
+            get_graph_snapshots_persistence=get_graph_snapshots_persistence,
+            http_client=http_client,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
+            log_exception=log_exception_with_context,
+        ),
+    )
 
 
 def _timeline_overrides() -> dict[str, Any]:
@@ -211243,6 +211302,86 @@ def create_ui_route_audit_middleware(deps: SidecarAuditMiddlewareDependencies):
         return response
 
     return ui_route_audit_middleware
+```
+
+## `web/sidecar_chat_coordination.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+CHAT_COORDINATION_FILES = (
+    "graph/narrative_graph.json",
+    "project_manifest.json",
+    "logs/ui_workspace_state.json",
+)
+
+
+@dataclass(frozen=True)
+class ChatCoordinationDependencies:
+    get_graph_snapshots_persistence: Callable[[Any], Any]
+    http_client: Any
+    sync_project_asset_if_needed: Callable[[Path, str], Awaitable[Any]]
+    log_exception: Callable[..., None]
+
+
+def coordination_file_signature(
+    project_dir: Path,
+    *,
+    rel_paths: tuple[str, ...] = CHAT_COORDINATION_FILES,
+) -> dict[str, tuple[int, int] | None]:
+    signature: dict[str, tuple[int, int] | None] = {}
+    for rel_path in rel_paths:
+        target = project_dir / rel_path
+        try:
+            stat = target.stat()
+        except OSError:
+            signature[rel_path] = None
+            continue
+        signature[rel_path] = (int(stat.st_mtime_ns), int(stat.st_size))
+    return signature
+
+
+async def sync_changed_chat_coordination_files(
+    project_dir: Path,
+    before_signature: dict[str, tuple[int, int] | None],
+    *,
+    deps: ChatCoordinationDependencies,
+) -> None:
+    """Flush graph/manifest edits before the client rehydrates workspace."""
+    after_signature = coordination_file_signature(project_dir)
+    changed = [
+        rel_path
+        for rel_path, signature in after_signature.items()
+        if signature is not None and signature != before_signature.get(rel_path)
+    ]
+    if not changed:
+        return
+
+    persistence = deps.get_graph_snapshots_persistence(deps.http_client)
+    if persistence is None:
+        return
+
+    if "graph/narrative_graph.json" in changed:
+        try:
+            await persistence.upsert_graph_snapshot(project_dir, reason="morpheus_chat_edit")
+        except Exception as exc:
+            deps.log_exception(
+                "SupabasePersistence",
+                "chat_graph_snapshot_sync_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+            )
+
+    for rel_path in changed:
+        await deps.sync_project_asset_if_needed(project_dir, rel_path)
 ```
 
 ## `web/sidecar_chat_state.py`

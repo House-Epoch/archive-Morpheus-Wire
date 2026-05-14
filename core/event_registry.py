@@ -60,6 +60,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "cancel_and_drain_select_transient",
     "catchup_debounced",
     "catchup_entered",
+    "chat_graph_snapshot_sync_failed",
     "checkpoint_sync_failed",
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
