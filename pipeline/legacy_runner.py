@@ -8193,7 +8193,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     # next-round prose-worker context. Composable: set
     # MORPHEUSWIRE_GUIDING_AGENTS to a comma list ("none", "all", or
     # specific agent_ids) to A/B different guiding structures via the
-    # tools/audit_harness.py harness.
+    # scripts/audit_harness.py harness.
     _audit_seed: dict[str, Any] = {}
     _seed_path_env = os.getenv("MORPHEUSWIRE_AUDIT_SEED")
     _candidate_seed_paths = []

@@ -2,7 +2,7 @@
 #
 # Pillar 2.1 (docs/operational_symmetry_and_observability_plan.md):
 # bare `except Exception` blocks without logging are blocked by the
-# in-tree AST plugin `tools/morpheus_lint.py::BareExceptChecker`
+# in-tree AST plugin `scripts/morpheus_lint.py::BareExceptChecker`
 # (rule code: MW001).
 #
 # The same rule also runs standalone in pre-commit (see
@@ -11,9 +11,9 @@
 #
 # To activate the plugin under flake8 you must either (a) install the plugin
 # via a local editable setup that registers the `flake8.extension` entry
-# point for `tools.morpheus_lint:BareExceptChecker`, or (b) run flake8 with
+# point for `scripts.morpheus_lint:BareExceptChecker`, or (b) run flake8 with
 # `--append-config` / `--select` as below. The standalone CLI
-# (`python tools/morpheus_lint.py <paths>`) works without either.
+# (`python scripts/morpheus_lint.py <paths>`) works without either.
 
 [flake8]
 # Scope: project Python only. Skip vendored / generated trees.

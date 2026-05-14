@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-13T23:58:28.888097+00:00`
+- Generated at: `2026-05-14T00:00:45.560510+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `766`
 - Text files embedded: `732`
 - Binary files summarized: `34`
-- Total bytes scanned: `12838272`
+- Total bytes scanned: `12838276`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -430,7 +430,7 @@ supabase/.temp
 #
 # Pillar 2.1 (docs/operational_symmetry_and_observability_plan.md):
 # bare `except Exception` blocks without logging are blocked by the
-# in-tree AST plugin `tools/morpheus_lint.py::BareExceptChecker`
+# in-tree AST plugin `scripts/morpheus_lint.py::BareExceptChecker`
 # (rule code: MW001).
 #
 # The same rule also runs standalone in pre-commit (see
@@ -439,9 +439,9 @@ supabase/.temp
 #
 # To activate the plugin under flake8 you must either (a) install the plugin
 # via a local editable setup that registers the `flake8.extension` entry
-# point for `tools.morpheus_lint:BareExceptChecker`, or (b) run flake8 with
+# point for `scripts.morpheus_lint:BareExceptChecker`, or (b) run flake8 with
 # `--append-config` / `--select` as below. The standalone CLI
-# (`python tools/morpheus_lint.py <paths>`) works without either.
+# (`python scripts/morpheus_lint.py <paths>`) works without either.
 
 [flake8]
 # Scope: project Python only. Skip vendored / generated trees.
@@ -652,7 +652,7 @@ media/__pycache__/
 #    explicit suppression or logging."
 #
 # The hook shells out to the standalone AST linter at
-# `tools/morpheus_lint.py`, so flake8 does NOT need to be installed on
+# `scripts/morpheus_lint.py`, so flake8 does NOT need to be installed on
 # developer machines — only a Python interpreter. CI still runs flake8
 # with the same plugin for a second line of defence (see .flake8).
 
@@ -666,7 +666,7 @@ repos:
           BaseException` blocks lacking a logging call or explicit
           `# noqa: bare-except-ok` suppression. See
           docs/operational_symmetry_and_observability_plan.md §2.1.
-        entry: python3 tools/morpheus_lint.py
+        entry: python3 scripts/morpheus_lint.py
         language: system
         types: [python]
         # Skip vendored and generated Python trees.
@@ -6909,7 +6909,7 @@ CMD ["/app/bin/start-service.sh"]
 - [ ] **5.17** Wire Whisper transcription cost recording
 
 ### Cleanup
-- [ ] **5.18** Move `tools/morpheus_lint.py` → `scripts/morpheus_lint.py`; delete `tools/`
+- [x] **5.18** Move `tools/` utilities → `scripts/`; delete `tools/`
 - [ ] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
 - [x] **5.20** Delete the now-empty runtime trace-cache directory
 
@@ -151007,7 +151007,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     # next-round prose-worker context. Composable: set
     # MORPHEUSWIRE_GUIDING_AGENTS to a comma list ("none", "all", or
     # specific agent_ids) to A/B different guiding structures via the
-    # tools/audit_harness.py harness.
+    # scripts/audit_harness.py harness.
     _audit_seed: dict[str, Any] = {}
     _seed_path_env = os.getenv("MORPHEUSWIRE_AUDIT_SEED")
     _candidate_seed_paths = []
@@ -165953,6 +165953,989 @@ def minimum_scene_count_for_frame_budget(value: Any) -> int:
     return 10
 ```
 
+## `scripts/audit_harness.py`
+
+```python
+"""Audit harness — score a project's graph against a seed checklist.
+
+Two modes:
+
+  1. **Score-only** (cheap, deterministic, no Replicate):
+       python -m scripts.audit_harness score \
+           --seed tests/audit_seeds/ten_frame.yaml \
+           --project ten_frame_audit_1777583729719
+
+     Loads the existing project's bibles + creative_output.md +
+     narrative_graph.json (if present) and grades it against the seed
+     checklist. Prints a per-criterion validity score and the gaps.
+
+  2. **A/B compositions** (still cheap — re-evaluates an existing graph
+     with each guiding-composition's agent set, useful for previewing
+     what guidance WOULD have fired in each composition):
+       python -m scripts.audit_harness compositions \
+           --seed tests/audit_seeds/ten_frame.yaml \
+           --project ten_frame_audit_1777583729719
+
+     Each composition's score is reported side-by-side. The agents
+     don't actually rewrite prose here — they just emit the guidance
+     they WOULD have rippled. To run a real Phase 2 with a
+     composition, set MORPHEUSWIRE_GUIDING_AGENTS=<spec> and
+     MORPHEUSWIRE_AUDIT_SEED=<path> in the worker's env, then trigger
+     a retry of the project's preproduction_build job.
+
+The harness intentionally avoids spawning workers / Replicate — those
+are runtime concerns. The harness is for grading and previewing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+# Make sibling modules importable when this file is run as a CLI.
+_THIS_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _THIS_DIR.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from graph.guiding_agents import (  # noqa: E402
+    GUIDING_AGENTS,
+    GUIDING_AGENTS_BY_ID,
+    build_guiding_context_by_scene,
+    load_seed,
+    select_agents,
+)
+
+
+# ---------------------------------------------------------------------------
+# Project loader
+# ---------------------------------------------------------------------------
+
+PROJECTS_ROOT = Path(
+    os.getenv("SCREENWIRE_PROJECTS_ROOT")
+    or os.path.expanduser("~/.morpheuse-local-data/projects")
+).expanduser()
+
+
+def find_project_dir(project_id: str) -> Path:
+    """Resolve to either the flat or owner-namespaced layout, whichever
+    has the most-recently-modified narrative_graph.json (or any bible
+    file if no graph yet)."""
+    candidates: list[Path] = []
+    flat = PROJECTS_ROOT / project_id
+    if flat.exists():
+        candidates.append(flat)
+    if PROJECTS_ROOT.exists():
+        for owner_dir in PROJECTS_ROOT.iterdir():
+            if owner_dir.is_dir() and owner_dir.name not in {"_template"}:
+                p = owner_dir / project_id
+                if p.exists():
+                    candidates.append(p)
+    if not candidates:
+        raise FileNotFoundError(
+            f"project '{project_id}' not found under {PROJECTS_ROOT}"
+        )
+    # Pick the latest by mtime of the graph file (or dir mtime as fallback).
+    def _key(p: Path) -> float:
+        graph = p / "graph" / "narrative_graph.json"
+        if graph.exists():
+            return graph.stat().st_mtime
+        return p.stat().st_mtime
+    return max(candidates, key=_key)
+
+
+def load_graph(project_dir: Path) -> dict:
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if graph_path.exists():
+        return json.loads(graph_path.read_text(encoding="utf-8"))
+    # Fall back to the in-progress snapshot via run_pipeline's helper.
+    try:
+        from run_pipeline import _build_round_graph_snapshot  # type: ignore[attr-defined]
+    except ImportError:
+        return {}
+    snap = _build_round_graph_snapshot(project_dir)
+    skel = project_dir / "creative_output" / "outline_skeleton.md"
+    if skel.exists():
+        snap["_skeleton_text"] = skel.read_text(encoding="utf-8")
+    return snap
+
+
+# ---------------------------------------------------------------------------
+# Score: per-criterion grades
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CriterionScore:
+    name: str
+    weight: float
+    score: float        # 0.0 - 1.0
+    detail: str
+    gaps: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AuditReport:
+    project_id: str
+    seed_path: str
+    criteria: list[CriterionScore] = field(default_factory=list)
+
+    @property
+    def total(self) -> float:
+        if not self.criteria:
+            return 0.0
+        weighted = sum(c.score * c.weight for c in self.criteria)
+        weights = sum(c.weight for c in self.criteria)
+        return (weighted / weights * 100) if weights else 0.0
+
+
+def _score_cast_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("cast") or []
+    expected_ids = [c.get("id") if isinstance(c, dict) else c for c in expected]
+    expected_ids = [x for x in expected_ids if x]
+    cast_present = set((graph.get("cast") or {}).keys())
+    matched = [x for x in expected_ids if x in cast_present]
+    missing = [x for x in expected_ids if x not in cast_present]
+    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
+    return CriterionScore(
+        name="cast_coverage",
+        weight=2.0,
+        score=score,
+        detail=f"{len(matched)}/{len(expected_ids)} expected cast present",
+        gaps=[f"missing cast: {c}" for c in missing],
+    )
+
+
+def _score_state_tag_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("cast") or []
+    cast_graph = graph.get("cast") or {}
+    matched = total = 0
+    gaps: list[str] = []
+    for c in expected:
+        if not isinstance(c, dict):
+            continue
+        cid = c.get("id")
+        required_tags = set(c.get("must_have_state_tags") or [])
+        if not cid or not required_tags:
+            continue
+        present_variants = (cast_graph.get(cid) or {}).get("state_variants") or {}
+        present_tags = set(present_variants.keys()) if isinstance(present_variants, dict) else set()
+        for tag in required_tags:
+            total += 1
+            if tag in present_tags:
+                matched += 1
+            else:
+                gaps.append(f"{cid} missing state_tag={tag!r}")
+    score = matched / total if total else 1.0
+    return CriterionScore(
+        name="state_tag_coverage",
+        weight=1.5,
+        score=score,
+        detail=f"{matched}/{total} required state_tags present",
+        gaps=gaps,
+    )
+
+
+def _score_location_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("locations") or []
+    expected_ids = [l.get("id") if isinstance(l, dict) else l for l in expected]
+    expected_ids = [x for x in expected_ids if x]
+    loc_present = set((graph.get("locations") or {}).keys())
+    matched = [x for x in expected_ids if x in loc_present]
+    missing = [x for x in expected_ids if x not in loc_present]
+    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
+    return CriterionScore(
+        name="location_coverage",
+        weight=1.5,
+        score=score,
+        detail=f"{len(matched)}/{len(expected_ids)} expected locations present",
+        gaps=[f"missing location: {l}" for l in missing],
+    )
+
+
+def _score_prop_coverage(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("props") or []
+    expected_ids = [p.get("id") if isinstance(p, dict) else p for p in expected]
+    expected_ids = [x for x in expected_ids if x]
+    prop_present = set((graph.get("props") or {}).keys())
+    matched = [x for x in expected_ids if x in prop_present]
+    missing = [x for x in expected_ids if x not in prop_present]
+    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
+    return CriterionScore(
+        name="prop_coverage",
+        weight=1.0,
+        score=score,
+        detail=f"{len(matched)}/{len(expected_ids)} expected props present",
+        gaps=[f"missing prop: {p}" for p in missing],
+    )
+
+
+def _score_frames_count(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("frames_count") or {}
+    target = expected.get("exact")
+    minv = expected.get("min")
+    maxv = expected.get("max")
+    actual = len(graph.get("frames") or {})
+    if target is not None:
+        score = 1.0 if actual == target else max(0.0, 1.0 - abs(actual - target) / max(target, 1))
+        return CriterionScore(
+            name="frames_count",
+            weight=1.0,
+            score=score,
+            detail=f"actual={actual}, target={target}",
+            gaps=[] if actual == target else [f"actual={actual}, target={target}"],
+        )
+    if minv is not None and maxv is not None:
+        if minv <= actual <= maxv:
+            return CriterionScore("frames_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
+        return CriterionScore(
+            "frames_count", 1.0, 0.0,
+            f"actual={actual} outside [{minv},{maxv}]",
+            [f"frames_count out of range: {actual}"],
+        )
+    return CriterionScore("frames_count", 1.0, 1.0, "(no target specified)")
+
+
+def _score_scene_count(seed: dict, graph: dict) -> CriterionScore:
+    expected = (seed.get("expected") or {}).get("scenes_count") or {}
+    minv = expected.get("min")
+    maxv = expected.get("max")
+    actual = len(graph.get("scenes") or {})
+    if minv is not None and maxv is not None:
+        if minv <= actual <= maxv:
+            return CriterionScore("scenes_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
+        return CriterionScore(
+            "scenes_count", 1.0, 0.0,
+            f"actual={actual} outside [{minv},{maxv}]",
+            [f"scenes_count out of range: {actual}"],
+        )
+    return CriterionScore("scenes_count", 1.0, 1.0, "(no range specified)")
+
+
+def _score_source_anchor_recall(seed: dict, graph: dict) -> CriterionScore:
+    anchors = (seed.get("expected") or {}).get("source_anchors") or []
+    skel_text = (graph.get("_skeleton_text") or "").lower()
+    if not anchors or not skel_text:
+        return CriterionScore("source_anchor_recall", 1.5, 1.0, "(skipped — no anchors or no skeleton)")
+    matched = []
+    missing = []
+    for a in anchors:
+        a_lower = (a or "").lower().strip()
+        if not a_lower:
+            continue
+        words = a_lower.split()
+        if len(words) <= 5:
+            present = a_lower in skel_text
+        else:
+            present = any(
+                " ".join(words[i:i + 5]) in skel_text
+                for i in range(len(words) - 4)
+            )
+        (matched if present else missing).append(a)
+    score = len(matched) / (len(matched) + len(missing)) if (matched or missing) else 1.0
+    return CriterionScore(
+        name="source_anchor_recall",
+        weight=1.5,
+        score=score,
+        detail=f"{len(matched)}/{len(matched) + len(missing)} expected anchors recalled",
+        gaps=[f"unrecalled anchor: {a!r}" for a in missing],
+    )
+
+
+def _score_schema_field_population(seed: dict, graph: dict) -> CriterionScore:
+    """Aggregate null-rate across the populated nodes. Lower null rate
+    = higher score. Skips fields known to be Phase-6-only (video, audio).
+    """
+    deferred_fields = {
+        "video_path", "video_storage_object_path", "video_storage_bucket",
+        "video_extension_prompt", "video_extension_paths",
+        "background_sound", "background_music",
+        "framing_tier", "explicit_time", "rule",  # already-recommended deprecations
+    }
+    populations = [
+        ("frames", graph.get("frames")),
+        ("cast_frame_states", graph.get("cast_frame_states")),
+        ("prop_frame_states", graph.get("prop_frame_states")),
+        ("location_frame_states", graph.get("location_frame_states")),
+    ]
+    total = 0
+    nulls = 0
+    for name, container in populations:
+        if not container:
+            continue
+        for v in (container.values() if isinstance(container, dict) else []):
+            if not isinstance(v, dict):
+                continue
+            for k, val in v.items():
+                if k in deferred_fields:
+                    continue
+                total += 1
+                if val in (None, "", [], {}):
+                    nulls += 1
+    if total == 0:
+        return CriterionScore("schema_field_population", 1.0, 1.0, "(no records)")
+    populated = total - nulls
+    score = populated / total
+    return CriterionScore(
+        name="schema_field_population",
+        weight=1.0,
+        score=score,
+        detail=f"{populated}/{total} non-deferred fields populated ({nulls} nulls)",
+    )
+
+
+def _score_continuity_signal_count(seed: dict, graph: dict) -> CriterionScore:
+    """Run the continuity-drift guiding agent against every scene; score
+    inversely to the number of issues raised."""
+    agent = GUIDING_AGENTS_BY_ID["guiding.continuity_drift"]
+    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
+    scenes = [s for s in scenes if s]
+    issue_count = 0
+    for s in scenes:
+        emitted = agent.emit(seed, graph, s) or ""
+        issue_count += emitted.count("\n  - ")
+    if not scenes:
+        return CriterionScore("continuity_drift_free", 1.0, 1.0, "(no frames)")
+    # 0 issues = 1.0, 1+ issues degrade linearly to 0 by the time we
+    # hit one issue per scene.
+    score = max(0.0, 1.0 - (issue_count / max(1, len(scenes))))
+    return CriterionScore(
+        name="continuity_drift_free",
+        weight=1.0,
+        score=score,
+        detail=f"{issue_count} drift issues across {len(scenes)} scenes",
+    )
+
+
+def grade(seed: dict, graph: dict) -> AuditReport:
+    rep = AuditReport(
+        project_id=seed.get("project_id", "(unknown)"),
+        seed_path=seed.get("_seed_path", ""),
+    )
+    rep.criteria = [
+        _score_cast_coverage(seed, graph),
+        _score_state_tag_coverage(seed, graph),
+        _score_location_coverage(seed, graph),
+        _score_prop_coverage(seed, graph),
+        _score_frames_count(seed, graph),
+        _score_scene_count(seed, graph),
+        _score_source_anchor_recall(seed, graph),
+        _score_schema_field_population(seed, graph),
+        _score_continuity_signal_count(seed, graph),
+    ]
+    return rep
+
+
+def render_report(rep: AuditReport) -> str:
+    lines = []
+    lines.append(f"Audit report — project {rep.project_id}")
+    lines.append("=" * 68)
+    for c in rep.criteria:
+        bar = "█" * int(c.score * 20)
+        bar = bar.ljust(20, "·")
+        pct = f"{c.score * 100:5.1f}%"
+        lines.append(f"  {c.name:<28} [{bar}] {pct}  weight={c.weight:.1f}  {c.detail}")
+        for g in c.gaps[:3]:
+            lines.append(f"      ↳ {g}")
+        if len(c.gaps) > 3:
+            lines.append(f"      ↳ (... +{len(c.gaps) - 3} more)")
+    lines.append("─" * 68)
+    lines.append(f"  TOTAL                       {rep.total:5.1f}% (weighted)")
+    return "\n".join(lines)
+
+
+def render_compositions(seed: dict, graph: dict) -> str:
+    """Preview which guidance each composition would emit on the
+    current graph. Doesn't run Phase 2; just shows the agent output."""
+    compositions = seed.get("guiding_compositions") or {}
+    if not compositions:
+        return "(no guiding_compositions defined in seed)"
+    lines = []
+    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
+    scene_numbers = [int(s.split("_", 1)[1]) for s in scenes if s.startswith("scene_")]
+    for name, cfg in compositions.items():
+        agents = select_agents(cfg.get("agents"))
+        lines.append(f"\n=== composition: {name}  ({cfg.get('description','')}) ===")
+        lines.append(f"    agents: {', '.join(a.agent_id for a in agents) if agents else '(none — schema keepers only)'}")
+        guidance = build_guiding_context_by_scene(
+            seed, graph, scene_numbers, agents=agents,
+        ) if agents else {}
+        if not guidance:
+            lines.append("    (no guidance emitted — graph is consistent or agents=[])")
+            continue
+        for sn, block in guidance.items():
+            lines.append(f"    scene_{sn:02d}:")
+            for line in block.splitlines():
+                lines.append(f"      {line}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Morpheus Wire audit harness")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    score_p = sub.add_parser("score", help="Score a project's graph against a seed checklist")
+    score_p.add_argument("--seed", required=True)
+    score_p.add_argument("--project", required=True)
+
+    comp_p = sub.add_parser("compositions", help="Preview each guiding composition's output on the existing graph")
+    comp_p.add_argument("--seed", required=True)
+    comp_p.add_argument("--project", required=True)
+
+    args = parser.parse_args(argv)
+
+    seed = load_seed(args.seed)
+    seed["_seed_path"] = str(args.seed)
+    project_dir = find_project_dir(args.project)
+    graph = load_graph(project_dir)
+
+    if args.cmd == "score":
+        report = grade(seed, graph)
+        print(render_report(report))
+        return 0
+    if args.cmd == "compositions":
+        report = grade(seed, graph)
+        print(render_report(report))
+        print()
+        print(render_compositions(seed, graph))
+        return 0
+    parser.error(f"unknown cmd {args.cmd!r}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+```
+
+## `scripts/audit_media.py`
+
+```python
+#!/usr/bin/env python3
+"""
+audit_media.py — quality / continuity audit for pipeline media output.
+
+Walks a project's render artifacts (Phase 4 cast composites, location
+primaries, prop renders; Phase 5 frame composites) and runs per-
+artifact + cross-artifact predicates against the project's locked
+world. Flags anomalies for investigate-fix-retest.
+
+Designed to be run at any phase boundary (after Phase 4 finishes,
+after Phase 5 finishes, or post-completion as a final sweep). Pure
+read-only against the project tree + manifest; emits a JSON report
+the operator (or an upstream scheduler) can consume.
+
+Predicate layers:
+
+  PER-ARTIFACT
+    - era-token presence — manifest.worldGrounding.consistency_directive
+      lists forbidden + required tokens; check the prompt that
+      produced the artifact for forbidden tokens (textual gate first;
+      vision-model gate optional).
+    - palette discipline — artifact filename + sidecar prompt vs the
+      world's color anchor (basic: file metadata + prompt-text scan).
+    - render success — file size > N bytes, file exists, dimensions
+      sane.
+    - schema-attachment — entity has a `storage_object_path` /
+      `image_status="generated"` pair on the graph node.
+
+  CROSS-ARTIFACT (continuity)
+    - same cast across composite + state variants — variant deltas
+      reference base tokens; no fresh-character framing.
+    - same cast across frames — cast_frame_state.clothing_current
+      lists ⊆ cast_node.identity.clothing ∪ state_variant items.
+    - prop continuity — props_held listings reference real prop_ids.
+    - eye-line continuity (frame N vs frame N-1) — looking_at
+      targets match facing_direction half of the frame.
+
+  TAG-DISTRIBUTION
+    - cinematic-tag distribution per scene matches scene mood/pacing
+      (e.g. an "action" scene should have ≥30% A* tags).
+    - dialogue-density distribution per scene matches source line
+      count (avoid silent-collapse failures).
+
+Usage:
+  python3 scripts/audit_media.py --project <project_id> [--phase 4|5|all]
+                               [--report /tmp/audit.json]
+                               [--strict]    # fail (exit 2) on any flag
+
+Output:
+  human-readable summary on stdout; structured JSON report at
+  --report path. Each finding has:
+    {kind, severity, artifact, predicate, observed, expected,
+     suggested_action, project_path}
+
+The `suggested_action` field is the investigate-fix-retest hint:
+"re-render with these tokens added", "re-prompt with this constraint",
+"wait for downstream phase to attach", etc.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import re
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+
+logger = logging.getLogger("audit_media")
+
+
+# ─── Finding shape ──────────────────────────────────────────────────────────
+
+
+@dataclass
+class Finding:
+    kind: str            # palette / era / continuity / coverage / referential / tag_distribution / render
+    severity: str        # info / warn / fail
+    artifact: str        # path or id of the artifact
+    predicate: str       # which check fired
+    observed: str
+    expected: str
+    suggested_action: str
+    project_path: str = ""
+
+
+@dataclass
+class AuditReport:
+    project_id: str
+    project_dir: str
+    phases_audited: list[str]
+    findings: list[Finding] = field(default_factory=list)
+    summary: dict[str, int] = field(default_factory=dict)
+
+    def add(self, f: Finding) -> None:
+        self.findings.append(f)
+        self.summary[f.severity] = self.summary.get(f.severity, 0) + 1
+
+    def fail_count(self) -> int:
+        return self.summary.get("fail", 0)
+
+    def warn_count(self) -> int:
+        return self.summary.get("warn", 0)
+
+
+# ─── Helpers ────────────────────────────────────────────────────────────────
+
+
+def _load_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _world_lock(manifest: dict) -> dict:
+    wg = manifest.get("worldGrounding") or {}
+    return {
+        "era": str(wg.get("era") or ""),
+        "cultural_envelope": str(wg.get("cultural_envelope") or ""),
+        "consistency_directive": str(wg.get("consistency_directive") or ""),
+    }
+
+
+_FORBIDDEN_PATTERNS = [
+    # Common consistency_directive negative phrases — extract the
+    # "no X" / "forbid X" / "do not include X" patterns and pull out
+    # the noun. Cheap, deterministic; expensive vision-model scoring
+    # is optional.
+    re.compile(r"no\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+    re.compile(r"forbid(?:den)?\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+    re.compile(r"do not\s+include\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+    re.compile(r"never\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
+]
+
+
+def _extract_forbidden_tokens(directive: str) -> list[str]:
+    tokens: list[str] = []
+    for pat in _FORBIDDEN_PATTERNS:
+        for m in pat.finditer(directive):
+            t = m.group(1).strip().lower()
+            if t and len(t) >= 3:
+                tokens.append(t)
+    # Dedupe but preserve order
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in tokens:
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+# ─── Per-artifact audits ────────────────────────────────────────────────────
+
+
+def audit_phase_4_references(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
+    """Cast composites + location primaries + prop renders."""
+    world = _world_lock(manifest)
+    forbidden = _extract_forbidden_tokens(world["consistency_directive"])
+
+    # Cast composites
+    composites_dir = project_dir / "cast" / "composites"
+    cast_nodes = graph.get("cast") or {}
+    for cid, cnode in cast_nodes.items():
+        if not isinstance(cnode, dict) or cid == "cast_team":
+            continue
+        composite_path = cnode.get("composite_path") or ""
+        composite_status = cnode.get("composite_status") or ""
+        storage_path = cnode.get("storage_object_path") or ""
+
+        # File-on-disk check (relative to project_dir)
+        on_disk = None
+        if composite_path:
+            cand = (project_dir / composite_path).resolve()
+            if cand.exists():
+                on_disk = cand
+        if on_disk is None:
+            # Fall back: scan cast/composites/ for any file whose stem matches cid
+            if composites_dir.exists():
+                for f in composites_dir.iterdir():
+                    if f.is_file() and cid in f.stem:
+                        on_disk = f
+                        break
+
+        # Render presence
+        if composite_status != "generated" or not (on_disk or storage_path):
+            report.add(Finding(
+                kind="render", severity="warn",
+                artifact=f"cast/{cid}",
+                predicate="composite_status_or_path_missing",
+                observed=f"composite_status={composite_status!r}, on_disk={bool(on_disk)}, storage={bool(storage_path)}",
+                expected="composite_status='generated' AND on_disk OR storage_object_path",
+                suggested_action="re-run Phase 4 reference build for this cast member",
+            ))
+            continue
+
+        # File size sanity
+        if on_disk:
+            size = on_disk.stat().st_size
+            if size < 5000:
+                report.add(Finding(
+                    kind="render", severity="warn",
+                    artifact=str(on_disk.relative_to(project_dir)),
+                    predicate="file_too_small",
+                    observed=f"{size} bytes",
+                    expected=">= 5KB (PNG/JPEG)",
+                    suggested_action="re-render — likely truncated or error placeholder",
+                ))
+
+        identity = cnode.get("identity") or {}
+        # Forbidden-token check on wardrobe + physical descriptions
+        wardrobe = (identity.get("wardrobe_description") or "").lower()
+        physical = (identity.get("physical_description") or "").lower()
+        for token in forbidden:
+            if token in wardrobe or token in physical:
+                report.add(Finding(
+                    kind="palette", severity="fail",
+                    artifact=f"cast/{cid}",
+                    predicate="forbidden_token_in_description",
+                    observed=f"token {token!r} present",
+                    expected=f"token absent (consistency_directive forbids it)",
+                    suggested_action=f"re-run Stage-2 entity_rep for {cid} with forbidden token reminder",
+                ))
+
+def audit_phase_5_frames(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
+    """Frame composites + per-frame state coverage + cross-frame continuity."""
+    frames_dir = project_dir / "frames" / "composed"
+    frames = graph.get("frames") or {}
+    cast_frame_states = graph.get("cast_frame_states") or {}
+    prop_frame_states = graph.get("prop_frame_states") or {}
+    cast_nodes = graph.get("cast") or {}
+    prop_nodes = graph.get("props") or {}
+
+    frame_order = graph.get("frame_order") or sorted(frames.keys())
+
+    # Per-frame: composed file + position completeness
+    prev_frame_id: Optional[str] = None
+    for fid in frame_order:
+        frame = frames.get(fid) or {}
+        composed_path = frame.get("composed_image_path") or ""
+        on_disk = None
+        if composed_path:
+            cand = (project_dir / composed_path).resolve()
+            if cand.exists():
+                on_disk = cand
+        if on_disk is None and frames_dir.exists():
+            for f in frames_dir.iterdir():
+                if f.is_file() and fid in f.stem:
+                    on_disk = f
+                    break
+
+        if on_disk is None and frame.get("status") not in {"pending", "generating"}:
+            report.add(Finding(
+                kind="render", severity="warn",
+                artifact=f"frame/{fid}",
+                predicate="composed_image_missing",
+                observed=f"composed_path={composed_path!r}, on_disk=None",
+                expected="composed image at frames/composed/<fid>.<ext>",
+                suggested_action="re-run Phase 5 frame composition for this frame",
+            ))
+
+        # Position coverage — every cast in cast_frame_states for this
+        # frame must have screen_position + facing_direction +
+        # eye_direction + posture filled
+        cast_in_frame = [
+            (key, st) for key, st in cast_frame_states.items()
+            if isinstance(st, dict) and st.get("frame_id") == fid
+        ]
+        for key, st in cast_in_frame:
+            for slot in ("screen_position", "facing_direction", "eye_direction", "posture"):
+                if not (st.get(slot) or "").strip():
+                    report.add(Finding(
+                        kind="coverage", severity="warn",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate=f"{slot}_empty",
+                        observed="''",
+                        expected="non-empty controlled-vocab token",
+                        suggested_action=f"run Stage-2 frame_position_rep for {fid}",
+                    ))
+
+        # Eye-line continuity vs previous frame
+        if prev_frame_id:
+            for key, st in cast_in_frame:
+                cid = st.get("cast_id")
+                target = (st.get("looking_at") or "").strip()
+                facing = (st.get("facing_direction") or "").lower()
+                screen = (st.get("screen_position") or "").lower()
+                if not target or not target.startswith("cast_"):
+                    continue
+                target_st = cast_frame_states.get(f"{target}@{fid}") or {}
+                target_screen = (target_st.get("screen_position") or "").lower()
+                if not target_screen:
+                    continue
+                # Basic eye-line geometry: looker on left-third + facing
+                # right should look at target on right-third (and vice versa).
+                # Detect obvious break: looker and target on the SAME third,
+                # or facing AWAY from the target's side.
+                looker_left = "left" in screen
+                looker_right = "right" in screen
+                target_left = "left" in target_screen
+                target_right = "right" in target_screen
+                if looker_left and target_left:
+                    report.add(Finding(
+                        kind="continuity", severity="info",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate="eye_line_same_side",
+                        observed=f"looker={screen}, target={target_screen}, facing={facing}",
+                        expected="looker and target on opposite halves of frame",
+                        suggested_action="adjust screen_position or facing_direction to satisfy 180° rule",
+                    ))
+                if looker_right and target_right:
+                    report.add(Finding(
+                        kind="continuity", severity="info",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate="eye_line_same_side",
+                        observed=f"looker={screen}, target={target_screen}, facing={facing}",
+                        expected="looker and target on opposite halves of frame",
+                        suggested_action="adjust screen_position or facing_direction to satisfy 180° rule",
+                    ))
+
+        # Prop referential integrity
+        for key, st in cast_in_frame:
+            for prop_id in (st.get("props_held") or []):
+                if prop_id not in prop_nodes:
+                    report.add(Finding(
+                        kind="referential", severity="fail",
+                        artifact=f"cast_frame_state/{key}",
+                        predicate="props_held_unknown_id",
+                        observed=f"prop_id={prop_id!r}",
+                        expected=f"member of {sorted(prop_nodes.keys())}",
+                        suggested_action="strip unknown prop_id (referential integrity sweep) or add canonical PROP",
+                    ))
+
+        prev_frame_id = fid
+
+
+def audit_continuity(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
+    """Cross-artifact continuity: same cast across all frames carries
+    consistent identity; state variants reference base tokens; cinematic
+    tag distribution matches scene mood."""
+    cast_nodes = graph.get("cast") or {}
+
+    # cast_team (parser fabrication) detection
+    if "cast_team" in cast_nodes:
+        team = cast_nodes["cast_team"]
+        if isinstance(team, dict) and "Auto-created" in str((team.get("provenance") or {}).get("source_prose_chunk") or ""):
+            report.add(Finding(
+                kind="referential", severity="warn",
+                artifact="cast/cast_team",
+                predicate="parser_fabricated_group_node",
+                observed="cast_team node auto-created from chorus dialogue",
+                expected="explicit ///CAST declaration OR group-resolved chorus line",
+                suggested_action="re-attribute chorus lines to declared cast members or add a ///CAST id=cast_<group> | group=true declaration",
+            ))
+
+    # State variant: description must exist for every non-base variant
+    for cid, cnode in cast_nodes.items():
+        if not isinstance(cnode, dict):
+            continue
+        for tag, variant in (cnode.get("state_variants") or {}).items():
+            if tag == "base" or not isinstance(variant, dict):
+                continue
+            desc = (variant.get("description") or "").strip()
+            phase = (variant.get("state_phase") or "").strip()
+            if not desc:
+                report.add(Finding(
+                    kind="coverage", severity="warn",
+                    artifact=f"cast/{cid}/state_variants/{tag}",
+                    predicate="state_variant_description_empty",
+                    observed="''",
+                    expected="visible-delta paragraph (≤3 sentences)",
+                    suggested_action=f"run Stage-2 state_variant_rep for {cid}:{tag}",
+                ))
+            if phase not in {"pre", "during", "post"}:
+                report.add(Finding(
+                    kind="coverage", severity="warn",
+                    artifact=f"cast/{cid}/state_variants/{tag}",
+                    predicate="state_phase_invalid",
+                    observed=f"state_phase={phase!r}",
+                    expected="one of {pre, during, post}",
+                    suggested_action=f"run Stage-2 state_variant_rep for {cid}:{tag}",
+                ))
+
+    # Tag distribution per scene (heuristic — fires when an "action"-
+    # mood scene is dominated by drama-tag frames).
+    scenes = graph.get("scenes") or {}
+    frames = graph.get("frames") or {}
+    scene_tag_counts: dict[str, dict[str, int]] = {}
+    for fid, fn in frames.items():
+        sid = fn.get("scene_id") or ""
+        if not sid:
+            continue
+        tag_obj = fn.get("cinematic_tag") or {}
+        family = tag_obj.get("family") or (tag_obj.get("tag") or "")[:1]
+        if family:
+            scene_tag_counts.setdefault(sid, {})[family] = scene_tag_counts.setdefault(sid, {}).get(family, 0) + 1
+
+    for sid, counts in scene_tag_counts.items():
+        scene = scenes.get(sid) or {}
+        mood = scene.get("mood") or []
+        mood_text = " ".join(mood) if isinstance(mood, list) else str(mood)
+        mood_lower = mood_text.lower()
+        total = sum(counts.values())
+        if total == 0:
+            continue
+        action_pct = (counts.get("A", 0) + counts.get("a", 0)) / total
+        drama_pct = (counts.get("D", 0) + counts.get("d", 0)) / total
+        # If scene mood signals action / kinetic / explosive but action
+        # tags are <30% of frames, flag.
+        if any(k in mood_lower for k in ("action", "kinetic", "explosive", "epic", "climactic", "battle", "fight")):
+            if action_pct < 0.30:
+                report.add(Finding(
+                    kind="tag_distribution", severity="info",
+                    artifact=f"scene/{sid}",
+                    predicate="action_mood_low_action_tags",
+                    observed=f"action_tags={action_pct:.0%}, drama_tags={drama_pct:.0%}, mood={mood_text}",
+                    expected="≥30% A* tags for action-coded scene",
+                    suggested_action=f"re-run Stage-2 frame_position_rep for {sid} with action-shot bias hint",
+                ))
+
+
+# ─── Main entry ─────────────────────────────────────────────────────────────
+
+
+def run_audit(project_dir: Path, phases: list[str]) -> AuditReport:
+    project_id = project_dir.name
+    manifest = _load_json(project_dir / "project_manifest.json", {})
+    graph = _load_json(project_dir / "graph" / "narrative_graph.json", {})
+
+    report = AuditReport(
+        project_id=project_id,
+        project_dir=str(project_dir),
+        phases_audited=phases,
+    )
+
+    if "all" in phases or "4" in phases:
+        audit_phase_4_references(project_dir, manifest, graph, report)
+    if "all" in phases or "5" in phases:
+        audit_phase_5_frames(project_dir, manifest, graph, report)
+    if "all" in phases or "continuity" in phases:
+        audit_continuity(project_dir, manifest, graph, report)
+
+    return report
+
+
+def render_summary(report: AuditReport) -> str:
+    lines: list[str] = []
+    lines.append(f"=== media audit: {report.project_id} ===")
+    lines.append(f"phases: {', '.join(report.phases_audited)}")
+    lines.append(f"findings: fail={report.fail_count()}  warn={report.warn_count()}  info={report.summary.get('info', 0)}")
+    if not report.findings:
+        lines.append("  (no findings)")
+        return "\n".join(lines)
+    by_kind: dict[str, int] = {}
+    for f in report.findings:
+        by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
+    lines.append("by kind:")
+    for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1]):
+        lines.append(f"  {k:20s}: {n}")
+    lines.append("")
+    # Top 12 most-severe findings
+    severity_order = {"fail": 0, "warn": 1, "info": 2}
+    top = sorted(report.findings, key=lambda f: severity_order.get(f.severity, 9))[:12]
+    lines.append("top findings (most severe first):")
+    for f in top:
+        lines.append(f"  [{f.severity.upper():4s}] {f.kind}  {f.artifact}  {f.predicate}")
+        lines.append(f"           observed: {f.observed[:140]}")
+        lines.append(f"           action:   {f.suggested_action[:140]}")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument("--project", required=True, help="Project id (directory name under SCREENWIRE_PROJECTS_ROOT)")
+    parser.add_argument("--phase", action="append", default=None, help="Phase(s) to audit: 4, 5, continuity, all (repeatable, default=all)")
+    parser.add_argument("--report", default=None, help="Write structured JSON report here")
+    parser.add_argument("--strict", action="store_true", help="Exit 2 if any fail-severity findings")
+    args = parser.parse_args()
+
+    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or Path.cwd() / "projects").resolve()
+    project_dir = projects_root / args.project
+    if not project_dir.exists():
+        print(f"ERROR: project not found: {project_dir}", file=sys.stderr)
+        return 1
+
+    phases = args.phase or ["all"]
+    report = run_audit(project_dir, phases)
+    print(render_summary(report))
+
+    if args.report:
+        out = Path(args.report)
+        payload = {
+            "project_id": report.project_id,
+            "project_dir": report.project_dir,
+            "phases_audited": report.phases_audited,
+            "summary": report.summary,
+            "findings": [asdict(f) for f in report.findings],
+        }
+        out.write_text(json.dumps(payload, indent=2))
+        print(f"\nreport written: {out}")
+
+    if args.strict and report.fail_count() > 0:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
 ## `scripts/backfill_graph_storage.py`
 
 ```python
@@ -169203,6 +170186,339 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+```
+
+## `scripts/morpheus_lint.py`
+
+```python
+"""morpheus_lint — AST-based exception-handling auditor for Morpheus Wire IO.
+
+Enforces Pillar 2.1 of
+``docs/operational_symmetry_and_observability_plan.md``:
+
+    Block any bare ``except Exception`` / ``except BaseException`` block that
+    lacks a logging call (or re-raise). Intentional swallowing requires an
+    explicit ``# noqa: bare-except-ok`` suppression comment so the decision is
+    made consciously, not accidentally.
+
+This module exposes two entry points:
+
+* ``BareExceptChecker`` — flake8 plugin (``tree``, ``filename`` constructor;
+  ``run()`` generator yielding ``(line, col, msg, type)`` tuples). Register via
+  flake8 plugin config — see ``.flake8`` at the repo root.
+* ``main()`` — a standalone CLI so the same rule runs in pre-commit hooks
+  without requiring flake8 to be installed. Usage::
+
+      python scripts/morpheus_lint.py path/to/file.py [more.py ...]
+
+  Exit code ``0`` = clean. Exit code ``1`` = one or more violations printed to
+  stdout in ``path:line:col: MW001 <message>`` form.
+
+# @AI_STATUS:TESTED
+# @AI_REASONING: AST-based detection is robust against whitespace / line-break
+# variants that defeat the original `git grep "except Exception"` workflow.
+# We intentionally treat re-raises (``raise`` / ``raise exc``) as "handled" —
+# re-raising surfaces the failure upstream, which is the opposite of the
+# silent-swallow pattern this rule targets.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+from typing import Generator, Iterable, List, Tuple
+
+__version__ = "1.0.0"
+
+#: Comment token that opts a handler out of this rule. Paired with ``noqa`` so
+#: it is recognised by human code reviewers scanning for suppression markers.
+SUPPRESSION_TAG = "bare-except-ok"
+
+#: Exception names considered "too broad" — catching these without logging is
+#: the silent-swallow antipattern. Narrow exceptions (ValueError, KeyError,
+#: httpx.HTTPError, pydantic.ValidationError, …) are intentionally ignored.
+BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
+
+#: Callable names (or attribute-access tails) accepted as "this handler logged
+#: the failure". Matched case-insensitively against either ``func.id`` (bare
+#: call) or ``func.attr`` (method / module call).
+LOGGING_CALLABLE_NAMES = frozenset(
+    {
+        "exception",
+        "error",
+        "warning",
+        "warn",
+        "critical",
+        "fatal",
+        "info",
+        "debug",
+        "log",
+        "log_event",
+        "log_exception",
+        "capture_exception",
+        "capture_message",
+        "report_error",
+    }
+)
+
+#: Substring hints that identify logging callables even when the leaf name
+#: doesn't exactly match above (e.g. ``log_exception_safely``,
+#: ``structured_logger_error``). Matched case-insensitively.
+LOGGING_NAME_HINTS: Tuple[str, ...] = (
+    "log_",
+    "_log",
+    "logger",
+    "logging",
+    "sentry",
+    "telemetry",
+)
+
+#: Rule identifier surfaced to flake8 and pre-commit. The ``MW`` prefix keeps
+#: it out of the reserved flake8 / pycodestyle / pyflakes namespaces.
+RULE_CODE = "MW001"
+RULE_MESSAGE = (
+    f"{RULE_CODE} bare `except Exception` / `except BaseException` without a "
+    f"logging call or re-raise — add a log_* / logger.* call, `raise`, or "
+    f"suppress with `# noqa: {SUPPRESSION_TAG}`"
+)
+
+
+# ---------------------------------------------------------------------------
+# AST inspection helpers
+# ---------------------------------------------------------------------------
+
+
+def _is_broad_exception_node(node: ast.expr) -> bool:
+    """Return True if ``node`` references ``Exception`` or ``BaseException``.
+
+    Handles both bare names (``Exception``) and attribute access
+    (``builtins.Exception``).
+    """
+
+    if isinstance(node, ast.Name):
+        return node.id in BROAD_EXCEPTION_NAMES
+    if isinstance(node, ast.Attribute):
+        return node.attr in BROAD_EXCEPTION_NAMES
+    return False
+
+
+def _handler_catches_broad(handler: ast.ExceptHandler) -> bool:
+    """Return True if the ``except`` clause catches Exception / BaseException.
+
+    Cases covered:
+        * ``except:`` (bare) — treated as broad.
+        * ``except Exception:`` / ``except BaseException:`` — broad.
+        * ``except (ValueError, Exception):`` — broad (tuple containing a
+          broad member).
+        * ``except builtins.Exception:`` — broad (attribute form).
+
+    Narrow handlers (e.g. ``except ValueError:``) return False and are ignored
+    by the rule.
+    """
+
+    exc = handler.type
+    if exc is None:
+        # Bare `except:` is strictly worse than `except Exception:` — it also
+        # swallows KeyboardInterrupt / SystemExit. Treat as broad.
+        return True
+    if _is_broad_exception_node(exc):
+        return True
+    if isinstance(exc, ast.Tuple):
+        return any(_is_broad_exception_node(elt) for elt in exc.elts)
+    return False
+
+
+def _call_looks_like_logging(call: ast.Call) -> bool:
+    """Return True if the call expression looks like a logging/alert call.
+
+    Matches by leaf callable name only — we deliberately do not try to
+    resolve aliases. False positives (calling an unrelated ``.info(...)``
+    method) are preferable to false negatives that would let silent
+    swallows through.
+    """
+
+    func = call.func
+    if isinstance(func, ast.Name):
+        name = func.id
+    elif isinstance(func, ast.Attribute):
+        name = func.attr
+    else:
+        return False
+
+    lowered = name.lower()
+    if lowered in LOGGING_CALLABLE_NAMES:
+        return True
+    return any(hint in lowered for hint in LOGGING_NAME_HINTS)
+
+
+def _handler_body_is_handled(handler: ast.ExceptHandler) -> bool:
+    """Return True if the handler body logs, re-raises, or otherwise escalates.
+
+    Walks every statement in ``handler.body`` (recursively — nested calls,
+    nested try/except inside the handler, etc.). A handler is considered
+    "handled" if ANY of the following is true anywhere in its body:
+
+        * A ``Call`` whose leaf name looks like a logging callable.
+        * A ``Raise`` node (re-raise or explicit raise of a new exception).
+
+    This is intentionally permissive: the goal of the rule is to catch
+    complete silence (``pass`` / ``return None`` / ``continue``), not to
+    mandate a specific logging API.
+    """
+
+    for stmt in handler.body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Raise):
+                return True
+            if isinstance(node, ast.Call) and _call_looks_like_logging(node):
+                return True
+    return False
+
+
+def _handler_is_suppressed(
+    handler: ast.ExceptHandler, source_lines: List[str]
+) -> bool:
+    """Return True if any line inside the handler carries the suppression tag.
+
+    We accept the suppression on the ``except`` line itself or on any line
+    of the body — both forms are idiomatic::
+
+        except Exception:  # noqa: bare-except-ok
+            pass
+
+        except Exception:
+            pass  # noqa: bare-except-ok
+    """
+
+    start = handler.lineno
+    end = getattr(handler, "end_lineno", None) or start
+    # Guard against corrupt AST metadata where end < start.
+    if end < start:
+        end = start
+    for lineno in range(start, end + 1):
+        idx = lineno - 1
+        if 0 <= idx < len(source_lines):
+            line = source_lines[idx]
+            if "noqa" in line and SUPPRESSION_TAG in line:
+                return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Shared violation collection
+# ---------------------------------------------------------------------------
+
+
+def _iter_violations(
+    tree: ast.AST, source_lines: List[str]
+) -> Generator[Tuple[int, int, str], None, None]:
+    """Yield ``(lineno, col, message)`` for every violating handler in ``tree``."""
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ExceptHandler):
+            continue
+        if not _handler_catches_broad(node):
+            continue
+        if _handler_body_is_handled(node):
+            continue
+        if _handler_is_suppressed(node, source_lines):
+            continue
+        yield (node.lineno, node.col_offset, RULE_MESSAGE)
+
+
+# ---------------------------------------------------------------------------
+# flake8 plugin entry point
+# ---------------------------------------------------------------------------
+
+
+class BareExceptChecker:
+    """flake8 plugin exposing the ``MW001`` rule.
+
+    Register in ``.flake8`` / ``pyproject.toml``:
+
+        [flake8]
+        extend-select = MW001
+
+        [flake8.plugins]  # via entry_points when packaged
+        morpheus-except-check = scripts.morpheus_lint:BareExceptChecker
+    """
+
+    name = "morpheus-except-check"
+    version = __version__
+
+    def __init__(self, tree: ast.AST, filename: str = "(none)") -> None:
+        self.tree = tree
+        self.filename = filename
+        # flake8 hands us the parsed tree but not the raw source; we need the
+        # source to detect `# noqa: bare-except-ok` suppressions. Read it
+        # ourselves and fall back to an empty list for synthetic/stdin input.
+        self._source_lines: List[str]
+        try:
+            self._source_lines = Path(filename).read_text(
+                encoding="utf-8"
+            ).splitlines()
+        except (OSError, UnicodeDecodeError, ValueError):
+            self._source_lines = []
+
+    def run(self) -> Generator[Tuple[int, int, str, type], None, None]:
+        for lineno, col, msg in _iter_violations(self.tree, self._source_lines):
+            yield (lineno, col, msg, type(self))
+
+
+# ---------------------------------------------------------------------------
+# Standalone CLI (used by pre-commit so flake8 is not a hard dependency)
+# ---------------------------------------------------------------------------
+
+
+def lint_path(path: Path) -> List[Tuple[int, int, str]]:
+    """Lint a single file. Returns an empty list if the file is clean."""
+
+    try:
+        source = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        # Surface the read error as a pseudo-violation so CI doesn't silently
+        # skip unreadable files.
+        return [(0, 0, f"MW000 cannot read {path}: {exc}")]
+
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        return [
+            (
+                exc.lineno or 0,
+                exc.offset or 0,
+                f"MW000 syntax error in {path}: {exc.msg}",
+            )
+        ]
+
+    return list(_iter_violations(tree, source.splitlines()))
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    """CLI entry point. Returns 0 if clean, 1 if any violation was printed."""
+
+    args = list(argv) if argv is not None else sys.argv[1:]
+    if not args:
+        print(
+            "usage: python scripts/morpheus_lint.py <file.py> [file.py ...]",
+            file=sys.stderr,
+        )
+        return 2
+
+    exit_code = 0
+    for raw in args:
+        path = Path(raw)
+        if not path.is_file() or path.suffix != ".py":
+            continue
+        for lineno, col, msg in lint_path(path):
+            print(f"{path}:{lineno}:{col}: {msg}")
+            exit_code = 1
+    return exit_code
+
+
+if __name__ == "__main__":  # pragma: no cover - CLI shim
+    raise SystemExit(main())
 ```
 
 ## `scripts/repbox_driver.py`
@@ -193854,7 +195170,7 @@ async def delete_news_post(team_id: str, post_id: str, request: Request) -> JSON
 
 ```yaml
 # Seed checklist for the Ten Frame Audit project.
-# Used by tools/audit_harness.py and (when configured) by Phase 2's
+# Used by scripts/audit_harness.py and (when configured) by Phase 2's
 # guiding agents to keep prose generation anchored to source intent.
 
 project_id: ten_frame_audit_1777583729719
@@ -213294,1322 +214610,6 @@ def test_xai_standalone_aspect_matches_rescued_asset_kind(tmp_path: Path, monkey
         tmp_path / "frames" / "composed" / "f_001_gen.png",
         size="square_hd",
     ) == "1:1"
-```
-
-## `tools/audit_harness.py`
-
-```python
-"""Audit harness — score a project's graph against a seed checklist.
-
-Two modes:
-
-  1. **Score-only** (cheap, deterministic, no Replicate):
-       python -m tools.audit_harness score \
-           --seed tests/audit_seeds/ten_frame.yaml \
-           --project ten_frame_audit_1777583729719
-
-     Loads the existing project's bibles + creative_output.md +
-     narrative_graph.json (if present) and grades it against the seed
-     checklist. Prints a per-criterion validity score and the gaps.
-
-  2. **A/B compositions** (still cheap — re-evaluates an existing graph
-     with each guiding-composition's agent set, useful for previewing
-     what guidance WOULD have fired in each composition):
-       python -m tools.audit_harness compositions \
-           --seed tests/audit_seeds/ten_frame.yaml \
-           --project ten_frame_audit_1777583729719
-
-     Each composition's score is reported side-by-side. The agents
-     don't actually rewrite prose here — they just emit the guidance
-     they WOULD have rippled. To run a real Phase 2 with a
-     composition, set MORPHEUSWIRE_GUIDING_AGENTS=<spec> and
-     MORPHEUSWIRE_AUDIT_SEED=<path> in the worker's env, then trigger
-     a retry of the project's preproduction_build job.
-
-The harness intentionally avoids spawning workers / Replicate — those
-are runtime concerns. The harness is for grading and previewing.
-"""
-
-from __future__ import annotations
-
-import argparse
-import json
-import os
-import re
-import sys
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
-
-# Make sibling modules importable when this file is run as a CLI.
-_THIS_DIR = Path(__file__).resolve().parent
-_REPO_ROOT = _THIS_DIR.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from graph.guiding_agents import (  # noqa: E402
-    GUIDING_AGENTS,
-    GUIDING_AGENTS_BY_ID,
-    build_guiding_context_by_scene,
-    load_seed,
-    select_agents,
-)
-
-
-# ---------------------------------------------------------------------------
-# Project loader
-# ---------------------------------------------------------------------------
-
-PROJECTS_ROOT = Path(
-    os.getenv("SCREENWIRE_PROJECTS_ROOT")
-    or os.path.expanduser("~/.morpheuse-local-data/projects")
-).expanduser()
-
-
-def find_project_dir(project_id: str) -> Path:
-    """Resolve to either the flat or owner-namespaced layout, whichever
-    has the most-recently-modified narrative_graph.json (or any bible
-    file if no graph yet)."""
-    candidates: list[Path] = []
-    flat = PROJECTS_ROOT / project_id
-    if flat.exists():
-        candidates.append(flat)
-    if PROJECTS_ROOT.exists():
-        for owner_dir in PROJECTS_ROOT.iterdir():
-            if owner_dir.is_dir() and owner_dir.name not in {"_template"}:
-                p = owner_dir / project_id
-                if p.exists():
-                    candidates.append(p)
-    if not candidates:
-        raise FileNotFoundError(
-            f"project '{project_id}' not found under {PROJECTS_ROOT}"
-        )
-    # Pick the latest by mtime of the graph file (or dir mtime as fallback).
-    def _key(p: Path) -> float:
-        graph = p / "graph" / "narrative_graph.json"
-        if graph.exists():
-            return graph.stat().st_mtime
-        return p.stat().st_mtime
-    return max(candidates, key=_key)
-
-
-def load_graph(project_dir: Path) -> dict:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    if graph_path.exists():
-        return json.loads(graph_path.read_text(encoding="utf-8"))
-    # Fall back to the in-progress snapshot via run_pipeline's helper.
-    try:
-        from run_pipeline import _build_round_graph_snapshot  # type: ignore[attr-defined]
-    except ImportError:
-        return {}
-    snap = _build_round_graph_snapshot(project_dir)
-    skel = project_dir / "creative_output" / "outline_skeleton.md"
-    if skel.exists():
-        snap["_skeleton_text"] = skel.read_text(encoding="utf-8")
-    return snap
-
-
-# ---------------------------------------------------------------------------
-# Score: per-criterion grades
-# ---------------------------------------------------------------------------
-
-@dataclass
-class CriterionScore:
-    name: str
-    weight: float
-    score: float        # 0.0 - 1.0
-    detail: str
-    gaps: list[str] = field(default_factory=list)
-
-
-@dataclass
-class AuditReport:
-    project_id: str
-    seed_path: str
-    criteria: list[CriterionScore] = field(default_factory=list)
-
-    @property
-    def total(self) -> float:
-        if not self.criteria:
-            return 0.0
-        weighted = sum(c.score * c.weight for c in self.criteria)
-        weights = sum(c.weight for c in self.criteria)
-        return (weighted / weights * 100) if weights else 0.0
-
-
-def _score_cast_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("cast") or []
-    expected_ids = [c.get("id") if isinstance(c, dict) else c for c in expected]
-    expected_ids = [x for x in expected_ids if x]
-    cast_present = set((graph.get("cast") or {}).keys())
-    matched = [x for x in expected_ids if x in cast_present]
-    missing = [x for x in expected_ids if x not in cast_present]
-    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
-    return CriterionScore(
-        name="cast_coverage",
-        weight=2.0,
-        score=score,
-        detail=f"{len(matched)}/{len(expected_ids)} expected cast present",
-        gaps=[f"missing cast: {c}" for c in missing],
-    )
-
-
-def _score_state_tag_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("cast") or []
-    cast_graph = graph.get("cast") or {}
-    matched = total = 0
-    gaps: list[str] = []
-    for c in expected:
-        if not isinstance(c, dict):
-            continue
-        cid = c.get("id")
-        required_tags = set(c.get("must_have_state_tags") or [])
-        if not cid or not required_tags:
-            continue
-        present_variants = (cast_graph.get(cid) or {}).get("state_variants") or {}
-        present_tags = set(present_variants.keys()) if isinstance(present_variants, dict) else set()
-        for tag in required_tags:
-            total += 1
-            if tag in present_tags:
-                matched += 1
-            else:
-                gaps.append(f"{cid} missing state_tag={tag!r}")
-    score = matched / total if total else 1.0
-    return CriterionScore(
-        name="state_tag_coverage",
-        weight=1.5,
-        score=score,
-        detail=f"{matched}/{total} required state_tags present",
-        gaps=gaps,
-    )
-
-
-def _score_location_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("locations") or []
-    expected_ids = [l.get("id") if isinstance(l, dict) else l for l in expected]
-    expected_ids = [x for x in expected_ids if x]
-    loc_present = set((graph.get("locations") or {}).keys())
-    matched = [x for x in expected_ids if x in loc_present]
-    missing = [x for x in expected_ids if x not in loc_present]
-    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
-    return CriterionScore(
-        name="location_coverage",
-        weight=1.5,
-        score=score,
-        detail=f"{len(matched)}/{len(expected_ids)} expected locations present",
-        gaps=[f"missing location: {l}" for l in missing],
-    )
-
-
-def _score_prop_coverage(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("props") or []
-    expected_ids = [p.get("id") if isinstance(p, dict) else p for p in expected]
-    expected_ids = [x for x in expected_ids if x]
-    prop_present = set((graph.get("props") or {}).keys())
-    matched = [x for x in expected_ids if x in prop_present]
-    missing = [x for x in expected_ids if x not in prop_present]
-    score = (len(matched) / len(expected_ids)) if expected_ids else 1.0
-    return CriterionScore(
-        name="prop_coverage",
-        weight=1.0,
-        score=score,
-        detail=f"{len(matched)}/{len(expected_ids)} expected props present",
-        gaps=[f"missing prop: {p}" for p in missing],
-    )
-
-
-def _score_frames_count(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("frames_count") or {}
-    target = expected.get("exact")
-    minv = expected.get("min")
-    maxv = expected.get("max")
-    actual = len(graph.get("frames") or {})
-    if target is not None:
-        score = 1.0 if actual == target else max(0.0, 1.0 - abs(actual - target) / max(target, 1))
-        return CriterionScore(
-            name="frames_count",
-            weight=1.0,
-            score=score,
-            detail=f"actual={actual}, target={target}",
-            gaps=[] if actual == target else [f"actual={actual}, target={target}"],
-        )
-    if minv is not None and maxv is not None:
-        if minv <= actual <= maxv:
-            return CriterionScore("frames_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
-        return CriterionScore(
-            "frames_count", 1.0, 0.0,
-            f"actual={actual} outside [{minv},{maxv}]",
-            [f"frames_count out of range: {actual}"],
-        )
-    return CriterionScore("frames_count", 1.0, 1.0, "(no target specified)")
-
-
-def _score_scene_count(seed: dict, graph: dict) -> CriterionScore:
-    expected = (seed.get("expected") or {}).get("scenes_count") or {}
-    minv = expected.get("min")
-    maxv = expected.get("max")
-    actual = len(graph.get("scenes") or {})
-    if minv is not None and maxv is not None:
-        if minv <= actual <= maxv:
-            return CriterionScore("scenes_count", 1.0, 1.0, f"actual={actual}, range=[{minv},{maxv}]")
-        return CriterionScore(
-            "scenes_count", 1.0, 0.0,
-            f"actual={actual} outside [{minv},{maxv}]",
-            [f"scenes_count out of range: {actual}"],
-        )
-    return CriterionScore("scenes_count", 1.0, 1.0, "(no range specified)")
-
-
-def _score_source_anchor_recall(seed: dict, graph: dict) -> CriterionScore:
-    anchors = (seed.get("expected") or {}).get("source_anchors") or []
-    skel_text = (graph.get("_skeleton_text") or "").lower()
-    if not anchors or not skel_text:
-        return CriterionScore("source_anchor_recall", 1.5, 1.0, "(skipped — no anchors or no skeleton)")
-    matched = []
-    missing = []
-    for a in anchors:
-        a_lower = (a or "").lower().strip()
-        if not a_lower:
-            continue
-        words = a_lower.split()
-        if len(words) <= 5:
-            present = a_lower in skel_text
-        else:
-            present = any(
-                " ".join(words[i:i + 5]) in skel_text
-                for i in range(len(words) - 4)
-            )
-        (matched if present else missing).append(a)
-    score = len(matched) / (len(matched) + len(missing)) if (matched or missing) else 1.0
-    return CriterionScore(
-        name="source_anchor_recall",
-        weight=1.5,
-        score=score,
-        detail=f"{len(matched)}/{len(matched) + len(missing)} expected anchors recalled",
-        gaps=[f"unrecalled anchor: {a!r}" for a in missing],
-    )
-
-
-def _score_schema_field_population(seed: dict, graph: dict) -> CriterionScore:
-    """Aggregate null-rate across the populated nodes. Lower null rate
-    = higher score. Skips fields known to be Phase-6-only (video, audio).
-    """
-    deferred_fields = {
-        "video_path", "video_storage_object_path", "video_storage_bucket",
-        "video_extension_prompt", "video_extension_paths",
-        "background_sound", "background_music",
-        "framing_tier", "explicit_time", "rule",  # already-recommended deprecations
-    }
-    populations = [
-        ("frames", graph.get("frames")),
-        ("cast_frame_states", graph.get("cast_frame_states")),
-        ("prop_frame_states", graph.get("prop_frame_states")),
-        ("location_frame_states", graph.get("location_frame_states")),
-    ]
-    total = 0
-    nulls = 0
-    for name, container in populations:
-        if not container:
-            continue
-        for v in (container.values() if isinstance(container, dict) else []):
-            if not isinstance(v, dict):
-                continue
-            for k, val in v.items():
-                if k in deferred_fields:
-                    continue
-                total += 1
-                if val in (None, "", [], {}):
-                    nulls += 1
-    if total == 0:
-        return CriterionScore("schema_field_population", 1.0, 1.0, "(no records)")
-    populated = total - nulls
-    score = populated / total
-    return CriterionScore(
-        name="schema_field_population",
-        weight=1.0,
-        score=score,
-        detail=f"{populated}/{total} non-deferred fields populated ({nulls} nulls)",
-    )
-
-
-def _score_continuity_signal_count(seed: dict, graph: dict) -> CriterionScore:
-    """Run the continuity-drift guiding agent against every scene; score
-    inversely to the number of issues raised."""
-    agent = GUIDING_AGENTS_BY_ID["guiding.continuity_drift"]
-    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
-    scenes = [s for s in scenes if s]
-    issue_count = 0
-    for s in scenes:
-        emitted = agent.emit(seed, graph, s) or ""
-        issue_count += emitted.count("\n  - ")
-    if not scenes:
-        return CriterionScore("continuity_drift_free", 1.0, 1.0, "(no frames)")
-    # 0 issues = 1.0, 1+ issues degrade linearly to 0 by the time we
-    # hit one issue per scene.
-    score = max(0.0, 1.0 - (issue_count / max(1, len(scenes))))
-    return CriterionScore(
-        name="continuity_drift_free",
-        weight=1.0,
-        score=score,
-        detail=f"{issue_count} drift issues across {len(scenes)} scenes",
-    )
-
-
-def grade(seed: dict, graph: dict) -> AuditReport:
-    rep = AuditReport(
-        project_id=seed.get("project_id", "(unknown)"),
-        seed_path=seed.get("_seed_path", ""),
-    )
-    rep.criteria = [
-        _score_cast_coverage(seed, graph),
-        _score_state_tag_coverage(seed, graph),
-        _score_location_coverage(seed, graph),
-        _score_prop_coverage(seed, graph),
-        _score_frames_count(seed, graph),
-        _score_scene_count(seed, graph),
-        _score_source_anchor_recall(seed, graph),
-        _score_schema_field_population(seed, graph),
-        _score_continuity_signal_count(seed, graph),
-    ]
-    return rep
-
-
-def render_report(rep: AuditReport) -> str:
-    lines = []
-    lines.append(f"Audit report — project {rep.project_id}")
-    lines.append("=" * 68)
-    for c in rep.criteria:
-        bar = "█" * int(c.score * 20)
-        bar = bar.ljust(20, "·")
-        pct = f"{c.score * 100:5.1f}%"
-        lines.append(f"  {c.name:<28} [{bar}] {pct}  weight={c.weight:.1f}  {c.detail}")
-        for g in c.gaps[:3]:
-            lines.append(f"      ↳ {g}")
-        if len(c.gaps) > 3:
-            lines.append(f"      ↳ (... +{len(c.gaps) - 3} more)")
-    lines.append("─" * 68)
-    lines.append(f"  TOTAL                       {rep.total:5.1f}% (weighted)")
-    return "\n".join(lines)
-
-
-def render_compositions(seed: dict, graph: dict) -> str:
-    """Preview which guidance each composition would emit on the
-    current graph. Doesn't run Phase 2; just shows the agent output."""
-    compositions = seed.get("guiding_compositions") or {}
-    if not compositions:
-        return "(no guiding_compositions defined in seed)"
-    lines = []
-    scenes = sorted({(f.get("scene_id") or "") for f in (graph.get("frames") or {}).values()})
-    scene_numbers = [int(s.split("_", 1)[1]) for s in scenes if s.startswith("scene_")]
-    for name, cfg in compositions.items():
-        agents = select_agents(cfg.get("agents"))
-        lines.append(f"\n=== composition: {name}  ({cfg.get('description','')}) ===")
-        lines.append(f"    agents: {', '.join(a.agent_id for a in agents) if agents else '(none — schema keepers only)'}")
-        guidance = build_guiding_context_by_scene(
-            seed, graph, scene_numbers, agents=agents,
-        ) if agents else {}
-        if not guidance:
-            lines.append("    (no guidance emitted — graph is consistent or agents=[])")
-            continue
-        for sn, block in guidance.items():
-            lines.append(f"    scene_{sn:02d}:")
-            for line in block.splitlines():
-                lines.append(f"      {line}")
-    return "\n".join(lines)
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Morpheus Wire audit harness")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-
-    score_p = sub.add_parser("score", help="Score a project's graph against a seed checklist")
-    score_p.add_argument("--seed", required=True)
-    score_p.add_argument("--project", required=True)
-
-    comp_p = sub.add_parser("compositions", help="Preview each guiding composition's output on the existing graph")
-    comp_p.add_argument("--seed", required=True)
-    comp_p.add_argument("--project", required=True)
-
-    args = parser.parse_args(argv)
-
-    seed = load_seed(args.seed)
-    seed["_seed_path"] = str(args.seed)
-    project_dir = find_project_dir(args.project)
-    graph = load_graph(project_dir)
-
-    if args.cmd == "score":
-        report = grade(seed, graph)
-        print(render_report(report))
-        return 0
-    if args.cmd == "compositions":
-        report = grade(seed, graph)
-        print(render_report(report))
-        print()
-        print(render_compositions(seed, graph))
-        return 0
-    parser.error(f"unknown cmd {args.cmd!r}")
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
-```
-
-## `tools/audit_media.py`
-
-```python
-#!/usr/bin/env python3
-"""
-audit_media.py — quality / continuity audit for pipeline media output.
-
-Walks a project's render artifacts (Phase 4 cast composites, location
-primaries, prop renders; Phase 5 frame composites) and runs per-
-artifact + cross-artifact predicates against the project's locked
-world. Flags anomalies for investigate-fix-retest.
-
-Designed to be run at any phase boundary (after Phase 4 finishes,
-after Phase 5 finishes, or post-completion as a final sweep). Pure
-read-only against the project tree + manifest; emits a JSON report
-the operator (or an upstream scheduler) can consume.
-
-Predicate layers:
-
-  PER-ARTIFACT
-    - era-token presence — manifest.worldGrounding.consistency_directive
-      lists forbidden + required tokens; check the prompt that
-      produced the artifact for forbidden tokens (textual gate first;
-      vision-model gate optional).
-    - palette discipline — artifact filename + sidecar prompt vs the
-      world's color anchor (basic: file metadata + prompt-text scan).
-    - render success — file size > N bytes, file exists, dimensions
-      sane.
-    - schema-attachment — entity has a `storage_object_path` /
-      `image_status="generated"` pair on the graph node.
-
-  CROSS-ARTIFACT (continuity)
-    - same cast across composite + state variants — variant deltas
-      reference base tokens; no fresh-character framing.
-    - same cast across frames — cast_frame_state.clothing_current
-      lists ⊆ cast_node.identity.clothing ∪ state_variant items.
-    - prop continuity — props_held listings reference real prop_ids.
-    - eye-line continuity (frame N vs frame N-1) — looking_at
-      targets match facing_direction half of the frame.
-
-  TAG-DISTRIBUTION
-    - cinematic-tag distribution per scene matches scene mood/pacing
-      (e.g. an "action" scene should have ≥30% A* tags).
-    - dialogue-density distribution per scene matches source line
-      count (avoid silent-collapse failures).
-
-Usage:
-  python3 tools/audit_media.py --project <project_id> [--phase 4|5|all]
-                               [--report /tmp/audit.json]
-                               [--strict]    # fail (exit 2) on any flag
-
-Output:
-  human-readable summary on stdout; structured JSON report at
-  --report path. Each finding has:
-    {kind, severity, artifact, predicate, observed, expected,
-     suggested_action, project_path}
-
-The `suggested_action` field is the investigate-fix-retest hint:
-"re-render with these tokens added", "re-prompt with this constraint",
-"wait for downstream phase to attach", etc.
-"""
-
-from __future__ import annotations
-
-import argparse
-import json
-import logging
-import os
-import re
-import sys
-from dataclasses import asdict, dataclass, field
-from pathlib import Path
-from typing import Any, Optional
-
-
-logger = logging.getLogger("audit_media")
-
-
-# ─── Finding shape ──────────────────────────────────────────────────────────
-
-
-@dataclass
-class Finding:
-    kind: str            # palette / era / continuity / coverage / referential / tag_distribution / render
-    severity: str        # info / warn / fail
-    artifact: str        # path or id of the artifact
-    predicate: str       # which check fired
-    observed: str
-    expected: str
-    suggested_action: str
-    project_path: str = ""
-
-
-@dataclass
-class AuditReport:
-    project_id: str
-    project_dir: str
-    phases_audited: list[str]
-    findings: list[Finding] = field(default_factory=list)
-    summary: dict[str, int] = field(default_factory=dict)
-
-    def add(self, f: Finding) -> None:
-        self.findings.append(f)
-        self.summary[f.severity] = self.summary.get(f.severity, 0) + 1
-
-    def fail_count(self) -> int:
-        return self.summary.get("fail", 0)
-
-    def warn_count(self) -> int:
-        return self.summary.get("warn", 0)
-
-
-# ─── Helpers ────────────────────────────────────────────────────────────────
-
-
-def _load_json(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
-
-def _world_lock(manifest: dict) -> dict:
-    wg = manifest.get("worldGrounding") or {}
-    return {
-        "era": str(wg.get("era") or ""),
-        "cultural_envelope": str(wg.get("cultural_envelope") or ""),
-        "consistency_directive": str(wg.get("consistency_directive") or ""),
-    }
-
-
-_FORBIDDEN_PATTERNS = [
-    # Common consistency_directive negative phrases — extract the
-    # "no X" / "forbid X" / "do not include X" patterns and pull out
-    # the noun. Cheap, deterministic; expensive vision-model scoring
-    # is optional.
-    re.compile(r"no\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
-    re.compile(r"forbid(?:den)?\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
-    re.compile(r"do not\s+include\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
-    re.compile(r"never\s+([A-Za-z\- ]{3,40}?)(?:[,;.]|$)", re.IGNORECASE),
-]
-
-
-def _extract_forbidden_tokens(directive: str) -> list[str]:
-    tokens: list[str] = []
-    for pat in _FORBIDDEN_PATTERNS:
-        for m in pat.finditer(directive):
-            t = m.group(1).strip().lower()
-            if t and len(t) >= 3:
-                tokens.append(t)
-    # Dedupe but preserve order
-    seen: set[str] = set()
-    out: list[str] = []
-    for t in tokens:
-        if t not in seen:
-            seen.add(t)
-            out.append(t)
-    return out
-
-
-# ─── Per-artifact audits ────────────────────────────────────────────────────
-
-
-def audit_phase_4_references(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
-    """Cast composites + location primaries + prop renders."""
-    world = _world_lock(manifest)
-    forbidden = _extract_forbidden_tokens(world["consistency_directive"])
-
-    # Cast composites
-    composites_dir = project_dir / "cast" / "composites"
-    cast_nodes = graph.get("cast") or {}
-    for cid, cnode in cast_nodes.items():
-        if not isinstance(cnode, dict) or cid == "cast_team":
-            continue
-        composite_path = cnode.get("composite_path") or ""
-        composite_status = cnode.get("composite_status") or ""
-        storage_path = cnode.get("storage_object_path") or ""
-
-        # File-on-disk check (relative to project_dir)
-        on_disk = None
-        if composite_path:
-            cand = (project_dir / composite_path).resolve()
-            if cand.exists():
-                on_disk = cand
-        if on_disk is None:
-            # Fall back: scan cast/composites/ for any file whose stem matches cid
-            if composites_dir.exists():
-                for f in composites_dir.iterdir():
-                    if f.is_file() and cid in f.stem:
-                        on_disk = f
-                        break
-
-        # Render presence
-        if composite_status != "generated" or not (on_disk or storage_path):
-            report.add(Finding(
-                kind="render", severity="warn",
-                artifact=f"cast/{cid}",
-                predicate="composite_status_or_path_missing",
-                observed=f"composite_status={composite_status!r}, on_disk={bool(on_disk)}, storage={bool(storage_path)}",
-                expected="composite_status='generated' AND on_disk OR storage_object_path",
-                suggested_action="re-run Phase 4 reference build for this cast member",
-            ))
-            continue
-
-        # File size sanity
-        if on_disk:
-            size = on_disk.stat().st_size
-            if size < 5000:
-                report.add(Finding(
-                    kind="render", severity="warn",
-                    artifact=str(on_disk.relative_to(project_dir)),
-                    predicate="file_too_small",
-                    observed=f"{size} bytes",
-                    expected=">= 5KB (PNG/JPEG)",
-                    suggested_action="re-render — likely truncated or error placeholder",
-                ))
-
-        identity = cnode.get("identity") or {}
-        # Forbidden-token check on wardrobe + physical descriptions
-        wardrobe = (identity.get("wardrobe_description") or "").lower()
-        physical = (identity.get("physical_description") or "").lower()
-        for token in forbidden:
-            if token in wardrobe or token in physical:
-                report.add(Finding(
-                    kind="palette", severity="fail",
-                    artifact=f"cast/{cid}",
-                    predicate="forbidden_token_in_description",
-                    observed=f"token {token!r} present",
-                    expected=f"token absent (consistency_directive forbids it)",
-                    suggested_action=f"re-run Stage-2 entity_rep for {cid} with forbidden token reminder",
-                ))
-
-def audit_phase_5_frames(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
-    """Frame composites + per-frame state coverage + cross-frame continuity."""
-    frames_dir = project_dir / "frames" / "composed"
-    frames = graph.get("frames") or {}
-    cast_frame_states = graph.get("cast_frame_states") or {}
-    prop_frame_states = graph.get("prop_frame_states") or {}
-    cast_nodes = graph.get("cast") or {}
-    prop_nodes = graph.get("props") or {}
-
-    frame_order = graph.get("frame_order") or sorted(frames.keys())
-
-    # Per-frame: composed file + position completeness
-    prev_frame_id: Optional[str] = None
-    for fid in frame_order:
-        frame = frames.get(fid) or {}
-        composed_path = frame.get("composed_image_path") or ""
-        on_disk = None
-        if composed_path:
-            cand = (project_dir / composed_path).resolve()
-            if cand.exists():
-                on_disk = cand
-        if on_disk is None and frames_dir.exists():
-            for f in frames_dir.iterdir():
-                if f.is_file() and fid in f.stem:
-                    on_disk = f
-                    break
-
-        if on_disk is None and frame.get("status") not in {"pending", "generating"}:
-            report.add(Finding(
-                kind="render", severity="warn",
-                artifact=f"frame/{fid}",
-                predicate="composed_image_missing",
-                observed=f"composed_path={composed_path!r}, on_disk=None",
-                expected="composed image at frames/composed/<fid>.<ext>",
-                suggested_action="re-run Phase 5 frame composition for this frame",
-            ))
-
-        # Position coverage — every cast in cast_frame_states for this
-        # frame must have screen_position + facing_direction +
-        # eye_direction + posture filled
-        cast_in_frame = [
-            (key, st) for key, st in cast_frame_states.items()
-            if isinstance(st, dict) and st.get("frame_id") == fid
-        ]
-        for key, st in cast_in_frame:
-            for slot in ("screen_position", "facing_direction", "eye_direction", "posture"):
-                if not (st.get(slot) or "").strip():
-                    report.add(Finding(
-                        kind="coverage", severity="warn",
-                        artifact=f"cast_frame_state/{key}",
-                        predicate=f"{slot}_empty",
-                        observed="''",
-                        expected="non-empty controlled-vocab token",
-                        suggested_action=f"run Stage-2 frame_position_rep for {fid}",
-                    ))
-
-        # Eye-line continuity vs previous frame
-        if prev_frame_id:
-            for key, st in cast_in_frame:
-                cid = st.get("cast_id")
-                target = (st.get("looking_at") or "").strip()
-                facing = (st.get("facing_direction") or "").lower()
-                screen = (st.get("screen_position") or "").lower()
-                if not target or not target.startswith("cast_"):
-                    continue
-                target_st = cast_frame_states.get(f"{target}@{fid}") or {}
-                target_screen = (target_st.get("screen_position") or "").lower()
-                if not target_screen:
-                    continue
-                # Basic eye-line geometry: looker on left-third + facing
-                # right should look at target on right-third (and vice versa).
-                # Detect obvious break: looker and target on the SAME third,
-                # or facing AWAY from the target's side.
-                looker_left = "left" in screen
-                looker_right = "right" in screen
-                target_left = "left" in target_screen
-                target_right = "right" in target_screen
-                if looker_left and target_left:
-                    report.add(Finding(
-                        kind="continuity", severity="info",
-                        artifact=f"cast_frame_state/{key}",
-                        predicate="eye_line_same_side",
-                        observed=f"looker={screen}, target={target_screen}, facing={facing}",
-                        expected="looker and target on opposite halves of frame",
-                        suggested_action="adjust screen_position or facing_direction to satisfy 180° rule",
-                    ))
-                if looker_right and target_right:
-                    report.add(Finding(
-                        kind="continuity", severity="info",
-                        artifact=f"cast_frame_state/{key}",
-                        predicate="eye_line_same_side",
-                        observed=f"looker={screen}, target={target_screen}, facing={facing}",
-                        expected="looker and target on opposite halves of frame",
-                        suggested_action="adjust screen_position or facing_direction to satisfy 180° rule",
-                    ))
-
-        # Prop referential integrity
-        for key, st in cast_in_frame:
-            for prop_id in (st.get("props_held") or []):
-                if prop_id not in prop_nodes:
-                    report.add(Finding(
-                        kind="referential", severity="fail",
-                        artifact=f"cast_frame_state/{key}",
-                        predicate="props_held_unknown_id",
-                        observed=f"prop_id={prop_id!r}",
-                        expected=f"member of {sorted(prop_nodes.keys())}",
-                        suggested_action="strip unknown prop_id (referential integrity sweep) or add canonical PROP",
-                    ))
-
-        prev_frame_id = fid
-
-
-def audit_continuity(project_dir: Path, manifest: dict, graph: dict, report: AuditReport) -> None:
-    """Cross-artifact continuity: same cast across all frames carries
-    consistent identity; state variants reference base tokens; cinematic
-    tag distribution matches scene mood."""
-    cast_nodes = graph.get("cast") or {}
-
-    # cast_team (parser fabrication) detection
-    if "cast_team" in cast_nodes:
-        team = cast_nodes["cast_team"]
-        if isinstance(team, dict) and "Auto-created" in str((team.get("provenance") or {}).get("source_prose_chunk") or ""):
-            report.add(Finding(
-                kind="referential", severity="warn",
-                artifact="cast/cast_team",
-                predicate="parser_fabricated_group_node",
-                observed="cast_team node auto-created from chorus dialogue",
-                expected="explicit ///CAST declaration OR group-resolved chorus line",
-                suggested_action="re-attribute chorus lines to declared cast members or add a ///CAST id=cast_<group> | group=true declaration",
-            ))
-
-    # State variant: description must exist for every non-base variant
-    for cid, cnode in cast_nodes.items():
-        if not isinstance(cnode, dict):
-            continue
-        for tag, variant in (cnode.get("state_variants") or {}).items():
-            if tag == "base" or not isinstance(variant, dict):
-                continue
-            desc = (variant.get("description") or "").strip()
-            phase = (variant.get("state_phase") or "").strip()
-            if not desc:
-                report.add(Finding(
-                    kind="coverage", severity="warn",
-                    artifact=f"cast/{cid}/state_variants/{tag}",
-                    predicate="state_variant_description_empty",
-                    observed="''",
-                    expected="visible-delta paragraph (≤3 sentences)",
-                    suggested_action=f"run Stage-2 state_variant_rep for {cid}:{tag}",
-                ))
-            if phase not in {"pre", "during", "post"}:
-                report.add(Finding(
-                    kind="coverage", severity="warn",
-                    artifact=f"cast/{cid}/state_variants/{tag}",
-                    predicate="state_phase_invalid",
-                    observed=f"state_phase={phase!r}",
-                    expected="one of {pre, during, post}",
-                    suggested_action=f"run Stage-2 state_variant_rep for {cid}:{tag}",
-                ))
-
-    # Tag distribution per scene (heuristic — fires when an "action"-
-    # mood scene is dominated by drama-tag frames).
-    scenes = graph.get("scenes") or {}
-    frames = graph.get("frames") or {}
-    scene_tag_counts: dict[str, dict[str, int]] = {}
-    for fid, fn in frames.items():
-        sid = fn.get("scene_id") or ""
-        if not sid:
-            continue
-        tag_obj = fn.get("cinematic_tag") or {}
-        family = tag_obj.get("family") or (tag_obj.get("tag") or "")[:1]
-        if family:
-            scene_tag_counts.setdefault(sid, {})[family] = scene_tag_counts.setdefault(sid, {}).get(family, 0) + 1
-
-    for sid, counts in scene_tag_counts.items():
-        scene = scenes.get(sid) or {}
-        mood = scene.get("mood") or []
-        mood_text = " ".join(mood) if isinstance(mood, list) else str(mood)
-        mood_lower = mood_text.lower()
-        total = sum(counts.values())
-        if total == 0:
-            continue
-        action_pct = (counts.get("A", 0) + counts.get("a", 0)) / total
-        drama_pct = (counts.get("D", 0) + counts.get("d", 0)) / total
-        # If scene mood signals action / kinetic / explosive but action
-        # tags are <30% of frames, flag.
-        if any(k in mood_lower for k in ("action", "kinetic", "explosive", "epic", "climactic", "battle", "fight")):
-            if action_pct < 0.30:
-                report.add(Finding(
-                    kind="tag_distribution", severity="info",
-                    artifact=f"scene/{sid}",
-                    predicate="action_mood_low_action_tags",
-                    observed=f"action_tags={action_pct:.0%}, drama_tags={drama_pct:.0%}, mood={mood_text}",
-                    expected="≥30% A* tags for action-coded scene",
-                    suggested_action=f"re-run Stage-2 frame_position_rep for {sid} with action-shot bias hint",
-                ))
-
-
-# ─── Main entry ─────────────────────────────────────────────────────────────
-
-
-def run_audit(project_dir: Path, phases: list[str]) -> AuditReport:
-    project_id = project_dir.name
-    manifest = _load_json(project_dir / "project_manifest.json", {})
-    graph = _load_json(project_dir / "graph" / "narrative_graph.json", {})
-
-    report = AuditReport(
-        project_id=project_id,
-        project_dir=str(project_dir),
-        phases_audited=phases,
-    )
-
-    if "all" in phases or "4" in phases:
-        audit_phase_4_references(project_dir, manifest, graph, report)
-    if "all" in phases or "5" in phases:
-        audit_phase_5_frames(project_dir, manifest, graph, report)
-    if "all" in phases or "continuity" in phases:
-        audit_continuity(project_dir, manifest, graph, report)
-
-    return report
-
-
-def render_summary(report: AuditReport) -> str:
-    lines: list[str] = []
-    lines.append(f"=== media audit: {report.project_id} ===")
-    lines.append(f"phases: {', '.join(report.phases_audited)}")
-    lines.append(f"findings: fail={report.fail_count()}  warn={report.warn_count()}  info={report.summary.get('info', 0)}")
-    if not report.findings:
-        lines.append("  (no findings)")
-        return "\n".join(lines)
-    by_kind: dict[str, int] = {}
-    for f in report.findings:
-        by_kind[f.kind] = by_kind.get(f.kind, 0) + 1
-    lines.append("by kind:")
-    for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1]):
-        lines.append(f"  {k:20s}: {n}")
-    lines.append("")
-    # Top 12 most-severe findings
-    severity_order = {"fail": 0, "warn": 1, "info": 2}
-    top = sorted(report.findings, key=lambda f: severity_order.get(f.severity, 9))[:12]
-    lines.append("top findings (most severe first):")
-    for f in top:
-        lines.append(f"  [{f.severity.upper():4s}] {f.kind}  {f.artifact}  {f.predicate}")
-        lines.append(f"           observed: {f.observed[:140]}")
-        lines.append(f"           action:   {f.suggested_action[:140]}")
-    return "\n".join(lines)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument("--project", required=True, help="Project id (directory name under SCREENWIRE_PROJECTS_ROOT)")
-    parser.add_argument("--phase", action="append", default=None, help="Phase(s) to audit: 4, 5, continuity, all (repeatable, default=all)")
-    parser.add_argument("--report", default=None, help="Write structured JSON report here")
-    parser.add_argument("--strict", action="store_true", help="Exit 2 if any fail-severity findings")
-    args = parser.parse_args()
-
-    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or Path.cwd() / "projects").resolve()
-    project_dir = projects_root / args.project
-    if not project_dir.exists():
-        print(f"ERROR: project not found: {project_dir}", file=sys.stderr)
-        return 1
-
-    phases = args.phase or ["all"]
-    report = run_audit(project_dir, phases)
-    print(render_summary(report))
-
-    if args.report:
-        out = Path(args.report)
-        payload = {
-            "project_id": report.project_id,
-            "project_dir": report.project_dir,
-            "phases_audited": report.phases_audited,
-            "summary": report.summary,
-            "findings": [asdict(f) for f in report.findings],
-        }
-        out.write_text(json.dumps(payload, indent=2))
-        print(f"\nreport written: {out}")
-
-    if args.strict and report.fail_count() > 0:
-        return 2
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-```
-
-## `tools/morpheus_lint.py`
-
-```python
-"""morpheus_lint — AST-based exception-handling auditor for Morpheus Wire IO.
-
-Enforces Pillar 2.1 of
-``docs/operational_symmetry_and_observability_plan.md``:
-
-    Block any bare ``except Exception`` / ``except BaseException`` block that
-    lacks a logging call (or re-raise). Intentional swallowing requires an
-    explicit ``# noqa: bare-except-ok`` suppression comment so the decision is
-    made consciously, not accidentally.
-
-This module exposes two entry points:
-
-* ``BareExceptChecker`` — flake8 plugin (``tree``, ``filename`` constructor;
-  ``run()`` generator yielding ``(line, col, msg, type)`` tuples). Register via
-  flake8 plugin config — see ``.flake8`` at the repo root.
-* ``main()`` — a standalone CLI so the same rule runs in pre-commit hooks
-  without requiring flake8 to be installed. Usage::
-
-      python tools/morpheus_lint.py path/to/file.py [more.py ...]
-
-  Exit code ``0`` = clean. Exit code ``1`` = one or more violations printed to
-  stdout in ``path:line:col: MW001 <message>`` form.
-
-# @AI_STATUS:TESTED
-# @AI_REASONING: AST-based detection is robust against whitespace / line-break
-# variants that defeat the original `git grep "except Exception"` workflow.
-# We intentionally treat re-raises (``raise`` / ``raise exc``) as "handled" —
-# re-raising surfaces the failure upstream, which is the opposite of the
-# silent-swallow pattern this rule targets.
-"""
-
-from __future__ import annotations
-
-import ast
-import sys
-from pathlib import Path
-from typing import Generator, Iterable, List, Tuple
-
-__version__ = "1.0.0"
-
-#: Comment token that opts a handler out of this rule. Paired with ``noqa`` so
-#: it is recognised by human code reviewers scanning for suppression markers.
-SUPPRESSION_TAG = "bare-except-ok"
-
-#: Exception names considered "too broad" — catching these without logging is
-#: the silent-swallow antipattern. Narrow exceptions (ValueError, KeyError,
-#: httpx.HTTPError, pydantic.ValidationError, …) are intentionally ignored.
-BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
-
-#: Callable names (or attribute-access tails) accepted as "this handler logged
-#: the failure". Matched case-insensitively against either ``func.id`` (bare
-#: call) or ``func.attr`` (method / module call).
-LOGGING_CALLABLE_NAMES = frozenset(
-    {
-        "exception",
-        "error",
-        "warning",
-        "warn",
-        "critical",
-        "fatal",
-        "info",
-        "debug",
-        "log",
-        "log_event",
-        "log_exception",
-        "capture_exception",
-        "capture_message",
-        "report_error",
-    }
-)
-
-#: Substring hints that identify logging callables even when the leaf name
-#: doesn't exactly match above (e.g. ``log_exception_safely``,
-#: ``structured_logger_error``). Matched case-insensitively.
-LOGGING_NAME_HINTS: Tuple[str, ...] = (
-    "log_",
-    "_log",
-    "logger",
-    "logging",
-    "sentry",
-    "telemetry",
-)
-
-#: Rule identifier surfaced to flake8 and pre-commit. The ``MW`` prefix keeps
-#: it out of the reserved flake8 / pycodestyle / pyflakes namespaces.
-RULE_CODE = "MW001"
-RULE_MESSAGE = (
-    f"{RULE_CODE} bare `except Exception` / `except BaseException` without a "
-    f"logging call or re-raise — add a log_* / logger.* call, `raise`, or "
-    f"suppress with `# noqa: {SUPPRESSION_TAG}`"
-)
-
-
-# ---------------------------------------------------------------------------
-# AST inspection helpers
-# ---------------------------------------------------------------------------
-
-
-def _is_broad_exception_node(node: ast.expr) -> bool:
-    """Return True if ``node`` references ``Exception`` or ``BaseException``.
-
-    Handles both bare names (``Exception``) and attribute access
-    (``builtins.Exception``).
-    """
-
-    if isinstance(node, ast.Name):
-        return node.id in BROAD_EXCEPTION_NAMES
-    if isinstance(node, ast.Attribute):
-        return node.attr in BROAD_EXCEPTION_NAMES
-    return False
-
-
-def _handler_catches_broad(handler: ast.ExceptHandler) -> bool:
-    """Return True if the ``except`` clause catches Exception / BaseException.
-
-    Cases covered:
-        * ``except:`` (bare) — treated as broad.
-        * ``except Exception:`` / ``except BaseException:`` — broad.
-        * ``except (ValueError, Exception):`` — broad (tuple containing a
-          broad member).
-        * ``except builtins.Exception:`` — broad (attribute form).
-
-    Narrow handlers (e.g. ``except ValueError:``) return False and are ignored
-    by the rule.
-    """
-
-    exc = handler.type
-    if exc is None:
-        # Bare `except:` is strictly worse than `except Exception:` — it also
-        # swallows KeyboardInterrupt / SystemExit. Treat as broad.
-        return True
-    if _is_broad_exception_node(exc):
-        return True
-    if isinstance(exc, ast.Tuple):
-        return any(_is_broad_exception_node(elt) for elt in exc.elts)
-    return False
-
-
-def _call_looks_like_logging(call: ast.Call) -> bool:
-    """Return True if the call expression looks like a logging/alert call.
-
-    Matches by leaf callable name only — we deliberately do not try to
-    resolve aliases. False positives (calling an unrelated ``.info(...)``
-    method) are preferable to false negatives that would let silent
-    swallows through.
-    """
-
-    func = call.func
-    if isinstance(func, ast.Name):
-        name = func.id
-    elif isinstance(func, ast.Attribute):
-        name = func.attr
-    else:
-        return False
-
-    lowered = name.lower()
-    if lowered in LOGGING_CALLABLE_NAMES:
-        return True
-    return any(hint in lowered for hint in LOGGING_NAME_HINTS)
-
-
-def _handler_body_is_handled(handler: ast.ExceptHandler) -> bool:
-    """Return True if the handler body logs, re-raises, or otherwise escalates.
-
-    Walks every statement in ``handler.body`` (recursively — nested calls,
-    nested try/except inside the handler, etc.). A handler is considered
-    "handled" if ANY of the following is true anywhere in its body:
-
-        * A ``Call`` whose leaf name looks like a logging callable.
-        * A ``Raise`` node (re-raise or explicit raise of a new exception).
-
-    This is intentionally permissive: the goal of the rule is to catch
-    complete silence (``pass`` / ``return None`` / ``continue``), not to
-    mandate a specific logging API.
-    """
-
-    for stmt in handler.body:
-        for node in ast.walk(stmt):
-            if isinstance(node, ast.Raise):
-                return True
-            if isinstance(node, ast.Call) and _call_looks_like_logging(node):
-                return True
-    return False
-
-
-def _handler_is_suppressed(
-    handler: ast.ExceptHandler, source_lines: List[str]
-) -> bool:
-    """Return True if any line inside the handler carries the suppression tag.
-
-    We accept the suppression on the ``except`` line itself or on any line
-    of the body — both forms are idiomatic::
-
-        except Exception:  # noqa: bare-except-ok
-            pass
-
-        except Exception:
-            pass  # noqa: bare-except-ok
-    """
-
-    start = handler.lineno
-    end = getattr(handler, "end_lineno", None) or start
-    # Guard against corrupt AST metadata where end < start.
-    if end < start:
-        end = start
-    for lineno in range(start, end + 1):
-        idx = lineno - 1
-        if 0 <= idx < len(source_lines):
-            line = source_lines[idx]
-            if "noqa" in line and SUPPRESSION_TAG in line:
-                return True
-    return False
-
-
-# ---------------------------------------------------------------------------
-# Shared violation collection
-# ---------------------------------------------------------------------------
-
-
-def _iter_violations(
-    tree: ast.AST, source_lines: List[str]
-) -> Generator[Tuple[int, int, str], None, None]:
-    """Yield ``(lineno, col, message)`` for every violating handler in ``tree``."""
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.ExceptHandler):
-            continue
-        if not _handler_catches_broad(node):
-            continue
-        if _handler_body_is_handled(node):
-            continue
-        if _handler_is_suppressed(node, source_lines):
-            continue
-        yield (node.lineno, node.col_offset, RULE_MESSAGE)
-
-
-# ---------------------------------------------------------------------------
-# flake8 plugin entry point
-# ---------------------------------------------------------------------------
-
-
-class BareExceptChecker:
-    """flake8 plugin exposing the ``MW001`` rule.
-
-    Register in ``.flake8`` / ``pyproject.toml``:
-
-        [flake8]
-        extend-select = MW001
-
-        [flake8.plugins]  # via entry_points when packaged
-        morpheus-except-check = tools.morpheus_lint:BareExceptChecker
-    """
-
-    name = "morpheus-except-check"
-    version = __version__
-
-    def __init__(self, tree: ast.AST, filename: str = "(none)") -> None:
-        self.tree = tree
-        self.filename = filename
-        # flake8 hands us the parsed tree but not the raw source; we need the
-        # source to detect `# noqa: bare-except-ok` suppressions. Read it
-        # ourselves and fall back to an empty list for synthetic/stdin input.
-        self._source_lines: List[str]
-        try:
-            self._source_lines = Path(filename).read_text(
-                encoding="utf-8"
-            ).splitlines()
-        except (OSError, UnicodeDecodeError, ValueError):
-            self._source_lines = []
-
-    def run(self) -> Generator[Tuple[int, int, str, type], None, None]:
-        for lineno, col, msg in _iter_violations(self.tree, self._source_lines):
-            yield (lineno, col, msg, type(self))
-
-
-# ---------------------------------------------------------------------------
-# Standalone CLI (used by pre-commit so flake8 is not a hard dependency)
-# ---------------------------------------------------------------------------
-
-
-def lint_path(path: Path) -> List[Tuple[int, int, str]]:
-    """Lint a single file. Returns an empty list if the file is clean."""
-
-    try:
-        source = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        # Surface the read error as a pseudo-violation so CI doesn't silently
-        # skip unreadable files.
-        return [(0, 0, f"MW000 cannot read {path}: {exc}")]
-
-    try:
-        tree = ast.parse(source, filename=str(path))
-    except SyntaxError as exc:
-        return [
-            (
-                exc.lineno or 0,
-                exc.offset or 0,
-                f"MW000 syntax error in {path}: {exc.msg}",
-            )
-        ]
-
-    return list(_iter_violations(tree, source.splitlines()))
-
-
-def main(argv: Iterable[str] | None = None) -> int:
-    """CLI entry point. Returns 0 if clean, 1 if any violation was printed."""
-
-    args = list(argv) if argv is not None else sys.argv[1:]
-    if not args:
-        print(
-            "usage: python tools/morpheus_lint.py <file.py> [file.py ...]",
-            file=sys.stderr,
-        )
-        return 2
-
-    exit_code = 0
-    for raw in args:
-        path = Path(raw)
-        if not path.is_file() or path.suffix != ".py":
-            continue
-        for lineno, col, msg in lint_path(path):
-            print(f"{path}:{lineno}:{col}: {msg}")
-            exit_code = 1
-    return exit_code
-
-
-if __name__ == "__main__":  # pragma: no cover - CLI shim
-    raise SystemExit(main())
 ```
 
 ## `train_agent.py`

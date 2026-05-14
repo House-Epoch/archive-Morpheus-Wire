@@ -321,7 +321,7 @@
 - [ ] **5.17** Wire Whisper transcription cost recording
 
 ### Cleanup
-- [ ] **5.18** Move `tools/morpheus_lint.py` → `scripts/morpheus_lint.py`; delete `tools/`
+- [x] **5.18** Move `tools/` utilities → `scripts/`; delete `tools/`
 - [ ] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
 - [x] **5.20** Delete the now-empty runtime trace-cache directory
 

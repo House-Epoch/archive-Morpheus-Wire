@@ -3,7 +3,7 @@
 Two modes:
 
   1. **Score-only** (cheap, deterministic, no Replicate):
-       python -m tools.audit_harness score \
+       python -m scripts.audit_harness score \
            --seed tests/audit_seeds/ten_frame.yaml \
            --project ten_frame_audit_1777583729719
 
@@ -14,7 +14,7 @@ Two modes:
   2. **A/B compositions** (still cheap — re-evaluates an existing graph
      with each guiding-composition's agent set, useful for previewing
      what guidance WOULD have fired in each composition):
-       python -m tools.audit_harness compositions \
+       python -m scripts.audit_harness compositions \
            --seed tests/audit_seeds/ten_frame.yaml \
            --project ten_frame_audit_1777583729719
 

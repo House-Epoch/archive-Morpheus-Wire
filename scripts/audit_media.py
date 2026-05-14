@@ -42,7 +42,7 @@ Predicate layers:
       count (avoid silent-collapse failures).
 
 Usage:
-  python3 tools/audit_media.py --project <project_id> [--phase 4|5|all]
+  python3 scripts/audit_media.py --project <project_id> [--phase 4|5|all]
                                [--report /tmp/audit.json]
                                [--strict]    # fail (exit 2) on any flag
 

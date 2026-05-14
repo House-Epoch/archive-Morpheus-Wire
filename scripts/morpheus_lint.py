@@ -16,7 +16,7 @@ This module exposes two entry points:
 * ``main()`` — a standalone CLI so the same rule runs in pre-commit hooks
   without requiring flake8 to be installed. Usage::
 
-      python tools/morpheus_lint.py path/to/file.py [more.py ...]
+      python scripts/morpheus_lint.py path/to/file.py [more.py ...]
 
   Exit code ``0`` = clean. Exit code ``1`` = one or more violations printed to
   stdout in ``path:line:col: MW001 <message>`` form.
@@ -248,7 +248,7 @@ class BareExceptChecker:
         extend-select = MW001
 
         [flake8.plugins]  # via entry_points when packaged
-        morpheus-except-check = tools.morpheus_lint:BareExceptChecker
+        morpheus-except-check = scripts.morpheus_lint:BareExceptChecker
     """
 
     name = "morpheus-except-check"
@@ -308,7 +308,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = list(argv) if argv is not None else sys.argv[1:]
     if not args:
         print(
-            "usage: python tools/morpheus_lint.py <file.py> [file.py ...]",
+            "usage: python scripts/morpheus_lint.py <file.py> [file.py ...]",
             file=sys.stderr,
         )
         return 2
