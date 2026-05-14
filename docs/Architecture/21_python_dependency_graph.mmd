@@ -217,6 +217,7 @@ graph TD
     tests_test_gateway_proxy_split["tests.test_gateway_proxy_split"]
     tests_test_gateway_public_routes["tests.test_gateway_public_routes"]
     tests_test_gateway_sidecar_launch["tests.test_gateway_sidecar_launch"]
+    tests_test_gateway_write_leases["tests.test_gateway_write_leases"]
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
@@ -369,6 +370,7 @@ graph TD
     web_error_responses["web.error_responses"]
     web_gateway["web.gateway"]
     web_gateway_app["web.gateway_app"]
+    web_gateway_write_leases["web.gateway_write_leases"]
     web_proxy["web.proxy"]
     web_routes["web.routes"]
     web_routes_agents["web.routes.agents"]
@@ -870,6 +872,9 @@ graph TD
     tests_test_gateway_proxy_split --> web_proxy
     tests_test_gateway_public_routes --> web_routes_gateway_public
     tests_test_gateway_sidecar_launch --> web_gateway_app
+    tests_test_gateway_write_leases --> web
+    tests_test_gateway_write_leases --> web_gateway_app
+    tests_test_gateway_write_leases --> web_gateway_write_leases
     tests_test_image_tagger_paths --> media_image_tagger
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_manifest_language
@@ -1174,6 +1179,7 @@ graph TD
     web_gateway_app --> web_auth_middleware
     web_gateway_app --> web_body_limit
     web_gateway_app --> web_error_responses
+    web_gateway_app --> web_gateway_write_leases
     web_gateway_app --> web_proxy
     web_gateway_app --> web_routes
     web_gateway_app --> web_routes_gateway_auth
