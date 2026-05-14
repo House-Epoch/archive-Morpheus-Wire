@@ -233,15 +233,7 @@ from web.sidecar_replicate import (
 
 from pipeline.handlers import (
     get_handler,
-    CastImageInput,
-    CastImageOutput,
-    FrameInput,
-    FrameOutput,
     VideoClipInput,
-    VideoClipOutput,
-    XAIImageInput,
-    LocationGridInput,
-    LocationGridOutput,
 )
 
 # ---------------------------------------------------------------------------
@@ -840,6 +832,7 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         replicate_api_token=lambda: REPLICATE_API_TOKEN,
         xai_api_key=lambda: XAI_API_KEY,
         resolve_output=_resolve_output,
+        infer_xai_image_aspect_ratio=_infer_xai_image_aspect_ratio,
         upload_to_replicate=_upload_to_replicate,
         generate_with_fallback=_generate_with_fallback,
         entity_type_for_asset_kind=_entity_type_for_asset_kind,
@@ -3399,95 +3392,10 @@ async def fresh_generation(req: FreshGenerationRequest):
 # ---------------------------------------------------------------------------
 
 async def generate_image_xai(req: XAIImageRequest):
-    """Standalone xAI image generation/editing handler.
-
-    Text-only requests call xAI /images/generations. Requests with local
-    reference images collapse those references into one sheet and call
-    /images/edits so this path stays independent from the Replicate
-    nano-banana schema.
-    """
-    output = _resolve_output(req.output_path)
-    aspect_ratio = _infer_xai_image_aspect_ratio(
-        output,
-        size=req.size,
-        frame_id=req.frame_id or "",
-        asset_id=req.asset_id or "",
+    return await _sidecar_internal_generation.generate_image_xai(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-
-    ref_paths: list[Path] = []
-    for ref in req.reference_images:
-        p = Path(ref)
-        if not p.is_absolute():
-            p = PROJECT_DIR / p
-        if p.exists():
-            ref_paths.append(p)
-        else:
-            log("XAIImage", f"WARNING: Reference image not found: {ref}")
-
-    handler = get_handler(
-        "xai_image",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
-    )
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(XAIImageInput(
-                prompt=req.prompt,
-                output_path=output,
-                reference_images=ref_paths,
-                aspect_ratio=aspect_ratio,
-                resolution=req.resolution,
-                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
-                model=req.model,
-                frame_id=req.frame_id or "",
-                asset_id=req.asset_id or "",
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-                rescue_reason=req.rescue_reason,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        emit_event(
-            PROJECT_DIR,
-            event="xai_image_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            frame_id=req.frame_id or "",
-            handler="xai_image",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "XAI_IMAGE_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    emit_event(
-        PROJECT_DIR,
-        event="xai_image_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        frame_id=req.frame_id or "",
-        handler="xai_image",
-        details={
-            "path": str(output),
-            "model": result.model_used,
-            "endpoint": result.endpoint,
-            "reference_count": result.reference_count,
-            "aspect_ratio": aspect_ratio,
-        },
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "model": result.model_used,
-        "response_id": result.response_id or "",
-        "endpoint": result.endpoint,
-        "reference_count": result.reference_count,
-        "aspect_ratio": aspect_ratio,
-    }
 
 
 # ---------------------------------------------------------------------------

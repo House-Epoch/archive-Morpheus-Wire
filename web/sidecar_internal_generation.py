@@ -18,7 +18,14 @@ from media.paths import (
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
 )
-from pipeline.handlers import CastImageInput, FrameInput, LocationGridInput, VideoClipInput, get_handler
+from pipeline.handlers import (
+    CastImageInput,
+    FrameInput,
+    LocationGridInput,
+    VideoClipInput,
+    XAIImageInput,
+    get_handler,
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +44,7 @@ class InternalGenerationHandlerDependencies:
     replicate_api_token: Callable[[], str]
     xai_api_key: Callable[[], str]
     resolve_output: Callable[[str], Path]
+    infer_xai_image_aspect_ratio: Callable[..., str]
     upload_to_replicate: Callable[[Path], Awaitable[str]]
     generate_with_fallback: Callable[..., Awaitable[dict[str, Any]]]
     entity_type_for_asset_kind: Callable[[str], str]
@@ -424,6 +432,92 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
     result["reference_count"] = len(reference_images)
     result["grounding"] = grounding
     return result
+
+
+async def generate_image_xai(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    aspect_ratio = deps.infer_xai_image_aspect_ratio(
+        output,
+        size=req.size,
+        frame_id=req.frame_id or "",
+        asset_id=req.asset_id or "",
+    )
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        if path.exists():
+            ref_paths.append(path)
+        else:
+            deps.log("XAIImage", f"WARNING: Reference image not found: {ref}")
+
+    handler = deps.handler_factory(
+        "xai_image",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(XAIImageInput(
+                prompt=req.prompt,
+                output_path=output,
+                reference_images=ref_paths,
+                aspect_ratio=aspect_ratio,
+                resolution=req.resolution,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                model=req.model,
+                frame_id=req.frame_id or "",
+                asset_id=req.asset_id or "",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+                rescue_reason=req.rescue_reason or "",
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="xai_image_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=req.frame_id or "",
+            handler="xai_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "XAI_IMAGE_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.emit_event(
+        project_dir,
+        event="xai_image_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=req.frame_id or "",
+        handler="xai_image",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "endpoint": result.endpoint,
+            "reference_count": result.reference_count,
+            "aspect_ratio": aspect_ratio,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "model": result.model_used,
+        "response_id": result.response_id or "",
+        "endpoint": result.endpoint,
+        "reference_count": result.reference_count,
+        "aspect_ratio": aspect_ratio,
+    }
 
 
 async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:

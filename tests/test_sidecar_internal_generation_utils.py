@@ -19,6 +19,7 @@ from web.sidecar_internal_generation import (
     fresh_generation,
     generate_frame,
     generate_image,
+    generate_image_xai,
     generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
@@ -153,6 +154,8 @@ def _location_deps(
     upload_calls: list[Path] | None = None,
     fallback_calls: list[dict[str, Any]] | None = None,
     fallback_result: dict[str, Any] | None = None,
+    inferred_aspect_ratio: str = "16:9",
+    aspect_calls: list[dict[str, Any]] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -223,6 +226,11 @@ def _location_deps(
             )
         return dict(fallback_result or {"success": True, "path": str(output), "model": "fallback-model"})
 
+    def infer_aspect(output: Path, **kwargs: Any) -> str:
+        if aspect_calls is not None:
+            aspect_calls.append({"output": output, **kwargs})
+        return inferred_aspect_ratio
+
     return InternalGenerationHandlerDependencies(
         project_dir=lambda: project_dir,
         current_project_dir=lambda: project_dir,
@@ -230,6 +238,7 @@ def _location_deps(
         replicate_api_token=lambda: "rep-token",
         xai_api_key=lambda: "xai-key",
         resolve_output=lambda output_path: project_dir / output_path,
+        infer_xai_image_aspect_ratio=infer_aspect,
         upload_to_replicate=upload,
         generate_with_fallback=generate_with_fallback,
         entity_type_for_asset_kind=lambda asset_kind: {
@@ -839,6 +848,142 @@ async def test_fresh_generation_uploads_references_uses_fallback_and_augments_re
         ("FreshGen", "WARNING: Reference image not found: refs/missing.png"),
         ("FreshGen", "Generated \u2192 hero.png (grounding: google_search)"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_generate_image_xai_resolves_references_and_emits_success(tmp_path: Path) -> None:
+    reference = tmp_path / "refs" / "style.png"
+    reference.parent.mkdir(parents=True)
+    reference.write_bytes(b"reference")
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=tmp_path / "out.png",
+            model_used="grok-imagine-image-pro",
+            response_id="img_123",
+            endpoint="edits",
+            reference_count=1,
+            error="",
+            error_detail=None,
+        )
+    )
+    events: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    aspect_calls: list[dict[str, Any]] = []
+
+    result = await generate_image_xai(
+        SimpleNamespace(
+            prompt="xai prompt",
+            output_path="frames/composed/f_001_gen.png",
+            reference_images=["refs/style.png", "refs/missing.png"],
+            size="auto",
+            resolution="2K",
+            output_format="webp",
+            model="grok-imagine-image-pro",
+            frame_id=None,
+            asset_id="cast_nova",
+            run_id="run_1",
+            phase="phase_5",
+            sensitive_context=True,
+            rescue_reason="MODEL_ERROR",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="xai_image",
+            events=events,
+            log_calls=log_calls,
+            inferred_aspect_ratio="9:16",
+            aspect_calls=aspect_calls,
+        ),
+    )
+
+    assert aspect_calls == [
+        {
+            "output": tmp_path / "frames/composed/f_001_gen.png",
+            "size": "auto",
+            "frame_id": "",
+            "asset_id": "cast_nova",
+        }
+    ]
+    assert handler.closed is True
+    assert len(handler.inputs) == 1
+    inp = handler.inputs[0]
+    assert inp.prompt == "xai prompt"
+    assert inp.output_path == tmp_path / "frames/composed/f_001_gen.png"
+    assert inp.reference_images == [reference]
+    assert inp.aspect_ratio == "9:16"
+    assert inp.resolution == "2K"
+    assert inp.output_format == "png"
+    assert inp.model == "grok-imagine-image-pro"
+    assert inp.frame_id == ""
+    assert inp.asset_id == "cast_nova"
+    assert inp.sensitive_context is True
+    assert inp.rescue_reason == "MODEL_ERROR"
+    assert [args for args, _kwargs in log_calls] == [
+        ("XAIImage", "WARNING: Reference image not found: refs/missing.png")
+    ]
+    assert events[0]["event"] == "xai_image_generated"
+    assert events[0]["project_dir"] == tmp_path
+    assert events[0]["details"]["aspect_ratio"] == "9:16"
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "frames/composed/f_001_gen.png"),
+        "model": "grok-imagine-image-pro",
+        "response_id": "img_123",
+        "endpoint": "edits",
+        "reference_count": 1,
+        "aspect_ratio": "9:16",
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_image_xai_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            image_path=None,
+            model_used="grok-imagine-image-pro",
+            response_id=None,
+            endpoint="generations",
+            reference_count=0,
+            error="blocked",
+            error_detail={"error": "blocked"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_image_xai(
+            SimpleNamespace(
+                prompt="xai prompt",
+                output_path="frames/composed/f_001_gen.png",
+                reference_images=[],
+                size="square",
+                resolution="1K",
+                output_format="png",
+                model="grok-imagine-image-pro",
+                frame_id="f_001",
+                asset_id=None,
+                run_id="run_1",
+                phase="phase_5",
+                sensitive_context=False,
+                rescue_reason=None,
+            ),
+            deps=_location_deps(
+                tmp_path,
+                handler=handler,
+                expected_handler="xai_image",
+                events=events,
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {"error": "blocked"}
+    assert handler.closed is True
+    assert events[0]["event"] == "xai_image_generation_failed"
+    assert events[0]["frame_id"] == "f_001"
+    assert events[0]["details"] == {"error": "blocked", "model": "grok-imagine-image-pro"}
 
 
 @pytest.mark.asyncio
