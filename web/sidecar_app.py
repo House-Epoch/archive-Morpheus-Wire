@@ -36,6 +36,7 @@ from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
+from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
@@ -2201,45 +2202,17 @@ def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
 
 
 async def _run_project_script(*args: str, label: str, job: dict[str, Any] | None = None) -> None:
-    cmd = [sys.executable, *args]
-    env = dict(os.environ)
-    existing_pythonpath = env.get("PYTHONPATH", "")
-    repo_root = str(APP_DIR)
-    env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        cwd=str(APP_DIR),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        env=env,
+    await _sidecar_project_scripts.run_project_script(
+        *args,
+        label=label,
+        app_dir=APP_DIR,
+        current_project_id=_current_project_id,
+        current_request_id=_request_id_var.get,
+        tail_text=_tail_text,
+        log=log,
+        log_event=log_event,
+        job=job,
     )
-    log("ProjectScript", "Running project script", label=label, command=cmd, project_id=_current_project_id())
-    if job is not None:
-        job["process"] = proc
-    stdout_data, stderr_data = await proc.communicate()
-    if job is not None and job.get("process") is proc:
-        job["process"] = None
-    if stdout_data:
-        log(label, stdout_data.decode(errors="ignore"), project_id=_current_project_id())
-    if stderr_data:
-        logging.getLogger(label).warning(
-            stderr_data.decode(errors="ignore"),
-            extra={"event": label, "project_id": _current_project_id(), "request_id": _request_id_var.get()},
-        )
-    if proc.returncode != 0:
-        log_event(
-            logging.getLogger(label),
-            logging.ERROR,
-            "project_script_failed",
-            project_id=_current_project_id(),
-            request_id=_request_id_var.get(),
-            label=label,
-            command=cmd,
-            return_code=proc.returncode,
-            stdout_tail=_tail_text(stdout_data),
-            stderr_tail=_tail_text(stderr_data),
-        )
-        raise RuntimeError(f"{label} failed with exit {proc.returncode}")
 
 
 def _review_alignment_schema(node_type: str) -> dict[str, Any]:

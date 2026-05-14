@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:12:47.699751+00:00`
+- Generated at: `2026-05-14T19:15:36.991531+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `855`
-- Text files embedded: `825`
+- Included files: `857`
+- Text files embedded: `827`
 - Binary files summarized: `30`
-- Total bytes scanned: `13415972`
+- Total bytes scanned: `13420357`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -189772,6 +189772,97 @@ def test_thumbnail_response_renders_cached_webp(tmp_path: Path) -> None:
         assert image.size == (128, 72)
 ```
 
+## `tests/test_sidecar_project_scripts.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_project_scripts import run_project_script
+
+
+class FakeProcess:
+    def __init__(self, *, returncode: int = 0, stdout: bytes = b"", stderr: bytes = b"") -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+    async def communicate(self) -> tuple[bytes, bytes]:
+        return self.stdout, self.stderr
+
+
+@pytest.mark.asyncio
+async def test_run_project_script_sets_pythonpath_and_clears_job_process(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    proc = FakeProcess(stdout=b"ok")
+    calls: list[dict[str, Any]] = []
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    events: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def create_subprocess_exec(*cmd: str, **kwargs: Any) -> FakeProcess:
+        calls.append({"cmd": cmd, "kwargs": kwargs})
+        return proc
+
+    job: dict[str, Any] = {}
+    await run_project_script(
+        "tools/script.py",
+        "--project-dir",
+        str(tmp_path / "project_1"),
+        label="script_label",
+        app_dir=tmp_path,
+        current_project_id=lambda: "project_1",
+        current_request_id=lambda: "request_1",
+        tail_text=lambda value: str(value),
+        log=lambda *args, **kwargs: logs.append((args, kwargs)),
+        log_event=lambda *args, **kwargs: events.append((args, kwargs)),
+        job=job,
+        executable="/usr/bin/python",
+        create_subprocess_exec=create_subprocess_exec,
+    )
+
+    assert calls[0]["cmd"][:2] == ("/usr/bin/python", "tools/script.py")
+    assert calls[0]["kwargs"]["cwd"] == str(tmp_path)
+    assert calls[0]["kwargs"]["env"]["PYTHONPATH"] == str(tmp_path)
+    assert job["process"] is None
+    assert logs[0][0] == ("ProjectScript", "Running project script")
+    assert logs[1][0] == ("script_label", "ok")
+    assert events == []
+
+
+@pytest.mark.asyncio
+async def test_run_project_script_logs_failure_and_raises(tmp_path: Path) -> None:
+    proc = FakeProcess(returncode=7, stdout=b"stdout-data", stderr=b"stderr-data")
+    events: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def create_subprocess_exec(*_cmd: str, **_kwargs: Any) -> FakeProcess:
+        return proc
+
+    with pytest.raises(RuntimeError, match="script_label failed with exit 7"):
+        await run_project_script(
+            "tools/script.py",
+            label="script_label",
+            app_dir=tmp_path,
+            current_project_id=lambda: "project_1",
+            current_request_id=lambda: "request_1",
+            tail_text=lambda value: f"tail:{value!r}",
+            log=lambda *args, **kwargs: None,
+            log_event=lambda *args, **kwargs: events.append((args, kwargs)),
+            executable="/usr/bin/python",
+            create_subprocess_exec=create_subprocess_exec,
+        )
+
+    assert events[0][0][2] == "project_script_failed"
+    assert events[0][1]["project_id"] == "project_1"
+    assert events[0][1]["request_id"] == "request_1"
+    assert events[0][1]["return_code"] == 7
+    assert events[0][1]["stdout_tail"] == "tail:b'stdout-data'"
+    assert events[0][1]["stderr_tail"] == "tail:b'stderr-data'"
+```
+
 ## `tests/test_sidecar_project_ws_route.py`
 
 ```python
@@ -206069,6 +206160,7 @@ from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
+from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
@@ -208234,45 +208326,17 @@ def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
 
 
 async def _run_project_script(*args: str, label: str, job: dict[str, Any] | None = None) -> None:
-    cmd = [sys.executable, *args]
-    env = dict(os.environ)
-    existing_pythonpath = env.get("PYTHONPATH", "")
-    repo_root = str(APP_DIR)
-    env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        cwd=str(APP_DIR),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        env=env,
+    await _sidecar_project_scripts.run_project_script(
+        *args,
+        label=label,
+        app_dir=APP_DIR,
+        current_project_id=_current_project_id,
+        current_request_id=_request_id_var.get,
+        tail_text=_tail_text,
+        log=log,
+        log_event=log_event,
+        job=job,
     )
-    log("ProjectScript", "Running project script", label=label, command=cmd, project_id=_current_project_id())
-    if job is not None:
-        job["process"] = proc
-    stdout_data, stderr_data = await proc.communicate()
-    if job is not None and job.get("process") is proc:
-        job["process"] = None
-    if stdout_data:
-        log(label, stdout_data.decode(errors="ignore"), project_id=_current_project_id())
-    if stderr_data:
-        logging.getLogger(label).warning(
-            stderr_data.decode(errors="ignore"),
-            extra={"event": label, "project_id": _current_project_id(), "request_id": _request_id_var.get()},
-        )
-    if proc.returncode != 0:
-        log_event(
-            logging.getLogger(label),
-            logging.ERROR,
-            "project_script_failed",
-            project_id=_current_project_id(),
-            request_id=_request_id_var.get(),
-            label=label,
-            command=cmd,
-            return_code=proc.returncode,
-            stdout_tail=_tail_text(stdout_data),
-            stderr_tail=_tail_text(stderr_data),
-        )
-        raise RuntimeError(f"{label} failed with exit {proc.returncode}")
 
 
 def _review_alignment_schema(node_type: str) -> dict[str, Any]:
@@ -213224,6 +213288,76 @@ def thumbnail_response(
             "Cache-Control": "public, max-age=31536000, immutable",
         },
     )
+```
+
+## `web/sidecar_project_scripts.py`
+
+```python
+"""Project script subprocess helpers for sidecar preflight and finalizers."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import sys
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+
+async def run_project_script(
+    *args: str,
+    label: str,
+    app_dir: Path,
+    current_project_id: Callable[[], str],
+    current_request_id: Callable[[], str | None],
+    tail_text: Callable[[str | bytes | None], str],
+    log: Callable[..., None],
+    log_event: Callable[..., None],
+    job: dict[str, Any] | None = None,
+    executable: str = sys.executable,
+    create_subprocess_exec: Callable[..., Awaitable[Any]] = asyncio.create_subprocess_exec,
+) -> None:
+    cmd = [executable, *args]
+    env = dict(os.environ)
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    repo_root = str(app_dir)
+    env["PYTHONPATH"] = repo_root if not existing_pythonpath else f"{repo_root}{os.pathsep}{existing_pythonpath}"
+    proc = await create_subprocess_exec(
+        *cmd,
+        cwd=str(app_dir),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    project_id = current_project_id()
+    log("ProjectScript", "Running project script", label=label, command=cmd, project_id=project_id)
+    if job is not None:
+        job["process"] = proc
+    stdout_data, stderr_data = await proc.communicate()
+    if job is not None and job.get("process") is proc:
+        job["process"] = None
+    if stdout_data:
+        log(label, stdout_data.decode(errors="ignore"), project_id=current_project_id())
+    if stderr_data:
+        logging.getLogger(label).warning(
+            stderr_data.decode(errors="ignore"),
+            extra={"event": label, "project_id": current_project_id(), "request_id": current_request_id()},
+        )
+    if proc.returncode != 0:
+        log_event(
+            logging.getLogger(label),
+            logging.ERROR,
+            "project_script_failed",
+            project_id=current_project_id(),
+            request_id=current_request_id(),
+            label=label,
+            command=cmd,
+            return_code=proc.returncode,
+            stdout_tail=tail_text(stdout_data),
+            stderr_tail=tail_text(stderr_data),
+        )
+        raise RuntimeError(f"{label} failed with exit {proc.returncode}")
 ```
 
 ## `web/sidecar_queue_jobs.py`
