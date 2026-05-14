@@ -324,6 +324,7 @@ graph TD
     tests_test_sidecar_r2v_route["tests.test_sidecar_r2v_route"]
     tests_test_sidecar_replicate["tests.test_sidecar_replicate"]
     tests_test_sidecar_report_routes["tests.test_sidecar_report_routes"]
+    tests_test_sidecar_review_alignment["tests.test_sidecar_review_alignment"]
     tests_test_sidecar_schema_routes["tests.test_sidecar_schema_routes"]
     tests_test_sidecar_sentinel["tests.test_sidecar_sentinel"]
     tests_test_sidecar_skeleton_route["tests.test_sidecar_skeleton_route"]
@@ -438,6 +439,7 @@ graph TD
     web_sidecar_project_context["web.sidecar_project_context"]
     web_sidecar_project_files["web.sidecar_project_files"]
     web_sidecar_replicate["web.sidecar_replicate"]
+    web_sidecar_review_alignment["web.sidecar_review_alignment"]
     web_sidecar_sentinel["web.sidecar_sentinel"]
     web_sidecar_timeline_helpers["web.sidecar_timeline_helpers"]
     web_sidecar_upload_helpers["web.sidecar_upload_helpers"]
@@ -1078,6 +1080,7 @@ graph TD
     tests_test_sidecar_r2v_route --> web_routes_r2v
     tests_test_sidecar_replicate --> web_sidecar_replicate
     tests_test_sidecar_report_routes --> web_routes_reports
+    tests_test_sidecar_review_alignment --> web_sidecar_review_alignment
     tests_test_sidecar_schema_routes --> web_routes_schema
     tests_test_sidecar_sentinel --> web_sidecar_sentinel
     tests_test_sidecar_skeleton_route --> web_routes_skeleton
@@ -1316,6 +1319,7 @@ graph TD
     web_sidecar_app --> web_sidecar_project_context
     web_sidecar_app --> web_sidecar_project_files
     web_sidecar_app --> web_sidecar_replicate
+    web_sidecar_app --> web_sidecar_review_alignment
     web_sidecar_app --> web_sidecar_sentinel
     web_sidecar_app --> web_sidecar_timeline_helpers
     web_sidecar_app --> web_sidecar_upload_helpers

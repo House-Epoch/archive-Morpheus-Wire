@@ -1,17 +1,17 @@
 # Repo Snapshot Index
 
-- Generated at: `2026-05-14T18:21:27.824345+00:00`
+- Generated at: `2026-05-14T18:23:54.329616+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Included files: `838`
-- Text files embedded across parts: `808`
+- Included files: `840`
+- Text files embedded across parts: `810`
 - Binary files summarized across parts: `30`
-- Total bytes scanned: `13371919`
+- Total bytes scanned: `13376595`
 - Snapshot part count: `1`
 - Max snapshot part size: `26214400` bytes
 
 ## Snapshot Parts
 
-- `10_repo_snapshot_part_001.md`: part `1` of `1`, `9159481` bytes
+- `10_repo_snapshot_part_001.md`: part `1` of `1`, `9164270` bytes
 
 ## Notes
 
