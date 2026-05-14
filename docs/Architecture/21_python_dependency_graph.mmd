@@ -295,6 +295,7 @@ graph TD
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_sidecar_agent_process["tests.test_sidecar_agent_process"]
     tests_test_sidecar_agent_routes["tests.test_sidecar_agent_routes"]
+    tests_test_sidecar_asset_events["tests.test_sidecar_asset_events"]
     tests_test_sidecar_audit_middleware["tests.test_sidecar_audit_middleware"]
     tests_test_sidecar_chat_coordination["tests.test_sidecar_chat_coordination"]
     tests_test_sidecar_chat_route["tests.test_sidecar_chat_route"]
@@ -420,6 +421,7 @@ graph TD
     web_sidecar["web.sidecar"]
     web_sidecar_agent_process["web.sidecar_agent_process"]
     web_sidecar_app["web.sidecar_app"]
+    web_sidecar_asset_events["web.sidecar_asset_events"]
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
     web_sidecar_chat_coordination["web.sidecar_chat_coordination"]
     web_sidecar_chat_state["web.sidecar_chat_state"]
@@ -1036,6 +1038,8 @@ graph TD
     tests_test_server_phase_gate_routing --> web_sidecar_app
     tests_test_sidecar_agent_process --> web_sidecar_agent_process
     tests_test_sidecar_agent_routes --> web_routes_agents
+    tests_test_sidecar_asset_events --> media_paths
+    tests_test_sidecar_asset_events --> web_sidecar_asset_events
     tests_test_sidecar_audit_middleware --> web_sidecar_audit_middleware
     tests_test_sidecar_chat_coordination --> web_sidecar_chat_coordination
     tests_test_sidecar_chat_route --> web_routes_chat
@@ -1289,6 +1293,7 @@ graph TD
     web_sidecar_app --> web_routes_workers
     web_sidecar_app --> web_routes_workspace
     web_sidecar_app --> web_sidecar_agent_process
+    web_sidecar_app --> web_sidecar_asset_events
     web_sidecar_app --> web_sidecar_audit_middleware
     web_sidecar_app --> web_sidecar_chat_coordination
     web_sidecar_app --> web_sidecar_chat_state
@@ -1305,6 +1310,7 @@ graph TD
     web_sidecar_app --> web_sidecar_worker_payloads
     web_sidecar_app --> web_workspace_api
     web_sidecar_app --> web_workspace_sources
+    web_sidecar_asset_events --> media_paths
     web_sidecar_generation_helpers --> media_paths
     web_sidecar_generation_helpers --> pipeline_graph_store
     web_sidecar_project_context --> core_usage_tracking

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T10:04:18.346139+00:00`
+- Generated at: `2026-05-14T18:09:55.683308+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `830`
-- Text files embedded: `800`
+- Included files: `832`
+- Text files embedded: `802`
 - Binary files summarized: `30`
-- Total bytes scanned: `13354028`
+- Total bytes scanned: `13357731`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -186497,6 +186497,78 @@ def test_send_directive_maps_missing_agent_to_404() -> None:
     assert response.json() == {"detail": "Agent 'missing-agent' not found or stdin unavailable"}
 ```
 
+## `tests/test_sidecar_asset_events.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from media.paths import (
+    cast_composites_dir,
+    frame_composed_dir,
+    location_primary_dir,
+    video_clips_dir,
+)
+from web.sidecar_asset_events import (
+    notify_project_asset_event,
+    parse_asset_event,
+    record_project_asset_event,
+)
+
+
+def _url(rel_path: str | Path | None) -> str | None:
+    return f"/file/{Path(rel_path).as_posix()}" if rel_path else None
+
+
+def test_parse_asset_event_recognizes_frame_entity_and_video_paths(tmp_path: Path) -> None:
+    frame_path = tmp_path / frame_composed_dir() / "f_001.png"
+    cast_path = tmp_path / cast_composites_dir() / "cast_nova_ref.png"
+    location_path = tmp_path / location_primary_dir() / "loc_platform.png"
+    video_path = tmp_path / video_clips_dir() / "f_002.mp4"
+
+    assert parse_asset_event(tmp_path, _url, frame_path) == {
+        "type": "frame_generated",
+        "data": {"frameId": "f_001", "imageUrl": f"/file/{frame_composed_dir()}/f_001.png"},
+    }
+    assert parse_asset_event(tmp_path, _url, cast_path) == {
+        "type": "entity_image_generated",
+        "data": {"entityId": "cast_nova", "imageUrl": f"/file/{cast_composites_dir()}/cast_nova_ref.png"},
+    }
+    assert parse_asset_event(tmp_path, _url, location_path) == {
+        "type": "entity_image_generated",
+        "data": {"entityId": "loc_platform", "imageUrl": f"/file/{location_primary_dir()}/loc_platform.png"},
+    }
+    assert parse_asset_event(tmp_path, _url, video_path) == {
+        "type": "video_complete",
+        "data": {"jobId": "f_002", "url": f"/file/{video_clips_dir()}/f_002.mp4"},
+    }
+
+
+def test_record_project_asset_event_increments_revision_and_ignores_non_assets(tmp_path: Path) -> None:
+    revision, event = record_project_asset_event(
+        tmp_path,
+        _url,
+        tmp_path / "notes.txt",
+        current_revision=7,
+    )
+
+    assert revision == 8
+    assert event is None
+
+
+def test_notify_project_asset_event_uses_threadsafe_loop_callback(tmp_path: Path) -> None:
+    called: list[Path] = []
+
+    class FakeLoop:
+        def call_soon_threadsafe(self, callback, path: Path) -> None:
+            callback(path)
+
+    notify_project_asset_event(FakeLoop(), called.append, tmp_path / "frames" / "f_001.png")  # type: ignore[arg-type]
+
+    assert called == [tmp_path / "frames" / "f_001.png"]
+```
+
 ## `tests/test_sidecar_audit_middleware.py`
 
 ```python
@@ -204394,6 +204466,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
+from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_sentinel as _sidecar_sentinel
@@ -204404,17 +204477,12 @@ from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, ex
 from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media.paths import (
-    cast_composites_dir,
     cast_id_from_composite_path,
     entity_descriptor_from_relative_path,
-    frame_composed_dir,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
     frame_image_path,
     frame_video_path,
-    location_primary_dir,
-    prop_generated_dir,
-    video_clips_dir,
 )
 from core.logging import configure_logging, log_event, log_exception
 from core.project_paths import default_projects_root
@@ -204868,43 +204936,21 @@ def _compute_queue_positions(
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
-    try:
-        rel_path = path.relative_to(PROJECT_DIR).as_posix()
-    except ValueError:
-        return None
-
-    suffix = path.suffix.lower()
-    if suffix not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mov", ".webm"}:
-        return None
-
-    url = _project_file_url(rel_path)
-    if rel_path.startswith(f"{frame_composed_dir()}/"):
-        frame_id = frame_id_from_frame_image_path(rel_path)
-        return {"type": "frame_generated", "data": {"frameId": frame_id, "imageUrl": url}}
-    if rel_path.startswith(f"{cast_composites_dir()}/"):
-        entity_id = cast_id_from_composite_path(rel_path)
-        return {"type": "entity_image_generated", "data": {"entityId": entity_id, "imageUrl": url}}
-    if rel_path.startswith(f"{location_primary_dir()}/") or rel_path.startswith(f"{prop_generated_dir()}/"):
-        return {"type": "entity_image_generated", "data": {"entityId": path.stem, "imageUrl": url}}
-    if rel_path.startswith(f"{video_clips_dir()}/"):
-        frame_id = frame_id_from_frame_video_path(rel_path)
-        return {"type": "video_complete", "data": {"jobId": frame_id, "url": url}}
-    return None
+    return _sidecar_asset_events.parse_asset_event(PROJECT_DIR, _project_file_url, path)
 
 
 def _record_project_asset_event(path: Path) -> None:
     global project_asset_revision, project_asset_event
-    project_asset_revision += 1
-    project_asset_event = _parse_asset_event(path)
+    project_asset_revision, project_asset_event = _sidecar_asset_events.record_project_asset_event(
+        PROJECT_DIR,
+        _project_file_url,
+        path,
+        current_revision=project_asset_revision,
+    )
 
 
 def _notify_project_asset_event(path: Path) -> None:
-    if server_loop is None:
-        return
-    try:
-        server_loop.call_soon_threadsafe(_record_project_asset_event, path)
-    except RuntimeError:
-        return
+    _sidecar_asset_events.notify_project_asset_event(server_loop, _record_project_asset_event, path)
 
 
 # ---------------------------------------------------------------------------
@@ -210415,6 +210461,86 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("SW_PORT", "8000")))
+```
+
+## `web/sidecar_asset_events.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from media.paths import (
+    cast_composites_dir,
+    cast_id_from_composite_path,
+    frame_composed_dir,
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+    location_primary_dir,
+    prop_generated_dir,
+    video_clips_dir,
+)
+
+
+ProjectFileUrlFn = Callable[[str | Path | None], str | None]
+RecordAssetEventFn = Callable[[Path], None]
+
+_ASSET_EVENT_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mov", ".webm"}
+
+
+def parse_asset_event(
+    project_dir: Path,
+    project_file_url: ProjectFileUrlFn,
+    path: Path,
+) -> dict[str, Any] | None:
+    try:
+        rel_path = path.relative_to(project_dir).as_posix()
+    except ValueError:
+        return None
+
+    suffix = path.suffix.lower()
+    if suffix not in _ASSET_EVENT_SUFFIXES:
+        return None
+
+    url = project_file_url(rel_path)
+    if rel_path.startswith(f"{frame_composed_dir()}/"):
+        frame_id = frame_id_from_frame_image_path(rel_path)
+        return {"type": "frame_generated", "data": {"frameId": frame_id, "imageUrl": url}}
+    if rel_path.startswith(f"{cast_composites_dir()}/"):
+        entity_id = cast_id_from_composite_path(rel_path)
+        return {"type": "entity_image_generated", "data": {"entityId": entity_id, "imageUrl": url}}
+    if rel_path.startswith(f"{location_primary_dir()}/") or rel_path.startswith(f"{prop_generated_dir()}/"):
+        return {"type": "entity_image_generated", "data": {"entityId": path.stem, "imageUrl": url}}
+    if rel_path.startswith(f"{video_clips_dir()}/"):
+        frame_id = frame_id_from_frame_video_path(rel_path)
+        return {"type": "video_complete", "data": {"jobId": frame_id, "url": url}}
+    return None
+
+
+def record_project_asset_event(
+    project_dir: Path,
+    project_file_url: ProjectFileUrlFn,
+    path: Path,
+    *,
+    current_revision: int,
+) -> tuple[int, dict[str, Any] | None]:
+    return current_revision + 1, parse_asset_event(project_dir, project_file_url, path)
+
+
+def notify_project_asset_event(
+    loop: asyncio.AbstractEventLoop | None,
+    record_project_asset_event: RecordAssetEventFn,
+    path: Path,
+) -> None:
+    if loop is None:
+        return
+    try:
+        loop.call_soon_threadsafe(record_project_asset_event, path)
+    except RuntimeError:
+        return
 ```
 
 ## `web/sidecar_audit_middleware.py`
