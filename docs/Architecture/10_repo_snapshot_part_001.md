@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:24:18.756954+00:00`
+- Generated at: `2026-05-14T19:26:20.701238+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `861`
 - Text files embedded: `831`
 - Binary files summarized: `30`
-- Total bytes scanned: `13433825`
+- Total bytes scanned: `13437514`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -77007,6 +77007,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "catchup_entered",
     "chat_graph_snapshot_sync_failed",
     "checkpoint_sync_failed",
+    "checkpoint_state_sync_failed",
     "completed_queue_job_lookup_failed",
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
@@ -186511,10 +186512,16 @@ def test_send_directive_maps_missing_agent_to_404() -> None:
 ```python
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from web.sidecar_approval_gates import (
+    apply_gate_approval,
     approval_key,
     current_gate_for_approval_gate,
     normalize_gate,
+    sync_checkpoint_state_to_supabase,
     target_phase_threshold_for_gate_revoke,
 )
 
@@ -186540,6 +186547,76 @@ def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:
     assert target_phase_threshold_for_gate_revoke("references") == 5
     assert target_phase_threshold_for_gate_revoke("timeline") == 6
     assert target_phase_threshold_for_gate_revoke("video") is None
+
+
+def test_apply_gate_approval_updates_state_and_persists() -> None:
+    saved: list[dict[str, Any]] = []
+    state: dict[str, Any] = {"approvals": {"skeletonApprovedAt": "old"}}
+
+    approvals = apply_gate_approval(
+        state,
+        "references",
+        save_workspace_state_file=lambda item: saved.append(dict(item)),
+        now_iso=lambda: "2026-05-14T12:00:00+00:00",
+    )
+
+    assert approvals == {
+        "skeletonApprovedAt": "old",
+        "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
+    }
+    assert state["approvals"] == approvals
+    assert saved == [{"approvals": approvals}]
+
+
+def test_apply_gate_approval_rejects_unknown_gate() -> None:
+    with pytest.raises(ValueError, match="Unknown approval gate"):
+        apply_gate_approval({}, "missing", save_workspace_state_file=lambda _state: None)
+
+
+@pytest.mark.asyncio
+async def test_sync_checkpoint_state_to_supabase_updates_persistence() -> None:
+    calls: list[dict[str, Any]] = []
+
+    class FakePersistence:
+        async def update_user_project_checkpoint_state(self, project_id: str, approvals: dict[str, Any], *, current_gate: str | None) -> None:
+            calls.append({"project_id": project_id, "approvals": approvals, "current_gate": current_gate})
+
+    await sync_checkpoint_state_to_supabase(
+        "project_1",
+        {"timelineApprovedAt": "now"},
+        current_gate="timeline",
+        persistence=FakePersistence(),
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert calls == [
+        {
+            "project_id": "project_1",
+            "approvals": {"timelineApprovedAt": "now"},
+            "current_gate": "timeline",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sync_checkpoint_state_to_supabase_logs_failures() -> None:
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    class FailingPersistence:
+        async def update_user_project_checkpoint_state(self, *_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("boom")
+
+    await sync_checkpoint_state_to_supabase(
+        "project_1",
+        None,
+        current_gate=None,
+        persistence=FailingPersistence(),
+        log_exception=lambda *args, **kwargs: logs.append((args, kwargs)),
+    )
+
+    assert logs[0][0][0:2] == ("SupabasePersistence", "checkpoint_state_sync_failed")
+    assert logs[0][1]["project_id"] == "project_1"
+    assert logs[0][1]["current_gate"] is None
 ```
 
 ## `tests/test_sidecar_asset_events.py`
@@ -208675,11 +208752,14 @@ def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
 
 
 def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
-    approvals = dict(state.get("approvals") or {})
-    approvals[_approval_key(gate)] = datetime.now(timezone.utc).isoformat()
-    state["approvals"] = approvals
-    _save_workspace_state_file(state)
-    return approvals
+    try:
+        return _sidecar_approval_gates.apply_gate_approval(
+            state,
+            gate,
+            save_workspace_state_file=_save_workspace_state_file,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 async def _sync_checkpoint_state_to_supabase(
@@ -208688,24 +208768,13 @@ async def _sync_checkpoint_state_to_supabase(
     *,
     current_gate: str | None,
 ) -> None:
-    persistence = get_projects_persistence(http_client)
-    if persistence is None:
-        return
-    try:
-        await persistence.update_user_project_checkpoint_state(
-            project_id,
-            approvals or {},
-            current_gate=current_gate,
-        )
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "checkpoint_state_sync_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            current_gate=current_gate,
-        )
+    await _sidecar_approval_gates.sync_checkpoint_state_to_supabase(
+        project_id,
+        approvals,
+        current_gate=current_gate,
+        persistence=get_projects_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
@@ -210900,6 +210969,11 @@ if __name__ == "__main__":
 """Approval gate mapping helpers for sidecar workflow routes."""
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from datetime import datetime, timezone
+from typing import Any
+
 
 APPROVAL_KEY_BY_GATE = [REDACTED]
     "skeleton": "skeletonApprovedAt",
@@ -210951,6 +211025,51 @@ def current_gate_for_approval_gate(gate: str) -> str | None:
 
 def target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
     return TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE.get(normalize_gate(gate))
+
+
+def apply_gate_approval(
+    state: dict[str, Any],
+    gate: str,
+    *,
+    save_workspace_state_file: Callable[[dict[str, Any]], None],
+    now_iso: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    key = approval_key(gate)
+    if key is None:
+        raise ValueError(f"Unknown approval gate: {gate}")
+    approvals = dict(state.get("approvals") or {})
+    clock = now_iso or (lambda: datetime.now(timezone.utc).isoformat())
+    approvals[key] = clock()
+    state["approvals"] = approvals
+    save_workspace_state_file(state)
+    return approvals
+
+
+async def sync_checkpoint_state_to_supabase(
+    project_id: str,
+    approvals: dict[str, Any] | None,
+    *,
+    current_gate: str | None,
+    persistence: Any,
+    log_exception: Callable[..., None],
+) -> None:
+    if persistence is None:
+        return
+    try:
+        await persistence.update_user_project_checkpoint_state(
+            project_id,
+            approvals or {},
+            current_gate=current_gate,
+        )
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "checkpoint_state_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            current_gate=current_gate,
+        )
 ```
 
 ## `web/sidecar_asset_events.py`

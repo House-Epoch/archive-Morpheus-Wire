@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T19:24:18.777733+00:00`
+- Generated at: `2026-05-14T19:26:20.722551+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `491`
 - Internal dependency edges: `1014`
@@ -21,26 +21,26 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_manifest_language_parser` -> `10` internal imports
+- `persistence` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
+- `tests.test_manifest_language_parser` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.graph.api` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.project_cover` -> `6` internal imports
+- `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.api` -> `7` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
-- `media.paths` <- `32` internal dependents
 - `web.workspace_api` <- `32` internal dependents
+- `media.paths` <- `32` internal dependents
 - `pipeline.graph.schema` <- `29` internal dependents
-- `persistence` <- `25` internal dependents
 - `pipeline.graph.store` <- `25` internal dependents
+- `persistence` <- `25` internal dependents
 - `pipeline.graph.api` <- `20` internal dependents
 - `pipeline` <- `18` internal dependents
 - `pipeline.llm.xai_client` <- `17` internal dependents
@@ -50,26 +50,26 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `core.logging` <- `11` internal dependents
-- `web.workspace_utils` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
+- `web.workspace_utils` <- `11` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
 
 ## Standard Library Modules
 
 - `__future__` referenced `428` time(s)
 - `pathlib` referenced `301` time(s)
-- `typing` referenced `295` time(s)
+- `typing` referenced `297` time(s)
 - `json` referenced `144` time(s)
 - `dataclasses` referenced `111` time(s)
 - `os` referenced `101` time(s)
-- `logging` referenced `96` time(s)
-- `datetime` referenced `91` time(s)
+- `logging` referenced `97` time(s)
+- `datetime` referenced `92` time(s)
 - `asyncio` referenced `85` time(s)
 - `re` referenced `78` time(s)
-- `collections` referenced `66` time(s)
+- `collections` referenced `67` time(s)
 - `sys` referenced `54` time(s)
 - `time` referenced `48` time(s)
 - `subprocess` referenced `30` time(s)
@@ -103,7 +103,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Third-Party Packages
 
 - `fastapi` referenced `155` time(s)
-- `pytest` referenced `34` time(s)
+- `pytest` referenced `35` time(s)
 - `httpx` referenced `28` time(s)
 - `PIL` referenced `24` time(s)
 - `pydantic` referenced `20` time(s)

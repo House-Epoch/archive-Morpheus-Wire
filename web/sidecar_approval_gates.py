@@ -1,6 +1,11 @@
 """Approval gate mapping helpers for sidecar workflow routes."""
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from datetime import datetime, timezone
+from typing import Any
+
 
 APPROVAL_KEY_BY_GATE = {
     "skeleton": "skeletonApprovedAt",
@@ -52,3 +57,48 @@ def current_gate_for_approval_gate(gate: str) -> str | None:
 
 def target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
     return TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE.get(normalize_gate(gate))
+
+
+def apply_gate_approval(
+    state: dict[str, Any],
+    gate: str,
+    *,
+    save_workspace_state_file: Callable[[dict[str, Any]], None],
+    now_iso: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    key = approval_key(gate)
+    if key is None:
+        raise ValueError(f"Unknown approval gate: {gate}")
+    approvals = dict(state.get("approvals") or {})
+    clock = now_iso or (lambda: datetime.now(timezone.utc).isoformat())
+    approvals[key] = clock()
+    state["approvals"] = approvals
+    save_workspace_state_file(state)
+    return approvals
+
+
+async def sync_checkpoint_state_to_supabase(
+    project_id: str,
+    approvals: dict[str, Any] | None,
+    *,
+    current_gate: str | None,
+    persistence: Any,
+    log_exception: Callable[..., None],
+) -> None:
+    if persistence is None:
+        return
+    try:
+        await persistence.update_user_project_checkpoint_state(
+            project_id,
+            approvals or {},
+            current_gate=current_gate,
+        )
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "checkpoint_state_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            current_gate=current_gate,
+        )

@@ -2282,11 +2282,14 @@ def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
 
 
 def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
-    approvals = dict(state.get("approvals") or {})
-    approvals[_approval_key(gate)] = datetime.now(timezone.utc).isoformat()
-    state["approvals"] = approvals
-    _save_workspace_state_file(state)
-    return approvals
+    try:
+        return _sidecar_approval_gates.apply_gate_approval(
+            state,
+            gate,
+            save_workspace_state_file=_save_workspace_state_file,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 async def _sync_checkpoint_state_to_supabase(
@@ -2295,24 +2298,13 @@ async def _sync_checkpoint_state_to_supabase(
     *,
     current_gate: str | None,
 ) -> None:
-    persistence = get_projects_persistence(http_client)
-    if persistence is None:
-        return
-    try:
-        await persistence.update_user_project_checkpoint_state(
-            project_id,
-            approvals or {},
-            current_gate=current_gate,
-        )
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "checkpoint_state_sync_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            current_gate=current_gate,
-        )
+    await _sidecar_approval_gates.sync_checkpoint_state_to_supabase(
+        project_id,
+        approvals,
+        current_gate=current_gate,
+        persistence=get_projects_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
