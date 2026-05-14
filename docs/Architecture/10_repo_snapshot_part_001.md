@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T09:42:30.748194+00:00`
+- Generated at: `2026-05-14T09:48:45.356825+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `821`
-- Text files embedded: `791`
+- Included files: `822`
+- Text files embedded: `792`
 - Binary files summarized: `30`
-- Total bytes scanned: `13342128`
+- Total bytes scanned: `13340336`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -77082,6 +77082,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "projection_generated",
     "proxy_runtime_http_upstream_failed",
     "proxy_runtime_ws_unhandled",
+    "queue_position_lookup_failed",
     "r2v_downsample_sync_failed",
     "reference_upload_active_jobs_lookup_failed",
     "reference_upload_cancelled_downstream_jobs",
@@ -77150,6 +77151,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_graph_snapshot_malformed",
     "worker_graph_snapshot_missing",
     "worker_graph_snapshot_write_failed",
+    "worker_capacity_lookup_failed",
     "worker_health_listening",
     "worker_health_request_failed",
     "worker_heartbeat_failed",
@@ -77177,6 +77179,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_job_stale_requeued",
     "worker_job_start",
     "worker_job_stuck_progress_detected",
+    "worker_list_failed",
     "worker_local_queue_claims_blocked",
     "worker_mid_phase_sync_failed",
     "worker_partial_sync_failed",
@@ -204101,6 +204104,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
+from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
 from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
@@ -204530,86 +204534,31 @@ def _resolve_worker_origin() -> str:
     return "deploy-hermetic-v2"
 
 
-DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
-WORKER_HEALTH_TABLE = "worker_health_signals"
+DEPLOY_WORKER_ORIGIN_ALIASES = _sidecar_worker_payloads.DEPLOY_WORKER_ORIGIN_ALIASES
+WORKER_HEALTH_TABLE = _sidecar_worker_payloads.WORKER_HEALTH_TABLE
 
 
 def _queue_job_worker_origin(job: dict[str, Any]) -> str:
-    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
-    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
-    # Untagged historical production rows predate the origin filter. Treat
-    # them as the current deploy origin so stale running rows can be reclaimed
-    # instead of blocking catch-up forever.
-    return origin or "deploy-hermetic-v2"
+    return _sidecar_worker_payloads.queue_job_worker_origin(job)
 
 
 def _queue_job_matches_current_worker_origin(job: dict[str, Any]) -> bool:
-    current = _resolve_worker_origin()
-    job_origin = _queue_job_worker_origin(job)
-    if current in DEPLOY_WORKER_ORIGIN_ALIASES:
-        return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
-    return job_origin == current
+    return _sidecar_worker_payloads.queue_job_matches_worker_origin(job, _resolve_worker_origin())
 
 
 def _positive_int_env(*names: str, default: int) -> int:
-    for name in names:
-        raw = str(os.getenv(name) or "").strip()
-        if not raw:
-            continue
-        try:
-            value = int(raw)
-        except ValueError:
-            continue
-        if value > 0:
-            return value
-    return default
+    return _sidecar_worker_payloads.positive_int_env(*names, default=default)
 
 
 def _configured_worker_queue_capacity() -> int:
-    return _positive_int_env(
-        "SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
-        "SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS",
-        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
-        default=4,
-    )
+    return _sidecar_worker_payloads.configured_worker_queue_capacity()
 
 
 async def _current_worker_queue_capacity(persistence: Any) -> int:
-    """Return live queue capacity from worker heartbeats when available.
-
-    The web process often does not share every worker-only Railway env var,
-    so reading `worker_health_signals.concurrency_level` prevents the UI from
-    assuming serial execution and calling a claimable job "waiting in queue".
-    Falls back to env/default capacity when heartbeats are absent or stale.
-    """
-    configured = _configured_worker_queue_capacity()
-    stale_seconds = _positive_int_env("SCREENWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
-    threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
-    try:
-        rows = await persistence.select_rows(
-            WORKER_HEALTH_TABLE,
-            columns="worker_name,concurrency_level,updated_at",
-            filters={
-                "service_name": "eq.worker",
-                "updated_at": f"gte.{threshold}",
-                "limit": "100",
-            },
-        )
-    except Exception as exc:  # noqa: BLE001
-        log_exception_with_context(
-            "SupabasePersistence",
-            "worker_capacity_lookup_failed",
-            exc,
-            level=logging.WARNING,
-        )
-        return configured
-    capacity = 0
-    for row in rows:
-        try:
-            capacity += max(1, int(row.get("concurrency_level") or 0))
-        except (TypeError, ValueError):
-            continue
-    return capacity if capacity > 0 else configured
+    return await _sidecar_worker_payloads.current_worker_queue_capacity(
+        persistence,
+        log_exception=log_exception_with_context,
+    )
 
 
 def _compute_queue_positions(
@@ -204618,22 +204567,11 @@ def _compute_queue_positions(
     *,
     worker_capacity: int,
 ) -> dict[str, int]:
-    """Compute visible queue positions with parallel worker slots.
-
-    `0` means a worker slot is already available and the row is waiting only
-    for the next claim poll. `1` means next after capacity frees. Older code
-    added every running row ahead of every queued row, which was only correct
-    for a serial worker.
-    """
-    running_count = len(running_rows)
-    available_slots = max(int(worker_capacity or 1) - running_count, 0)
-    queue_positions: dict[str, int] = {}
-    for idx, queued_row in enumerate(queued_rows):
-        row_id = str(queued_row.get("id") or "")
-        if not row_id:
-            continue
-        queue_positions[row_id] = 0 if idx < available_slots else idx - available_slots + 1
-    return queue_positions
+    return _sidecar_worker_payloads.compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=worker_capacity,
+    )
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -206109,35 +206047,10 @@ def _redistribute_dialogue_frames(
 
 
 def _local_project_workers_payload() -> list[dict[str, Any]]:
-    workers: list[dict[str, Any]] = []
-    current_project_id = _current_project_id()
-    for job in ui_pipeline_jobs.values():
-        if str(job.get("projectId") or current_project_id) != current_project_id:
-            continue
-        workers.append(
-            {
-                "id": job["id"],
-                "name": job["name"],
-                "status": job["status"],
-                "progress": job["progress"],
-                "message": job["message"],
-                "targetPhase": int(job.get("targetPhase") or 0),
-                "activePhase": int(job.get("activePhase") or 0) or None,
-                "cancellable": bool(
-                    int(job.get("targetPhase") or 0) >= 4 and job.get("status") == "running"
-                ),
-                # Local UI mode never accumulates rich progress (no subprocess
-                # markers to scrape), so leave these null. The frontend treats
-                # null as "no detail available" and falls back to message.
-                "subStage": None,
-                "currentActivity": None,
-                "lastCompleted": None,
-                "completedCount": 0,
-                "failedCount": 0,
-                "phaseStartedAt": None,
-            }
-        )
-    return workers
+    return _sidecar_worker_payloads.local_project_workers_payload(
+        ui_pipeline_jobs,
+        _current_project_id(),
+    )
 
 
 def _supabase_job_to_worker_payload(
@@ -206145,279 +206058,29 @@ def _supabase_job_to_worker_payload(
     *,
     queue_position: int | None = None,
 ) -> dict[str, Any]:
-    """Map a screenwire_pipeline_jobs row onto the WorkerStatus shape the
-    UI consumes. For queued rows, `queue_position=0` means an empty worker
-    slot is available and the row is waiting only for the next claim poll;
-    `queue_position=1` means next after capacity frees. Pass None for
-    non-queued jobs.
-    """
-    status = str(row.get("status") or "queued").strip().lower()
-
-    # `queued` is a distinct frontend state from `idle` / `running`. The UI
-    # shows a pulsing placeholder bar + "Waiting in queue" copy instead of
-    # the green/amber running-progress bar. Previously `queued` was
-    # reported as `idle` which left the progress bar filled with a stale
-    # percentage from a prior attempt — misleading because it looked like
-    # active work.
-    if status == "running":
-        worker_status = "running"
-    elif status == "complete":
-        worker_status = "complete"
-    elif status == "cancel_requested":
-        # Mid-flight cancel — worker is winding down but hasn't finalized
-        # yet. Treat as paused (yellow) rather than error (red).
-        worker_status = "paused"
-    elif status == "error" and bool(row.get("cancel_requested")):
-        # Finalized user cancel: worker writes status=error +
-        # cancel_requested=True. Distinct from a real failure.
-        worker_status = "paused"
-    elif status == "error":
-        worker_status = "error"
-    elif status == "queued":
-        worker_status = "queued"
-    else:
-        worker_status = "idle"
-
-    target_phase = int(row.get("target_phase") or 0)
-    original_message = str(row.get("message") or "").strip()
-    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-    worker_name = str(row.get("worker_name") or payload.get("workerName") or "").strip() or None
-    worker_origin = str(payload.get("workerOrigin") or payload.get("worker_origin") or "").strip() or None
-    sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
-    current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
-    last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
-
-    # For queued rows, scrub stale in-progress detail from prior runs so
-    # the UI can't render a phase substage + percentage from when this
-    # job was previously running. Progress resets to 0 until a worker
-    # claims it and starts emitting real markers.
-    if worker_status == "queued":
-        progress_value = 0
-        sub_stage = None
-        current_activity = None
-        last_completed = None
-        if queue_position is not None and queue_position <= 0:
-            message = "Starting shortly — a worker slot is available"
-        elif queue_position is None or queue_position == 1:
-            message = "Waiting in queue — next up when a worker slot frees up"
-        else:
-            ahead = queue_position - 1
-            message = (
-                f"Waiting in queue — {ahead} job"
-                f"{'s' if ahead != 1 else ''} ahead"
-            )
-    elif status == "cancel_requested":
-        progress_value = int(row.get("progress") or 0)
-        message = original_message or "Stopping background execution..."
-    else:
-        progress_value = int(row.get("progress") or 0)
-        message = original_message
-
-    # CONCURRENCY_ROADMAP F3 — structured sub-progress alongside the
-    # opaque message. Pulled from the canonical pipeline_runtime_progress
-    # computation so the number matches what the workspace snapshot
-    # reports for the same project. Non-enumerable active phases
-    # (phase 0 verify, phase 6 export mid-run) leave this as None.
-    #
-    # graph_state_persistence 2026-04-23 Fix 1 — pass the cached row
-    # through so `pipeline_runtime_progress` can emit `kind="failure"`
-    # when `status="error"` and `kind="stalled"` when the row is still
-    # `running` but hasn't been updated in >60 s. The row is already
-    # in-hand from `_project_workers_payload_async`'s single
-    # `list_pipeline_jobs` call, so this threads through at zero new
-    # Supabase cost.
-    pipeline_job_status = _pipeline_job_status_from_row(row)
-    try:
-        if status in {"running", "idle"}:
-            sub_progress = _job_sub_progress(
-                target_phase,
-                pipeline_job_status=pipeline_job_status,
-            )
-        elif status == "error":
-            # Reuse the same path so the failure sentinel lands on the
-            # worker payload even after the worker has moved the row
-            # out of the running/idle set.
-            sub_progress = _job_sub_progress(
-                target_phase,
-                pipeline_job_status=pipeline_job_status,
-            )
-        else:
-            sub_progress = None
-    except Exception:
-        sub_progress = None
-
-    # CONCURRENCY_ROADMAP F6 — ETA via simple linear projection.
-    # `phase_started_at` + `subProgress(done, expected)` are enough to
-    # compute "how many items/sec have we sustained since the phase
-    # started, and how many remain?". This is a first-pass ETA — good
-    # enough for enumerable phases (frame gen, clip render) where rate
-    # is roughly steady. For phases without a sub-counter we leave ETA
-    # null. Future work (F5 follow-up): swap the linear rate for a
-    # tqdm-style EMA + blend with historical p50 when the rate is
-    # still noisy.
-    phase_started_at_raw = payload.get("phaseStartedAt") if isinstance(payload, dict) else None
-    eta_seconds: int | None = None
-    if (
-        sub_progress
-        and isinstance(phase_started_at_raw, str)
-        and status == "running"
-        and int(sub_progress.get("done") or 0) > 0
-        and int(sub_progress.get("expected") or 0) > int(sub_progress.get("done") or 0)
-    ):
-        try:
-            started = datetime.fromisoformat(phase_started_at_raw.replace("Z", "+00:00"))
-            elapsed_s = (datetime.now(timezone.utc) - started).total_seconds()
-            if elapsed_s >= 1.0:
-                done = int(sub_progress["done"])
-                expected = int(sub_progress["expected"])
-                rate_per_s = done / elapsed_s
-                if rate_per_s > 0:
-                    remaining = expected - done
-                    eta_seconds = int(round(remaining / rate_per_s))
-                    # Guard against absurd projections from very early
-                    # samples (1 item in 0.5s -> 2 items/s extrapolated
-                    # across a 10-min phase produces junk). Cap at 3
-                    # hours so the UI doesn't surface "8 hours" ETAs.
-                    if eta_seconds > 3 * 3600:
-                        eta_seconds = None
-        except Exception:
-            eta_seconds = None
-
-    return {
-        "id": str(row.get("job_key") or row.get("id") or ""),
-        "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
-        "status": worker_status,
-        "progress": progress_value,
-        "message": message,
-        "targetPhase": target_phase,
-        "activePhase": int(row.get("active_phase") or 0) or None,
-        "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
-        # Rich progress fields parsed from the pipeline's [SUBSTAGE]/[ACTIVITY]/
-        # [CHECKPOINT] markers by the worker. The UI reads these directly to
-        # render "Phase 4 \u2192 Cast composites" + "Currently calling Replicate
-        # for cast_lyron" + "Last completed cast_morgan (4.2s)".
-        "subStage": sub_stage if isinstance(sub_stage, dict) else None,
-        "currentActivity": current_activity if isinstance(current_activity, dict) else None,
-        "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
-        "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
-        "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
-        "phaseStartedAt": phase_started_at_raw,
-        # F3: {"kind": "frames_composed", "done": 17, "expected": 26}
-        # for enumerable phases; None otherwise. Frontend renders this
-        # as "17/26 frames" instead of string-parsing the message.
-        "subProgress": sub_progress,
-        # F6: approximate seconds remaining, linear projection from
-        # phase_started_at + done/expected. Null when the phase isn't
-        # enumerable or when the job hasn't run long enough to trust
-        # the rate (< 1s elapsed, or 0 items done).
-        "etaSeconds": eta_seconds,
-        # F8: ISO-8601 timestamp of when this row was computed. Lets
-        # the UI render a "last updated Xm ago" banner when polling
-        # stalls out — distinguishes "0% because nothing's running"
-        # from "0% because the feed is stale".
-        "statusAsOf": str(
-            row.get("updated_at")
-            or row.get("updatedAt")
-            or row.get("created_at")
-            or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        ),
-        # Position in the global queue. 0 = a worker slot is already
-        # available; 1 = next after capacity frees. None if the job isn't
-        # queued.
-        "queuePosition": queue_position,
-        "workerName": worker_name,
-        "workerOrigin": worker_origin,
-    }
+    return _sidecar_worker_payloads.supabase_job_to_worker_payload(
+        row,
+        queue_position=queue_position,
+        default_job_name=_default_job_name,
+        pipeline_job_status_from_row=_pipeline_job_status_from_row,
+        job_sub_progress=_job_sub_progress,
+    )
 
 
 async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
-    local_workers = _local_project_workers_payload()
-    if not _queue_execution_enabled():
-        return local_workers
-
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Pipeline queue is not configured; worker status is unavailable.",
-        )
-
-    try:
-        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=True)
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "worker_list_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="Pipeline queue status is temporarily unavailable.",
-        ) from exc
-    rows = [row for row in rows if _queue_job_matches_current_worker_origin(row)]
-
-    # Queue-position lookup. The claim RPC orders queued rows by created_at
-    # ASC, but the worker can claim several jobs in parallel. Use fresh
-    # worker heartbeat capacity so rows inside currently-free slots render
-    # as "starting shortly" instead of "waiting behind N running jobs."
-    queue_positions: dict[str, int] = {}
-    try:
-        running_rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
-            filters={
-                "status": "eq.running",
-                "select": "id,created_at,payload",
-                "order": "created_at.asc",
-                "limit": "200",
-            },
-        )
-        queued_rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
-            filters={
-                "status": "eq.queued",
-                "select": "id,created_at,payload",
-                "order": "created_at.asc",
-                "limit": "500",
-            },
-        )
-    except Exception as exc:  # noqa: BLE001
-        log_exception_with_context(
-            "SupabasePersistence",
-            "queue_position_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        running_rows = []
-        queued_rows = []
-
-    running_rows = [row for row in running_rows if _queue_job_matches_current_worker_origin(row)]
-    queued_rows = [row for row in queued_rows if _queue_job_matches_current_worker_origin(row)]
-    worker_capacity = await _current_worker_queue_capacity(persistence)
-    queue_positions = _compute_queue_positions(
-        running_rows,
-        queued_rows,
-        worker_capacity=worker_capacity,
+    return await _sidecar_worker_payloads.project_workers_payload_async(
+        project_id,
+        deps=_sidecar_worker_payloads.ProjectWorkerPayloadDependencies(
+            local_project_workers_payload=_local_project_workers_payload,
+            queue_execution_enabled=_queue_execution_enabled,
+            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
+            queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
+            current_worker_queue_capacity=_current_worker_queue_capacity,
+            supabase_job_to_worker_payload=_supabase_job_to_worker_payload,
+            log_exception=log_exception_with_context,
+            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+        ),
     )
-
-    workers = [
-        _supabase_job_to_worker_payload(
-            row,
-            queue_position=queue_positions.get(str(row.get("id") or "")),
-        )
-        for row in rows
-    ]
-    if not local_workers:
-        return workers
-
-    seen_ids = {str(worker.get("id") or "") for worker in workers}
-    for worker in local_workers:
-        worker_id = str(worker.get("id") or "")
-        if worker_id and worker_id not in seen_ids:
-            workers.append(worker)
-    return workers
 
 
 async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
@@ -212907,6 +212570,371 @@ def redistribute_dialogue_frames(
 
     for frame_id, duration in assignments.items():
         set_timeline_frame_duration(frame_id, duration, overrides, context=context)
+```
+
+## `web/sidecar_worker_payloads.py`
+
+```python
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import HTTPException
+
+
+DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
+WORKER_HEALTH_TABLE = "worker_health_signals"
+
+
+@dataclass(frozen=True)
+class ProjectWorkerPayloadDependencies:
+    local_project_workers_payload: Callable[[], list[dict[str, Any]]]
+    queue_execution_enabled: Callable[[], bool]
+    get_pipeline_jobs_persistence: Callable[[], Any]
+    queue_job_matches_current_worker_origin: Callable[[dict[str, Any]], bool]
+    current_worker_queue_capacity: Callable[[Any], Awaitable[int]]
+    supabase_job_to_worker_payload: Callable[..., dict[str, Any]]
+    log_exception: Callable[..., None]
+    pipeline_jobs_table: str
+
+
+def queue_job_worker_origin(job: dict[str, Any]) -> str:
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
+    return origin or "deploy-hermetic-v2"
+
+
+def queue_job_matches_worker_origin(job: dict[str, Any], current_origin: str) -> bool:
+    job_origin = queue_job_worker_origin(job)
+    if current_origin in DEPLOY_WORKER_ORIGIN_ALIASES:
+        return job_origin in DEPLOY_WORKER_ORIGIN_ALIASES
+    return job_origin == current_origin
+
+
+def positive_int_env(*names: str, default: int) -> int:
+    for name in names:
+        raw = str(os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    return default
+
+
+def configured_worker_queue_capacity() -> int:
+    return positive_int_env(
+        "SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
+        "SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        default=4,
+    )
+
+
+async def current_worker_queue_capacity(
+    persistence: Any,
+    *,
+    log_exception: Callable[..., None],
+) -> int:
+    configured = configured_worker_queue_capacity()
+    stale_seconds = positive_int_env("SCREENWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
+    threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            WORKER_HEALTH_TABLE,
+            columns="worker_name,concurrency_level,updated_at",
+            filters={
+                "service_name": "eq.worker",
+                "updated_at": f"gte.{threshold}",
+                "limit": "100",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_exception(
+            "SupabasePersistence",
+            "worker_capacity_lookup_failed",
+            exc,
+            level=logging.WARNING,
+        )
+        return configured
+    capacity = 0
+    for row in rows:
+        try:
+            capacity += max(1, int(row.get("concurrency_level") or 0))
+        except (TypeError, ValueError):
+            continue
+    return capacity if capacity > 0 else configured
+
+
+def compute_queue_positions(
+    running_rows: list[dict[str, Any]],
+    queued_rows: list[dict[str, Any]],
+    *,
+    worker_capacity: int,
+) -> dict[str, int]:
+    running_count = len(running_rows)
+    available_slots = max(int(worker_capacity or 1) - running_count, 0)
+    queue_positions: dict[str, int] = {}
+    for idx, queued_row in enumerate(queued_rows):
+        row_id = str(queued_row.get("id") or "")
+        if not row_id:
+            continue
+        queue_positions[row_id] = 0 if idx < available_slots else idx - available_slots + 1
+    return queue_positions
+
+
+def local_project_workers_payload(
+    ui_pipeline_jobs: dict[str, dict[str, Any]],
+    current_project_id: str,
+) -> list[dict[str, Any]]:
+    workers: list[dict[str, Any]] = []
+    for job in ui_pipeline_jobs.values():
+        if str(job.get("projectId") or current_project_id) != current_project_id:
+            continue
+        workers.append(
+            {
+                "id": job["id"],
+                "name": job["name"],
+                "status": job["status"],
+                "progress": job["progress"],
+                "message": job["message"],
+                "targetPhase": int(job.get("targetPhase") or 0),
+                "activePhase": int(job.get("activePhase") or 0) or None,
+                "cancellable": bool(
+                    int(job.get("targetPhase") or 0) >= 4 and job.get("status") == "running"
+                ),
+                "subStage": None,
+                "currentActivity": None,
+                "lastCompleted": None,
+                "completedCount": 0,
+                "failedCount": 0,
+                "phaseStartedAt": None,
+            }
+        )
+    return workers
+
+
+def supabase_job_to_worker_payload(
+    row: dict[str, Any],
+    *,
+    queue_position: int | None = None,
+    default_job_name: Callable[[str, int], str],
+    pipeline_job_status_from_row: Callable[[dict[str, Any] | None], dict[str, Any] | None],
+    job_sub_progress: Callable[..., dict[str, Any] | None],
+) -> dict[str, Any]:
+    status = str(row.get("status") or "queued").strip().lower()
+
+    if status == "running":
+        worker_status = "running"
+    elif status == "complete":
+        worker_status = "complete"
+    elif status == "cancel_requested":
+        worker_status = "paused"
+    elif status == "error" and bool(row.get("cancel_requested")):
+        worker_status = "paused"
+    elif status == "error":
+        worker_status = "error"
+    elif status == "queued":
+        worker_status = "queued"
+    else:
+        worker_status = "idle"
+
+    target_phase = int(row.get("target_phase") or 0)
+    original_message = str(row.get("message") or "").strip()
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    worker_name = str(row.get("worker_name") or payload.get("workerName") or "").strip() or None
+    worker_origin = str(payload.get("workerOrigin") or payload.get("worker_origin") or "").strip() or None
+    sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
+    current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
+    last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
+
+    if worker_status == "queued":
+        progress_value = 0
+        sub_stage = None
+        current_activity = None
+        last_completed = None
+        if queue_position is not None and queue_position <= 0:
+            message = "Starting shortly — a worker slot is available"
+        elif queue_position is None or queue_position == 1:
+            message = "Waiting in queue — next up when a worker slot frees up"
+        else:
+            ahead = queue_position - 1
+            message = (
+                f"Waiting in queue — {ahead} job"
+                f"{'s' if ahead != 1 else ''} ahead"
+            )
+    elif status == "cancel_requested":
+        progress_value = int(row.get("progress") or 0)
+        message = original_message or "Stopping background execution..."
+    else:
+        progress_value = int(row.get("progress") or 0)
+        message = original_message
+
+    pipeline_job_status = pipeline_job_status_from_row(row)
+    try:
+        if status in {"running", "idle"}:
+            sub_progress = job_sub_progress(
+                target_phase,
+                pipeline_job_status=pipeline_job_status,
+            )
+        elif status == "error":
+            sub_progress = job_sub_progress(
+                target_phase,
+                pipeline_job_status=pipeline_job_status,
+            )
+        else:
+            sub_progress = None
+    except Exception:
+        sub_progress = None
+
+    phase_started_at_raw = payload.get("phaseStartedAt") if isinstance(payload, dict) else None
+    eta_seconds: int | None = None
+    if (
+        sub_progress
+        and isinstance(phase_started_at_raw, str)
+        and status == "running"
+        and int(sub_progress.get("done") or 0) > 0
+        and int(sub_progress.get("expected") or 0) > int(sub_progress.get("done") or 0)
+    ):
+        try:
+            started = datetime.fromisoformat(phase_started_at_raw.replace("Z", "+00:00"))
+            elapsed_s = (datetime.now(timezone.utc) - started).total_seconds()
+            if elapsed_s >= 1.0:
+                done = int(sub_progress["done"])
+                expected = int(sub_progress["expected"])
+                rate_per_s = done / elapsed_s
+                if rate_per_s > 0:
+                    remaining = expected - done
+                    eta_seconds = int(round(remaining / rate_per_s))
+                    if eta_seconds > 3 * 3600:
+                        eta_seconds = None
+        except Exception:
+            eta_seconds = None
+
+    return {
+        "id": str(row.get("job_key") or row.get("id") or ""),
+        "name": default_job_name(str(row.get("job_key") or "job"), target_phase),
+        "status": worker_status,
+        "progress": progress_value,
+        "message": message,
+        "targetPhase": target_phase,
+        "activePhase": int(row.get("active_phase") or 0) or None,
+        "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
+        "subStage": sub_stage if isinstance(sub_stage, dict) else None,
+        "currentActivity": current_activity if isinstance(current_activity, dict) else None,
+        "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
+        "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
+        "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
+        "phaseStartedAt": phase_started_at_raw,
+        "subProgress": sub_progress,
+        "etaSeconds": eta_seconds,
+        "statusAsOf": str(
+            row.get("updated_at")
+            or row.get("updatedAt")
+            or row.get("created_at")
+            or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        ),
+        "queuePosition": queue_position,
+        "workerName": worker_name,
+        "workerOrigin": worker_origin,
+    }
+
+
+async def project_workers_payload_async(
+    project_id: str,
+    *,
+    deps: ProjectWorkerPayloadDependencies,
+) -> list[dict[str, Any]]:
+    local_workers = deps.local_project_workers_payload()
+    if not deps.queue_execution_enabled():
+        return local_workers
+
+    persistence = deps.get_pipeline_jobs_persistence()
+    if persistence is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Pipeline queue is not configured; worker status is unavailable.",
+        )
+
+    try:
+        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=True)
+    except Exception as exc:
+        deps.log_exception(
+            "SupabasePersistence",
+            "worker_list_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Pipeline queue status is temporarily unavailable.",
+        ) from exc
+    rows = [row for row in rows if deps.queue_job_matches_current_worker_origin(row)]
+
+    try:
+        running_rows = await persistence.select_rows(
+            deps.pipeline_jobs_table,
+            filters={
+                "status": "eq.running",
+                "select": "id,created_at,payload",
+                "order": "created_at.asc",
+                "limit": "200",
+            },
+        )
+        queued_rows = await persistence.select_rows(
+            deps.pipeline_jobs_table,
+            filters={
+                "status": "eq.queued",
+                "select": "id,created_at,payload",
+                "order": "created_at.asc",
+                "limit": "500",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        deps.log_exception(
+            "SupabasePersistence",
+            "queue_position_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        running_rows = []
+        queued_rows = []
+
+    running_rows = [row for row in running_rows if deps.queue_job_matches_current_worker_origin(row)]
+    queued_rows = [row for row in queued_rows if deps.queue_job_matches_current_worker_origin(row)]
+    worker_capacity = await deps.current_worker_queue_capacity(persistence)
+    queue_positions = compute_queue_positions(
+        running_rows,
+        queued_rows,
+        worker_capacity=worker_capacity,
+    )
+
+    workers = [
+        deps.supabase_job_to_worker_payload(
+            row,
+            queue_position=queue_positions.get(str(row.get("id") or "")),
+        )
+        for row in rows
+    ]
+    if not local_workers:
+        return workers
+
+    seen_ids = {str(worker.get("id") or "") for worker in workers}
+    for worker in local_workers:
+        worker_id = str(worker.get("id") or "")
+        if worker_id and worker_id not in seen_ids:
+            workers.append(worker)
+    return workers
 ```
 
 ## `web/team_console_api.py`
