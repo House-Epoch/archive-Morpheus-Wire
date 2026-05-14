@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:31:27.311377+00:00`
+- Generated at: `2026-05-14T07:33:36.098816+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `802`
-- Text files embedded: `772`
+- Included files: `803`
+- Text files embedded: `773`
 - Binary files summarized: `30`
-- Total bytes scanned: `13287166`
+- Total bytes scanned: `13288073`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -189342,7 +189342,7 @@ def test_running_job_payload_preserves_dispatch_metadata():
 from __future__ import annotations
 
 from web import team_console_api
-from web.admin_console import api, auth, content, members, news_more, news_posts, postgrest, state, trials
+from web.admin_console import api, auth, content, infra, members, news_more, news_posts, postgrest, state, trials
 
 
 def test_team_console_api_uses_admin_console_router() -> None:
@@ -189423,6 +189423,20 @@ def test_team_console_import_registers_packaged_trial_routes() -> None:
     assert ("/api/team/{team_id}/trials", frozenset({"GET"})) in routes
     assert ("/api/team/{team_id}/trials", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/trials/{grant_id}", frozenset({"DELETE"})) in routes
+
+
+def test_team_console_import_registers_packaged_infra_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if "/infra" in getattr(route, "path", "")
+    }
+
+    assert infra.team_infra_costs is not None
+    assert ("/api/team/{team_id}/infra-costs", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/infra-costs/mtd", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/infra-costs/sessions", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/infra-pricing", frozenset({"GET"})) in routes
 ```
 
 ## `tests/test_top_level_taxonomy.py`
@@ -192486,6 +192500,135 @@ def _news_more_payload_from_body(body: dict[str, Any], viewer: dict[str, Any]) -
         "created_by_user_id": viewer.get("user_id") or None,
         "created_by_email": viewer.get("email") or None,
     }
+```
+
+## `web/admin_console/infra.py`
+
+```python
+"""Team Console infrastructure cost routes."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+from fastapi import HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+
+from web.admin_console.api import router
+from web.admin_console.auth import _require_admin_viewer
+from web.admin_console.postgrest import _ensure_team_member, _pgrest_get, _pgrest_rpc
+
+
+@router.get("/{team_id}/infra-costs")
+async def team_infra_costs(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    """Daily infra cost breakdown for the last N days."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    cutoff = (date.today() - timedelta(days=days)).isoformat()
+    try:
+        rows = await _pgrest_get(
+            "screenwire_infra_cost_daily",
+            token=viewer["token"],
+            params={
+                "team_id": f"eq.{team_id}",
+                "day": f"gte.{cutoff}",
+                "select": "service_kind,day,session_count,total_duration_ms,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
+                "order": "day.desc",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"days": days, "daily": rows})
+
+
+@router.get("/{team_id}/infra-costs/mtd")
+async def team_infra_costs_mtd(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Month-to-date infra cost summary for a team."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        mtd_rows = await _pgrest_rpc(
+            "screenwire_team_infra_cost_mtd",
+            token=viewer["token"],
+            payload={"target_team_id": team_id},
+        )
+        mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
+    except HTTPException:
+        mtd = {}
+
+    return JSONResponse({
+        "month_start": mtd.get("month_start"),
+        "session_count": int(mtd.get("session_count") or 0),
+        "total_duration_ms": int(mtd.get("total_duration_ms") or 0),
+        "compute_cost_usd": float(mtd.get("compute_cost_usd") or 0),
+        "network_cost_usd": float(mtd.get("network_cost_usd") or 0),
+        "storage_cost_usd": float(mtd.get("storage_cost_usd") or 0),
+        "total_cost_usd": float(mtd.get("total_cost_usd") or 0),
+    })
+
+
+@router.get("/{team_id}/infra-costs/sessions")
+async def team_infra_sessions(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    service_kind: str | None = Query(None),
+) -> JSONResponse:
+    """Recent infra cost sessions."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,service_kind,instance_id,region,started_at,ended_at,duration_ms,vcpu_count,memory_gb,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,metadata,created_at",
+        "order": "started_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if service_kind:
+        params["service_kind"] = f"eq.{service_kind}"
+    try:
+        rows = await _pgrest_get("screenwire_infra_costs", token=viewer["token"], params=params)
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"sessions": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/infra-pricing")
+async def team_infra_pricing(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Current infra pricing rate card."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        rows = await _pgrest_get(
+            "screenwire_infra_pricing",
+            token=viewer["token"],
+            params={
+                "select": "provider,resource_kind,rate_usd,region,notes,effective_at",
+                "order": "effective_at.desc",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    return JSONResponse({"pricing": rows})
 ```
 
 ## `web/admin_console/members.py`
@@ -211835,121 +211978,6 @@ async def resolve_request(
 
 
 # ---------------------------------------------------------------------------
-# Infrastructure cost tracking endpoints
-# ---------------------------------------------------------------------------
-
-@router.get("/{team_id}/infra-costs")
-async def team_infra_costs(
-    team_id: str,
-    request: Request,
-    days: int = Query(30, ge=1, le=365),
-) -> JSONResponse:
-    """Daily infra cost breakdown for the last N days."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    cutoff = (date.today() - timedelta(days=days)).isoformat()
-    try:
-        rows = await _pgrest_get(
-            "screenwire_infra_cost_daily",
-            token=viewer["token"],
-            params={
-                "team_id": f"eq.{team_id}",
-                "day": f"gte.{cutoff}",
-                "select": "service_kind,day,session_count,total_duration_ms,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd",
-                "order": "day.desc",
-            },
-        )
-    except HTTPException:
-        rows = []
-
-    return JSONResponse({"days": days, "daily": rows})
-
-
-@router.get("/{team_id}/infra-costs/mtd")
-async def team_infra_costs_mtd(
-    team_id: str,
-    request: Request,
-) -> JSONResponse:
-    """Month-to-date infra cost summary for a team."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    try:
-        mtd_rows = await _pgrest_rpc(
-            "screenwire_team_infra_cost_mtd",
-            token=viewer["token"],
-            payload={"target_team_id": team_id},
-        )
-        mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
-    except HTTPException:
-        mtd = {}
-
-    return JSONResponse({
-        "month_start": mtd.get("month_start"),
-        "session_count": int(mtd.get("session_count") or 0),
-        "total_duration_ms": int(mtd.get("total_duration_ms") or 0),
-        "compute_cost_usd": float(mtd.get("compute_cost_usd") or 0),
-        "network_cost_usd": float(mtd.get("network_cost_usd") or 0),
-        "storage_cost_usd": float(mtd.get("storage_cost_usd") or 0),
-        "total_cost_usd": float(mtd.get("total_cost_usd") or 0),
-    })
-
-
-@router.get("/{team_id}/infra-costs/sessions")
-async def team_infra_sessions(
-    team_id: str,
-    request: Request,
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-    service_kind: str | None = Query(None),
-) -> JSONResponse:
-    """Recent infra cost sessions (detail rows)."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    params: dict[str, Any] = {
-        "team_id": f"eq.{team_id}",
-        "select": "id,project_id,service_kind,instance_id,region,started_at,ended_at,duration_ms,vcpu_count,memory_gb,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,metadata,created_at",
-        "order": "started_at.desc",
-        "limit": str(limit),
-        "offset": str(offset),
-    }
-    if service_kind:
-        params["service_kind"] = f"eq.{service_kind}"
-    try:
-        rows = await _pgrest_get("screenwire_infra_costs", token=viewer["token"], params=params)
-    except HTTPException:
-        rows = []
-
-    return JSONResponse({"sessions": rows, "limit": limit, "offset": offset})
-
-
-@router.get("/{team_id}/infra-pricing")
-async def team_infra_pricing(
-    team_id: str,
-    request: Request,
-) -> JSONResponse:
-    """Current infra pricing rate card."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    try:
-        rows = await _pgrest_get(
-            "screenwire_infra_pricing",
-            token=viewer["token"],
-            params={
-                "select": "provider,resource_kind,rate_usd,region,notes,effective_at",
-                "order": "effective_at.desc",
-            },
-        )
-    except HTTPException:
-        rows = []
-
-    return JSONResponse({"pricing": rows})
-
-
-# ---------------------------------------------------------------------------
 # System Health, Traffic Metrics, and Error Reporting
 # Admin-gated observability endpoints for permitted members (admin+).
 # ---------------------------------------------------------------------------
@@ -214175,6 +214203,7 @@ async def list_deployments(
 
 # Imported at module end to register package-owned routes after the legacy
 # Team Console route definitions above.
+from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401

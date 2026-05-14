@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T07:31:27.332009+00:00`
+- Generated at: `2026-05-14T07:33:36.119202+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `432`
-- Internal dependency edges: `922`
+- Python modules indexed: `433`
+- Internal dependency edges: `927`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -17,11 +17,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `50` internal imports
 - `web.gateway_app` -> `40` internal imports
 - `web.workspace_api` -> `22` internal imports
-- `web.team_console_api` -> `17` internal imports
+- `web.team_console_api` -> `18` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
+- `tests.test_team_console_split` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_team_console_split` -> `12` internal imports
 - `persistence` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
@@ -32,7 +32,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `web.workspace_project_summary` -> `6` internal imports
+- `pipeline.graph.video_bundle_planner` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -50,23 +50,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
+- `core.logging` <- `10` internal dependents
 - `web.gateway_app` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `core.logging` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `core.screenwire_contracts` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `370` time(s)
+- `__future__` referenced `371` time(s)
 - `pathlib` referenced `253` time(s)
-- `typing` referenced `248` time(s)
+- `typing` referenced `249` time(s)
 - `json` referenced `127` time(s)
 - `dataclasses` referenced `98` time(s)
 - `os` referenced `88` time(s)
 - `logging` referenced `83` time(s)
-- `datetime` referenced `80` time(s)
+- `datetime` referenced `81` time(s)
 - `re` referenced `74` time(s)
 - `asyncio` referenced `71` time(s)
 - `sys` referenced `52` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `141` time(s)
+- `fastapi` referenced `143` time(s)
 - `httpx` referenced `27` time(s)
 - `PIL` referenced `22` time(s)
 - `pytest` referenced `22` time(s)
@@ -480,6 +480,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.admin_console.api` -> `web/admin_console/api.py`
 - `web.admin_console.auth` -> `web/admin_console/auth.py`
 - `web.admin_console.content` -> `web/admin_console/content.py`
+- `web.admin_console.infra` -> `web/admin_console/infra.py`
 - `web.admin_console.members` -> `web/admin_console/members.py`
 - `web.admin_console.news_more` -> `web/admin_console/news_more.py`
 - `web.admin_console.news_posts` -> `web/admin_console/news_posts.py`
@@ -1163,6 +1164,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_team_console_split` -> `web.admin_console.api`
 - `tests.test_team_console_split` -> `web.admin_console.auth`
 - `tests.test_team_console_split` -> `web.admin_console.content`
+- `tests.test_team_console_split` -> `web.admin_console.infra`
 - `tests.test_team_console_split` -> `web.admin_console.members`
 - `tests.test_team_console_split` -> `web.admin_console.news_more`
 - `tests.test_team_console_split` -> `web.admin_console.news_posts`
@@ -1240,6 +1242,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.admin_console.auth` -> `web.admin_console.state`
 - `web.admin_console.auth` -> `web.gateway_app`
 - `web.admin_console.content` -> `web.admin_console.state`
+- `web.admin_console.infra` -> `web.admin_console.api`
+- `web.admin_console.infra` -> `web.admin_console.auth`
+- `web.admin_console.infra` -> `web.admin_console.postgrest`
 - `web.admin_console.members` -> `web.admin_console.api`
 - `web.admin_console.members` -> `web.admin_console.auth`
 - `web.admin_console.members` -> `web.admin_console.postgrest`
@@ -1372,6 +1377,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.team_console_api` -> `web.admin_console.api`
 - `web.team_console_api` -> `web.admin_console.auth`
 - `web.team_console_api` -> `web.admin_console.content`
+- `web.team_console_api` -> `web.admin_console.infra`
 - `web.team_console_api` -> `web.admin_console.members`
 - `web.team_console_api` -> `web.admin_console.news_more`
 - `web.team_console_api` -> `web.admin_console.news_posts`
