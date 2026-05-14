@@ -304,6 +304,7 @@ graph TD
     tests_test_sidecar_image_routes["tests.test_sidecar_image_routes"]
     tests_test_sidecar_internal_routes["tests.test_sidecar_internal_routes"]
     tests_test_sidecar_logging["tests.test_sidecar_logging"]
+    tests_test_sidecar_project_context["tests.test_sidecar_project_context"]
     tests_test_sidecar_project_file_routes["tests.test_sidecar_project_file_routes"]
     tests_test_sidecar_project_ws_route["tests.test_sidecar_project_ws_route"]
     tests_test_sidecar_r2v_route["tests.test_sidecar_r2v_route"]
@@ -373,6 +374,7 @@ graph TD
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
     web_sidecar_identity_context["web.sidecar_identity_context"]
     web_sidecar_logging["web.sidecar_logging"]
+    web_sidecar_project_context["web.sidecar_project_context"]
     web_team_console_api["web.team_console_api"]
     web_workspace_api["web.workspace_api"]
     web_ws["web.ws"]
@@ -957,6 +959,7 @@ graph TD
     tests_test_sidecar_image_routes --> web_routes_images
     tests_test_sidecar_internal_routes --> web_routes_internal
     tests_test_sidecar_logging --> web_sidecar_logging
+    tests_test_sidecar_project_context --> web_sidecar_project_context
     tests_test_sidecar_project_file_routes --> web_routes_project_files
     tests_test_sidecar_project_ws_route --> web_routes_project_ws
     tests_test_sidecar_r2v_route --> web_routes_r2v
@@ -1089,7 +1092,9 @@ graph TD
     web_sidecar_app --> web_sidecar_audit_middleware
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_logging
+    web_sidecar_app --> web_sidecar_project_context
     web_sidecar_app --> web_workspace_api
+    web_sidecar_project_context --> core_usage_tracking
     web_team_console_api --> core_gateway_metrics
     web_team_console_api --> core_project_paths
     web_team_console_api --> observability_anomaly_detector

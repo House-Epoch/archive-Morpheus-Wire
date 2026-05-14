@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:39:52.868093+00:00`
+- Generated at: `2026-05-14T05:42:59.129262+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `748`
-- Text files embedded: `718`
+- Included files: `750`
+- Text files embedded: `720`
 - Binary files summarized: `30`
-- Total bytes scanned: `13219361`
+- Total bytes scanned: `13223128`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -187419,6 +187419,76 @@ def test_tail_text_and_replicate_trace_fields() -> None:
     }
 ```
 
+## `tests/test_sidecar_project_context.py`
+
+```python
+from __future__ import annotations
+
+import contextvars
+import os
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+
+from web.sidecar_project_context import (
+    ProjectDirProxy,
+    current_project_dir,
+    default_project_dir,
+    extract_project_id_from_path,
+    iter_local_project_dirs,
+    sanitize_project_id,
+    set_project_context,
+)
+
+
+def test_sanitize_project_id_rejects_path_values() -> None:
+    assert sanitize_project_id(" project_1 ") == "project_1"
+    with pytest.raises(HTTPException):
+        sanitize_project_id("../project")
+
+
+def test_default_project_dir_prefers_single_then_default_then_newest(tmp_path: Path) -> None:
+    single = tmp_path / "single"
+    single.mkdir()
+    assert default_project_dir(single, tmp_path, "") == single
+
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    assert default_project_dir(None, tmp_path, "selected") == selected
+
+    older = tmp_path / "older"
+    newer = tmp_path / "newer"
+    older.mkdir()
+    time.sleep(0.001)
+    newer.mkdir()
+    assert iter_local_project_dirs(None, tmp_path)[0] == newer
+    assert default_project_dir(None, tmp_path, "") == newer
+
+
+def test_current_project_dir_and_proxy_use_bound_context(tmp_path: Path) -> None:
+    project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("project_dir", default=None)
+    fallback = tmp_path / "fallback"
+    bound = tmp_path / "bound"
+    fallback.mkdir()
+    bound.mkdir()
+
+    assert current_project_dir(project_dir_var, lambda: fallback) == fallback.resolve()
+    token = set_project_context(project_dir_var, bound, owner_user_id="owner-1")
+    try:
+        proxy = ProjectDirProxy(lambda: current_project_dir(project_dir_var, lambda: fallback))
+        assert os.fspath(proxy) == str(bound.resolve())
+        assert proxy / "project_manifest.json" == bound.resolve() / "project_manifest.json"
+    finally:
+        project_dir_var.reset(token)
+
+
+def test_extract_project_id_from_path() -> None:
+    assert extract_project_id_from_path("/api/projects/project_1/workspace") == "project_1"
+    assert extract_project_id_from_path("/api/project/current") is None
+```
+
 ## `tests/test_sidecar_project_file_routes.py`
 
 ```python
@@ -199797,6 +199867,15 @@ from web.sidecar_logging import (
     replicate_trace_fields as _replicate_trace_fields,
     tail_text as _tail_text,
 )
+from web.sidecar_project_context import (
+    ProjectDirProxy,
+    current_project_dir as _context_current_project_dir,
+    default_project_dir as _context_default_project_dir,
+    extract_project_id_from_path as _context_extract_project_id_from_path,
+    iter_local_project_dirs as _context_iter_local_project_dirs,
+    sanitize_project_id as _context_sanitize_project_id,
+    set_project_context as _context_set_project_context,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -199857,38 +199936,19 @@ _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("
 
 
 def _sanitize_project_id(project_id: str) -> str:
-    normalized = str(project_id or "").strip()
-    if not normalized or not re.fullmatch(r"[A-Za-z0-9._-]+", normalized):
-        raise HTTPException(status_code=400, detail="Invalid project id")
-    return normalized
+    return _context_sanitize_project_id(project_id)
 
 
 def _iter_local_project_dirs() -> list[Path]:
-    if SINGLE_PROJECT_DIR is not None:
-        return [SINGLE_PROJECT_DIR]
-    if not PROJECTS_ROOT.exists():
-        return []
-    return sorted(
-        [path for path in PROJECTS_ROOT.iterdir() if path.is_dir() and path.name != "_template"],
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
+    return _context_iter_local_project_dirs(SINGLE_PROJECT_DIR, PROJECTS_ROOT)
 
 
 def _default_project_dir() -> Path | None:
-    if SINGLE_PROJECT_DIR is not None:
-        return SINGLE_PROJECT_DIR
-    if DEFAULT_PROJECT_ID:
-        return PROJECTS_ROOT / _sanitize_project_id(DEFAULT_PROJECT_ID)
-    local_projects = _iter_local_project_dirs()
-    return local_projects[0] if local_projects else None
+    return _context_default_project_dir(SINGLE_PROJECT_DIR, PROJECTS_ROOT, DEFAULT_PROJECT_ID)
 
 
 def _current_project_dir() -> Path:
-    project_dir = _project_dir_var.get() or _default_project_dir()
-    if project_dir is None:
-        raise HTTPException(status_code=503, detail="No active project is available for this backend session")
-    return project_dir.resolve()
+    return _context_current_project_dir(_project_dir_var, _default_project_dir)
 
 
 def _current_project_id() -> str:
@@ -199896,50 +199956,15 @@ def _current_project_id() -> str:
 
 
 def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
-    resolved = project_dir.resolve()
-    # Team Console: mirror the project into the usage context so every
-    # downstream LLM / Replicate call fired by this request rolls up to
-    # the right project + team without the caller having to thread IDs
-    # through the handler signatures. Best-effort: import is lazy and
-    # any failure is swallowed (tracking is advisory). user_id falls
-    # back to the sidecar's spawn owner env var — sidecars are
-    # per-user in the Railway architecture, so this is accurate for
-    # the overwhelming majority of calls.
-    try:
-        from core.usage_tracking import set_current_context
-        set_current_context(
-            project_id=resolved.name,
-            user_id=_SPAWN_OWNER_USER_ID or None,
-        )
-    except Exception as _exc:
-        LOGGER.debug("Usage context setup failed: %s", _exc, exc_info=True)
-    return _project_dir_var.set(resolved)
+    return _context_set_project_context(
+        _project_dir_var,
+        project_dir,
+        owner_user_id=_SPAWN_OWNER_USER_ID or None,
+        logger=LOGGER,
+    )
 
 
-class _ProjectDirProxy:
-    def _path(self) -> Path:
-        return _current_project_dir()
-
-    def __fspath__(self) -> str:
-        return os.fspath(self._path())
-
-    def __str__(self) -> str:
-        return str(self._path())
-
-    def __repr__(self) -> str:
-        return repr(self._path())
-
-    def __truediv__(self, other: Any) -> Path:
-        return self._path() / other
-
-    def __rtruediv__(self, other: Any) -> Path:
-        return Path(other) / self._path()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._path(), name)
-
-
-PROJECT_DIR = _ProjectDirProxy()
+PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 
 REPLICATE_API_TOKEN = [REDACTED]
 XAI_API_KEY = [REDACTED]
@@ -200052,8 +200077,7 @@ async def _ensure_default_project_dir_async() -> Path:
 
 
 def _extract_project_id_from_path(path: str) -> str | None:
-    match = re.match(r"^/api/projects/([^/]+)(?:/|$)", str(path or ""))
-    return match.group(1) if match else None
+    return _context_extract_project_id_from_path(path)
 
 
 def _queue_execution_enabled() -> bool:
@@ -207865,6 +207889,115 @@ def replicate_trace_fields(headers: dict[str, Any] | None = None, **fields: Any)
     if asset_id:
         payload["asset_id"] = asset_id
     return payload
+```
+
+## `web/sidecar_project_context.py`
+
+```python
+from __future__ import annotations
+
+import contextvars
+import logging
+import os
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+
+
+def sanitize_project_id(project_id: str) -> str:
+    normalized = str(project_id or "").strip()
+    if not normalized or not re.fullmatch(r"[A-Za-z0-9._-]+", normalized):
+        raise HTTPException(status_code=400, detail="Invalid project id")
+    return normalized
+
+
+def iter_local_project_dirs(single_project_dir: Path | None, projects_root: Path) -> list[Path]:
+    if single_project_dir is not None:
+        return [single_project_dir]
+    if not projects_root.exists():
+        return []
+    return sorted(
+        [path for path in projects_root.iterdir() if path.is_dir() and path.name != "_template"],
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+
+
+def default_project_dir(
+    single_project_dir: Path | None,
+    projects_root: Path,
+    default_project_id: str,
+) -> Path | None:
+    if single_project_dir is not None:
+        return single_project_dir
+    if default_project_id:
+        return projects_root / sanitize_project_id(default_project_id)
+    local_projects = iter_local_project_dirs(single_project_dir, projects_root)
+    return local_projects[0] if local_projects else None
+
+
+def current_project_dir(
+    project_dir_var: contextvars.ContextVar[Path | None],
+    default_project_dir_func: Callable[[], Path | None],
+) -> Path:
+    project_dir = project_dir_var.get() or default_project_dir_func()
+    if project_dir is None:
+        raise HTTPException(status_code=503, detail="No active project is available for this backend session")
+    return project_dir.resolve()
+
+
+def set_project_context(
+    project_dir_var: contextvars.ContextVar[Path | None],
+    project_dir: Path,
+    *,
+    owner_user_id: str | None = None,
+    logger: logging.Logger | None = None,
+) -> contextvars.Token[Path | None]:
+    resolved = project_dir.resolve()
+    try:
+        from core.usage_tracking import set_current_context
+
+        set_current_context(
+            project_id=resolved.name,
+            user_id=owner_user_id or None,
+        )
+    except Exception as exc:
+        (logger or logging.getLogger(__name__)).debug("Usage context setup failed: %s", exc, exc_info=True)
+    return project_dir_var.set(resolved)
+
+
+class ProjectDirProxy:
+    def __init__(self, current_project_dir_func: Callable[[], Path]) -> None:
+        self._current_project_dir_func = current_project_dir_func
+
+    def _path(self) -> Path:
+        return self._current_project_dir_func()
+
+    def __fspath__(self) -> str:
+        return os.fspath(self._path())
+
+    def __str__(self) -> str:
+        return str(self._path())
+
+    def __repr__(self) -> str:
+        return repr(self._path())
+
+    def __truediv__(self, other: Any) -> Path:
+        return self._path() / other
+
+    def __rtruediv__(self, other: Any) -> Path:
+        return Path(other) / self._path()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._path(), name)
+
+
+def extract_project_id_from_path(path: str) -> str | None:
+    match = re.match(r"^/api/projects/([^/]+)(?:/|$)", str(path or ""))
+    return match.group(1) if match else None
 ```
 
 ## `web/team_console_api.py`

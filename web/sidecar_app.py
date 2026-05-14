@@ -187,6 +187,15 @@ from web.sidecar_logging import (
     replicate_trace_fields as _replicate_trace_fields,
     tail_text as _tail_text,
 )
+from web.sidecar_project_context import (
+    ProjectDirProxy,
+    current_project_dir as _context_current_project_dir,
+    default_project_dir as _context_default_project_dir,
+    extract_project_id_from_path as _context_extract_project_id_from_path,
+    iter_local_project_dirs as _context_iter_local_project_dirs,
+    sanitize_project_id as _context_sanitize_project_id,
+    set_project_context as _context_set_project_context,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -247,38 +256,19 @@ _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("
 
 
 def _sanitize_project_id(project_id: str) -> str:
-    normalized = str(project_id or "").strip()
-    if not normalized or not re.fullmatch(r"[A-Za-z0-9._-]+", normalized):
-        raise HTTPException(status_code=400, detail="Invalid project id")
-    return normalized
+    return _context_sanitize_project_id(project_id)
 
 
 def _iter_local_project_dirs() -> list[Path]:
-    if SINGLE_PROJECT_DIR is not None:
-        return [SINGLE_PROJECT_DIR]
-    if not PROJECTS_ROOT.exists():
-        return []
-    return sorted(
-        [path for path in PROJECTS_ROOT.iterdir() if path.is_dir() and path.name != "_template"],
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
+    return _context_iter_local_project_dirs(SINGLE_PROJECT_DIR, PROJECTS_ROOT)
 
 
 def _default_project_dir() -> Path | None:
-    if SINGLE_PROJECT_DIR is not None:
-        return SINGLE_PROJECT_DIR
-    if DEFAULT_PROJECT_ID:
-        return PROJECTS_ROOT / _sanitize_project_id(DEFAULT_PROJECT_ID)
-    local_projects = _iter_local_project_dirs()
-    return local_projects[0] if local_projects else None
+    return _context_default_project_dir(SINGLE_PROJECT_DIR, PROJECTS_ROOT, DEFAULT_PROJECT_ID)
 
 
 def _current_project_dir() -> Path:
-    project_dir = _project_dir_var.get() or _default_project_dir()
-    if project_dir is None:
-        raise HTTPException(status_code=503, detail="No active project is available for this backend session")
-    return project_dir.resolve()
+    return _context_current_project_dir(_project_dir_var, _default_project_dir)
 
 
 def _current_project_id() -> str:
@@ -286,50 +276,15 @@ def _current_project_id() -> str:
 
 
 def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
-    resolved = project_dir.resolve()
-    # Team Console: mirror the project into the usage context so every
-    # downstream LLM / Replicate call fired by this request rolls up to
-    # the right project + team without the caller having to thread IDs
-    # through the handler signatures. Best-effort: import is lazy and
-    # any failure is swallowed (tracking is advisory). user_id falls
-    # back to the sidecar's spawn owner env var — sidecars are
-    # per-user in the Railway architecture, so this is accurate for
-    # the overwhelming majority of calls.
-    try:
-        from core.usage_tracking import set_current_context
-        set_current_context(
-            project_id=resolved.name,
-            user_id=_SPAWN_OWNER_USER_ID or None,
-        )
-    except Exception as _exc:
-        LOGGER.debug("Usage context setup failed: %s", _exc, exc_info=True)
-    return _project_dir_var.set(resolved)
+    return _context_set_project_context(
+        _project_dir_var,
+        project_dir,
+        owner_user_id=_SPAWN_OWNER_USER_ID or None,
+        logger=LOGGER,
+    )
 
 
-class _ProjectDirProxy:
-    def _path(self) -> Path:
-        return _current_project_dir()
-
-    def __fspath__(self) -> str:
-        return os.fspath(self._path())
-
-    def __str__(self) -> str:
-        return str(self._path())
-
-    def __repr__(self) -> str:
-        return repr(self._path())
-
-    def __truediv__(self, other: Any) -> Path:
-        return self._path() / other
-
-    def __rtruediv__(self, other: Any) -> Path:
-        return Path(other) / self._path()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._path(), name)
-
-
-PROJECT_DIR = _ProjectDirProxy()
+PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
@@ -442,8 +397,7 @@ async def _ensure_default_project_dir_async() -> Path:
 
 
 def _extract_project_id_from_path(path: str) -> str | None:
-    match = re.match(r"^/api/projects/([^/]+)(?:/|$)", str(path or ""))
-    return match.group(1) if match else None
+    return _context_extract_project_id_from_path(path)
 
 
 def _queue_execution_enabled() -> bool:
