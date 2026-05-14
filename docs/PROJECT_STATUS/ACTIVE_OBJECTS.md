@@ -7,7 +7,7 @@ Last refreshed: 2026-05-02.
 
 ## OBJ-AUDIT-2026-05-02 — fine-tuning fixes from yesterday's project audit
 
-Full audit memo: `AGENT_READ_HERE_FIRST/AUDIT_2026_05_02.md`. Three projects
+Full audit memo: `docs/AGENT_READ_HERE_FIRST/AUDIT_2026_05_02.md`. Three projects
 inspected (flower-courtesan, transferpoint, orchid-gambit) — 15 documented
 misfit patterns. Top 5 highest-leverage fixes ranked below; implementing
 in numbered order on `dev` branch.
@@ -26,7 +26,7 @@ Bonus findings flagged for follow-up:
 - Dialogue hallucination: `dialogue.json:dlg_001` inserts a line into flower scene_01 even though outline says no dialogue
 - Phase-6 opacity: no `manifest.video_failures[]` trail to surface which frame failed first
 - `cinematic_tag` under-utilized (4 of 15 flower frames flatly E01.det even on dramatic beats)
-- `composition.{rule,blocking,grouping,placement,transition}` fields are null on every flower frame — `///SCENE_STAGING` block is parsed only as `position_block_tokens` strings, never structured
+- `composition.{rule,blocking,grouping,placement,transition}` fields are null on every flower frame — `///BEAT_STAGING` block is parsed only as `position_block_tokens` strings, never structured
 
 ## Recently shipped (2026-04-22 site-ready batch)
 
@@ -102,7 +102,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-014: Gunicorn + multi-worker uvicorn on Railway
 - **Status:** OPEN — not started
 - **Priority:** High
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** `web_gateway.py:2474` runs single-process uvicorn. One slow
   request blocks every concurrent user on the event loop. Railway's
   1-CPU instance can host 2 workers cheaply.
@@ -119,7 +119,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-015: Disable-submit-during-pending sweep
 - **Status:** OPEN — not started
 - **Priority:** High (cheapest win)
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** `isSending` / `isSubmitting` state is set in handlers but
   the corresponding button has no `disabled` binding. User can
   double-click Send, Create Project, Approve Gate, Regenerate Frame.
@@ -133,7 +133,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-016: BroadcastChannel for cross-tab sync
 - **Status:** OPEN — not started
 - **Priority:** High
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** Tab-switch auth reload root cause was fixed in commit
   `a9e55eb`, but two tabs are still independent islands — duplicate WS,
   duplicate polling, sign-out in one tab doesn't propagate.
@@ -153,7 +153,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-017: TanStack Query migration
 - **Status:** OPEN — not started
 - **Priority:** Critical (biggest single lever)
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** Raw `fetchApi()` + `useEffect` dance hand-rolls dedup,
   SWR, retry, focus refetch, optimistic mutations — all badly.
   TanStack Query collapses six other items on this list.
@@ -177,7 +177,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-018: Idempotency-Key middleware on /runtime/* mutations
 - **Status:** OPEN — not started
 - **Priority:** High
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** Retry-on-timeout currently spawns duplicate frames /
   messages / Replicate spend. Only the jobs table has a composite
   dedup; sidecar-scoped mutations are unprotected.
@@ -197,7 +197,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-019: Session-bound sidecar write lock
 - **Status:** OPEN — not started
 - **Priority:** Medium (Critical if we enable multi-editor)
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** Two sessions on the same project share one sidecar with
   no concurrency control. Concurrent graph mutations can corrupt
   `workspace_state.json` (non-atomic writes).
@@ -217,7 +217,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## OBJ-020: WS-primary + focus-refetch, retire polling
 - **Status:** OPEN — blocked on OBJ-017
 - **Priority:** Medium
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Tracked in:** [docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
 - **Context:** WS `workspace_update` plus 2s/15s `setInterval` polling
   both hit the sidecar. Wasted bandwidth; polling can overwrite a fresh
   WS update with a stale snapshot.
@@ -280,7 +280,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 ## Recently shipped (2026-04-20 sprint)
 
 Tracked here as a pointer for agents reviewing recent context. Full
-architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
+architectural notes live in `docs/AGENT_READ_HERE_FIRST/REMEMBER.md`.
 
 | Object | Commit | Summary |
 |---|---|---|
@@ -291,7 +291,7 @@ architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
 | Timeline dialogue overlay readability | `6db626d` | Drops `-webkit-line-clamp`, raises min font 9 → 12, exposes `dialogueIds[]` per frame. |
 | Preview / Export / Clip surface separation | `ba587d0`, `aca163e` | `MainStage.FullVideoPreview` plays full video with seek-on-frame-select; `VideoExportWizard` drops clip option; `TimelineBar` clip modal stays the single-clip surface. |
 | Dialogue as time-block | `bcf2581` | Duration-based spill decision (~2.5 wps) + duration-weighted word distribution; UI filters use authoritative linkage exclusively; reaction frames silent. |
-| Docs catch-up | `08c0bab` | `AGENT_READ_HERE_FIRST/{README,REMEMBER}.md` updated for everything above. |
+| Docs catch-up | `08c0bab` | `docs/AGENT_READ_HERE_FIRST/{README,REMEMBER}.md` updated for everything above. |
 
 ---
 
@@ -299,7 +299,7 @@ architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
 
 ### OBJ-001: CC-First Deterministic Graph Construction
 - **Status:** SHIPPED — fully implemented and live in production
-- **Spec:** `build_specs/cc_first_deterministic_spec.md` (1072 lines)
+- **Spec:** `docs/build_specs/cc_first_deterministic_spec.md` (1072 lines)
 - **Note:** All 10 implementation steps complete historically. The legacy
   frame-enrichment step has since been removed by the redesign cleanup; current
   Phase 3 runs parser → writer contract application → validators →

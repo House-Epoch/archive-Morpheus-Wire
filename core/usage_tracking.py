@@ -70,7 +70,7 @@ class PricingRow:
 
 
 # Authoritative as of 2026-04-21 from docs.x.ai and
-# AGENT_READ_HERE_FIRST/replicate_*.md. Reasoning tokens on xAI models
+# docs/AGENT_READ_HERE_FIRST/replicate_*.md. Reasoning tokens on xAI models
 # are billed at the output rate. Nano Banana Pro's base rate is the
 # 1K/2K tier; 4K doubles — handlers/base.py passes a 2.0 multiplier
 # when the request shape says 4K. Grok Imagine Video bills per second,

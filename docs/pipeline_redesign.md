@@ -593,9 +593,9 @@ python scripts/test_harness.py
 
 ### 4.12 Documentation
 
-- [ ] Update `AGENT_READ_HERE_FIRST/README.md` after implementation to make the
+- [ ] Update `docs/AGENT_READ_HERE_FIRST/README.md` after implementation to make the
   8-phase model the active pipeline.
-- [ ] Update `AGENT_READ_HERE_FIRST/REMEMBER.md` with an architectural decision
+- [ ] Update `docs/AGENT_READ_HERE_FIRST/REMEMBER.md` with an architectural decision
   entry for:
   - 8-phase reconstruction.
   - REP prose coordination.
@@ -604,8 +604,8 @@ python scripts/test_harness.py
 - [ ] Update `docs/Architecture/00_architecture_summary.md`.
 - [ ] Update `docs/Architecture/README.md` only if architecture workflow rules
   change.
-- [ ] Update `build_specs/cc_first_deterministic_spec.md`.
-- [ ] Add `build_specs/rep_prose_coordination_spec.md`.
+- [ ] Update `docs/build_specs/cc_first_deterministic_spec.md`.
+- [ ] Add `docs/build_specs/rep_prose_coordination_spec.md`.
 - [ ] Refresh `docs/Architectural_Report.md` after substantial code/doc
   implementation with:
 
@@ -679,5 +679,5 @@ bash docs/Architecture/run_architecture_reports.sh
 - [ ] Frontend shows the 8-phase model.
 - [ ] Supabase migration applies cleanly.
 - [ ] New and updated tests pass.
-- [ ] `AGENT_READ_HERE_FIRST/README.md`, `REMEMBER.md`, build specs, and
+- [ ] `docs/AGENT_READ_HERE_FIRST/README.md`, `REMEMBER.md`, build specs, and
   architecture reports are current.

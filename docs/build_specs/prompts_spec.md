@@ -7,7 +7,7 @@ That architecture is retired.
 
 Current canonical sources are:
 
-- `API_REFERENCE.md`
+- `docs/API_REFERENCE.md`
 - `pipeline/graph/prompt_assembler/core.py`
 - `run_pipeline.py`
 - active prompt files under `agent_prompts/`

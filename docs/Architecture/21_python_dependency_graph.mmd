@@ -13,6 +13,7 @@ graph TD
     core["core"]
     core_alerts["core.alerts"]
     core_circuit_breaker["core.circuit_breaker"]
+    core_event_registry["core.event_registry"]
     core_gateway_metrics["core.gateway_metrics"]
     core_idempotency["core.idempotency"]
     core_logging["core.logging"]
@@ -198,6 +199,7 @@ graph TD
     tests_test_core_usage_tracking["tests.test_core_usage_tracking"]
     tests_test_dialogue_extension_tracking["tests.test_dialogue_extension_tracking"]
     tests_test_entity_media_canonicalization["tests.test_entity_media_canonicalization"]
+    tests_test_event_name_registry["tests.test_event_name_registry"]
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
     tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
@@ -218,6 +220,7 @@ graph TD
     tests_test_manifest_shim_units["tests.test_manifest_shim_units"]
     tests_test_manifest_v3_validation["tests.test_manifest_v3_validation"]
     tests_test_media_content_types["tests.test_media_content_types"]
+    tests_test_module_boundaries["tests.test_module_boundaries"]
     tests_test_morpheus_agent_tools["tests.test_morpheus_agent_tools"]
     tests_test_outline_sections["tests.test_outline_sections"]
     tests_test_parser_tags["tests.test_parser_tags"]
@@ -272,6 +275,7 @@ graph TD
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
     tests_test_project_cover_generation["tests.test_project_cover_generation"]
     tests_test_project_runtime_config["tests.test_project_runtime_config"]
+    tests_test_prompt_docs_beat_tags["tests.test_prompt_docs_beat_tags"]
     tests_test_quality_gates["tests.test_quality_gates"]
     tests_test_queue_worker_origin["tests.test_queue_worker_origin"]
     tests_test_rep_video_prompt["tests.test_rep_video_prompt"]
@@ -772,6 +776,7 @@ graph TD
     tests_test_entity_media_canonicalization --> server
     tests_test_entity_media_canonicalization --> tests_test_pipeline_smoke_e2e
     tests_test_entity_media_canonicalization --> workspace_api
+    tests_test_event_name_registry --> core_event_registry
     tests_test_frame_continuity_ladder --> pipeline_frame_continuity
     tests_test_frame_continuity_ladder --> tests_test_pipeline_smoke_e2e
     tests_test_frame_continuity_ladder --> workers_supabase_pipeline_worker
@@ -989,7 +994,6 @@ graph TD
     web_routes_gateway_auth --> web_auth_middleware
     web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> observability_pii_redactor
-    web_routes_gateway_health --> team_console_api
     web_sidecar --> server
     web_gateway --> access_tiers
     web_gateway --> alpha_gating_routes

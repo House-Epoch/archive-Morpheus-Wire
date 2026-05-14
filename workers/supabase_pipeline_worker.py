@@ -222,7 +222,7 @@ LOGGER = configure_logging("screenwire-worker")
 # this worker with [cid=<uuid>] while a job is active, so an operator who
 # found a truncated pipeline_events row in the UI can `grep <id>` the Railway
 # worker stdout log and reconstruct the full trace. No-op while idle (empty
-# ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
+# ContextVar passes through unchanged). See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client

@@ -46,3 +46,40 @@ def test_gateway_health_and_version_routes() -> None:
     assert health["activeProjectId"] == "project-a"
     assert ready.status_code == 503
     assert ready.json()["supabaseStatus"] == "initializing"
+
+
+def test_client_error_ingest_uses_injected_writer() -> None:
+    written: list[dict[str, object]] = []
+
+    async def _write(entry: dict[str, object]) -> None:
+        written.append(entry)
+
+    deps = GatewayHealthDependencies(
+        version_commit="abc123",
+        version_built_at="deploy-1",
+        api_version="1",
+        supabase_url="",
+        supabase_service_role_key="",
+        get_http_client=lambda: None,  # type: ignore[return-value]
+        gateway_log=lambda *_args, **_kwargs: None,
+        runtime_running_count=lambda: 0,
+        runtime_current_project_id=lambda: None,
+        logger=logging.getLogger("test"),
+        client_error_writer=_write,
+    )
+    client = _client_for(deps)
+
+    response = client.post(
+        "/api/client-errors",
+        json={
+            "error_message": "client exploded",
+            "url": "https://example.test/app",
+            "metadata": {"component": "timeline"},
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"ok": True}
+    assert len(written) == 1
+    assert written[0]["error_message"] == "client exploded"
+    assert written[0]["metadata"] == {"component": "timeline"}

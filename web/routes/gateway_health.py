@@ -22,6 +22,7 @@ class GatewayHealthDependencies:
     runtime_running_count: Callable[[], int]
     runtime_current_project_id: Callable[[], str | None]
     logger: logging.Logger
+    client_error_writer: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
 
 
 def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
@@ -105,12 +106,11 @@ async def ingest_client_error(request: Request, *, deps: GatewayHealthDependenci
         }
     )
 
-    try:
-        from team_console_api import _pgrest_write
-
-        await _pgrest_write("POST", "screenwire_client_errors", body=entry)
-    except Exception as exc:
-        deps.logger.debug("client_error_ingest_failed: %s", exc)
+    if deps.client_error_writer is not None:
+        try:
+            await deps.client_error_writer(entry)
+        except Exception as exc:
+            deps.logger.debug("client_error_ingest_failed: %s", exc)
 
     return JSONResponse({"ok": True}, status_code=201)
 

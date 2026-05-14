@@ -9,8 +9,8 @@ The snapshot must include representative codebase and instruction material while
 
 ## Read Order
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
-2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
-3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
+2. **Build spec** — `docs/build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
+3. **Project status** — `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md` for current work items
 4. **OBSERVABILITY.md** — where to read live error logs, Team Console usage tables, Railway stdout, and `/data` volume JSONL (read before debugging a production incident)
 5. **MEDIA_DELIVERY.md** — how images/videos are served, Supabase Storage CDN + transform knobs, performance technique catalog, and the path to retiring the Railway volume (read before touching asset-serving code or the volume mount)
 6. **CONCURRENCY_ROADMAP.md** — multi-user / concurrent-request hardening plan. Audit of current posture vs industry standard, eight tracked initiatives `OBJ-014`..`OBJ-021` (gunicorn workers, submit-disable sweep, BroadcastChannel, TanStack Query, Idempotency-Key, writer lease, retire polling, circuit breakers). Read before working on anything in the concurrency / UX-smoothness bucket.
@@ -156,8 +156,8 @@ the full line or configured ending phrase is green, bounded by
 
 ## Replicate Model References
 
-These fragment files are the source inputs for the generated repo-root
-`API_REFERENCE.md`. Rebuild with `python3 build_api_reference.py` or run
+These fragment files are the source inputs for the generated
+`docs/API_REFERENCE.md`. Rebuild with `python3 build_api_reference.py` or run
 `python3 build_api_reference.py --watch` while editing files in this directory.
 
 | Document | Model | Type | Cost |

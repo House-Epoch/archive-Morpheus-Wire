@@ -33,7 +33,7 @@ quality post-hoc when needed.
   enum. Bumped from 2.0 MP → 1.0 MP for parity.
 
 **API param shape (both nano-banana models).** Per
-`AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md`:
+`docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md`:
 
 | Param | Type | Accepted values |
 |---|---|---|

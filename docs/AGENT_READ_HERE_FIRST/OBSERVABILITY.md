@@ -191,7 +191,7 @@ order by updated_at desc;
 
 ### Operator recovery path
 
-See `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
+See `docs/AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
 Recovery" for the inspect → `POST /clear-failure` → `POST /retry`
 sequence. The claim-RPC migration
 `supabase/migrations/20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`

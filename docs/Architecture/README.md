@@ -13,7 +13,7 @@ bash docs/Architecture/run_architecture_reports.sh
 ```
 
 The generated snapshot must include representative codebase context and
-instruction material such as `AGENT_READ_HERE_FIRST/`, while excluding `.env`,
+instruction material such as `docs/AGENT_READ_HERE_FIRST/`, while excluding `.env`,
 `.env.*`, secrets, generated runtime artifacts such as `.test-artifacts/`,
 and media outputs.
 

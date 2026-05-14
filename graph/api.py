@@ -96,7 +96,7 @@ def _raise_schema_drift(
 # so both services speak the same tracing vocabulary. It intentionally has no
 # dependency on core.logging or persistence.runtime: it is pure stdlib so
 # it can be imported at any point during boot without creating cycles. See
-# AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
+# docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
 
 # ContextVar-backed trace state. Empty string means "not set" (ContextVar
 # treats LookupError as not-configured; we use "" instead so every call site
@@ -150,7 +150,7 @@ def current_service_origin() -> str:
 #     ``client_cid_claim`` so on-call can correlate "what the browser
 #     thought the ID was" with the server-owned authoritative value.
 #
-# See AGENT_READ_HERE_FIRST/OBSERVABILITY.md "Server-owned trace IDs".
+# See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md "Server-owned trace IDs".
 
 TRUST_CLIENT_CORRELATION_ID: bool = (
     os.getenv("MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID", "").strip().lower()

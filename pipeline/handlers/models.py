@@ -75,7 +75,7 @@ class ResolutionSpec(BaseModel):
 # bump quality post-hoc when needed.
 #
 # Both nano-banana models accept the literal string "1K" in their
-# `resolution` parameter — see AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
+# `resolution` parameter — see docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
 # cast_image stays on prunaai/p-image (not nano-banana), but it uses a
 # portrait aspect ratio because square full-body prompts tend to produce
 # turnarounds/contact sheets instead of one isolated character.

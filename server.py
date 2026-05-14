@@ -207,7 +207,7 @@ LOGGER = configure_logging("screenwire-web")
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
 # bind_correlation_id() (set by ui_route_audit_middleware below). Operators
 # grep the same ID from a pipeline_events JSONB row straight into Railway
-# stdout. See AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+# stdout. See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()

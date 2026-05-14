@@ -879,7 +879,7 @@ def render_compat_architectural_report(
         "",
         "## Scope",
         "",
-        "- Includes the codebase and instruction folders such as `AGENT_READ_HERE_FIRST`.",
+        "- Includes the codebase and instruction folders such as `docs/AGENT_READ_HERE_FIRST`.",
         "- Excludes secrets and sensitive materials such as `.env` and `.env.*` values.",
         "- Excludes generated or non-representative runtime artifacts such as `projects/`, `logs/`, `dispatch/`, generated media under `frames/`, `video/`, `audio/`, and generated `docs/Architecture/` outputs.",
         "",

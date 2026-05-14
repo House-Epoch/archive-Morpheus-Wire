@@ -4,7 +4,7 @@
 > **Scope:** How Morpheus Wire handles concurrent requests between users and
 > how that compares to industry-standard SaaS patterns (Linear, Figma,
 > Notion, Vercel, Stripe).
-> **Tracked in:** `PROJECT_STATUS/ACTIVE_OBJECTS.md` as `OBJ-014`..`OBJ-021`.
+> **Tracked in:** `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md` as `OBJ-014`..`OBJ-021`.
 
 This document is the single source of truth for the concurrency-hardening
 plan. Each initiative is a self-contained work item with its own `OBJ-###`
@@ -54,7 +54,7 @@ initiative you are working on.
 ## Initiatives
 
 Eight initiatives, ordered by impact × effort. Each one is also an
-`OBJ-###` entry in `PROJECT_STATUS/ACTIVE_OBJECTS.md`.
+`OBJ-###` entry in `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`.
 
 ### OBJ-014 — Gunicorn + multi-worker uvicorn on Railway
 **Why:** Single-process uvicorn means one slow request blocks every user.
@@ -320,7 +320,7 @@ surface `OBJ-014`..`OBJ-017` hardened.
   `payload->>'dead_lettered' = 'true'` and enforces the attempt-count
   cap on `status='queued'` rows (not just the reclaim branch).
 
-**Docs:** `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
+**Docs:** `docs/AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
 Recovery" + `OBSERVABILITY.md` §1.2.
 
 ---

@@ -13,7 +13,7 @@
 This spec is the original architecture document. Several additive
 changes have shipped since — this section is the reading order for
 agents who only need the deltas. Full architectural notes live in
-`AGENT_READ_HERE_FIRST/REMEMBER.md` (search by date `2026-04-20`).
+`docs/AGENT_READ_HERE_FIRST/REMEMBER.md` (search by date `2026-04-20`).
 
 | Area | What changed | Where to look |
 |---|---|---|
@@ -24,7 +24,7 @@ agents who only need the deltas. Full architectural notes live in
 | **Tagging on uploads is INLINE, label from `entity["name"]`** | `upload_entity_image` calls `tag_image` directly before Supabase sync (Sentinel watcher is racy); label sourced from the same string the UI card renders; `tag_image(force=True)` for re-uploads. | `server.py::upload_entity_image`, `image_tagger.py::tag_image` |
 | **Per-project hydration debounce** | `_hydrate_project_assets_for_replica` now caches per-project for 30s via `_hydrate_last_run` dict. Pass `force_hydrate=True` only when first-render correctness depends on it. | `web_gateway.py` |
 
-**Open follow-ups** (tracked in `PROJECT_STATUS/ACTIVE_OBJECTS.md`):
+**Open follow-ups** (tracked in `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`):
 `///PROP_RELATION` directive in CC parser (OBJ-010), prop-relation
 deterministic propagation pass (OBJ-011), residual loop investigation
 (OBJ-012), uploaded refs feeding the cast bible (OBJ-013).
@@ -160,7 +160,7 @@ Location directions are separate tags — one `///LOCATION_DIR` per cardinal dir
 One per scene, placed at the start of each scene block in the skeleton and in `creative_output.md`.
 
 ```
-///SCENE: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...}
+///BEAT: id=scene_{NN} | title={Title} | location=loc_{slug} | time_of_day={TimeOfDay} | int_ext={INT|EXT|INT/EXT} | cast={cast_id1,cast_id2,...} | mood={kw1,kw2,...} | pacing={pacing} | cast_states={cast_id:state_tag,cast_id:state_tag,...} | props={prop_id1,prop_id2,...}
 ```
 
 | Tag field | Schema target | Required | Notes |
@@ -203,7 +203,7 @@ In `creative_output.md`, every visual paragraph is preceded by a `///` frame mar
 **Parser assigns:**
 - `frame_id`: `f_{NNN}` (zero-padded 3-digit, globally sequential across all scenes)
 - `sequence_index`: 0-based global sequence number
-- `scene_id`: inherited from the most recent `///SCENE` header
+- `scene_id`: inherited from the most recent `///BEAT` header
 - `source_text`: the full paragraph text following the `///` marker
 - `narrative_beat`: same as `source_text` unless overridden by the Phase 2 frame contract
 - `is_dialogue`: true if `dlg` flag present
@@ -262,7 +262,7 @@ Four-field model:
 
 Format:
 ```
-///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+///BEAT_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction}
 | mid: {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction}
 | end: {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction} | {cast_id}={screen_position},{looking_at},{facing_direction},{eye_direction}
@@ -276,7 +276,7 @@ Field definitions per cast entry within a beat:
 
 Example:
 ```
-///SCENE_STAGING: id=scene_01 | location=loc_lab
+///BEAT_STAGING: id=scene_01 | location=loc_lab
 | start: cast_watanabe=frame_center,prop_oscilloscope,three_quarter_left,downward | cast_chen=frame_right,distance,profile_left,forward
 | mid: cast_watanabe=frame_left,cast_chen,toward_camera,glancing_right | cast_chen=frame_right,cast_watanabe,toward_camera,glancing_left
 | end: cast_watanabe=frame_left,distance,profile_right,forward | cast_chen=frame_center,prop_notebook,three_quarter_left,downward
@@ -348,8 +348,8 @@ RE_CAST_TAG       = re.compile(r'^///CAST:\s*(.+)$', re.MULTILINE)
 RE_LOCATION_TAG   = re.compile(r'^///LOCATION:\s*(.+)$', re.MULTILINE)
 RE_LOCATION_DIR   = re.compile(r'^///LOCATION_DIR:\s*(.+)$', re.MULTILINE)
 RE_PROP_TAG       = re.compile(r'^///PROP:\s*(.+)$', re.MULTILINE)
-RE_SCENE_TAG      = re.compile(r'^///SCENE:\s*(.+)$', re.MULTILINE)
-RE_SCENE_STAGING  = re.compile(r'^///SCENE_STAGING:\s*(.+)$', re.MULTILINE)
+RE_BEAT_TAG      = re.compile(r'^///BEAT:\s*(.+)$', re.MULTILINE)
+RE_BEAT_STAGING  = re.compile(r'^///BEAT_STAGING:\s*(.+)$', re.MULTILINE)
 RE_DIALOGUE_TAG   = re.compile(r'^///DLG:\s*(.+)$', re.MULTILINE)
 
 # Frame marker — lines starting with /// but NOT ///CAST, ///LOCATION, ///DLG, etc.
@@ -399,10 +399,10 @@ def extract_frame_markers(creative_text: str, scenes: list[SceneNode],
                           name_map: dict) -> tuple[list[FrameNode], list[CastFrameState]]:
     """
     Walk creative_output.md line by line.
-    Track current_scene (updated on ///SCENE lines).
+    Track current_scene (updated on ///BEAT lines).
     On each /// frame marker:
       1. Parse marker fields (cast, cam, dlg, cast_states)
-      2. Capture paragraph text until next /// or ///SCENE or EOF
+      2. Capture paragraph text until next /// or ///BEAT or EOF
       3. Build FrameNode with incremented sequence_index
       4. Build base CastFrameState for each cast member:
          - cast_id from name lookup
@@ -555,7 +555,7 @@ Each frame enricher worker receives a single frame and fills out a structured en
 }
 ```
 
-**Staging Anchor:** The `staging_anchor` is resolved from the scene's staging_plan (from the `///SCENE_STAGING` tag) based on the frame's position within the scene. Frames in the first third of the scene use the `start` beat, middle third use `mid`, final third use `end`. Workers MUST use this anchor as the baseline for `screen_position`, `looking_at`, and `facing_direction`. Override only with explicit justification for motivated character movement or action.
+**Staging Anchor:** The `staging_anchor` is resolved from the scene's staging_plan (from the `///BEAT_STAGING` tag) based on the frame's position within the scene. Frames in the first third of the scene use the `start` beat, middle third use `mid`, final third use `end`. Workers MUST use this anchor as the baseline for `screen_position`, `looking_at`, and `facing_direction`. Override only with explicit justification for motivated character movement or action.
 
 ### 3.2 Worker Output — CastFrameState Enrichment
 
@@ -805,7 +805,7 @@ Phase 7: Video Export
 
 The old "Phase 2" graph construction section in this document now maps to
 Phase 3 Graphing. The prose REP protocol is documented in
-`build_specs/rep_prose_coordination_spec.md`.
+`docs/build_specs/rep_prose_coordination_spec.md`.
 
 ### 5.3 Step 2a — Python Parser
 
@@ -1081,7 +1081,7 @@ Add to the skeleton output spec:
 
 1. **Entity rosters use `///TAG` format** — replace current free-text character/location/prop rosters with the parsable `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP` tags defined in Section 1.
 2. **All entities referenced by ID** — every scene spec, beat, and dialogue gist must reference entities by their tag-assigned `id` field.
-3. **Scene specs use `///SCENE` tags** — replace current free-text scene headers with parsable `///SCENE` tags.
+3. **Scene specs use `///BEAT` tags** — replace current free-text scene headers with parsable `///BEAT` tags.
 4. **`cast_states` field on scene tags** — CC must declare which state variant each character enters the scene with.
 5. **Dialogue excerpt pointers use `///DLG` tags** — for each dialogue block, output a `///DLG` tag with source anchors (src_lines, src_start, src_end) instead of copying the dialogue text into the skeleton. See Section 1.6 for format and Section 2.6 for parser behavior.
 

@@ -113,7 +113,7 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
     1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
     helper scales it to the actual billable quantity.
 
-    Reference: AGENT_READ_HERE_FIRST/replicate_*.md for the exact
+    Reference: docs/AGENT_READ_HERE_FIRST/replicate_*.md for the exact
     resolution/price tiers.
     """
     lowered = (model or "").lower()
@@ -131,7 +131,7 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
 
     if "nano-banana-pro" in lowered:
         # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
-        # AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
+        # docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
         # Base rate is 1K/2K; 4K doubles the multiplier.
         resolution = str(adapted_input.get("resolution") or "2K").upper()
         if resolution == "4K":

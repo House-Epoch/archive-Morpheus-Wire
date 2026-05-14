@@ -1,6 +1,6 @@
 """Minimal async circuit breaker.
 
-OBJ-021 in AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Purpose: when
+OBJ-021 in docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Purpose: when
 a downstream (xAI, Replicate, Supabase REST) is failing at a sustained
 rate, stop hammering it with retries — fail fast for a cool-down window,
 then cautiously probe.

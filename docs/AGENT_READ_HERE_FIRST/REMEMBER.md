@@ -12,7 +12,7 @@
 
 **Status:** APPROVED — Implementation ACTIVE. Consolidated plan:
 `docs/pipeline_redesign.md`. REP protocol spec:
-`build_specs/rep_prose_coordination_spec.md`.
+`docs/build_specs/rep_prose_coordination_spec.md`.
 
 **Decision:** Split the old narrative phase into two first-class phases and
 renumber the pipeline to `0-7`:
@@ -63,7 +63,7 @@ approval timestamp and the `rep_coordination_stall` alert kind.
 
 **Status:** APPROVED — superseded by the 2026-04-28 Phase 2 REP counterwave
 where it previously assigned LLM frame enrichment to graphing. Full spec at
-`build_specs/cc_first_deterministic_spec.md`.
+`docs/build_specs/cc_first_deterministic_spec.md`.
 
 **Decision:** Eliminate LLM-based entity seeding, frame parsing, dialogue
 wiring, and graph-time composition. Phase 2 writers now author the frame
@@ -71,7 +71,7 @@ contract fields directly; Phase 3 deterministically parses and validates them.
 
 ### Architecture
 ```
-CC (Grok reasoning) → outline_skeleton.md  (///CAST, ///LOCATION, ///PROP, ///SCENE, ///SCENE_STAGING, ///DLG)
+CC (Grok reasoning) → outline_skeleton.md  (///CAST, ///LOCATION, ///PROP, ///BEAT, ///BEAT_STAGING, ///DLG)
 REP prose writers   → creative_output.md   (/// frame markers + ///FRAME_CONTRACT + ///CONTRACT + ///SENSITIVITY)
                  ↓
 Step 3a: Python parser (pipeline/graph/parser/core.py) — deterministic, <5 seconds
@@ -96,7 +96,7 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 ### Key Design Decisions
 - **Entity rosters** use schema-ready `///CAST`, `///LOCATION`, `///LOCATION_DIR`, `///PROP` tags mapping directly to schema fields
 - **Dialogue** uses `///DLG` excerpt pointers (src_start/src_end/src_lines) — parser extracts verbatim from creative_output.md, CC never copies text
-- **Scene staging** uses `///SCENE_STAGING` with start/mid/end beats defining `screen_position`, `looking_at`, `facing_direction`, and `eye_direction` per character. Body facing is torso orientation, looking_at is the semantic attention target, and eye_direction is the rendered gaze relative to the face.
+- **Scene staging** uses `///BEAT_STAGING` with start/mid/end beats defining `screen_position`, `looking_at`, `facing_direction`, and `eye_direction` per character. Body facing is torso orientation, looking_at is the semantic attention target, and eye_direction is the rendered gaze relative to the face.
 - **Frame markers** are lean: `cast`, `cam`, `dlg`, `cast_states`, `looking_at`, `facing_towards`, `eye_direction` — NO tag, shot, angle, movement, or duration. `looking_at`, `facing_towards`, and `eye_direction` are REQUIRED whenever cast are visible.
 - **Cinematic tags** assigned by deterministic graph logic, not by a separate LLM tagger agent. Tag definitions are textual composition directives injected into prompts
 - **visible_description REMOVED** from legacy frame-enricher output — redundant with location.directions[camera_facing] (api.py fallback handles it)
@@ -172,7 +172,7 @@ Step 3d: Prompt assembly + materialization (existing code, unchanged)
 - Produces `source_files/scene_map.json` with an ordered list of scenes (title, line range, cast/location hints, arc position, summary).
 - Cache key: `build_prompt_cache_key("scene-mapper", project_id, sha256(source)[:16])`.
 - The CC's prompt now opens with a "Scene Map Contract" — the agent reads this map to pre-allocate frameBudget across the entire arc instead of front-loading the opening.
-- Scene-coverage gate in `quality_gate_phase_1`: counts `///SCENE:` blocks in `creative_output.md` vs `scene_map.scenes.length`. <80% fails the gate. Prevents the "story stops mid-arc because the budget was eaten by the opening" failure.
+- Scene-coverage gate in `quality_gate_phase_1`: counts `///BEAT:` blocks in `creative_output.md` vs `scene_map.scenes.length`. <80% fails the gate. Prevents the "story stops mid-arc because the budget was eaten by the opening" failure.
 - Skipped on resume or when `XAI_API_KEY` isn't set.
 
 ## Hydration Debounce (per-project) (2026-04-20)
@@ -298,4 +298,4 @@ Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C.
 - **Use `bin/local-dev.sh` to reproduce queue/claim bugs locally.** Running `python3 server.py` alone does NOT exercise the worker's claim-RPC / reclaim / dead-letter surface. The script mirrors Railway's 3-role split (sidecar + worker + gateway) so local testing gives the same coverage as the deployed environment.
 - **Local/non-hosted workers are passive unless explicitly allowed.** Set `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` for `bin/local-dev.sh` or `SCREENWIRE_ALLOW_QUEUE_CLAIMS=1` for a direct non-hosted worker only when intentionally consuming Supabase queue rows from localhost; otherwise the process publishes health but does not claim jobs.
 
-**Operator recovery playbook:** `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter Recovery". SQL + event vocabulary: `AGENT_READ_HERE_FIRST/OBSERVABILITY.md` §1.2. Roadmap cross-reference: `CONCURRENCY_ROADMAP.md` `OBJ-022`.
+**Operator recovery playbook:** `docs/AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter Recovery". SQL + event vocabulary: `docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md` §1.2. Roadmap cross-reference: `CONCURRENCY_ROADMAP.md` `OBJ-022`.

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 Generate the canonical API reference from source fragments under
-AGENT_READ_HERE_FIRST/.
+docs/AGENT_READ_HERE_FIRST/.
 
 The source of truth is intentionally constrained to one directory so agents can
 keep API research notes close together while the repo still exposes a single
-canonical API_REFERENCE.md file at the root.
+canonical docs/API_REFERENCE.md file.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ import time
 from pathlib import Path
 
 SOURCE_GLOBS = ("API_*.md", "api_*.md", "replicate_*.md")
-DEFAULT_SOURCE_DIR = Path("AGENT_READ_HERE_FIRST")
-DEFAULT_OUTPUT = Path("API_REFERENCE.md")
+DEFAULT_SOURCE_DIR = Path("docs/AGENT_READ_HERE_FIRST")
+DEFAULT_OUTPUT = Path("docs/API_REFERENCE.md")
 
 
 def _matches_source_name(name: str) -> bool:
@@ -68,10 +68,7 @@ def _extract_heading_and_body(text: str, fallback_title: str) -> tuple[str, str]
 
 
 def _display_path(source_dir: Path, path: Path) -> str:
-    try:
-        return path.relative_to(source_dir.parent).as_posix()
-    except ValueError:
-        return path.as_posix()
+    return path.as_posix()
 
 
 def render_api_reference(source_dir: Path, sources: list[Path]) -> str:

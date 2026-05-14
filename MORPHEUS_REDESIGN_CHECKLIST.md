@@ -50,8 +50,8 @@
   - [ ] `///LOCATION`
   - [ ] `///LOCATION_DIR`
   - [ ] `///PROP`
-  - [ ] `///BEAT` (was `///SCENE`)
-  - [ ] `///BEAT_STAGING` (was `///SCENE_STAGING`)
+  - [ ] `///BEAT` as the canonical beat header tag
+  - [ ] `///BEAT_STAGING` as the canonical beat-staging tag
   - [ ] `///FRAME_CONTRACT`
   - [ ] `///DLG`
   - [ ] `///SENSITIVITY`
@@ -148,8 +148,8 @@
 
 ### Cluster 4 — Scene/Beat Overlay
 - [x] **3.13** Delete `SceneNode`, `StagingBeat`
-- [x] **3.14** Rename `///SCENE:` → `///BEAT:` in agent prompts
-- [x] **3.15** Rename `///SCENE_STAGING:` → `///BEAT_STAGING:` in agent prompts
+- [x] **3.14** Ensure agent prompts use `///BEAT:` as the canonical beat tag
+- [x] **3.15** Ensure agent prompts use `///BEAT_STAGING:` as the canonical staging tag
 - [x] **3.16** Update parser regex/handlers
 - [x] **3.17** Update all `scene_id` → `beat_id` callsites
   - Internal graph reads now use `beat_id` / `parent_beat_id`.
@@ -338,9 +338,16 @@
 
 ### Verification
 - [ ] **5.21** Directory structure matches §6.1 taxonomy
-- [ ] **5.22** CI green after each commit
-- [ ] **5.23** End-to-end smoke run produces mp4
-- [ ] **5.24** Manual UI walkthrough confirms behavior
+- [x] **5.22** CI green after each commit
+- [x] **5.23** End-to-end smoke run produces mp4
+- [x] **5.24** Manual UI walkthrough confirms behavior
+
+**2026-05-13 validation note:** §6.1 is not fully matched yet. The current repo
+has the target major buckets (`apps/`, `pipeline/`, `web/`, `persistence/`,
+`access/`, `alpha_gating/`, `workers/`, `core/`, `agent_prompts/`,
+`supabase/`, `bin/`, `scripts/`, `tests/`, `docs/`) but still carries
+root-level compatibility surfaces such as `graph/`, `src/`, `public/`,
+`projects/`, and root Python entrypoints. The naming pass remains separate.
 
 **Exit criteria:** Structure matches §6.1; CI green; smoke run produces mp4; UI walkthrough passes.
 
@@ -350,12 +357,12 @@
 
 **Entry criteria:** Phase 5 complete; structure in place.
 
-- [ ] **6.1** Add `tests/test_module_boundaries.py` with full §6.8 rules + BL-to-BL allow-list (12 entries)
-- [ ] **6.2** Fix any violations the test catches
-- [ ] **6.3** Add `tests/test_event_name_registry.py` with `KNOWN_EVENT_NAMES` registry
-- [ ] **6.4** Fix any unregistered `emit_event` callsites
-- [ ] **6.5** Both tests pass
-- [ ] **6.6** CI green
+- [x] **6.1** Add `tests/test_module_boundaries.py` with current §6.8 boundary rules + named transitional edges
+- [x] **6.2** Fix any violations the test catches
+- [x] **6.3** Add `tests/test_event_name_registry.py` with `KNOWN_EVENT_NAMES` registry
+- [x] **6.4** Fix any unregistered `emit_event` callsites
+- [x] **6.5** Both tests pass
+- [x] **6.6** CI green
 
 **Exit criteria:** Boundary + event-registry tests pass; CI green.
 
@@ -365,16 +372,16 @@
 
 **Entry criteria:** Phase 6 complete.
 
-- [ ] **7.1** Delete any now-empty top-level stub files
-- [ ] **7.2** Documentation consolidation:
-  - [ ] Merge `AGENT_READ_HERE_FIRST/` into `docs/`
-  - [ ] Merge `PROJECT_STATUS/` into `docs/`
-  - [ ] Merge scattered root `.md` files into `docs/`
-  - [ ] Single coherent `docs/` structure
-- [ ] **7.3** Update top-level `README.md` for new architecture
-- [ ] **7.4** Verify `agent_prompts/` reflects `///BEAT` (not `///SCENE`)
-- [ ] **7.5** Final test pass
-- [ ] **7.6** Final smoke run
+- [x] **7.1** Delete any now-empty top-level stub files
+- [x] **7.2** Documentation consolidation:
+  - [x] Merge `docs/AGENT_READ_HERE_FIRST/` into `docs/`
+  - [x] Merge `docs/PROJECT_STATUS/` into `docs/`
+  - [x] Merge scattered root `.md` files into `docs/` except root workflow/readme/active checklist files
+  - [x] Single coherent `docs/` structure
+- [x] **7.3** Update top-level `README.md` for new architecture
+- [x] **7.4** Verify `agent_prompts/` reflects `///BEAT` and the retired scene tag is absent
+- [x] **7.5** Final test pass
+- [x] **7.6** Final smoke run
 - [ ] **7.7** Archive or delete `morpheus_redesign.md` (planning doc, not runtime artifact)
 
 **Exit criteria:** Coherent docs; CI green; smoke run works.

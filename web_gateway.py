@@ -165,7 +165,7 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 # with [cid=<uuid>] whenever a request has bound a correlation_id via the
 # correlation_middleware below. Same ID threads browser -> gateway -> sidecar
 # -> worker so `grep <id> <railway_log>` is a one-step operator drill. See
-# AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+# docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else APP_DIR / "projects"
 PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
@@ -2142,7 +2142,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 # thought the ID was" with the server-owned value, but it never
 # overrides the authoritative ID. ``bind_correlation_id`` enforces this
 # trust policy at the helper layer; the middleware passes the claim
-# through so the helper records it. See AGENT_READ_HERE_FIRST/
+# through so the helper records it. See docs/AGENT_READ_HERE_FIRST/
 # OBSERVABILITY.md "Server-owned trace IDs".
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
@@ -2479,6 +2479,11 @@ API_VERSION = "1"
 
 
 def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
+    async def _write_client_error(entry: dict[str, Any]) -> Any:
+        from team_console_api import _pgrest_write
+
+        return await _pgrest_write("POST", "screenwire_client_errors", body=entry)
+
     return _gateway_health.GatewayHealthDependencies(
         version_commit=_VERSION_COMMIT,
         version_built_at=_VERSION_BUILT_AT,
@@ -2490,6 +2495,7 @@ def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
         runtime_running_count=runtime_manager.running_count,
         runtime_current_project_id=runtime_manager.current_project_id,
         logger=LOGGER,
+        client_error_writer=_write_client_error,
     )
 
 

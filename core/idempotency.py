@@ -1,6 +1,6 @@
 """Idempotency-Key middleware for the web gateway.
 
-OBJ-018 in AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Clients attach
+OBJ-018 in docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Clients attach
 an `Idempotency-Key` header (UUIDv4 per logical operation, re-used on
 retry) to mutating requests. The middleware caches the first response
 in Supabase (`idempotency_cache` table, migration

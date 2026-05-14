@@ -98,7 +98,7 @@ def generate_pdf(output_path: Path) -> None:
         },
         {
             "title": "Fix 4 — Redis Trace Cache Roadmap Documentation",
-            "file": "core/trace_cache.py, AGENT_READ_HERE_FIRST/OBSERVABILITY.md",
+            "file": "core/trace_cache.py, docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md",
             "risk": "The Redis-backed trace cache was documented "
                     "in architecture docs but did not exist on disk. Once Railway scales "
                     "to multiple gateway replicas, per-instance SQLite files would break "
