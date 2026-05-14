@@ -31,6 +31,7 @@ from web import sidecar_approval_gates as _sidecar_approval_gates
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
+from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
@@ -2160,35 +2161,29 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
 
 async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
-    mark_pipeline_invalidation(
-        PROJECT_DIR,
-        6,
+    await _sidecar_dirty_markers.mark_timeline_video_dirty(
         reason,
         source=source,
-        subject_type="timeline",
         subject_id=subject_id,
-        clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        project_dir=PROJECT_DIR,
+        current_project_id=_current_project_id,
+        workspace_state=_workspace_state,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
     )
-    # Sync the cleared approvals to DB so catchup hydration doesn't
-    # zombie-restore them from stale DB state.
-    state = _workspace_state()
-    approvals = dict(state.get("approvals") or {})
-    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
 async def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
-    mark_pipeline_invalidation(
-        PROJECT_DIR,
-        5,
+    await _sidecar_dirty_markers.mark_frame_regeneration_dirty(
         reason,
         source=source,
-        subject_type="frame",
         subject_id=subject_id,
-        clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        project_dir=PROJECT_DIR,
+        current_project_id=_current_project_id,
+        workspace_state=_workspace_state,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
     )
-    state = _workspace_state()
-    approvals = dict(state.get("approvals") or {})
-    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
 def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:

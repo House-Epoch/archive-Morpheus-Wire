@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:15:36.991531+00:00`
+- Generated at: `2026-05-14T19:17:15.940785+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `857`
-- Text files embedded: `827`
+- Included files: `859`
+- Text files embedded: `829`
 - Binary files summarized: `30`
-- Total bytes scanned: `13420357`
+- Total bytes scanned: `13424805`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -187811,6 +187811,88 @@ def test_current_project_route_falls_back_to_manifest_file(tmp_path: Path) -> No
     assert loaded_paths == [tmp_path / "project_manifest.json"]
 ```
 
+## `tests/test_sidecar_dirty_markers.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_dirty_markers import (
+    mark_frame_regeneration_dirty,
+    mark_timeline_video_dirty,
+)
+
+
+@pytest.mark.asyncio
+async def test_mark_timeline_video_dirty_invalidates_phase_6_and_syncs_approvals(tmp_path: Path) -> None:
+    invalidations: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    syncs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+
+    async def sync(project_id: str, approvals: dict[str, Any], **kwargs: Any) -> None:
+        syncs.append((project_id, approvals, kwargs))
+
+    await mark_timeline_video_dirty(
+        "duration_changed",
+        source="timeline_duration",
+        subject_id="f_001",
+        project_dir=tmp_path,
+        current_project_id=lambda: "project_1",
+        workspace_state=lambda: {"approvals": {"referencesApprovedAt": "ok"}},
+        mark_pipeline_invalidation=lambda *args, **kwargs: invalidations.append((args, kwargs)),
+        sync_checkpoint_state_to_supabase=sync,
+    )
+
+    assert invalidations == [
+        (
+            (tmp_path, 6, "duration_changed"),
+            {
+                "source": "timeline_duration",
+                "subject_type": "timeline",
+                "subject_id": "f_001",
+                "clear_approvals": ("timelineApprovedAt", "videoApprovedAt"),
+            },
+        )
+    ]
+    assert syncs == [("project_1", {"referencesApprovedAt": "ok"}, {"current_gate": None})]
+
+
+@pytest.mark.asyncio
+async def test_mark_frame_regeneration_dirty_invalidates_phase_5_and_syncs_approvals(tmp_path: Path) -> None:
+    invalidations: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    syncs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+
+    async def sync(project_id: str, approvals: dict[str, Any], **kwargs: Any) -> None:
+        syncs.append((project_id, approvals, kwargs))
+
+    await mark_frame_regeneration_dirty(
+        "frame_prompt_changed",
+        source="timeline_prompt",
+        subject_id="f_002",
+        project_dir=tmp_path,
+        current_project_id=lambda: "project_1",
+        workspace_state=lambda: {"approvals": {"referencesApprovedAt": "ok"}},
+        mark_pipeline_invalidation=lambda *args, **kwargs: invalidations.append((args, kwargs)),
+        sync_checkpoint_state_to_supabase=sync,
+    )
+
+    assert invalidations == [
+        (
+            (tmp_path, 5, "frame_prompt_changed"),
+            {
+                "source": "timeline_prompt",
+                "subject_type": "frame",
+                "subject_id": "f_002",
+                "clear_approvals": ("timelineApprovedAt", "videoApprovedAt"),
+            },
+        )
+    ]
+    assert syncs == [("project_1", {"referencesApprovedAt": "ok"}, {"current_gate": None})]
+```
+
 ## `tests/test_sidecar_entities_route.py`
 
 ```python
@@ -206155,6 +206237,7 @@ from web import sidecar_approval_gates as _sidecar_approval_gates
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
+from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
@@ -208284,35 +208367,29 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
 
 async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
-    mark_pipeline_invalidation(
-        PROJECT_DIR,
-        6,
+    await _sidecar_dirty_markers.mark_timeline_video_dirty(
         reason,
         source=source,
-        subject_type="timeline",
         subject_id=subject_id,
-        clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        project_dir=PROJECT_DIR,
+        current_project_id=_current_project_id,
+        workspace_state=_workspace_state,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
     )
-    # Sync the cleared approvals to DB so catchup hydration doesn't
-    # zombie-restore them from stale DB state.
-    state = _workspace_state()
-    approvals = dict(state.get("approvals") or {})
-    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
 async def _mark_frame_regeneration_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
-    mark_pipeline_invalidation(
-        PROJECT_DIR,
-        5,
+    await _sidecar_dirty_markers.mark_frame_regeneration_dirty(
         reason,
         source=source,
-        subject_type="frame",
         subject_id=subject_id,
-        clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        project_dir=PROJECT_DIR,
+        current_project_id=_current_project_id,
+        workspace_state=_workspace_state,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
     )
-    state = _workspace_state()
-    approvals = dict(state.get("approvals") or {})
-    await _sync_checkpoint_state_to_supabase(_current_project_id(), approvals, current_gate=None)
 
 
 def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
@@ -211680,6 +211757,67 @@ class SidecarChatState:
                 "conversation_sync_dispatch_failed: %s",
                 exc,
             )
+```
+
+## `web/sidecar_dirty_markers.py`
+
+```python
+"""Pipeline invalidation helpers for sidecar workflow edits."""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+
+async def mark_timeline_video_dirty(
+    reason: str,
+    *,
+    source: str,
+    subject_id: str | None = None,
+    project_dir: Path,
+    current_project_id: Callable[[], str],
+    workspace_state: Callable[[], dict[str, Any]],
+    mark_pipeline_invalidation: Callable[..., Any],
+    sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]],
+) -> None:
+    mark_pipeline_invalidation(
+        project_dir,
+        6,
+        reason,
+        source=source,
+        subject_type="timeline",
+        subject_id=subject_id,
+        clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+    )
+    state = workspace_state()
+    approvals = dict(state.get("approvals") or {})
+    await sync_checkpoint_state_to_supabase(current_project_id(), approvals, current_gate=None)
+
+
+async def mark_frame_regeneration_dirty(
+    reason: str,
+    *,
+    source: str,
+    subject_id: str | None = None,
+    project_dir: Path,
+    current_project_id: Callable[[], str],
+    workspace_state: Callable[[], dict[str, Any]],
+    mark_pipeline_invalidation: Callable[..., Any],
+    sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]],
+) -> None:
+    mark_pipeline_invalidation(
+        project_dir,
+        5,
+        reason,
+        source=source,
+        subject_type="frame",
+        subject_id=subject_id,
+        clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+    )
+    state = workspace_state()
+    approvals = dict(state.get("approvals") or {})
+    await sync_checkpoint_state_to_supabase(current_project_id(), approvals, current_gate=None)
 ```
 
 ## `web/sidecar_generation_helpers.py`

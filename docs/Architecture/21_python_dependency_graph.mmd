@@ -307,6 +307,7 @@ graph TD
     tests_test_sidecar_context_review_route["tests.test_sidecar_context_review_route"]
     tests_test_sidecar_cover_route["tests.test_sidecar_cover_route"]
     tests_test_sidecar_current_project_route["tests.test_sidecar_current_project_route"]
+    tests_test_sidecar_dirty_markers["tests.test_sidecar_dirty_markers"]
     tests_test_sidecar_entities_route["tests.test_sidecar_entities_route"]
     tests_test_sidecar_entrypoint["tests.test_sidecar_entrypoint"]
     tests_test_sidecar_frame_review_route["tests.test_sidecar_frame_review_route"]
@@ -441,6 +442,7 @@ graph TD
     web_sidecar_chat_context["web.sidecar_chat_context"]
     web_sidecar_chat_coordination["web.sidecar_chat_coordination"]
     web_sidecar_chat_state["web.sidecar_chat_state"]
+    web_sidecar_dirty_markers["web.sidecar_dirty_markers"]
     web_sidecar_generation_helpers["web.sidecar_generation_helpers"]
     web_sidecar_identity_context["web.sidecar_identity_context"]
     web_sidecar_logging["web.sidecar_logging"]
@@ -1077,6 +1079,7 @@ graph TD
     tests_test_sidecar_context_review_route --> web_routes_context_review
     tests_test_sidecar_cover_route --> web_routes_cover
     tests_test_sidecar_current_project_route --> web_routes_current_project
+    tests_test_sidecar_dirty_markers --> web_sidecar_dirty_markers
     tests_test_sidecar_entities_route --> web_routes_entities
     tests_test_sidecar_entrypoint --> web
     tests_test_sidecar_entrypoint --> web_sidecar
@@ -1338,6 +1341,7 @@ graph TD
     web_sidecar_app --> web_sidecar_chat_context
     web_sidecar_app --> web_sidecar_chat_coordination
     web_sidecar_app --> web_sidecar_chat_state
+    web_sidecar_app --> web_sidecar_dirty_markers
     web_sidecar_app --> web_sidecar_generation_helpers
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_logging
