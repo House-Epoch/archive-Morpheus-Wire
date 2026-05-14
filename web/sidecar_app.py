@@ -35,7 +35,6 @@ from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_image_tagging as _sidecar_image_tagging
 from web import sidecar_internal_generation as _sidecar_internal_generation
-from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
@@ -50,6 +49,7 @@ from web import sidecar_state_runtime as _sidecar_state_runtime
 from web import sidecar_timeline_runtime as _sidecar_timeline_runtime
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
+from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
@@ -1026,67 +1026,6 @@ app.include_router(
 )
 
 
-def _local_project_workers_payload() -> list[dict[str, Any]]:
-    return _sidecar_worker_payloads.local_project_workers_payload(
-        ui_pipeline_jobs,
-        _current_project_id(),
-    )
-
-
-def _supabase_job_to_worker_payload(
-    row: dict[str, Any],
-    *,
-    queue_position: int | None = None,
-) -> dict[str, Any]:
-    return _sidecar_worker_payloads.supabase_job_to_worker_payload(
-        row,
-        queue_position=queue_position,
-        default_job_name=_default_job_name,
-        pipeline_job_status_from_row=_pipeline_job_status_from_row,
-        job_sub_progress=_job_sub_progress,
-    )
-
-
-async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
-    return await _sidecar_worker_payloads.project_workers_payload_async(
-        project_id,
-        deps=_sidecar_worker_payloads.ProjectWorkerPayloadDependencies(
-            local_project_workers_payload=_local_project_workers_payload,
-            queue_execution_enabled=_queue_execution_enabled,
-            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
-            queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
-            current_worker_queue_capacity=_current_worker_queue_capacity,
-            supabase_job_to_worker_payload=_supabase_job_to_worker_payload,
-            log_exception=log_exception_with_context,
-            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
-        ),
-    )
-
-
-async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
-    await _sidecar_job_sync.sync_job_state_to_supabase(
-        job,
-        deps=_sidecar_job_sync.JobSyncDependencies(
-            persistence=get_pipeline_jobs_persistence(http_client),
-            current_project_id=_current_project_id,
-            assert_project=_assert_project,
-            current_request_user_ctx=current_request_user_ctx,
-            current_correlation_id=current_correlation_id,
-            resolve_worker_origin=_resolve_worker_origin,
-            service_build_revision=_service_build_revision,
-            log_exception=log_exception_with_context,
-        ),
-    )
-
-
-def _schedule_job_sync(job: dict[str, Any]) -> None:
-    _sidecar_job_sync.schedule_job_sync(
-        job,
-        task_set=_scheduled_job_sync_tasks,
-        sync_job_state_to_supabase=_sync_job_state_to_supabase,
-    )
-
-
 def _pipeline_status_for_phase(phase_number: int) -> str:
     return _sidecar_pipeline_jobs.pipeline_status_for_phase(phase_number)
 
@@ -1258,6 +1197,39 @@ def _job_sub_progress(
     if isinstance(sub, dict) and "kind" in sub:
         return sub
     return None
+
+
+_worker_runtime = _sidecar_worker_runtime.SidecarWorkerRuntime(
+    ui_pipeline_jobs=ui_pipeline_jobs,
+    scheduled_job_sync_tasks=_scheduled_job_sync_tasks,
+    current_project_id=lambda: _current_project_id(),
+    queue_execution_enabled=lambda: _queue_execution_enabled(),
+    get_pipeline_jobs_persistence=lambda client: get_pipeline_jobs_persistence(client),
+    get_http_client=lambda: http_client,
+    queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
+    current_worker_queue_capacity=_current_worker_queue_capacity,
+    default_job_name=_default_job_name,
+    pipeline_job_status_from_row=_pipeline_job_status_from_row,
+    job_sub_progress=_job_sub_progress,
+    log_exception=log_exception_with_context,
+    pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+    assert_project=_assert_project,
+    current_request_user_ctx=current_request_user_ctx,
+    current_correlation_id=current_correlation_id,
+    resolve_worker_origin=_resolve_worker_origin,
+    service_build_revision=_service_build_revision,
+)
+_local_project_workers_payload = _worker_runtime.local_project_workers_payload
+_supabase_job_to_worker_payload = _worker_runtime.supabase_job_to_worker_payload
+_sync_job_state_to_supabase = _worker_runtime.sync_job_state_to_supabase
+_schedule_job_sync = _worker_runtime.schedule_job_sync
+
+
+async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
+    return await _worker_runtime.project_workers_payload_async(
+        project_id,
+        local_project_workers_payload=_local_project_workers_payload,
+    )
 
 
 def _video_generation_preflight_error() -> str | None:

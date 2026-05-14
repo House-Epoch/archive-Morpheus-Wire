@@ -353,6 +353,7 @@ graph TD
     tests_test_sidecar_ui_jobs["tests.test_sidecar_ui_jobs"]
     tests_test_sidecar_video_preflight["tests.test_sidecar_video_preflight"]
     tests_test_sidecar_worker_payloads["tests.test_sidecar_worker_payloads"]
+    tests_test_sidecar_worker_runtime["tests.test_sidecar_worker_runtime"]
     tests_test_sidecar_workers_route["tests.test_sidecar_workers_route"]
     tests_test_sidecar_workspace_route["tests.test_sidecar_workspace_route"]
     tests_test_slash_outline_parser["tests.test_slash_outline_parser"]
@@ -487,6 +488,7 @@ graph TD
     web_sidecar_upload_helpers["web.sidecar_upload_helpers"]
     web_sidecar_video_preflight["web.sidecar_video_preflight"]
     web_sidecar_worker_payloads["web.sidecar_worker_payloads"]
+    web_sidecar_worker_runtime["web.sidecar_worker_runtime"]
     web_team_console_api["web.team_console_api"]
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
@@ -1154,6 +1156,7 @@ graph TD
     tests_test_sidecar_ui_jobs --> web_sidecar_ui_jobs
     tests_test_sidecar_video_preflight --> web_sidecar_video_preflight
     tests_test_sidecar_worker_payloads --> web_sidecar_worker_payloads
+    tests_test_sidecar_worker_runtime --> web_sidecar_worker_runtime
     tests_test_sidecar_workers_route --> web_routes_workers
     tests_test_sidecar_workspace_route --> web_routes_workspace
     tests_test_slash_outline_parser --> pipeline_graph_parser
@@ -1375,7 +1378,6 @@ graph TD
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_image_tagging
     web_sidecar_app --> web_sidecar_internal_generation
-    web_sidecar_app --> web_sidecar_job_sync
     web_sidecar_app --> web_sidecar_logging
     web_sidecar_app --> web_sidecar_manifest_heal
     web_sidecar_app --> web_sidecar_manifest_reconciler
@@ -1393,6 +1395,7 @@ graph TD
     web_sidecar_app --> web_sidecar_ui_jobs
     web_sidecar_app --> web_sidecar_video_preflight
     web_sidecar_app --> web_sidecar_worker_payloads
+    web_sidecar_app --> web_sidecar_worker_runtime
     web_sidecar_app --> web_workspace_api
     web_sidecar_app --> web_workspace_sources
     web_sidecar_approval_runtime --> web
@@ -1439,6 +1442,9 @@ graph TD
     web_sidecar_upload_helpers --> web_workspace_assets
     web_sidecar_video_preflight --> pipeline_graph_api
     web_sidecar_video_preflight --> pipeline_graph_store
+    web_sidecar_worker_runtime --> web
+    web_sidecar_worker_runtime --> web_sidecar_job_sync
+    web_sidecar_worker_runtime --> web_sidecar_worker_payloads
     web_team_console_api --> core_gateway_metrics
     web_team_console_api --> core_project_paths
     web_team_console_api --> observability_anomaly_detector
