@@ -17,6 +17,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/api/news-more/posts" in paths
     assert "/bridge/projects" in paths
     assert "/bridge/projects/{project_id}" in paths
+    assert "/bridge/projects/{project_id}/select" in paths
     assert "/bridge/backend-state" in paths
     assert "/bridge/return-to-projects" in paths
     assert "/bridge/projects/{project_id}/lease/claim" in paths

@@ -21,10 +21,14 @@ def _deps(
     require_authenticated_user=None,
     resolve_authorized_project_dir=None,
     get_projects_persistence=None,
+    touch_user_project_row=None,
     supabase_rest_write=None,
     supabase_rest_select=None,
     runtime_stop_project=None,
+    ensure_runtime_backend=None,
     delete_user_project_row=None,
+    should_force_cloud_scaffold=None,
+    media_mirror=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -35,6 +39,13 @@ def _deps(
 
     async def noop_async(*_args, **_kwargs):
         return None
+
+    async def default_touch_user_project_row(*args, **kwargs):
+        calls.setdefault("touches", []).append((args, kwargs))
+
+    async def default_ensure_runtime_backend(project_id: str, project_dir: Path, **kwargs):
+        calls.setdefault("runtime_ensures", []).append((project_id, project_dir, kwargs))
+        return 8100
 
     async def default_supabase_rest_write(*args, **kwargs):
         calls.setdefault("writes", []).append((args, kwargs))
@@ -57,7 +68,7 @@ def _deps(
         user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
         hydrate_project_assets_for_replica=noop_async,
         build_project_summary_scoped=lambda *_args, **_kwargs: {},
-        touch_user_project_row=noop_async,
+        touch_user_project_row=touch_user_project_row or default_touch_user_project_row,
         current_gate_for_status=lambda _status: None,
         get_projects_persistence=get_projects_persistence or (lambda _client: None),
         http_client=object(),
@@ -65,10 +76,13 @@ def _deps(
         supabase_rest_write=supabase_rest_write or default_supabase_rest_write,
         supabase_rest_select=supabase_rest_select or default_supabase_rest_select,
         runtime_stop_project=runtime_stop_project or default_runtime_stop_project,
-        media_mirror=_MediaMirror(),
+        media_mirror=media_mirror or _MediaMirror(),
         get_http_client=lambda: object(),
         supabase_url="https://example.supabase.co",
         supabase_service_role_key="service-role",
+        should_force_cloud_scaffold=should_force_cloud_scaffold or (lambda: False),
+        ensure_runtime_backend=ensure_runtime_backend or default_ensure_runtime_backend,
+        current_correlation_id=lambda: "cid-1",
         delete_user_project_row=delete_user_project_row or default_delete_user_project_row,
         normalize_email=lambda value: str(value or "").strip().lower(),
         super_admin_emails={"admin@example.com"},
@@ -117,6 +131,35 @@ def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
         "project_id": "project_1",
         "patch": {"name": "Renamed Project"},
     }
+
+
+def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    deps = _deps(tmp_path, calls)
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_select_project(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result == {
+        "projectId": "project_1",
+        "apiBaseUrl": "/runtime/project_1",
+    }
+    assert calls["resolved"] == [("owner_1", "project_1")]
+    assert calls["runtime_ensures"] == [
+        ("project_1", project_dir, {"owner_user_id": "owner_1", "force_hydrate": True})
+    ]
+    assert calls["touches"] == [
+        (("owner_1", "project_1"), {"mark_opened": True})
+    ]
 
 
 def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path) -> None:

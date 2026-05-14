@@ -31,6 +31,9 @@ class GatewayBridgeProjectDependencies:
     get_http_client: Callable[[], Any]
     supabase_url: str
     supabase_service_role_key: str
+    should_force_cloud_scaffold: Callable[[], bool]
+    ensure_runtime_backend: Callable[..., Awaitable[int]]
+    current_correlation_id: Callable[[], str | None]
     delete_user_project_row: Callable[[str, str], Awaitable[None]]
     normalize_email: Callable[[str | None], str]
     super_admin_emails: set[str]
@@ -215,6 +218,108 @@ async def bridge_update_project(
         patched=list(patch.keys()),
     )
     return {"updated": project_id, "patch": patch}
+
+
+async def bridge_select_project(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    manifest_path = project_dir / "project_manifest.json"
+    manifest_missing = not manifest_path.exists()
+    force_cloud_refresh = deps.should_force_cloud_scaffold()
+    if manifest_missing or force_cloud_refresh:
+        if deps.media_mirror.is_available():
+            try:
+                project_dir.mkdir(parents=True, exist_ok=True)
+                result = await deps.media_mirror.download_project_tree(
+                    owner_user_id,
+                    project_id,
+                    project_dir,
+                    scaffold_only=True,
+                    skip_if_local_newer=(force_cloud_refresh and not manifest_missing),
+                )
+                deps.gateway_log(
+                    logging.INFO,
+                    "mirror_rehydrate_complete",
+                    project_id=project_id,
+                    downloaded=result["downloaded"],
+                    missing=result["missing"],
+                    skipped_media=result.get("skipped_media", 0),
+                    skipped_stale=result.get("skipped_stale", 0),
+                    failed=len(result["failed"]),
+                    bytes=result["bytes"],
+                    scaffold_only=True,
+                    forced=force_cloud_refresh,
+                    manifest_missing=manifest_missing,
+                )
+            except deps.media_mirror.MediaMirrorUnavailable as exc:
+                cid = deps.current_correlation_id()
+                deps.gateway_log(
+                    logging.ERROR if manifest_missing else logging.WARNING,
+                    "mirror_rehydrate_unavailable",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=cid,
+                    forced=force_cloud_refresh,
+                    manifest_missing=manifest_missing,
+                )
+                if manifest_missing:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Storage rehydration unavailable.",
+                        headers={"x-correlation-id": cid},
+                    )
+            except Exception as exc:
+                cid = deps.current_correlation_id()
+                deps.gateway_log(
+                    logging.ERROR if manifest_missing else logging.WARNING,
+                    "mirror_rehydrate_failed",
+                    project_id=project_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:500],
+                    correlation_id=cid,
+                    forced=force_cloud_refresh,
+                    manifest_missing=manifest_missing,
+                )
+                if manifest_missing:
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Storage rehydration failed.",
+                        headers={"x-correlation-id": cid},
+                    )
+        if not manifest_path.exists():
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Project artifacts are not present on this replica and "
+                    "no Storage mirror exists yet. Wait a few seconds for "
+                    "initial files to be written, then retry."
+                ),
+            )
+
+    await deps.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
+    try:
+        await deps.touch_user_project_row(owner_user_id, project_id, mark_opened=True)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        deps.gateway_log(
+            logging.WARNING,
+            "touch_user_project_row_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            error=str(exc.detail),
+        )
+    return {
+        "projectId": project_id,
+        "apiBaseUrl": f"/runtime/{project_id}",
+    }
 
 
 async def cancel_and_drain_project_jobs(
@@ -597,6 +702,10 @@ def register_gateway_bridge_project_routes(
     @app.patch("/bridge/projects/{project_id}")
     async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
         return await bridge_update_project(project_id, request, deps=deps_factory())
+
+    @app.post("/bridge/projects/{project_id}/select")
+    async def bridge_select_project_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_select_project(project_id, request, deps=deps_factory())
 
     @app.delete("/bridge/projects/{project_id}")
     async def bridge_delete_project_route(project_id: str, request: Request) -> dict[str, Any]:

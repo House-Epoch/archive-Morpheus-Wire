@@ -2454,6 +2454,9 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         get_http_client=get_http_client,
         supabase_url=SUPABASE_URL,
         supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,
+        should_force_cloud_scaffold=_should_force_cloud_scaffold,
+        ensure_runtime_backend=ensure_runtime_backend,
+        current_correlation_id=current_correlation_id,
         delete_user_project_row=delete_user_project_row,
         normalize_email=normalize_email,
         super_admin_emails=SUPER_ADMIN_EMAILS,
@@ -2785,131 +2788,13 @@ async def bridge_create_project(
     return summary
 
 
-@app.post("/bridge/projects/{project_id}/select")
+
 async def bridge_select_project(project_id: str, request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-    manifest_path = project_dir / "project_manifest.json"
-    manifest_missing = not manifest_path.exists()
-    force_cloud_refresh = _should_force_cloud_scaffold()
-    if manifest_missing or force_cloud_refresh:
-        # Web-first semantics: Supabase Storage is the source of truth. We
-        # always refresh the scaffold (manifest, graph, onboarding, workspace
-        # state) on project open so the local server matches a cold Railway
-        # pod — disk is a per-request cache, not authoritative. The media
-        # payloads themselves (frame PNGs, video clips) stay in Storage and
-        # are loaded by the UI via signed CDN URLs.
-        if media_mirror.is_available():
-            try:
-                project_dir.mkdir(parents=True, exist_ok=True)
-                # skip_if_local_newer is gated to the force-refresh path only:
-                # on a true cold start (manifest_missing=True) we always want
-                # the full scaffold from Storage. When we're just refreshing a
-                # live session, skip any file where the local copy is already
-                # at-or-ahead of the cloud object — prevents a concurrent
-                # pipeline writer (e.g. Phase 2 enriching narrative_graph.json)
-                # from seeing its fresh write clobbered by a slightly-older
-                # Storage copy on the next UI poll.
-                result = await media_mirror.download_project_tree(
-                    owner_user_id,
-                    project_id,
-                    project_dir,
-                    scaffold_only=True,
-                    skip_if_local_newer=(force_cloud_refresh and not manifest_missing),
-                )
-                gateway_log(
-                    logging.INFO,
-                    "mirror_rehydrate_complete",
-                    project_id=project_id,
-                    downloaded=result["downloaded"],
-                    missing=result["missing"],
-                    skipped_media=result.get("skipped_media", 0),
-                    skipped_stale=result.get("skipped_stale", 0),
-                    failed=len(result["failed"]),
-                    bytes=result["bytes"],
-                    scaffold_only=True,
-                    forced=force_cloud_refresh,
-                    manifest_missing=manifest_missing,
-                )
-            except media_mirror.MediaMirrorUnavailable as exc:
-                cid = current_correlation_id()
-                gateway_log(
-                    logging.ERROR if manifest_missing else logging.WARNING,
-                    "mirror_rehydrate_unavailable",
-                    project_id=project_id,
-                    error_type=type(exc).__name__,
-                    error=str(exc)[:500],
-                    correlation_id=cid,
-                    forced=force_cloud_refresh,
-                    manifest_missing=manifest_missing,
-                )
-                # Only hard-fail when the manifest is actually missing.
-                # On force-refresh the existing on-disk copy is good enough
-                # to serve the session — log the miss and degrade gracefully.
-                if manifest_missing:
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Storage rehydration unavailable.",
-                        headers={"x-correlation-id": cid},
-                    )
-            except Exception as exc:
-                cid = current_correlation_id()
-                gateway_log(
-                    logging.ERROR if manifest_missing else logging.WARNING,
-                    "mirror_rehydrate_failed",
-                    project_id=project_id,
-                    error_type=type(exc).__name__,
-                    error=str(exc)[:500],
-                    correlation_id=cid,
-                    forced=force_cloud_refresh,
-                    manifest_missing=manifest_missing,
-                )
-                if manifest_missing:
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Storage rehydration failed.",
-                        headers={"x-correlation-id": cid},
-                    )
-        if not manifest_path.exists():
-            # Rehydration came back empty — Storage has no mirror for this
-            # project. Could be a brand new project that hasn't yet finished
-            # initial scaffolding, or an abandoned row from before mirroring
-            # was enabled. Return the explicit error so the UI knows to wait
-            # or retry instead of silently starting a broken backend.
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Project artifacts are not present on this replica and "
-                    "no Storage mirror exists yet. Wait a few seconds for "
-                    "initial files to be written, then retry."
-                ),
-            )
-
-    # ensure_runtime_backend now internally pulls missing
-    # project-assets via _hydrate_project_assets_for_replica, so every
-    # spawn site (bridge_select + /runtime/... HTTP + WS) self-heals
-    # the on-disk tree before the sidecar comes up.
-    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
-    try:
-        await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
-    except HTTPException as exc:
-        if exc.status_code < 500:
-            raise
-        gateway_log(
-            logging.WARNING,
-            "touch_user_project_row_failed",
-            owner_user_id=owner_user_id,
-            project_id=project_id,
-            error=str(exc.detail),
-        )
-    return {
-        "projectId": project_id,
-        # Relative path: see bridge_backend_state for why we don't bake
-        # the gateway's request.base_url into client-bound URLs.
-        "apiBaseUrl": f"/runtime/{project_id}",
-    }
-
+    return await _gateway_bridge_projects.bridge_select_project(
+        project_id,
+        request,
+        deps=_gateway_bridge_project_dependencies(),
+    )
 
 async def bridge_media_signed_url(
     project_id: str,
