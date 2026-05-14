@@ -72,6 +72,7 @@ from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
+from pipeline import manifest_runtime as _manifest_runtime
 from pipeline import manifest_language as _manifest_language
 from pipeline import phase1_blueprints as _phase1_blueprints
 from pipeline import project_cover as _project_cover
@@ -759,174 +760,60 @@ MANIFEST_PATH: Path | None = None  # Set in main() after --project
 REP_ROUND_CAP_VERSION = 3
 
 
+def _manifest_runtime_context() -> _manifest_runtime.ManifestRuntimeContext:
+    if MANIFEST_PATH is None or PROJECT_DIR is None:
+        raise RuntimeError("manifest runtime is not initialized")
+    return _manifest_runtime.ManifestRuntimeContext(
+        manifest_path=MANIFEST_PATH,
+        project_dir=PROJECT_DIR,
+        log_warn=log_warn,
+        log_ok=log_ok,
+        debug=_PIPELINE_LOGGER.debug,
+    )
+
+
 def read_manifest() -> dict:
-    return json.loads(MANIFEST_PATH.read_text())
+    if MANIFEST_PATH is None:
+        raise RuntimeError("manifest path is not initialized")
+    return _manifest_runtime.read_manifest(MANIFEST_PATH)
 
 
 def write_manifest(manifest: dict) -> None:
-    tmp_path = MANIFEST_PATH.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(manifest, indent=2))
-    os.replace(tmp_path, MANIFEST_PATH)
+    if MANIFEST_PATH is None:
+        raise RuntimeError("manifest path is not initialized")
+    _manifest_runtime.write_manifest(MANIFEST_PATH, manifest)
 
 
 def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: bool) -> dict:
-    """Partial-checkpoint a phase that could not fully complete.
-
-    Writes `manifest.phases.phase_N.status = "blocked"` plus
-    ``blockedReason`` and (optionally) ``blockedDetails`` so:
-      - the web workspace snapshot can render a "Phase N blocked: <reason>"
-        banner instead of a silent re-run spinner.
-      - ``phase_completion_state`` and ``_next_pipeline_target`` treat the
-        phase as terminal-but-not-complete (no auto catch-up re-queue).
-      - ``_phase_reuse_status`` on resume can pick up the completed refs /
-        artifacts without regenerating them from scratch.
-
-    This replaces the prior behavior where a phase-3 reference gate failure
-    raised RuntimeError before ``advance_phase(3, 4)``, leaving
-    `phase_3.status` at "ready" on disk and letting the server's
-    PipelineCatchup re-queue the whole preproduction build every few
-    minutes (Phase-3 loop, 2026-04-24).
-    """
-    if dry_run:
-        log(f"[DRY-RUN] Would block phase_{phase_number}: {reason}", YELLOW)
-        return {}
-
-    manifest = read_manifest()
-
-    phase_data = manifest.get("phases", {}).get(f"phase_{phase_number}", {}) or {}
-    phase_data["status"] = "blocked"
-    phase_data["blockedReason"] = reason
-    phase_data["blockedAt"] = datetime.now(timezone.utc).isoformat()
-    if details:
-        phase_data["blockedDetails"] = details
-    # Clear any stale "completedAt" the previous successful run may have
-    # written if this is a re-heal attempt that newly discovered the block.
-    phase_data.pop("completedAt", None)
-    manifest.setdefault("phases", {})[f"phase_{phase_number}"] = phase_data
-
-    manifest["status"] = f"phase_{phase_number}_blocked"
-    manifest["version"] = manifest.get("version", 1) + 1
-    write_manifest(manifest)
-
-    try:
-        from persistence.runtime import schedule_manifest_sync
-        schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{phase_number}_blocked")
-    except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Manifest sync on phase block failed: %s", _exc, exc_info=True)
-
-    log_warn(f"Phase {phase_number} blocked: {reason}")
-    return manifest
+    return _manifest_runtime.block_phase(
+        phase_number,
+        reason,
+        details,
+        dry_run,
+        context=_manifest_runtime_context(),
+    )
 
 
 def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
-    """Mark phase N complete and phase N+1 ready in the manifest.
-
-    Merges into existing phase data rather than overwriting.
-    Guarded by dry_run -- no manifest changes in dry-run mode.
-    """
-    if dry_run:
-        log(f"[DRY-RUN] Would advance manifest: phase_{completed} complete -> phase_{next_phase} ready", YELLOW)
-        return {}
-
-    manifest = read_manifest()
-
-    # Merge into existing phase data (preserve any fields the agent wrote).
-    # A successful advance also clears any prior "blocked" state (reason,
-    # details, blockedAt) so a healed re-run reads as cleanly complete
-    # without phantom blocked markers lingering in the manifest.
-    phase_data = manifest.get("phases", {}).get(f"phase_{completed}", {}) or {}
-    phase_data["status"] = "complete"
-    phase_data["completedAt"] = datetime.now(timezone.utc).isoformat()
-    for stale_key in ("blockedReason", "blockedAt", "blockedDetails"):
-        phase_data.pop(stale_key, None)
-    manifest.setdefault("phases", {})[f"phase_{completed}"] = phase_data
-
-    if next_phase <= 7:
-        next_data = manifest.get("phases", {}).get(f"phase_{next_phase}", {})
-        next_data["status"] = "ready"
-        manifest["phases"][f"phase_{next_phase}"] = next_data
-
-    manifest["status"] = f"phase_{completed}_complete"
-    manifest["version"] = manifest.get("version", 1) + 1
-    write_manifest(manifest)
-
-    # Integrity: push the updated manifest to Supabase Storage immediately.
-    # Without this, `_fs/project_manifest.json` only reached the cloud at
-    # the next worker `sync_project_tree` pass (up to 30 s later). A pod
-    # restart between advance_phase and that sync left the cloud copy at
-    # the pre-phase status, which is exactly the shape that pinned the
-    # web pod's phase-complete check to False on every cold open (see
-    # workspace_api.phase_completion_state fix 74e696a).
-    try:
-        from persistence.runtime import schedule_manifest_sync
-        schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{completed}_complete")
-    except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Manifest sync on phase complete failed: %s", _exc, exc_info=True)
-
-    log_ok(f"Manifest updated: phase_{completed} complete -> phase_{next_phase} ready")
-    return manifest
+    return _manifest_runtime.advance_phase(
+        completed,
+        next_phase,
+        dry_run,
+        context=_manifest_runtime_context(),
+    )
 
 
 def mark_project_complete(export_path: str,
                           export_duration: float, export_size_bytes: int,
                           export_codec: str, export_resolution: str) -> None:
-    """Re-reads manifest fresh, then marks project complete."""
-    manifest = read_manifest()
-
-    phase_data = manifest.get("phases", {}).get("phase_7", {})
-    phase_data["status"] = "complete"
-    phase_data["completedAt"] = datetime.now(timezone.utc).isoformat()
-    manifest.setdefault("phases", {})["phase_7"] = phase_data
-
-    manifest["project"] = {
-        "status": "complete",
-        "completedAt": datetime.now(timezone.utc).isoformat(),
-        "exportPath": export_path,
-        "exportDuration": round(export_duration, 2),
-        "exportFileSize": f"{export_size_bytes // (1024 * 1024)}MB",
-        "exportCodec": export_codec,
-        "exportResolution": export_resolution,
-    }
-    # Keep the historical top-level field in sync for older readers and
-    # operator scripts. The canonical nested project block remains above.
-    manifest["exportPath"] = export_path
-    manifest["status"] = "complete"
-    manifest["version"] = manifest.get("version", 1) + 1
-    write_manifest(manifest)
-
-    # Sync the completed manifest to Supabase Storage before the export
-    # upload. The export is ~100 MB+ and can fail/timeout; we want the
-    # "project complete" signal on the cloud manifest BEFORE that happens
-    # so the UI can transition state even if the export push is retrying.
-    try:
-        from persistence.runtime import schedule_manifest_sync
-        schedule_manifest_sync(PROJECT_DIR, reason="project_complete")
-    except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Manifest sync on project complete failed: %s", _exc, exc_info=True)
-
-    try:
-        from persistence import get_assets_persistence
-
-        persistence = get_assets_persistence()
-        if persistence is not None:
-            export_target = PROJECT_DIR / export_path
-            if export_target.exists():
-                import asyncio as _asyncio
-
-                _asyncio.run(
-                    persistence.ensure_asset_synced(
-                        PROJECT_DIR,
-                        export_path,
-                        local_path=export_target,
-                        metadata={
-                            "duration": round(export_duration, 2),
-                            "codec": export_codec,
-                            "resolution": export_resolution,
-                        },
-                    )
-                )
-    except Exception as exc:
-        log_warn(f"Supabase export sync skipped: {exc}")
+    _manifest_runtime.mark_project_complete(
+        export_path=export_path,
+        export_duration=export_duration,
+        export_size_bytes=export_size_bytes,
+        export_codec=export_codec,
+        export_resolution=export_resolution,
+        context=_manifest_runtime_context(),
+    )
 
 
 # ---------------------------------------------------------------------------
