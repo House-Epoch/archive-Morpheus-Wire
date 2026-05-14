@@ -17,8 +17,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-from graph.store import GraphStore
-from graph.api import upsert_node, upsert_frame_state
+from pipeline.graph.store import GraphStore
+from pipeline.graph.api import upsert_node, upsert_frame_state
 
 
 def main():

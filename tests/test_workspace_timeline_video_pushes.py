@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from workspace_api import _build_timeline_frames
+from web.workspace_api import _build_timeline_frames
 
 
 def _touch(path):

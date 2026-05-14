@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from media_paths import frame_composed_dir
+from media.paths import frame_composed_dir
 
 
 def quality_gate_phase_4(base: Path) -> list[str]:
@@ -51,7 +51,7 @@ def quality_gate_phase_5(base: Path) -> list[str]:
             issues.append(f"Composed frame {img.name} is only {img.stat().st_size} bytes \u2014 may be corrupt")
 
     try:
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
         from pipeline.graph.validators.prompt_pair import (
             IssueSeverity,
             PromptPairCategory,

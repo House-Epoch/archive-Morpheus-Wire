@@ -7,19 +7,18 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = ("access", "alpha_gating", "core", "persistence", "pipeline", "web", "workers")
-PROJECT_TOPS = set(SOURCE_ROOTS) | {
-    "server",
-    "team_console_api",
-    "web_gateway",
-    "workspace_api",
-}
+PROJECT_TOPS = set(SOURCE_ROOTS)
 
 # Composition/legacy roots still being drained during the Phase 6 split. They
 # are allowed to wire across layers until the remaining split slices remove them.
 COMPOSITION_OR_LEGACY_ROOTS = {
     "pipeline.legacy_runner",
     "web.gateway",
+    "web.gateway_app",
     "web.sidecar",
+    "web.sidecar_app",
+    "web.team_console_api",
+    "web.workspace_api",
 }
 
 # Explicit temporary edges that reflect unfinished plan items. Keeping them
@@ -27,8 +26,8 @@ COMPOSITION_OR_LEGACY_ROOTS = {
 KNOWN_TRANSITIONAL_EDGES = {
     ("core.quotas", "persistence"),
     ("core.usage_tracking", "persistence"),
-    ("pipeline.llm.project_tools", "workspace_api"),
-    ("workers.supabase_pipeline_worker", "workspace_api"),
+    ("pipeline.llm.project_tools", "web"),
+    ("workers.supabase_pipeline_worker", "web"),
 }
 
 
@@ -107,7 +106,7 @@ def _is_route_import(module: str) -> bool:
 
 
 def _is_web_entry_import(module: str) -> bool:
-    return module in {"web.gateway", "web.sidecar", "web_gateway", "server"}
+    return module in {"web.gateway", "web.gateway_app", "web.sidecar", "web.sidecar_app"}
 
 
 def test_route_modules_do_not_import_persistence_or_peer_routes() -> None:

@@ -265,7 +265,7 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
     tagged: list[tuple[str, str, bool]] = []
     monkeypatch.setitem(
         sys.modules,
-        "image_tagger",
+        "media.image_tagger",
         SimpleNamespace(
             tag_image=lambda target, label, _project_dir, *, force: tagged.append(
                 (Path(target).name, label, force)

@@ -24,7 +24,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from media_paths import cast_composite_path
+from media.paths import cast_composite_path
 
 from .base import BaseHandler, classify_replicate_error
 from .models import (

@@ -33,23 +33,24 @@ from core.logging import (  # noqa: E402
     log_event as _raw_log_event,
     log_exception as _raw_log_exception,
 )
-from graph.api import (  # noqa: E402
+from core.project_paths import default_projects_root, project_template_root  # noqa: E402
+from pipeline.graph.api import (  # noqa: E402
     bind_correlation_id,
     current_correlation_id,
     install_correlation_log_filter,
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
-from workspace_api import clear_pipeline_invalidations  # noqa: E402
+from web.workspace_api import clear_pipeline_invalidations  # noqa: E402
 from core.circuit_breaker import get_breaker  # noqa: E402
-from rep_health_coordinator import (  # noqa: E402
+from pipeline.rep_health_coordinator import (  # noqa: E402
     WORKER_HEALTH_TABLE,
     aggregate_health_signals,
     modulate_local_breaker,
     publish_health_signal,
 )
 from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
-from screenwire_contracts import normalize_frame_budget  # noqa: E402
+from core.screenwire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -84,7 +85,7 @@ def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # t
         **_inject_worker_trace_fields(dict(fields)),
     )
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
+PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
 # Back off after a job raises so the same broken job can't hot-loop the
 # worker. Before this, a persistently-failing job (e.g. a tree-sync race
@@ -563,7 +564,7 @@ from core.usage_tracking import (
     get_usage_tracker,
     install_usage_tracker,
 )
-from workspace_api import pipeline_runtime_progress
+from web.workspace_api import pipeline_runtime_progress
 
 
 async def sync_graph_snapshot_to_local(
@@ -2671,7 +2672,7 @@ async def _run_claimed_job_body(
     # for `<PROJECTS_ROOT>/_template` (run_pipeline's project report, the
     # create_project script, etc.) crash with "template missing" unless we
     # point them at the image copy explicitly.
-    template_root = APP_DIR / "projects" / "_template"
+    template_root = project_template_root(APP_DIR)
     if template_root.exists():
         env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
     # The pipeline subprocess (run_pipeline.py) and the skills it spawns

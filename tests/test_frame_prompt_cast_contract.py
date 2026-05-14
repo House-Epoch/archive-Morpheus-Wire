@@ -4,13 +4,13 @@ from pathlib import Path
 
 from PIL import Image
 
-from graph.api import build_shot_packet
+from pipeline.graph.api import build_shot_packet
 from pipeline.graph.prompt_assembler import (
     assemble_all_prompts,
     assemble_image_prompt,
     frame_prompt_node_to_handler_prompt,
 )
-from graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
+from pipeline.graph.schema import FrameCastVisible, FrameDialogueTurn, FramePromptNode
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 

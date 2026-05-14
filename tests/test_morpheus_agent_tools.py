@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from graph.store import GraphStore
+from pipeline.graph.store import GraphStore
 from pipeline.llm.morpheus_agent import (
     DEFAULT_MORPHEUS_AGENT_MODEL,
     MorpheusAgent,
@@ -20,7 +20,7 @@ from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 def _disable_remote_persistence(monkeypatch) -> None:
     import persistence.runtime as persistence_runtime
-    import workspace_api
+    import web.workspace_api as workspace_api
 
     monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
     monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)

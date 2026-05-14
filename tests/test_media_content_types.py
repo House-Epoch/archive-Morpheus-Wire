@@ -7,10 +7,10 @@ from urllib.parse import parse_qs, urlparse
 
 os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts" / "runtime" / "logs")
 
-import media_mirror
-import security_headers
-import web_gateway
-from media_paths import media_content_type
+import media.mirror as media_mirror
+import web.security_headers as security_headers
+import web.gateway_app as web_gateway
+from media.paths import media_content_type
 from persistence import SupabasePersistence, SupabaseSettings
 
 

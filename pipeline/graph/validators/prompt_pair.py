@@ -40,9 +40,9 @@ from typing import Optional
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from graph.schema import NarrativeGraph
-from graph.api import build_shot_packet
-from graph.frame_prompt_packet import FramePromptPacket
+from pipeline.graph.schema import NarrativeGraph
+from pipeline.graph.api import build_shot_packet
+from pipeline.graph.frame_prompt_packet import FramePromptPacket
 
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -894,7 +894,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     project_dir = Path(args.project_dir)
     store = GraphStore(project_dir)

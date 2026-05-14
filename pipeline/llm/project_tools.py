@@ -16,11 +16,11 @@ from typing import Any
 
 import httpx
 
-from graph.api import get_frame_context, query_graph
+from pipeline.graph.api import get_frame_context, query_graph
 from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
-from graph.store import GraphStore
-from media_paths import cast_composite_path, frame_image_path, frame_video_path
-from workspace_api import (
+from pipeline.graph.store import GraphStore
+from media.paths import cast_composite_path, frame_image_path, frame_video_path
+from web.workspace_api import (
     create_graph_node,
     delete_graph_node,
     get_graph_node,
@@ -28,7 +28,7 @@ from workspace_api import (
     patch_graph_node,
     write_context_review_from_graph,
 )
-from video_prompt_projection import build_video_request_projection
+from pipeline.video_prompt_projection import build_video_request_projection
 from .xai_client import SyncXAIClient, build_prompt_cache_key
 
 
@@ -1069,8 +1069,8 @@ def make_project_tool_executor(
             patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
 
     def _refresh_manifest_projection() -> str:
-        from graph.materializer import materialize_all
-        from graph.runtime_state import save_graph_projection
+        from pipeline.graph.materializer import materialize_all
+        from pipeline.graph.runtime_state import save_graph_projection
 
         graph = _load_graph_store()
         save_graph_projection(graph, project_root)

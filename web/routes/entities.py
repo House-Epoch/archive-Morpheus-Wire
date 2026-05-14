@@ -289,7 +289,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
 
         card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
         try:
-            from image_tagger import tag_image
+            from media.image_tagger import tag_image
 
             tag_image(target, card_label, project_dir, force=True)
         except Exception as exc:  # noqa: BLE001 - image tagger failure is advisory

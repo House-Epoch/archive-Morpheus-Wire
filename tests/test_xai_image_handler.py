@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-import server
+import web.sidecar_app as server
 from pipeline.handlers import XAIImageHandler, XAIImageInput
 
 

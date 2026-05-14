@@ -3,9 +3,9 @@ import json
 
 from pipeline.graph.prompt_assembler import refiner as frame_prompt_refiner
 from pipeline.graph.prompt_assembler.refiner import refine_rep_video_prompt
-from graph.materializer import materialize_manifest
+from pipeline.graph.materializer import materialize_manifest
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
-from video_prompt_projection import build_video_request_projection
+from pipeline.video_prompt_projection import build_video_request_projection
 
 
 def test_video_projection_prefers_rep_video_prompt():

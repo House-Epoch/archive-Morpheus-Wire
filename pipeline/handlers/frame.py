@@ -25,7 +25,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from media_paths import frame_image_path
+from media.paths import frame_image_path
 
 from ._placeholders import (
     ensure_local_placeholder_asset,

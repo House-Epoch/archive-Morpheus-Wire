@@ -1,11 +1,11 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T01:05:52.386347+00:00`
+- Generated at: `2026-05-14T03:49:38.059297+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `360`
-- Internal dependency edges: `690`
+- Python modules indexed: `361`
+- Internal dependency edges: `703`
 - Standard-library modules referenced: `52`
-- Third-party packages referenced: `21`
+- Third-party packages referenced: `20`
 
 ## Mermaid Graph
 
@@ -13,58 +13,58 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `64` internal imports
-- `server` -> `44` internal imports
-- `web_gateway` -> `36` internal imports
-- `persistence` -> `12` internal imports
-- `workers.supabase_pipeline_worker` -> `12` internal imports
+- `pipeline.legacy_runner` -> `65` internal imports
+- `web.sidecar_app` -> `45` internal imports
+- `web.gateway_app` -> `37` internal imports
+- `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
+- `persistence` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `graph.api` -> `7` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.graph.api` -> `7` internal imports
+- `web.team_console_api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
-- `graph.video_bundle_planner` -> `6` internal imports
-- `graph.materializer` -> `5` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
+- `pipeline.graph.video_bundle_planner` -> `6` internal imports
+- `web.workspace_api` -> `6` internal imports
+- `tests.test_video_bundle_planner` -> `5` internal imports
+- `pipeline.handlers.frame` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
-- `graph.schema` <- `29` internal dependents
+- `pipeline.graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `graph.store` <- `22` internal dependents
-- `media_paths` <- `22` internal dependents
-- `pipeline` <- `20` internal dependents
-- `graph.api` <- `19` internal dependents
+- `media.paths` <- `22` internal dependents
+- `pipeline.graph.store` <- `22` internal dependents
+- `pipeline` <- `21` internal dependents
+- `pipeline.graph.api` <- `19` internal dependents
+- `pipeline.legacy_runner` <- `15` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
-- `workspace_api` <- `14` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
-- `pipeline.legacy_runner` <- `13` internal dependents
+- `web.workspace_api` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
+- `core.project_paths` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
+- `core.screenwire_contracts` <- `9` internal dependents
 - `persistence.runtime` <- `9` internal dependents
-- `screenwire_contracts` <- `9` internal dependents
-- `server` <- `7` internal dependents
 - `persistence.projects` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
-- `core.telemetry` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `297` time(s)
+- `__future__` referenced `300` time(s)
+- `pathlib` referenced `206` time(s)
 - `typing` referenced `205` time(s)
-- `pathlib` referenced `204` time(s)
 - `json` referenced `109` time(s)
 - `dataclasses` referenced `91` time(s)
-- `os` referenced `77` time(s)
+- `os` referenced `79` time(s)
 - `logging` referenced `75` time(s)
 - `asyncio` referenced `69` time(s)
 - `datetime` referenced `65` time(s)
@@ -72,7 +72,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `sys` referenced `51` time(s)
 - `collections` referenced `42` time(s)
 - `time` referenced `41` time(s)
-- `subprocess` referenced `26` time(s)
+- `subprocess` referenced `27` time(s)
 - `argparse` referenced `24` time(s)
 - `hashlib` referenced `23` time(s)
 - `urllib` referenced `13` time(s)
@@ -85,9 +85,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `mimetypes` referenced `7` time(s)
 - `threading` referenced `6` time(s)
 - `io` referenced `6` time(s)
-- `ast` referenced `5` time(s)
 - `uuid` referenced `5` time(s)
 - `importlib` referenced `5` time(s)
+- `ast` referenced `5` time(s)
 - `contextvars` referenced `4` time(s)
 - `enum` referenced `3` time(s)
 - `copy` referenced `2` time(s)
@@ -109,20 +109,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pytest` referenced `19` time(s)
 - `starlette` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
-- `dotenv` referenced `7` time(s)
 - `opentelemetry` referenced `7` time(s)
+- `dotenv` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
 - `uvicorn` referenced `3` time(s)
-- `run_pipeline` referenced `2` time(s)
 - `tenacity` referenced `2` time(s)
 - `fitz` referenced `2` time(s)
 - `openai` referenced `2` time(s)
 - `yaml` referenced `1` time(s)
 - `playwright` referenced `1` time(s)
 - `workers` referenced `1` time(s)
-- `websockets` referenced `1` time(s)
 - `pypdf` referenced `1` time(s)
 - `docx` referenced `1` time(s)
+- `websockets` referenced `1` time(s)
 
 ## Module Inventory
 
@@ -134,9 +133,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `alpha_gating.routes.access` -> `alpha_gating/routes/access.py`
 - `alpha_gating.routes.feedback` -> `alpha_gating/routes/feedback.py`
 - `apps.morpheus-studio.scripts.generate_installer_icons` -> `apps/morpheus-studio/scripts/generate_installer_icons.py`
-- `body_limit` -> `body_limit.py`
-- `build_api_reference` -> `build_api_reference.py`
-- `build_architecture_reports` -> `build_architecture_reports.py`
 - `core` -> `core/__init__.py`
 - `core.alerts` -> `core/alerts.py`
 - `core.circuit_breaker` -> `core/circuit_breaker.py`
@@ -144,61 +140,22 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.gateway_metrics` -> `core/gateway_metrics.py`
 - `core.idempotency` -> `core/idempotency.py`
 - `core.logging` -> `core/logging.py`
+- `core.project_paths` -> `core/project_paths.py`
 - `core.quotas` -> `core/quotas.py`
+- `core.screenwire_contracts` -> `core/screenwire_contracts.py`
 - `core.telemetry` -> `core/telemetry.py`
 - `core.trace_cache` -> `core/trace_cache.py`
 - `core.usage_tracking` -> `core/usage_tracking.py`
-- `create_project` -> `create_project.py`
-- `error_responses` -> `error_responses.py`
-- `generate_project_cover` -> `generate_project_cover.py`
-- `graph` -> `graph/__init__.py`
-- `graph.api` -> `graph/api.py`
-- `graph.bible_builder` -> `graph/bible_builder.py`
-- `graph.cc_parser` -> `graph/cc_parser.py`
-- `graph.continuity_validator` -> `graph/continuity_validator.py`
-- `graph.coordinator` -> `graph/coordinator.py`
-- `graph.dialogue_validator` -> `graph/dialogue_validator.py`
-- `graph.entity_enricher` -> `graph/entity_enricher.py`
-- `graph.entity_rep` -> `graph/entity_rep.py`
-- `graph.errors` -> `graph/errors.py`
-- `graph.field_provenance` -> `graph/field_provenance.py`
-- `graph.frame_dialogue` -> `graph/frame_dialogue.py`
-- `graph.frame_position_rep` -> `graph/frame_position_rep.py`
-- `graph.frame_prompt_packet` -> `graph/frame_prompt_packet.py`
-- `graph.frame_prompt_refiner` -> `graph/frame_prompt_refiner.py`
-- `graph.guiding_agents` -> `graph/guiding_agents.py`
-- `graph.manifest_parser_v3` -> `graph/manifest_parser_v3.py`
-- `graph.materializer` -> `graph/materializer.py`
-- `graph.narrative_graph` -> `graph/narrative_graph.py`
-- `graph.phase2_node_rep` -> `graph/phase2_node_rep.py`
-- `graph.progress_markers` -> `graph/progress_markers.py`
-- `graph.prompt_assembler` -> `graph/prompt_assembler.py`
-- `graph.prompt_pair_validator` -> `graph/prompt_pair_validator.py`
-- `graph.prose_schema_counterwave` -> `graph/prose_schema_counterwave.py`
-- `graph.qa_agent` -> `graph/qa_agent.py`
-- `graph.reference_collector` -> `graph/reference_collector.py`
-- `graph.runtime_state` -> `graph/runtime_state.py`
-- `graph.scene_mapper` -> `graph/scene_mapper.py`
-- `graph.scene_pack_builder` -> `graph/scene_pack_builder.py`
-- `graph.schema` -> `graph/schema.py`
-- `graph.schema_enums` -> `graph/schema_enums.py`
-- `graph.schema_keeper_sensitivities` -> `graph/schema_keeper_sensitivities.py`
-- `graph.schema_migrations` -> `graph/schema_migrations.py`
-- `graph.schema_support` -> `graph/schema_support.py`
-- `graph.state_variant_rep` -> `graph/state_variant_rep.py`
-- `graph.store` -> `graph/store.py`
-- `graph.video_bundle_planner` -> `graph/video_bundle_planner.py`
-- `graph.video_prompt_node` -> `graph/video_prompt_node.py`
-- `image_tagger` -> `image_tagger.py`
-- `infra_cost_tracker` -> `infra_cost_tracker.py`
 - `media.downsample` -> `media/downsample.py`
 - `media.ffmpeg_runner` -> `media/ffmpeg_runner.py`
-- `media_mirror` -> `media_mirror.py`
-- `media_paths` -> `media_paths.py`
+- `media.image_tagger` -> `media/image_tagger.py`
+- `media.mirror` -> `media/mirror.py`
+- `media.paths` -> `media/paths.py`
 - `observability` -> `observability/__init__.py`
 - `observability.anomaly_detector` -> `observability/anomaly_detector.py`
 - `observability.audit_log` -> `observability/audit_log.py`
 - `observability.health_score` -> `observability/health_score.py`
+- `observability.infra_cost_tracker` -> `observability/infra_cost_tracker.py`
 - `observability.otel_setup` -> `observability/otel_setup.py`
 - `observability.pii_redactor` -> `observability/pii_redactor.py`
 - `persistence` -> `persistence/__init__.py`
@@ -214,6 +171,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.pipeline_reports` -> `persistence/pipeline_reports.py`
 - `persistence.projects` -> `persistence/projects.py`
 - `persistence.runtime` -> `persistence/runtime.py`
+- `persistence.supabase_cache` -> `persistence/supabase_cache.py`
 - `persistence.teams` -> `persistence/teams.py`
 - `persistence.usage` -> `persistence/usage.py`
 - `pipeline` -> `pipeline/__init__.py`
@@ -223,18 +181,54 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.cast_identity_quality` -> `pipeline/cast_identity_quality.py`
 - `pipeline.frame_continuity` -> `pipeline/frame_continuity.py`
 - `pipeline.graph` -> `pipeline/graph/__init__.py`
+- `pipeline.graph.api` -> `pipeline/graph/api.py`
+- `pipeline.graph.bible_builder` -> `pipeline/graph/bible_builder.py`
+- `pipeline.graph.cc_parser` -> `pipeline/graph/cc_parser.py`
+- `pipeline.graph.continuity_validator` -> `pipeline/graph/continuity_validator.py`
+- `pipeline.graph.coordinator` -> `pipeline/graph/coordinator.py`
+- `pipeline.graph.dialogue_validator` -> `pipeline/graph/dialogue_validator.py`
+- `pipeline.graph.entity_enricher` -> `pipeline/graph/entity_enricher.py`
+- `pipeline.graph.entity_rep` -> `pipeline/graph/entity_rep.py`
+- `pipeline.graph.errors` -> `pipeline/graph/errors.py`
+- `pipeline.graph.field_provenance` -> `pipeline/graph/field_provenance.py`
+- `pipeline.graph.frame_dialogue` -> `pipeline/graph/frame_dialogue.py`
+- `pipeline.graph.frame_position_rep` -> `pipeline/graph/frame_position_rep.py`
+- `pipeline.graph.frame_prompt_packet` -> `pipeline/graph/frame_prompt_packet.py`
+- `pipeline.graph.frame_prompt_refiner` -> `pipeline/graph/frame_prompt_refiner.py`
+- `pipeline.graph.guiding_agents` -> `pipeline/graph/guiding_agents.py`
+- `pipeline.graph.manifest_parser_v3` -> `pipeline/graph/manifest_parser_v3.py`
+- `pipeline.graph.materializer` -> `pipeline/graph/materializer.py`
+- `pipeline.graph.narrative_graph` -> `pipeline/graph/narrative_graph.py`
 - `pipeline.graph.parser` -> `pipeline/graph/parser/__init__.py`
 - `pipeline.graph.parser.core` -> `pipeline/graph/parser/core.py`
+- `pipeline.graph.phase2_node_rep` -> `pipeline/graph/phase2_node_rep.py`
+- `pipeline.graph.progress_markers` -> `pipeline/graph/progress_markers.py`
 - `pipeline.graph.prompt_assembler` -> `pipeline/graph/prompt_assembler/__init__.py`
 - `pipeline.graph.prompt_assembler.core` -> `pipeline/graph/prompt_assembler/core.py`
 - `pipeline.graph.prompt_assembler.refiner` -> `pipeline/graph/prompt_assembler/refiner.py`
+- `pipeline.graph.prompt_pair_validator` -> `pipeline/graph/prompt_pair_validator.py`
+- `pipeline.graph.prose_schema_counterwave` -> `pipeline/graph/prose_schema_counterwave.py`
+- `pipeline.graph.qa_agent` -> `pipeline/graph/qa_agent.py`
+- `pipeline.graph.reference_collector` -> `pipeline/graph/reference_collector.py`
+- `pipeline.graph.runtime_state` -> `pipeline/graph/runtime_state.py`
 - `pipeline.graph.scene_map` -> `pipeline/graph/scene_map/__init__.py`
 - `pipeline.graph.scene_map.mapper` -> `pipeline/graph/scene_map/mapper.py`
 - `pipeline.graph.scene_map.pack_builder` -> `pipeline/graph/scene_map/pack_builder.py`
+- `pipeline.graph.scene_mapper` -> `pipeline/graph/scene_mapper.py`
+- `pipeline.graph.scene_pack_builder` -> `pipeline/graph/scene_pack_builder.py`
+- `pipeline.graph.schema` -> `pipeline/graph/schema.py`
+- `pipeline.graph.schema_enums` -> `pipeline/graph/schema_enums.py`
+- `pipeline.graph.schema_keeper_sensitivities` -> `pipeline/graph/schema_keeper_sensitivities.py`
+- `pipeline.graph.schema_migrations` -> `pipeline/graph/schema_migrations.py`
+- `pipeline.graph.schema_support` -> `pipeline/graph/schema_support.py`
+- `pipeline.graph.state_variant_rep` -> `pipeline/graph/state_variant_rep.py`
+- `pipeline.graph.store` -> `pipeline/graph/store.py`
 - `pipeline.graph.validators` -> `pipeline/graph/validators/__init__.py`
 - `pipeline.graph.validators.continuity` -> `pipeline/graph/validators/continuity.py`
 - `pipeline.graph.validators.dialogue` -> `pipeline/graph/validators/dialogue.py`
 - `pipeline.graph.validators.prompt_pair` -> `pipeline/graph/validators/prompt_pair.py`
+- `pipeline.graph.video_bundle_planner` -> `pipeline/graph/video_bundle_planner.py`
+- `pipeline.graph.video_prompt_node` -> `pipeline/graph/video_prompt_node.py`
 - `pipeline.handlers` -> `pipeline/handlers/__init__.py`
 - `pipeline.handlers._placeholders` -> `pipeline/handlers/_placeholders.py`
 - `pipeline.handlers.base` -> `pipeline/handlers/base.py`
@@ -283,32 +277,34 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phases.phase_5_frames` -> `pipeline/phases/phase_5_frames.py`
 - `pipeline.phases.phase_6_video` -> `pipeline/phases/phase_6_video.py`
 - `pipeline.phases.phase_7_export` -> `pipeline/phases/phase_7_export.py`
+- `pipeline.project_report` -> `pipeline/project_report.py`
 - `pipeline.project_runtime_config` -> `pipeline/project_runtime_config.py`
+- `pipeline.project_template.scripts.concatenate_project_snapshot` -> `pipeline/project_template/scripts/concatenate_project_snapshot.py`
 - `pipeline.quality_gates` -> `pipeline/quality_gates.py`
+- `pipeline.rep_health_coordinator` -> `pipeline/rep_health_coordinator.py`
 - `pipeline.reporting` -> `pipeline/reporting.py`
 - `pipeline.schema_rep_rounds` -> `pipeline/schema_rep_rounds.py`
+- `pipeline.video_prompt_projection` -> `pipeline/video_prompt_projection.py`
 - `pipeline.whisper_check` -> `pipeline/whisper_check.py`
-- `project_report` -> `project_report.py`
-- `rep_health_coordinator` -> `rep_health_coordinator.py`
-- `screenwire_contracts` -> `screenwire_contracts.py`
 - `scripts.audit_harness` -> `scripts/audit_harness.py`
 - `scripts.audit_media` -> `scripts/audit_media.py`
 - `scripts.backfill_graph_storage` -> `scripts/backfill_graph_storage.py`
 - `scripts.backfill_railway_infra_costs` -> `scripts/backfill_railway_infra_costs.py`
 - `scripts.backfill_replicate_history` -> `scripts/backfill_replicate_history.py`
 - `scripts.backfill_world_lock_2026_05_02` -> `scripts/backfill_world_lock_2026_05_02.py`
+- `scripts.build_api_reference` -> `scripts/build_api_reference.py`
+- `scripts.build_architecture_reports` -> `scripts/build_architecture_reports.py`
 - `scripts.capture_app_screenshots` -> `scripts/capture_app_screenshots.py`
+- `scripts.create_project` -> `scripts/create_project.py`
 - `scripts.generate_monthly_expense_report` -> `scripts/generate_monthly_expense_report.py`
 - `scripts.generate_operational_risk_audit` -> `scripts/generate_operational_risk_audit.py`
 - `scripts.generate_phase_comparison_report` -> `scripts/generate_phase_comparison_report.py`
+- `scripts.generate_project_cover` -> `scripts/generate_project_cover.py`
 - `scripts.morpheus_lint` -> `scripts/morpheus_lint.py`
 - `scripts.repbox_driver` -> `scripts/repbox_driver.py`
 - `scripts.sync_projects_to_supabase` -> `scripts/sync_projects_to_supabase.py`
 - `scripts.test_harness` -> `scripts/test_harness.py`
-- `security_headers` -> `security_headers.py`
-- `server` -> `server.py`
-- `supabase_cache` -> `supabase_cache.py`
-- `team_console_api` -> `team_console_api.py`
+- `scripts.train_agent` -> `scripts/train_agent.py`
 - `tests` -> `tests/__init__.py`
 - `tests.conftest` -> `tests/conftest.py`
 - `tests.test_access_tiers` -> `tests/test_access_tiers.py`
@@ -438,6 +434,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_stale_running_repair` -> `tests/test_stale_running_repair.py`
 - `tests.test_storyboard_export` -> `tests/test_storyboard_export.py`
 - `tests.test_supabase_pipeline_jobs` -> `tests/test_supabase_pipeline_jobs.py`
+- `tests.test_top_level_taxonomy` -> `tests/test_top_level_taxonomy.py`
 - `tests.test_validators_unit` -> `tests/test_validators_unit.py`
 - `tests.test_video_bundle_planner` -> `tests/test_video_bundle_planner.py`
 - `tests.test_worker_claim_hardening` -> `tests/test_worker_claim_hardening.py`
@@ -446,11 +443,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_timeline_video_pushes` -> `tests/test_workspace_timeline_video_pushes.py`
 - `tests.test_xai_client_json_parse` -> `tests/test_xai_client_json_parse.py`
 - `tests.test_xai_image_handler` -> `tests/test_xai_image_handler.py`
-- `train_agent` -> `train_agent.py`
-- `video_prompt_projection` -> `video_prompt_projection.py`
 - `web` -> `web/__init__.py`
 - `web.auth_middleware` -> `web/auth_middleware.py`
+- `web.body_limit` -> `web/body_limit.py`
+- `web.error_responses` -> `web/error_responses.py`
 - `web.gateway` -> `web/gateway.py`
+- `web.gateway_app` -> `web/gateway_app.py`
 - `web.proxy` -> `web/proxy.py`
 - `web.routes` -> `web/routes/__init__.py`
 - `web.routes.agents` -> `web/routes/agents.py`
@@ -481,15 +479,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.timeline` -> `web/routes/timeline.py`
 - `web.routes.workers` -> `web/routes/workers.py`
 - `web.routes.workspace` -> `web/routes/workspace.py`
+- `web.security_headers` -> `web/security_headers.py`
 - `web.sidecar` -> `web/sidecar.py`
+- `web.sidecar_app` -> `web/sidecar_app.py`
+- `web.team_console_api` -> `web/team_console_api.py`
+- `web.workspace_api` -> `web/workspace_api.py`
 - `web.ws` -> `web/ws.py`
-- `web_gateway` -> `web_gateway.py`
 - `workers.supabase_pipeline_worker` -> `workers/supabase_pipeline_worker.py`
-- `workspace_api` -> `workspace_api.py`
 
 ## Internal Dependency Edges
 
-- `build_architecture_reports` -> `media_paths`
 - `core.logging` -> `observability`
 - `core.logging` -> `observability.pii_redactor`
 - `core.quotas` -> `core.alerts`
@@ -497,89 +496,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.quotas` -> `persistence`
 - `core.usage_tracking` -> `persistence`
 - `core.usage_tracking` -> `persistence.usage`
-- `create_project` -> `persistence`
-- `create_project` -> `screenwire_contracts`
-- `error_responses` -> `graph.api`
-- `graph.api` -> `graph.errors`
-- `graph.api` -> `graph.field_provenance`
-- `graph.api` -> `graph.frame_dialogue`
-- `graph.api` -> `graph.frame_prompt_packet`
-- `graph.api` -> `graph.schema`
-- `graph.api` -> `graph.store`
-- `graph.api` -> `observability.otel_setup`
-- `graph.bible_builder` -> `pipeline.graph.parser`
-- `graph.cc_parser` -> `pipeline.graph`
-- `graph.cc_parser` -> `pipeline.graph.parser`
-- `graph.continuity_validator` -> `pipeline.graph.validators`
-- `graph.continuity_validator` -> `pipeline.graph.validators.continuity`
-- `graph.dialogue_validator` -> `pipeline.graph.validators`
-- `graph.dialogue_validator` -> `pipeline.graph.validators.dialogue`
-- `graph.entity_enricher` -> `pipeline.llm.xai_client`
-- `graph.entity_rep` -> `agent_prompts`
-- `graph.entity_rep` -> `graph.field_provenance`
-- `graph.frame_dialogue` -> `graph.schema`
-- `graph.frame_position_rep` -> `agent_prompts`
-- `graph.frame_position_rep` -> `graph.field_provenance`
-- `graph.frame_prompt_refiner` -> `pipeline.graph.prompt_assembler`
-- `graph.frame_prompt_refiner` -> `pipeline.graph.prompt_assembler.refiner`
-- `graph.materializer` -> `graph.api`
-- `graph.materializer` -> `graph.frame_dialogue`
-- `graph.materializer` -> `graph.reference_collector`
-- `graph.materializer` -> `graph.schema`
-- `graph.materializer` -> `graph.store`
-- `graph.narrative_graph` -> `graph.schema`
-- `graph.narrative_graph` -> `graph.schema_migrations`
-- `graph.narrative_graph` -> `graph.schema_support`
-- `graph.phase2_node_rep` -> `agent_prompts`
-- `graph.phase2_node_rep` -> `pipeline.graph.prompt_assembler`
-- `graph.phase2_node_rep` -> `screenwire_contracts`
-- `graph.prompt_assembler` -> `pipeline.graph`
-- `graph.prompt_assembler` -> `pipeline.graph.prompt_assembler`
-- `graph.prompt_pair_validator` -> `pipeline.graph.validators`
-- `graph.prompt_pair_validator` -> `pipeline.graph.validators.prompt_pair`
-- `graph.prose_schema_counterwave` -> `pipeline.graph.prompt_assembler`
-- `graph.qa_agent` -> `graph.frame_dialogue`
-- `graph.qa_agent` -> `graph.progress_markers`
-- `graph.qa_agent` -> `graph.schema`
-- `graph.qa_agent` -> `pipeline.llm.xai_client`
-- `graph.reference_collector` -> `core.telemetry`
-- `graph.reference_collector` -> `graph.api`
-- `graph.reference_collector` -> `graph.schema`
-- `graph.reference_collector` -> `graph.store`
-- `graph.reference_collector` -> `pipeline.handlers.location_grid`
-- `graph.runtime_state` -> `core.telemetry`
-- `graph.runtime_state` -> `graph.materializer`
-- `graph.runtime_state` -> `graph.schema`
-- `graph.runtime_state` -> `graph.store`
-- `graph.runtime_state` -> `media_paths`
-- `graph.scene_mapper` -> `pipeline.graph.scene_map`
-- `graph.scene_mapper` -> `pipeline.graph.scene_map.mapper`
-- `graph.scene_pack_builder` -> `pipeline.graph.scene_map`
-- `graph.scene_pack_builder` -> `pipeline.graph.scene_map.pack_builder`
-- `graph.schema` -> `graph.field_provenance`
-- `graph.schema` -> `graph.narrative_graph`
-- `graph.schema` -> `graph.schema_enums`
-- `graph.schema` -> `graph.schema_migrations`
-- `graph.schema` -> `graph.schema_support`
-- `graph.schema_keeper_sensitivities` -> `graph.prose_schema_counterwave`
-- `graph.schema_support` -> `graph.field_provenance`
-- `graph.schema_support` -> `graph.schema_enums`
-- `graph.state_variant_rep` -> `agent_prompts`
-- `graph.state_variant_rep` -> `graph.field_provenance`
-- `graph.store` -> `graph.errors`
-- `graph.store` -> `graph.schema`
-- `graph.store` -> `persistence.runtime`
-- `graph.video_bundle_planner` -> `graph.api`
-- `graph.video_bundle_planner` -> `graph.frame_dialogue`
-- `graph.video_bundle_planner` -> `graph.reference_collector`
-- `graph.video_bundle_planner` -> `graph.schema`
-- `graph.video_bundle_planner` -> `graph.video_prompt_node`
-- `graph.video_bundle_planner` -> `media_paths`
-- `graph.video_prompt_node` -> `graph.schema`
-- `image_tagger` -> `media_paths`
-- `infra_cost_tracker` -> `persistence`
-- `media_mirror` -> `media_paths`
-- `observability.audit_log` -> `team_console_api`
+- `media.image_tagger` -> `media.paths`
+- `media.mirror` -> `media.paths`
+- `observability.audit_log` -> `web.team_console_api`
+- `observability.infra_cost_tracker` -> `persistence`
 - `persistence` -> `persistence.alpha`
 - `persistence` -> `persistence.assets`
 - `persistence` -> `persistence.client`
@@ -597,7 +517,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.alpha.core` -> `persistence.grants`
 - `persistence.assets` -> `persistence.assets.core`
 - `persistence.assets.core` -> `core.logging`
-- `persistence.assets.core` -> `media_paths`
+- `persistence.assets.core` -> `media.paths`
 - `persistence.assets.core` -> `persistence.graph_snapshots`
 - `persistence.assets.core` -> `persistence.usage`
 - `persistence.client` -> `core.logging`
@@ -627,46 +547,120 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence.usage` -> `persistence.teams`
 - `pipeline.agent.runner` -> `pipeline.llm.project_tools`
 - `pipeline.agent.runner` -> `pipeline.llm.xai_client`
+- `pipeline.graph.api` -> `observability.otel_setup`
+- `pipeline.graph.api` -> `pipeline.graph.errors`
+- `pipeline.graph.api` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.api` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.api` -> `pipeline.graph.frame_prompt_packet`
+- `pipeline.graph.api` -> `pipeline.graph.schema`
+- `pipeline.graph.api` -> `pipeline.graph.store`
+- `pipeline.graph.bible_builder` -> `pipeline.graph.parser`
+- `pipeline.graph.cc_parser` -> `pipeline.graph`
+- `pipeline.graph.cc_parser` -> `pipeline.graph.parser`
+- `pipeline.graph.continuity_validator` -> `pipeline.graph.validators`
+- `pipeline.graph.continuity_validator` -> `pipeline.graph.validators.continuity`
+- `pipeline.graph.dialogue_validator` -> `pipeline.graph.validators`
+- `pipeline.graph.dialogue_validator` -> `pipeline.graph.validators.dialogue`
+- `pipeline.graph.entity_enricher` -> `pipeline.llm.xai_client`
+- `pipeline.graph.entity_rep` -> `agent_prompts`
+- `pipeline.graph.entity_rep` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.frame_dialogue` -> `pipeline.graph.schema`
+- `pipeline.graph.frame_position_rep` -> `agent_prompts`
+- `pipeline.graph.frame_position_rep` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.frame_prompt_refiner` -> `pipeline.graph.prompt_assembler`
+- `pipeline.graph.frame_prompt_refiner` -> `pipeline.graph.prompt_assembler.refiner`
+- `pipeline.graph.materializer` -> `pipeline.graph.api`
+- `pipeline.graph.materializer` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.materializer` -> `pipeline.graph.reference_collector`
+- `pipeline.graph.materializer` -> `pipeline.graph.schema`
+- `pipeline.graph.materializer` -> `pipeline.graph.store`
+- `pipeline.graph.narrative_graph` -> `pipeline.graph.schema`
+- `pipeline.graph.narrative_graph` -> `pipeline.graph.schema_migrations`
+- `pipeline.graph.narrative_graph` -> `pipeline.graph.schema_support`
 - `pipeline.graph.parser` -> `pipeline.graph.parser.core`
-- `pipeline.graph.parser.core` -> `graph.api`
-- `pipeline.graph.parser.core` -> `graph.field_provenance`
-- `pipeline.graph.parser.core` -> `graph.frame_dialogue`
-- `pipeline.graph.parser.core` -> `graph.manifest_parser_v3`
-- `pipeline.graph.parser.core` -> `graph.schema`
+- `pipeline.graph.parser.core` -> `pipeline.graph.api`
+- `pipeline.graph.parser.core` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.parser.core` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.parser.core` -> `pipeline.graph.manifest_parser_v3`
+- `pipeline.graph.parser.core` -> `pipeline.graph.schema`
+- `pipeline.graph.phase2_node_rep` -> `agent_prompts`
+- `pipeline.graph.phase2_node_rep` -> `core.screenwire_contracts`
+- `pipeline.graph.phase2_node_rep` -> `pipeline.graph.prompt_assembler`
 - `pipeline.graph.prompt_assembler` -> `pipeline.graph.prompt_assembler.core`
 - `pipeline.graph.prompt_assembler.core` -> `core.telemetry`
-- `pipeline.graph.prompt_assembler.core` -> `graph.api`
-- `pipeline.graph.prompt_assembler.core` -> `graph.frame_dialogue`
-- `pipeline.graph.prompt_assembler.core` -> `graph.reference_collector`
-- `pipeline.graph.prompt_assembler.core` -> `graph.schema`
-- `pipeline.graph.prompt_assembler.core` -> `graph.store`
-- `pipeline.graph.prompt_assembler.core` -> `graph.video_prompt_node`
-- `pipeline.graph.prompt_assembler.core` -> `media_paths`
+- `pipeline.graph.prompt_assembler.core` -> `media.paths`
+- `pipeline.graph.prompt_assembler.core` -> `pipeline.graph.api`
+- `pipeline.graph.prompt_assembler.core` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.prompt_assembler.core` -> `pipeline.graph.reference_collector`
+- `pipeline.graph.prompt_assembler.core` -> `pipeline.graph.schema`
+- `pipeline.graph.prompt_assembler.core` -> `pipeline.graph.store`
+- `pipeline.graph.prompt_assembler.core` -> `pipeline.graph.video_prompt_node`
 - `pipeline.graph.prompt_assembler.refiner` -> `pipeline.llm.xai_client`
+- `pipeline.graph.prompt_pair_validator` -> `pipeline.graph.validators`
+- `pipeline.graph.prompt_pair_validator` -> `pipeline.graph.validators.prompt_pair`
+- `pipeline.graph.prose_schema_counterwave` -> `pipeline.graph.prompt_assembler`
+- `pipeline.graph.qa_agent` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.qa_agent` -> `pipeline.graph.progress_markers`
+- `pipeline.graph.qa_agent` -> `pipeline.graph.schema`
+- `pipeline.graph.qa_agent` -> `pipeline.llm.xai_client`
+- `pipeline.graph.reference_collector` -> `core.telemetry`
+- `pipeline.graph.reference_collector` -> `pipeline.graph.api`
+- `pipeline.graph.reference_collector` -> `pipeline.graph.schema`
+- `pipeline.graph.reference_collector` -> `pipeline.graph.store`
+- `pipeline.graph.reference_collector` -> `pipeline.handlers.location_grid`
+- `pipeline.graph.runtime_state` -> `core.telemetry`
+- `pipeline.graph.runtime_state` -> `media.paths`
+- `pipeline.graph.runtime_state` -> `pipeline.graph.materializer`
+- `pipeline.graph.runtime_state` -> `pipeline.graph.schema`
+- `pipeline.graph.runtime_state` -> `pipeline.graph.store`
 - `pipeline.graph.scene_map` -> `pipeline.graph.scene_map.mapper`
 - `pipeline.graph.scene_map` -> `pipeline.graph.scene_map.pack_builder`
+- `pipeline.graph.scene_map.mapper` -> `core.screenwire_contracts`
 - `pipeline.graph.scene_map.mapper` -> `pipeline.llm.xai_client`
-- `pipeline.graph.scene_map.mapper` -> `screenwire_contracts`
+- `pipeline.graph.scene_map.pack_builder` -> `core.screenwire_contracts`
 - `pipeline.graph.scene_map.pack_builder` -> `pipeline.graph.parser`
-- `pipeline.graph.scene_map.pack_builder` -> `screenwire_contracts`
+- `pipeline.graph.scene_mapper` -> `pipeline.graph.scene_map`
+- `pipeline.graph.scene_mapper` -> `pipeline.graph.scene_map.mapper`
+- `pipeline.graph.scene_pack_builder` -> `pipeline.graph.scene_map`
+- `pipeline.graph.scene_pack_builder` -> `pipeline.graph.scene_map.pack_builder`
+- `pipeline.graph.schema` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.schema` -> `pipeline.graph.narrative_graph`
+- `pipeline.graph.schema` -> `pipeline.graph.schema_enums`
+- `pipeline.graph.schema` -> `pipeline.graph.schema_migrations`
+- `pipeline.graph.schema` -> `pipeline.graph.schema_support`
+- `pipeline.graph.schema_keeper_sensitivities` -> `pipeline.graph.prose_schema_counterwave`
+- `pipeline.graph.schema_support` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.schema_support` -> `pipeline.graph.schema_enums`
+- `pipeline.graph.state_variant_rep` -> `agent_prompts`
+- `pipeline.graph.state_variant_rep` -> `pipeline.graph.field_provenance`
+- `pipeline.graph.store` -> `persistence.runtime`
+- `pipeline.graph.store` -> `pipeline.graph.errors`
+- `pipeline.graph.store` -> `pipeline.graph.schema`
 - `pipeline.graph.validators` -> `pipeline.graph.validators.continuity`
 - `pipeline.graph.validators` -> `pipeline.graph.validators.dialogue`
 - `pipeline.graph.validators` -> `pipeline.graph.validators.prompt_pair`
-- `pipeline.graph.validators.continuity` -> `graph.api`
-- `pipeline.graph.validators.continuity` -> `graph.errors`
-- `pipeline.graph.validators.continuity` -> `graph.frame_dialogue`
-- `pipeline.graph.validators.continuity` -> `graph.progress_markers`
-- `pipeline.graph.validators.continuity` -> `graph.reference_collector`
-- `pipeline.graph.validators.continuity` -> `graph.schema`
-- `pipeline.graph.validators.continuity` -> `graph.store`
-- `pipeline.graph.validators.dialogue` -> `graph.api`
-- `pipeline.graph.validators.dialogue` -> `graph.frame_dialogue`
-- `pipeline.graph.validators.dialogue` -> `graph.store`
-- `pipeline.graph.validators.dialogue` -> `screenwire_contracts`
-- `pipeline.graph.validators.prompt_pair` -> `graph.api`
-- `pipeline.graph.validators.prompt_pair` -> `graph.frame_prompt_packet`
-- `pipeline.graph.validators.prompt_pair` -> `graph.schema`
-- `pipeline.graph.validators.prompt_pair` -> `graph.store`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.api`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.errors`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.progress_markers`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.reference_collector`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.schema`
+- `pipeline.graph.validators.continuity` -> `pipeline.graph.store`
+- `pipeline.graph.validators.dialogue` -> `core.screenwire_contracts`
+- `pipeline.graph.validators.dialogue` -> `pipeline.graph.api`
+- `pipeline.graph.validators.dialogue` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.validators.dialogue` -> `pipeline.graph.store`
+- `pipeline.graph.validators.prompt_pair` -> `pipeline.graph.api`
+- `pipeline.graph.validators.prompt_pair` -> `pipeline.graph.frame_prompt_packet`
+- `pipeline.graph.validators.prompt_pair` -> `pipeline.graph.schema`
+- `pipeline.graph.validators.prompt_pair` -> `pipeline.graph.store`
+- `pipeline.graph.video_bundle_planner` -> `media.paths`
+- `pipeline.graph.video_bundle_planner` -> `pipeline.graph.api`
+- `pipeline.graph.video_bundle_planner` -> `pipeline.graph.frame_dialogue`
+- `pipeline.graph.video_bundle_planner` -> `pipeline.graph.reference_collector`
+- `pipeline.graph.video_bundle_planner` -> `pipeline.graph.schema`
+- `pipeline.graph.video_bundle_planner` -> `pipeline.graph.video_prompt_node`
+- `pipeline.graph.video_prompt_node` -> `pipeline.graph.schema`
 - `pipeline.handlers` -> `pipeline.handlers.base`
 - `pipeline.handlers` -> `pipeline.handlers.cast_image`
 - `pipeline.handlers` -> `pipeline.handlers.frame`
@@ -681,20 +675,20 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.base` -> `persistence`
 - `pipeline.handlers.base` -> `pipeline.handlers.models`
 - `pipeline.handlers.base` -> `pipeline.handlers.xai_image`
-- `pipeline.handlers.base` -> `rep_health_coordinator`
-- `pipeline.handlers.cast_image` -> `media_paths`
+- `pipeline.handlers.base` -> `pipeline.rep_health_coordinator`
+- `pipeline.handlers.cast_image` -> `media.paths`
 - `pipeline.handlers.cast_image` -> `pipeline.handlers.base`
 - `pipeline.handlers.cast_image` -> `pipeline.handlers.models`
-- `pipeline.handlers.frame` -> `media_paths`
+- `pipeline.handlers.frame` -> `media.paths`
 - `pipeline.handlers.frame` -> `pipeline.handlers._placeholders`
 - `pipeline.handlers.frame` -> `pipeline.handlers.base`
 - `pipeline.handlers.frame` -> `pipeline.handlers.models`
 - `pipeline.handlers.frame` -> `pipeline.handlers.reference_pack`
 - `pipeline.handlers.location_grid` -> `pipeline.handlers.base`
 - `pipeline.handlers.location_grid` -> `pipeline.handlers.models`
-- `pipeline.handlers.reference_pack` -> `media_paths`
+- `pipeline.handlers.reference_pack` -> `media.paths`
 - `pipeline.handlers.reference_pack` -> `pipeline.handlers._placeholders`
-- `pipeline.handlers.video_clip` -> `media_paths`
+- `pipeline.handlers.video_clip` -> `media.paths`
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.base`
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.models`
 - `pipeline.handlers.video_clip` -> `pipeline.handlers.reference_pack`
@@ -703,36 +697,38 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.xai_image` -> `pipeline.handlers.models`
 - `pipeline.handlers.xai_image` -> `pipeline.handlers.reference_pack`
 - `pipeline.handlers.xai_image` -> `pipeline.llm.xai_client`
+- `pipeline.legacy_runner` -> `core.project_paths`
+- `pipeline.legacy_runner` -> `core.screenwire_contracts`
 - `pipeline.legacy_runner` -> `core.telemetry`
 - `pipeline.legacy_runner` -> `core.usage_tracking`
-- `pipeline.legacy_runner` -> `graph`
-- `pipeline.legacy_runner` -> `graph.api`
-- `pipeline.legacy_runner` -> `graph.bible_builder`
-- `pipeline.legacy_runner` -> `graph.coordinator`
-- `pipeline.legacy_runner` -> `graph.entity_enricher`
-- `pipeline.legacy_runner` -> `graph.frame_dialogue`
-- `pipeline.legacy_runner` -> `graph.guiding_agents`
-- `pipeline.legacy_runner` -> `graph.phase2_node_rep`
-- `pipeline.legacy_runner` -> `graph.prose_schema_counterwave`
-- `pipeline.legacy_runner` -> `graph.qa_agent`
-- `pipeline.legacy_runner` -> `graph.reference_collector`
-- `pipeline.legacy_runner` -> `graph.runtime_state`
-- `pipeline.legacy_runner` -> `graph.schema`
-- `pipeline.legacy_runner` -> `graph.schema_keeper_sensitivities`
-- `pipeline.legacy_runner` -> `graph.store`
-- `pipeline.legacy_runner` -> `graph.video_bundle_planner`
 - `pipeline.legacy_runner` -> `media.ffmpeg_runner`
-- `pipeline.legacy_runner` -> `media_paths`
+- `pipeline.legacy_runner` -> `media.paths`
 - `pipeline.legacy_runner` -> `persistence`
 - `pipeline.legacy_runner` -> `persistence.runtime`
 - `pipeline.legacy_runner` -> `pipeline`
 - `pipeline.legacy_runner` -> `pipeline.cast_identity_quality`
 - `pipeline.legacy_runner` -> `pipeline.frame_continuity`
+- `pipeline.legacy_runner` -> `pipeline.graph`
+- `pipeline.legacy_runner` -> `pipeline.graph.api`
+- `pipeline.legacy_runner` -> `pipeline.graph.bible_builder`
+- `pipeline.legacy_runner` -> `pipeline.graph.coordinator`
+- `pipeline.legacy_runner` -> `pipeline.graph.entity_enricher`
+- `pipeline.legacy_runner` -> `pipeline.graph.frame_dialogue`
+- `pipeline.legacy_runner` -> `pipeline.graph.guiding_agents`
 - `pipeline.legacy_runner` -> `pipeline.graph.parser`
+- `pipeline.legacy_runner` -> `pipeline.graph.phase2_node_rep`
 - `pipeline.legacy_runner` -> `pipeline.graph.prompt_assembler`
 - `pipeline.legacy_runner` -> `pipeline.graph.prompt_assembler.refiner`
+- `pipeline.legacy_runner` -> `pipeline.graph.prose_schema_counterwave`
+- `pipeline.legacy_runner` -> `pipeline.graph.qa_agent`
+- `pipeline.legacy_runner` -> `pipeline.graph.reference_collector`
+- `pipeline.legacy_runner` -> `pipeline.graph.runtime_state`
 - `pipeline.legacy_runner` -> `pipeline.graph.scene_map`
+- `pipeline.legacy_runner` -> `pipeline.graph.schema`
+- `pipeline.legacy_runner` -> `pipeline.graph.schema_keeper_sensitivities`
+- `pipeline.legacy_runner` -> `pipeline.graph.store`
 - `pipeline.legacy_runner` -> `pipeline.graph.validators.continuity`
+- `pipeline.legacy_runner` -> `pipeline.graph.video_bundle_planner`
 - `pipeline.legacy_runner` -> `pipeline.llm.xai_client`
 - `pipeline.legacy_runner` -> `pipeline.phase2_contract_healer`
 - `pipeline.legacy_runner` -> `pipeline.phase2_graph_healer`
@@ -763,39 +759,38 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.quality_gates`
 - `pipeline.legacy_runner` -> `pipeline.reporting`
 - `pipeline.legacy_runner` -> `pipeline.schema_rep_rounds`
+- `pipeline.legacy_runner` -> `pipeline.video_prompt_projection`
 - `pipeline.legacy_runner` -> `pipeline.whisper_check`
-- `pipeline.legacy_runner` -> `screenwire_contracts`
-- `pipeline.legacy_runner` -> `video_prompt_projection`
-- `pipeline.legacy_runner` -> `workspace_api`
+- `pipeline.legacy_runner` -> `web.workspace_api`
 - `pipeline.llm` -> `pipeline.llm.morpheus_agent`
 - `pipeline.llm` -> `pipeline.llm.xai_client`
 - `pipeline.llm.morpheus_agent` -> `core.usage_tracking`
 - `pipeline.llm.morpheus_agent` -> `pipeline.llm.project_tools`
 - `pipeline.llm.morpheus_agent` -> `pipeline.llm.xai_client`
-- `pipeline.llm.project_tools` -> `graph.api`
-- `pipeline.llm.project_tools` -> `graph.materializer`
-- `pipeline.llm.project_tools` -> `graph.runtime_state`
-- `pipeline.llm.project_tools` -> `graph.store`
-- `pipeline.llm.project_tools` -> `media_paths`
+- `pipeline.llm.project_tools` -> `media.paths`
+- `pipeline.llm.project_tools` -> `pipeline.graph.api`
+- `pipeline.llm.project_tools` -> `pipeline.graph.materializer`
 - `pipeline.llm.project_tools` -> `pipeline.graph.prompt_assembler`
+- `pipeline.llm.project_tools` -> `pipeline.graph.runtime_state`
+- `pipeline.llm.project_tools` -> `pipeline.graph.store`
 - `pipeline.llm.project_tools` -> `pipeline.llm.xai_client`
-- `pipeline.llm.project_tools` -> `video_prompt_projection`
-- `pipeline.llm.project_tools` -> `workspace_api`
+- `pipeline.llm.project_tools` -> `pipeline.video_prompt_projection`
+- `pipeline.llm.project_tools` -> `web.workspace_api`
 - `pipeline.llm.xai_client` -> `core.circuit_breaker`
 - `pipeline.llm.xai_client` -> `core.usage_tracking`
 - `pipeline.phase2_graph_healer` -> `pipeline`
 - `pipeline.phase2_graph_healer` -> `pipeline.phase2_contract_healer`
-- `pipeline.phase2_rep_layer` -> `graph.entity_rep`
-- `pipeline.phase2_rep_layer` -> `graph.frame_position_rep`
-- `pipeline.phase2_rep_layer` -> `graph.state_variant_rep`
-- `pipeline.phase2_rep_layer` -> `graph.store`
+- `pipeline.phase2_rep_layer` -> `pipeline.graph.entity_rep`
+- `pipeline.phase2_rep_layer` -> `pipeline.graph.frame_position_rep`
+- `pipeline.phase2_rep_layer` -> `pipeline.graph.state_variant_rep`
+- `pipeline.phase2_rep_layer` -> `pipeline.graph.store`
 - `pipeline.phase2_rep_layer` -> `pipeline.llm.xai_client`
 - `pipeline.phase2_schema_auto_coerce` -> `pipeline.llm.project_tools`
-- `pipeline.phase3_postprocessing` -> `graph.api`
-- `pipeline.phase3_postprocessing` -> `graph.store`
-- `pipeline.phase3_simplified_contract` -> `graph.schema`
-- `pipeline.phase3_simplified_contract` -> `graph.store`
-- `pipeline.phase4_asset_validation` -> `media_paths`
+- `pipeline.phase3_postprocessing` -> `pipeline.graph.api`
+- `pipeline.phase3_postprocessing` -> `pipeline.graph.store`
+- `pipeline.phase3_simplified_contract` -> `pipeline.graph.schema`
+- `pipeline.phase3_simplified_contract` -> `pipeline.graph.store`
+- `pipeline.phase4_asset_validation` -> `media.paths`
 - `pipeline.phase6_dialogue_extension` -> `pipeline`
 - `pipeline.phase6_dialogue_extension` -> `pipeline.whisper_check`
 - `pipeline.phase6_video_driver` -> `pipeline`
@@ -810,69 +805,33 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phase6_video_refine` -> `pipeline.phase6_frame_worklist`
 - `pipeline.phase6_video_transcription` -> `pipeline`
 - `pipeline.phase6_video_transcription` -> `pipeline.whisper_check`
-- `pipeline.phases.phase_4_references` -> `image_tagger`
-- `pipeline.project_runtime_config` -> `screenwire_contracts`
-- `pipeline.quality_gates` -> `graph.store`
-- `pipeline.quality_gates` -> `media_paths`
+- `pipeline.phases.phase_4_references` -> `media.image_tagger`
+- `pipeline.project_report` -> `pipeline.video_prompt_projection`
+- `pipeline.project_runtime_config` -> `core.screenwire_contracts`
+- `pipeline.project_template.scripts.concatenate_project_snapshot` -> `pipeline.project_report`
+- `pipeline.quality_gates` -> `media.paths`
+- `pipeline.quality_gates` -> `pipeline.graph.store`
 - `pipeline.quality_gates` -> `pipeline.graph.validators.prompt_pair`
-- `project_report` -> `video_prompt_projection`
-- `scripts.audit_harness` -> `graph.guiding_agents`
-- `scripts.backfill_graph_storage` -> `media_paths`
+- `scripts.audit_harness` -> `core.project_paths`
+- `scripts.audit_harness` -> `pipeline.graph.guiding_agents`
+- `scripts.audit_harness` -> `pipeline.legacy_runner`
+- `scripts.audit_media` -> `core.project_paths`
+- `scripts.backfill_graph_storage` -> `media.paths`
 - `scripts.backfill_replicate_history` -> `core.usage_tracking`
-- `scripts.generate_phase_comparison_report` -> `graph.schema`
+- `scripts.build_architecture_reports` -> `media.paths`
+- `scripts.create_project` -> `core.project_paths`
+- `scripts.create_project` -> `core.screenwire_contracts`
+- `scripts.create_project` -> `persistence`
 - `scripts.generate_phase_comparison_report` -> `pipeline.graph.parser`
 - `scripts.generate_phase_comparison_report` -> `pipeline.graph.prompt_assembler`
+- `scripts.generate_phase_comparison_report` -> `pipeline.graph.schema`
+- `scripts.generate_project_cover` -> `core.project_paths`
+- `scripts.generate_project_cover` -> `pipeline`
+- `scripts.generate_project_cover` -> `pipeline.legacy_runner`
+- `scripts.sync_projects_to_supabase` -> `core.project_paths`
 - `scripts.sync_projects_to_supabase` -> `persistence`
-- `server` -> `core.logging`
-- `server` -> `core.quotas`
-- `server` -> `core.telemetry`
-- `server` -> `core.usage_tracking`
-- `server` -> `graph.api`
-- `server` -> `graph.reference_collector`
-- `server` -> `graph.runtime_state`
-- `server` -> `graph.store`
-- `server` -> `image_tagger`
-- `server` -> `media.downsample`
-- `server` -> `media_paths`
-- `server` -> `persistence`
-- `server` -> `persistence.assets`
-- `server` -> `persistence.pipeline_events`
-- `server` -> `persistence.pipeline_jobs`
-- `server` -> `persistence.runtime`
-- `server` -> `pipeline.graph.prompt_assembler.refiner`
-- `server` -> `pipeline.handlers`
-- `server` -> `pipeline.llm.morpheus_agent`
-- `server` -> `pipeline.llm.xai_client`
-- `server` -> `pipeline.orchestrator`
-- `server` -> `web.routes.agents`
-- `server` -> `web.routes.chat`
-- `server` -> `web.routes.concept`
-- `server` -> `web.routes.context_review`
-- `server` -> `web.routes.cover`
-- `server` -> `web.routes.current_project`
-- `server` -> `web.routes.entities`
-- `server` -> `web.routes.frame_review`
-- `server` -> `web.routes.graph`
-- `server` -> `web.routes.health`
-- `server` -> `web.routes.images`
-- `server` -> `web.routes.internal`
-- `server` -> `web.routes.project_files`
-- `server` -> `web.routes.project_ws`
-- `server` -> `web.routes.r2v`
-- `server` -> `web.routes.reports`
-- `server` -> `web.routes.schema`
-- `server` -> `web.routes.skeleton`
-- `server` -> `web.routes.static`
-- `server` -> `web.routes.timeline`
-- `server` -> `web.routes.workers`
-- `server` -> `web.routes.workspace`
-- `server` -> `workspace_api`
-- `team_console_api` -> `core.gateway_metrics`
-- `team_console_api` -> `observability.anomaly_detector`
-- `team_console_api` -> `observability.audit_log`
-- `team_console_api` -> `observability.health_score`
-- `team_console_api` -> `persistence`
-- `team_console_api` -> `web_gateway`
+- `scripts.train_agent` -> `core.project_paths`
+- `scripts.train_agent` -> `pipeline.llm.xai_client`
 - `tests.test_access_tiers` -> `access.tiers`
 - `tests.test_alpha_gating_access_routes` -> `alpha_gating.routes.access`
 - `tests.test_alpha_gating_feedback_routes` -> `alpha_gating.routes.feedback`
@@ -897,27 +856,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_dialogue_extension_tracking` -> `pipeline`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.legacy_runner`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.whisper_check`
-- `tests.test_entity_media_canonicalization` -> `graph.runtime_state`
-- `tests.test_entity_media_canonicalization` -> `graph.schema`
-- `tests.test_entity_media_canonicalization` -> `graph.store`
 - `tests.test_entity_media_canonicalization` -> `pipeline`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.prompt_assembler`
+- `tests.test_entity_media_canonicalization` -> `pipeline.graph.runtime_state`
+- `tests.test_entity_media_canonicalization` -> `pipeline.graph.schema`
+- `tests.test_entity_media_canonicalization` -> `pipeline.graph.store`
 - `tests.test_entity_media_canonicalization` -> `pipeline.legacy_runner`
-- `tests.test_entity_media_canonicalization` -> `server`
 - `tests.test_entity_media_canonicalization` -> `tests.test_pipeline_smoke_e2e`
-- `tests.test_entity_media_canonicalization` -> `workspace_api`
+- `tests.test_entity_media_canonicalization` -> `web.sidecar_app`
+- `tests.test_entity_media_canonicalization` -> `web.workspace_api`
 - `tests.test_event_name_registry` -> `core.event_registry`
 - `tests.test_frame_continuity_ladder` -> `pipeline.frame_continuity`
 - `tests.test_frame_continuity_ladder` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_frame_continuity_ladder` -> `workers.supabase_pipeline_worker`
-- `tests.test_frame_owned_dialogue` -> `graph.api`
-- `tests.test_frame_owned_dialogue` -> `graph.materializer`
-- `tests.test_frame_owned_dialogue` -> `graph.schema`
-- `tests.test_frame_owned_dialogue` -> `graph.video_bundle_planner`
+- `tests.test_frame_owned_dialogue` -> `pipeline.graph.api`
+- `tests.test_frame_owned_dialogue` -> `pipeline.graph.materializer`
 - `tests.test_frame_owned_dialogue` -> `pipeline.graph.prompt_assembler`
-- `tests.test_frame_prompt_cast_contract` -> `graph.api`
-- `tests.test_frame_prompt_cast_contract` -> `graph.schema`
+- `tests.test_frame_owned_dialogue` -> `pipeline.graph.schema`
+- `tests.test_frame_owned_dialogue` -> `pipeline.graph.video_bundle_planner`
+- `tests.test_frame_prompt_cast_contract` -> `pipeline.graph.api`
 - `tests.test_frame_prompt_cast_contract` -> `pipeline.graph.prompt_assembler`
+- `tests.test_frame_prompt_cast_contract` -> `pipeline.graph.schema`
 - `tests.test_frame_prompt_cast_contract` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_gateway_auth_middleware` -> `web.auth_middleware`
 - `tests.test_gateway_auth_routes` -> `web.auth_middleware`
@@ -926,38 +885,38 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_bridge_lease_routes` -> `web.routes.gateway_bridge_leases`
 - `tests.test_gateway_bridge_state_routes` -> `web.routes.gateway_bridge_state`
 - `tests.test_gateway_entrypoint` -> `web.gateway`
-- `tests.test_gateway_entrypoint` -> `web_gateway`
+- `tests.test_gateway_entrypoint` -> `web.gateway_app`
 - `tests.test_gateway_health_routes` -> `web.routes.gateway_health`
 - `tests.test_gateway_proxy_split` -> `web.proxy`
 - `tests.test_gateway_public_routes` -> `web.routes.gateway_public`
-- `tests.test_gateway_sidecar_launch` -> `web_gateway`
-- `tests.test_image_tagger_paths` -> `image_tagger`
+- `tests.test_gateway_sidecar_launch` -> `web.gateway_app`
+- `tests.test_image_tagger_paths` -> `media.image_tagger`
 - `tests.test_manifest_beat_drift` -> `pipeline`
 - `tests.test_manifest_beat_drift` -> `pipeline.legacy_runner`
-- `tests.test_manifest_language_parser` -> `graph.materializer`
-- `tests.test_manifest_language_parser` -> `graph.schema`
-- `tests.test_manifest_language_parser` -> `graph.store`
 - `tests.test_manifest_language_parser` -> `pipeline`
+- `tests.test_manifest_language_parser` -> `pipeline.graph.materializer`
 - `tests.test_manifest_language_parser` -> `pipeline.graph.parser`
 - `tests.test_manifest_language_parser` -> `pipeline.graph.prompt_assembler`
+- `tests.test_manifest_language_parser` -> `pipeline.graph.schema`
+- `tests.test_manifest_language_parser` -> `pipeline.graph.store`
 - `tests.test_manifest_language_parser` -> `pipeline.legacy_runner`
-- `tests.test_manifest_language_parser` -> `workspace_api`
+- `tests.test_manifest_language_parser` -> `web.workspace_api`
 - `tests.test_manifest_shim_units` -> `pipeline.graph.parser`
-- `tests.test_manifest_v3_validation` -> `graph.manifest_parser_v3`
-- `tests.test_media_content_types` -> `media_mirror`
-- `tests.test_media_content_types` -> `media_paths`
+- `tests.test_manifest_v3_validation` -> `pipeline.graph.manifest_parser_v3`
+- `tests.test_media_content_types` -> `media.mirror`
+- `tests.test_media_content_types` -> `media.paths`
 - `tests.test_media_content_types` -> `persistence`
-- `tests.test_media_content_types` -> `security_headers`
-- `tests.test_media_content_types` -> `web_gateway`
-- `tests.test_morpheus_agent_tools` -> `graph.store`
+- `tests.test_media_content_types` -> `web.gateway_app`
+- `tests.test_media_content_types` -> `web.security_headers`
 - `tests.test_morpheus_agent_tools` -> `persistence.runtime`
+- `tests.test_morpheus_agent_tools` -> `pipeline.graph.store`
 - `tests.test_morpheus_agent_tools` -> `pipeline.llm.morpheus_agent`
 - `tests.test_morpheus_agent_tools` -> `pipeline.llm.project_tools`
 - `tests.test_morpheus_agent_tools` -> `tests.test_pipeline_smoke_e2e`
-- `tests.test_morpheus_agent_tools` -> `workspace_api`
-- `tests.test_outline_sections` -> `workspace_api`
-- `tests.test_parser_tags` -> `graph.schema`
+- `tests.test_morpheus_agent_tools` -> `web.workspace_api`
+- `tests.test_outline_sections` -> `web.workspace_api`
 - `tests.test_parser_tags` -> `pipeline.graph.parser`
+- `tests.test_parser_tags` -> `pipeline.graph.schema`
 - `tests.test_persistence_alpha` -> `persistence`
 - `tests.test_persistence_alpha` -> `persistence.alpha`
 - `tests.test_persistence_assets` -> `persistence`
@@ -983,12 +942,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_persistence_usage` -> `persistence.usage`
 - `tests.test_phase1_frame_blueprint_normalization` -> `pipeline`
 - `tests.test_phase1_frame_blueprint_normalization` -> `pipeline.legacy_runner`
-- `tests.test_phase2_graph_healer` -> `graph.prose_schema_counterwave`
+- `tests.test_phase2_graph_healer` -> `pipeline.graph.prose_schema_counterwave`
 - `tests.test_phase2_graph_healer` -> `pipeline.phase2_contract_healer`
 - `tests.test_phase2_graph_healer_orchestration` -> `pipeline.phase2_graph_healer`
-- `tests.test_phase2_node_rep` -> `graph.phase2_node_rep`
-- `tests.test_phase2_node_rep` -> `graph.schema`
 - `tests.test_phase2_node_rep` -> `pipeline.graph.parser`
+- `tests.test_phase2_node_rep` -> `pipeline.graph.phase2_node_rep`
+- `tests.test_phase2_node_rep` -> `pipeline.graph.schema`
 - `tests.test_phase2_rep_layer` -> `pipeline.phase2_rep_layer`
 - `tests.test_phase2_rep_round_budget` -> `pipeline.schema_rep_rounds`
 - `tests.test_phase2_schema_auto_coerce` -> `pipeline.phase2_schema_auto_coerce`
@@ -996,13 +955,13 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase3_graph_staleness` -> `pipeline.phase3_graph_staleness`
 - `tests.test_phase3_media_snapshot` -> `pipeline.phase3_media_snapshot`
 - `tests.test_phase3_postprocessing` -> `pipeline.phase3_postprocessing`
-- `tests.test_phase4_asset_validation` -> `media_paths`
+- `tests.test_phase4_asset_validation` -> `media.paths`
 - `tests.test_phase4_asset_validation` -> `pipeline.phase4_asset_validation`
 - `tests.test_phase5_frame_worker` -> `pipeline.phase5_frame_worker`
 - `tests.test_phase6_dialogue_extension` -> `pipeline.phase6_dialogue_extension`
 - `tests.test_phase6_export_readiness` -> `pipeline`
 - `tests.test_phase6_export_readiness` -> `pipeline.legacy_runner`
-- `tests.test_phase6_export_readiness` -> `workspace_api`
+- `tests.test_phase6_export_readiness` -> `web.workspace_api`
 - `tests.test_phase6_frame_worklist` -> `pipeline.phase6_frame_worklist`
 - `tests.test_phase6_video_clips` -> `pipeline.phase6_video_clips`
 - `tests.test_phase6_video_driver` -> `pipeline.phase6_frame_worklist`
@@ -1014,9 +973,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_phase6_video_media` -> `pipeline.phase6_video_media`
 - `tests.test_phase6_video_planning` -> `pipeline.phase6_video_planning`
 - `tests.test_phase6_video_queue` -> `pipeline.phase6_video_queue`
-- `tests.test_phase6_video_queue` -> `video_prompt_projection`
+- `tests.test_phase6_video_queue` -> `pipeline.video_prompt_projection`
 - `tests.test_phase6_video_refine` -> `pipeline.phase6_video_refine`
-- `tests.test_phase6_video_refine` -> `video_prompt_projection`
+- `tests.test_phase6_video_refine` -> `pipeline.video_prompt_projection`
 - `tests.test_phase6_video_stitching` -> `pipeline.phase6_video_stitching`
 - `tests.test_phase6_video_transcription` -> `pipeline.phase6_video_transcription`
 - `tests.test_phase_0_onboard` -> `pipeline.phases.phase_0_onboard`
@@ -1036,36 +995,36 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_pipeline_orchestrator` -> `pipeline.orchestrator`
 - `tests.test_pipeline_reporting` -> `pipeline`
 - `tests.test_pipeline_reporting` -> `pipeline.reporting`
-- `tests.test_pipeline_smoke_e2e` -> `graph.api`
-- `tests.test_pipeline_smoke_e2e` -> `graph.materializer`
-- `tests.test_pipeline_smoke_e2e` -> `graph.schema`
-- `tests.test_pipeline_smoke_e2e` -> `graph.store`
+- `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.api`
+- `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.materializer`
 - `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.prompt_assembler`
+- `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.schema`
+- `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.store`
 - `tests.test_project_cover_generation` -> `pipeline`
 - `tests.test_project_cover_generation` -> `pipeline.legacy_runner`
-- `tests.test_project_cover_generation` -> `server`
-- `tests.test_project_cover_generation` -> `web_gateway`
-- `tests.test_project_cover_generation` -> `workspace_api`
+- `tests.test_project_cover_generation` -> `web.gateway_app`
+- `tests.test_project_cover_generation` -> `web.sidecar_app`
+- `tests.test_project_cover_generation` -> `web.workspace_api`
 - `tests.test_project_runtime_config` -> `pipeline`
 - `tests.test_project_runtime_config` -> `pipeline.legacy_runner`
 - `tests.test_project_runtime_config` -> `pipeline.project_runtime_config`
 - `tests.test_quality_gates` -> `pipeline`
 - `tests.test_quality_gates` -> `pipeline.legacy_runner`
 - `tests.test_quality_gates` -> `pipeline.quality_gates`
-- `tests.test_queue_worker_origin` -> `server`
-- `tests.test_rep_video_prompt` -> `graph.materializer`
+- `tests.test_queue_worker_origin` -> `web.sidecar_app`
+- `tests.test_rep_video_prompt` -> `pipeline.graph.materializer`
 - `tests.test_rep_video_prompt` -> `pipeline.graph.prompt_assembler`
 - `tests.test_rep_video_prompt` -> `pipeline.graph.prompt_assembler.refiner`
+- `tests.test_rep_video_prompt` -> `pipeline.video_prompt_projection`
 - `tests.test_rep_video_prompt` -> `tests.test_pipeline_smoke_e2e`
-- `tests.test_rep_video_prompt` -> `video_prompt_projection`
 - `tests.test_run_pipeline_prerequisites` -> `pipeline`
 - `tests.test_run_pipeline_prerequisites` -> `pipeline.legacy_runner`
-- `tests.test_schema_canonical_surface` -> `graph.schema`
-- `tests.test_schema_roundtrip` -> `graph.frame_prompt_packet`
-- `tests.test_schema_roundtrip` -> `graph.schema`
-- `tests.test_schema_roundtrip` -> `graph.store`
+- `tests.test_schema_canonical_surface` -> `pipeline.graph.schema`
+- `tests.test_schema_roundtrip` -> `pipeline.graph.frame_prompt_packet`
+- `tests.test_schema_roundtrip` -> `pipeline.graph.schema`
+- `tests.test_schema_roundtrip` -> `pipeline.graph.store`
 - `tests.test_server_phase_gate_routing` -> `persistence.runtime`
-- `tests.test_server_phase_gate_routing` -> `server`
+- `tests.test_server_phase_gate_routing` -> `web.sidecar_app`
 - `tests.test_sidecar_agent_routes` -> `web.routes.agents`
 - `tests.test_sidecar_chat_route` -> `web.routes.chat`
 - `tests.test_sidecar_concept_route` -> `web.routes.concept`
@@ -1073,9 +1032,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_cover_route` -> `web.routes.cover`
 - `tests.test_sidecar_current_project_route` -> `web.routes.current_project`
 - `tests.test_sidecar_entities_route` -> `web.routes.entities`
-- `tests.test_sidecar_entrypoint` -> `server`
 - `tests.test_sidecar_entrypoint` -> `web`
 - `tests.test_sidecar_entrypoint` -> `web.sidecar`
+- `tests.test_sidecar_entrypoint` -> `web.sidecar_app`
 - `tests.test_sidecar_frame_review_route` -> `web.routes.frame_review`
 - `tests.test_sidecar_graph_route` -> `web.routes.graph`
 - `tests.test_sidecar_health_route` -> `web.routes.health`
@@ -1091,91 +1050,145 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_timeline_route` -> `web.routes.timeline`
 - `tests.test_sidecar_workers_route` -> `web.routes.workers`
 - `tests.test_sidecar_workspace_route` -> `web.routes.workspace`
-- `tests.test_slash_outline_parser` -> `graph.schema`
 - `tests.test_slash_outline_parser` -> `pipeline.graph.parser`
+- `tests.test_slash_outline_parser` -> `pipeline.graph.schema`
 - `tests.test_stale_running_repair` -> `workers.supabase_pipeline_worker`
 - `tests.test_storyboard_export` -> `web.routes.frame_review`
 - `tests.test_supabase_pipeline_jobs` -> `persistence`
 - `tests.test_supabase_pipeline_jobs` -> `persistence.pipeline_jobs`
-- `tests.test_validators_unit` -> `graph.schema`
-- `tests.test_validators_unit` -> `graph.store`
+- `tests.test_validators_unit` -> `pipeline.graph.schema`
+- `tests.test_validators_unit` -> `pipeline.graph.store`
 - `tests.test_validators_unit` -> `pipeline.graph.validators.continuity`
 - `tests.test_validators_unit` -> `pipeline.graph.validators.dialogue`
 - `tests.test_validators_unit` -> `pipeline.graph.validators.prompt_pair`
-- `tests.test_video_bundle_planner` -> `graph.schema`
-- `tests.test_video_bundle_planner` -> `graph.video_bundle_planner`
-- `tests.test_video_bundle_planner` -> `media_paths`
+- `tests.test_video_bundle_planner` -> `media.paths`
+- `tests.test_video_bundle_planner` -> `pipeline.graph.schema`
+- `tests.test_video_bundle_planner` -> `pipeline.graph.video_bundle_planner`
+- `tests.test_video_bundle_planner` -> `pipeline.video_prompt_projection`
 - `tests.test_video_bundle_planner` -> `tests.test_pipeline_smoke_e2e`
-- `tests.test_video_bundle_planner` -> `video_prompt_projection`
 - `tests.test_worker_claim_hardening` -> `persistence`
+- `tests.test_worker_claim_hardening` -> `web.workspace_api`
 - `tests.test_worker_claim_hardening` -> `workers.supabase_pipeline_worker`
-- `tests.test_worker_claim_hardening` -> `workspace_api`
 - `tests.test_worker_pipeline_command` -> `workers.supabase_pipeline_worker`
-- `tests.test_workspace_frame_dialogue` -> `workspace_api`
-- `tests.test_workspace_timeline_video_pushes` -> `workspace_api`
+- `tests.test_workspace_frame_dialogue` -> `web.workspace_api`
+- `tests.test_workspace_timeline_video_pushes` -> `web.workspace_api`
 - `tests.test_xai_client_json_parse` -> `pipeline.llm.xai_client`
 - `tests.test_xai_image_handler` -> `pipeline.handlers`
-- `tests.test_xai_image_handler` -> `server`
-- `train_agent` -> `pipeline.llm.xai_client`
-- `web.gateway` -> `web_gateway`
+- `tests.test_xai_image_handler` -> `web.sidecar_app`
+- `web.error_responses` -> `pipeline.graph.api`
+- `web.gateway` -> `web.gateway_app`
+- `web.gateway_app` -> `access.tiers`
+- `web.gateway_app` -> `alpha_gating.routes`
+- `web.gateway_app` -> `alpha_gating.routes.access`
+- `web.gateway_app` -> `alpha_gating.routes.feedback`
+- `web.gateway_app` -> `core.alerts`
+- `web.gateway_app` -> `core.circuit_breaker`
+- `web.gateway_app` -> `core.gateway_metrics`
+- `web.gateway_app` -> `core.idempotency`
+- `web.gateway_app` -> `core.logging`
+- `web.gateway_app` -> `core.project_paths`
+- `web.gateway_app` -> `core.usage_tracking`
+- `web.gateway_app` -> `media.mirror`
+- `web.gateway_app` -> `media.paths`
+- `web.gateway_app` -> `observability.infra_cost_tracker`
+- `web.gateway_app` -> `observability.otel_setup`
+- `web.gateway_app` -> `persistence`
+- `web.gateway_app` -> `persistence.pipeline_events`
+- `web.gateway_app` -> `persistence.pipeline_jobs`
+- `web.gateway_app` -> `persistence.runtime`
+- `web.gateway_app` -> `persistence.supabase_cache`
+- `web.gateway_app` -> `pipeline.graph.api`
+- `web.gateway_app` -> `web`
+- `web.gateway_app` -> `web.auth_middleware`
+- `web.gateway_app` -> `web.body_limit`
+- `web.gateway_app` -> `web.error_responses`
+- `web.gateway_app` -> `web.proxy`
+- `web.gateway_app` -> `web.routes`
+- `web.gateway_app` -> `web.routes.gateway_auth`
+- `web.gateway_app` -> `web.routes.gateway_bridge_jobs`
+- `web.gateway_app` -> `web.routes.gateway_bridge_leases`
+- `web.gateway_app` -> `web.routes.gateway_bridge_state`
+- `web.gateway_app` -> `web.routes.gateway_health`
+- `web.gateway_app` -> `web.routes.gateway_public`
+- `web.gateway_app` -> `web.security_headers`
+- `web.gateway_app` -> `web.team_console_api`
+- `web.gateway_app` -> `web.workspace_api`
+- `web.gateway_app` -> `web.ws`
+- `web.routes.concept` -> `core.screenwire_contracts`
 - `web.routes.concept` -> `pipeline.graph.prompt_assembler`
-- `web.routes.concept` -> `screenwire_contracts`
-- `web.routes.entities` -> `image_tagger`
+- `web.routes.entities` -> `media.image_tagger`
 - `web.routes.gateway_auth` -> `web.auth_middleware`
 - `web.routes.gateway_health` -> `core.gateway_metrics`
 - `web.routes.gateway_health` -> `observability.pii_redactor`
-- `web.sidecar` -> `server`
-- `web_gateway` -> `access.tiers`
-- `web_gateway` -> `alpha_gating.routes`
-- `web_gateway` -> `alpha_gating.routes.access`
-- `web_gateway` -> `alpha_gating.routes.feedback`
-- `web_gateway` -> `body_limit`
-- `web_gateway` -> `core.alerts`
-- `web_gateway` -> `core.circuit_breaker`
-- `web_gateway` -> `core.gateway_metrics`
-- `web_gateway` -> `core.idempotency`
-- `web_gateway` -> `core.logging`
-- `web_gateway` -> `core.usage_tracking`
-- `web_gateway` -> `error_responses`
-- `web_gateway` -> `graph.api`
-- `web_gateway` -> `infra_cost_tracker`
-- `web_gateway` -> `media_mirror`
-- `web_gateway` -> `media_paths`
-- `web_gateway` -> `observability.otel_setup`
-- `web_gateway` -> `persistence`
-- `web_gateway` -> `persistence.pipeline_events`
-- `web_gateway` -> `persistence.pipeline_jobs`
-- `web_gateway` -> `persistence.runtime`
-- `web_gateway` -> `security_headers`
-- `web_gateway` -> `supabase_cache`
-- `web_gateway` -> `team_console_api`
-- `web_gateway` -> `web`
-- `web_gateway` -> `web.auth_middleware`
-- `web_gateway` -> `web.proxy`
-- `web_gateway` -> `web.routes`
-- `web_gateway` -> `web.routes.gateway_auth`
-- `web_gateway` -> `web.routes.gateway_bridge_jobs`
-- `web_gateway` -> `web.routes.gateway_bridge_leases`
-- `web_gateway` -> `web.routes.gateway_bridge_state`
-- `web_gateway` -> `web.routes.gateway_health`
-- `web_gateway` -> `web.routes.gateway_public`
-- `web_gateway` -> `web.ws`
-- `web_gateway` -> `workspace_api`
+- `web.sidecar` -> `web.sidecar_app`
+- `web.sidecar_app` -> `core.logging`
+- `web.sidecar_app` -> `core.project_paths`
+- `web.sidecar_app` -> `core.quotas`
+- `web.sidecar_app` -> `core.telemetry`
+- `web.sidecar_app` -> `core.usage_tracking`
+- `web.sidecar_app` -> `media.downsample`
+- `web.sidecar_app` -> `media.image_tagger`
+- `web.sidecar_app` -> `media.paths`
+- `web.sidecar_app` -> `persistence`
+- `web.sidecar_app` -> `persistence.assets`
+- `web.sidecar_app` -> `persistence.pipeline_events`
+- `web.sidecar_app` -> `persistence.pipeline_jobs`
+- `web.sidecar_app` -> `persistence.runtime`
+- `web.sidecar_app` -> `pipeline.graph.api`
+- `web.sidecar_app` -> `pipeline.graph.prompt_assembler.refiner`
+- `web.sidecar_app` -> `pipeline.graph.reference_collector`
+- `web.sidecar_app` -> `pipeline.graph.runtime_state`
+- `web.sidecar_app` -> `pipeline.graph.store`
+- `web.sidecar_app` -> `pipeline.handlers`
+- `web.sidecar_app` -> `pipeline.llm.morpheus_agent`
+- `web.sidecar_app` -> `pipeline.llm.xai_client`
+- `web.sidecar_app` -> `pipeline.orchestrator`
+- `web.sidecar_app` -> `web.routes.agents`
+- `web.sidecar_app` -> `web.routes.chat`
+- `web.sidecar_app` -> `web.routes.concept`
+- `web.sidecar_app` -> `web.routes.context_review`
+- `web.sidecar_app` -> `web.routes.cover`
+- `web.sidecar_app` -> `web.routes.current_project`
+- `web.sidecar_app` -> `web.routes.entities`
+- `web.sidecar_app` -> `web.routes.frame_review`
+- `web.sidecar_app` -> `web.routes.graph`
+- `web.sidecar_app` -> `web.routes.health`
+- `web.sidecar_app` -> `web.routes.images`
+- `web.sidecar_app` -> `web.routes.internal`
+- `web.sidecar_app` -> `web.routes.project_files`
+- `web.sidecar_app` -> `web.routes.project_ws`
+- `web.sidecar_app` -> `web.routes.r2v`
+- `web.sidecar_app` -> `web.routes.reports`
+- `web.sidecar_app` -> `web.routes.schema`
+- `web.sidecar_app` -> `web.routes.skeleton`
+- `web.sidecar_app` -> `web.routes.static`
+- `web.sidecar_app` -> `web.routes.timeline`
+- `web.sidecar_app` -> `web.routes.workers`
+- `web.sidecar_app` -> `web.routes.workspace`
+- `web.sidecar_app` -> `web.workspace_api`
+- `web.team_console_api` -> `core.gateway_metrics`
+- `web.team_console_api` -> `core.project_paths`
+- `web.team_console_api` -> `observability.anomaly_detector`
+- `web.team_console_api` -> `observability.audit_log`
+- `web.team_console_api` -> `observability.health_score`
+- `web.team_console_api` -> `persistence`
+- `web.team_console_api` -> `web.gateway_app`
+- `web.workspace_api` -> `media.paths`
+- `web.workspace_api` -> `persistence.runtime`
+- `web.workspace_api` -> `pipeline.graph.api`
+- `web.workspace_api` -> `pipeline.graph.frame_dialogue`
+- `web.workspace_api` -> `pipeline.graph.runtime_state`
+- `web.workspace_api` -> `pipeline.graph.store`
 - `workers.supabase_pipeline_worker` -> `core.circuit_breaker`
 - `workers.supabase_pipeline_worker` -> `core.logging`
+- `workers.supabase_pipeline_worker` -> `core.project_paths`
+- `workers.supabase_pipeline_worker` -> `core.screenwire_contracts`
 - `workers.supabase_pipeline_worker` -> `core.usage_tracking`
-- `workers.supabase_pipeline_worker` -> `graph.api`
 - `workers.supabase_pipeline_worker` -> `observability.otel_setup`
 - `workers.supabase_pipeline_worker` -> `persistence`
 - `workers.supabase_pipeline_worker` -> `persistence.pipeline_jobs`
 - `workers.supabase_pipeline_worker` -> `persistence.runtime`
+- `workers.supabase_pipeline_worker` -> `pipeline.graph.api`
 - `workers.supabase_pipeline_worker` -> `pipeline.orchestrator`
-- `workers.supabase_pipeline_worker` -> `rep_health_coordinator`
-- `workers.supabase_pipeline_worker` -> `screenwire_contracts`
-- `workers.supabase_pipeline_worker` -> `workspace_api`
-- `workspace_api` -> `graph.api`
-- `workspace_api` -> `graph.frame_dialogue`
-- `workspace_api` -> `graph.runtime_state`
-- `workspace_api` -> `graph.store`
-- `workspace_api` -> `media_paths`
-- `workspace_api` -> `persistence.runtime`
+- `workers.supabase_pipeline_worker` -> `pipeline.rep_health_coordinator`
+- `workers.supabase_pipeline_worker` -> `web.workspace_api`

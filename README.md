@@ -8,9 +8,8 @@ runs through a Python sidecar, gateway, and worker split.
 ## Stack
 
 - React + Vite studio in `apps/morpheus-studio/`
-- FastAPI gateway exposed through `web.gateway` with `web_gateway.py` retained as
-  the compatibility entrypoint
-- FastAPI sidecar in `server.py` for internal generation bridge routes
+- FastAPI gateway exposed through `web.gateway` with the app in `web.gateway_app`
+- FastAPI sidecar in `web.sidecar_app` for internal generation bridge routes
 - Supabase Auth, Postgres, Storage, job queue rows, and signed asset delivery
 - Python worker in `workers/supabase_pipeline_worker.py`
 - Docker/Railway deploy target for separate web and worker services

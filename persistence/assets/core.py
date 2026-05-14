@@ -14,7 +14,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
-from media_paths import (
+from media.paths import (
     cast_composites_dir,
     entity_descriptor_from_relative_path,
     frame_composed_dir,

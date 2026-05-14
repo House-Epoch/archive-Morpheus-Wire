@@ -20,10 +20,10 @@ from pathlib import Path
 
 import httpx
 
-from graph.api import get_frame_context
-from graph.materializer import materialize_all
+from pipeline.graph.api import get_frame_context
+from pipeline.graph.materializer import materialize_all
 from pipeline.graph.prompt_assembler import assemble_all_prompts
-from graph.schema import (
+from pipeline.graph.schema import (
     CastFrameRole,
     CastIdentity,
     CastNode,
@@ -43,7 +43,7 @@ from graph.schema import (
     FrameCastVisible,
     FramePropVisible,
 )
-from graph.store import GraphStore
+from pipeline.graph.store import GraphStore
 
 
 SERVER_URL = "http://localhost:8000"

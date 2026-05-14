@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from graph.schema import (
+from pipeline.graph.schema import (
     ProjectNode,
     WorldContext,
     VisualDirection,
@@ -30,8 +30,8 @@ from graph.schema import (
     Provenance,
     FieldProvenance,
 )
-from graph.frame_prompt_packet import FramePromptPacket
-from graph.store import GraphStore
+from pipeline.graph.frame_prompt_packet import FramePromptPacket
+from pipeline.graph.store import GraphStore
 
 
 def _assert_roundtrip(original):

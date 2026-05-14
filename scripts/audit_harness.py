@@ -46,13 +46,14 @@ _REPO_ROOT = _THIS_DIR.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from graph.guiding_agents import (  # noqa: E402
+from pipeline.graph.guiding_agents import (  # noqa: E402
     GUIDING_AGENTS,
     GUIDING_AGENTS_BY_ID,
     build_guiding_context_by_scene,
     load_seed,
     select_agents,
 )
+from core.project_paths import default_projects_root  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +62,7 @@ from graph.guiding_agents import (  # noqa: E402
 
 PROJECTS_ROOT = Path(
     os.getenv("SCREENWIRE_PROJECTS_ROOT")
-    or os.path.expanduser("~/.morpheuse-local-data/projects")
+    or default_projects_root()
 ).expanduser()
 
 
@@ -98,7 +99,7 @@ def load_graph(project_dir: Path) -> dict:
         return json.loads(graph_path.read_text(encoding="utf-8"))
     # Fall back to the in-progress snapshot via run_pipeline's helper.
     try:
-        from run_pipeline import _build_round_graph_snapshot  # type: ignore[attr-defined]
+        from pipeline.legacy_runner import _build_round_graph_snapshot  # type: ignore[attr-defined]
     except ImportError:
         return {}
     snap = _build_round_graph_snapshot(project_dir)

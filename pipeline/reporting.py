@@ -122,7 +122,7 @@ def deploy_shared_conventions(project_dir: Path, *, app_dir: Path, log_fn: LogFn
 def resolve_report_template(*, projects_dir: Path, app_dir: Path) -> Path | None:
     candidates = [
         projects_dir / "_template" / "scripts" / "concatenate_project_snapshot.py",
-        app_dir / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py",
+        app_dir / "pipeline" / "project_template" / "scripts" / "concatenate_project_snapshot.py",
     ]
     for candidate in candidates:
         if candidate.exists() and candidate.is_file():
@@ -147,7 +147,7 @@ def deploy_project_reporting_assets(
         warn_fn(
             "Project report template missing; searched "
             f"{projects_dir / '_template' / 'scripts'} and "
-            f"{app_dir / 'projects' / '_template' / 'scripts'}."
+            f"{app_dir / 'pipeline' / 'project_template' / 'scripts'}."
         )
         return None
 

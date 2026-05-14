@@ -3,7 +3,7 @@ Frame Prompt Refiner — phase-6 video prompt grounding
 ======================================================
 
 Takes a rendered frame image + the deterministic video prompt assembled
-from graph data and sends both to Grok's vision model (xAI API) to
+from pipeline.graph data and sends both to Grok's vision model (xAI API) to
 produce a refined video prompt that is coherent with what is actually
 visible in the frame.
 

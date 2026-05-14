@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from graph.api import (
+from pipeline.graph.api import (
     build_shot_packet,
     check_dialogue_ordering,
     get_frame_context,
@@ -11,9 +11,9 @@ from graph.api import (
     trace_provenance,
     upsert_node,
 )
-from graph.materializer import materialize_dialogue
+from pipeline.graph.materializer import materialize_dialogue
 from pipeline.graph.prompt_assembler import _build_dialogue_coverage, _resolve_video_duration
-from graph.schema import (
+from pipeline.graph.schema import (
     BeatNode,
     FrameDialogueEnvironment,
     FrameDialogueTurn,
@@ -22,7 +22,7 @@ from graph.schema import (
     ProjectNode,
     Provenance,
 )
-from graph.video_bundle_planner import plan_video_prompt_bundles
+from pipeline.graph.video_bundle_planner import plan_video_prompt_bundles
 
 
 def _frame_dialogue_graph() -> NarrativeGraph:

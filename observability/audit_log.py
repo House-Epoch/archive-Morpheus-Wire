@@ -81,7 +81,7 @@ async def _drain_buffer() -> None:
     _BUFFER.clear()
 
     try:
-        from team_console_api import _pgrest_write
+        from web.team_console_api import _pgrest_write
         await _pgrest_write("POST", AUDIT_LOG_TABLE, body=entries)
     except Exception as exc:
         logger.warning(

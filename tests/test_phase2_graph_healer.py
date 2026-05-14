@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from pipeline.phase2_contract_healer import apply_graph_healer_payload, drop_removed_pose_issues
-from graph.prose_schema_counterwave import collect_phase2_schema_counter_signals
+from pipeline.graph.prose_schema_counterwave import collect_phase2_schema_counter_signals
 
 
 def _write_phase2_project(tmp_path: Path, scene_text: str) -> None:

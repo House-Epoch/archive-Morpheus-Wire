@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from graph.schema import (
+from pipeline.graph.schema import (
     CastFrameRole,
     CastIdentity,
     CastNode,
@@ -14,14 +14,14 @@ from graph.schema import (
     NarrativeRole,
     Posture,
 )
-from graph.video_bundle_planner import (
+from pipeline.graph.video_bundle_planner import (
     apply_video_bundle_to_prompt,
     build_video_push_judge_contexts,
     plan_video_prompt_bundles,
 )
-from media_paths import validate_graph_media_path
+from media.paths import validate_graph_media_path
 from tests.test_pipeline_smoke_e2e import _prov, build_live_smoke_graph
-from video_prompt_projection import build_video_request_projection
+from pipeline.video_prompt_projection import build_video_request_projection
 
 
 def _write_image(path: Path, color: tuple[int, int, int]) -> None:

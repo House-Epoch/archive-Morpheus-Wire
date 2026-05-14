@@ -60,16 +60,16 @@ clears these keys on healed re-run.
 ## Web-Deploy Parity (bin/local-dev.sh)
 
 Railway runs two services from the same Dockerfile, differentiated by
-`SCREENWIRE_SERVICE_ROLE={web,worker}`. Running `python3 server.py`
+`SCREENWIRE_SERVICE_ROLE={web,worker}`. Running `python3 -m web.sidecar_app`
 alone locally bypasses the queue/claim-RPC/reclaim code paths — the
 exact surface the Phase-3 loop lived in. Local usage is deprecated as a
 product runtime; use `bin/local-dev.sh` only as a deployment-parity harness:
 
 ```bash
 bin/local-dev.sh              # sidecar + worker + gateway (mirrors Railway)
-bin/local-dev.sh web          # server.py sidecar only (:8000)
+bin/local-dev.sh web          # web.sidecar_app sidecar only (:8000)
 bin/local-dev.sh worker       # supabase_pipeline_worker.py only
-bin/local-dev.sh gateway      # web_gateway.py only (:3000)
+bin/local-dev.sh gateway      # web.gateway only (:3000)
 ```
 
 `/data` scaffolding is created automatically, with a `$HOME`-based
@@ -157,8 +157,9 @@ the full line or configured ending phrase is green, bounded by
 ## Replicate Model References
 
 These fragment files are the source inputs for the generated
-`docs/API_REFERENCE.md`. Rebuild with `python3 build_api_reference.py` or run
-`python3 build_api_reference.py --watch` while editing files in this directory.
+`docs/API_REFERENCE.md`. Rebuild with `python3 scripts/build_api_reference.py`
+or run `python3 scripts/build_api_reference.py --watch` while editing files in
+this directory.
 
 | Document | Model | Type | Cost |
 |----------|-------|------|------|

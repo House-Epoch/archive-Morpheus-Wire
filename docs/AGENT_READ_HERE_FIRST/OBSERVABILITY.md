@@ -647,7 +647,7 @@ railway logs -s worker -n 500
 
 | Service | Command | Typical events |
 |---|---|---|
-| `web` | `python3 web_gateway.py` | `gateway_*`, auth, `/api/projects/*`, CORS errors |
+| `web` | `python3 -m web.gateway` | `gateway_*`, auth, `/api/projects/*`, CORS errors |
 | `worker` | `bin/start-service.sh` → spawns `server.py` sidecar + `workers/supabase_pipeline_worker.py` | `worker_job_claimed`, `worker_pipeline_stdout`, `handler_replicate_prediction_created`, pipeline subprocess output |
 
 `bin/start-service.sh` emits one-line JSON markers (`start-service` event)

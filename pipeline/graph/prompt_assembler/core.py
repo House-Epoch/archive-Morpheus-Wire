@@ -26,25 +26,25 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from graph.schema import (
+from pipeline.graph.schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
     LocationNode, FramePropVisible,
     Posture, EmotionalArc,
     FramePromptNode,
 )
-from graph.frame_dialogue import dialogue_records_by_id
-from graph.reference_collector import (
+from pipeline.graph.frame_dialogue import dialogue_records_by_id
+from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
 )
 
-from graph.store import GraphStore
-from graph.api import (
+from pipeline.graph.store import GraphStore
+from pipeline.graph.api import (
     get_frame_context,
     build_shot_packet,
 )
 from core.telemetry import current_run_id
-from media_paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
+from media.paths import cast_composite_path, frame_image_path, location_primary_path, prop_image_path
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2932,7 +2932,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
         "directing": frame.get("directing", {}) if isinstance(frame, dict) else getattr(frame, "directing", {}),
     }
-    from graph.video_prompt_node import dump_video_prompt_node
+    from pipeline.graph.video_prompt_node import dump_video_prompt_node
     result["video_prompt_node"] = dump_video_prompt_node(result)
     return result
 

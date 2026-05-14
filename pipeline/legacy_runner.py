@@ -44,7 +44,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
-from media_paths import (
+from media.paths import (
     cast_composite_candidates,
     frame_image_path,
     frame_video_path,
@@ -52,6 +52,7 @@ from media_paths import (
     prop_image_path,
     video_clips_dir,
 )
+from core.project_paths import default_projects_root, project_template_root
 from pipeline.llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
@@ -102,7 +103,7 @@ from pipeline.schema_rep_rounds import (
     schema_rep_round_budget,
     schema_rep_round_label as _schema_rep_round_label,
 )
-from screenwire_contracts import (
+from core.screenwire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
     derive_frame_range_from_budget,
@@ -111,7 +112,7 @@ from screenwire_contracts import (
     minimum_scene_count_for_frame_budget,
 )
 from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
-from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
+from pipeline.video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
 
 # ---------------------------------------------------------------------------
@@ -184,12 +185,12 @@ signal.signal(signal.SIGTERM, _shutdown_handler)
 # Configuration
 # ---------------------------------------------------------------------------
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
+PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 SERVER_URL = os.getenv("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-SERVER_SCRIPT = APP_DIR / "server.py"
+SERVER_SCRIPT = APP_DIR / "web" / "sidecar_app.py"
 SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
     "1",
     "true",
@@ -2516,7 +2517,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                         # this function while the canonical set had grown
                         # to 12 elements (added falling / striking /
                         # lunging). Lazy import keeps the cycle clean.
-                        from graph.prose_schema_counterwave import POSTURE_VALUES as _POSTURE_VALUES
+                        from pipeline.graph.prose_schema_counterwave import POSTURE_VALUES as _POSTURE_VALUES
                         allowed = set(_POSTURE_VALUES)
                     elif allowed is None and key.startswith("cast.") and key.endswith(".frame_role"):
                         allowed = {"subject", "object", "background", "partial", "referenced"}
@@ -2532,7 +2533,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                     break
         if creative_text:
             try:
-                from graph.prose_schema_counterwave import (
+                from pipeline.graph.prose_schema_counterwave import (
                     collect_phase2_schema_counter_signals,
                     counter_signals_to_issues,
                 )
@@ -2667,9 +2668,9 @@ def quality_gate_phase_3(base: Path) -> list[str]:
         return issues
 
     try:
-        from graph.store import GraphStore
-        from graph.api import build_shot_packet, get_frame_cast_records
-        from graph.frame_dialogue import iter_frame_dialogue_records
+        from pipeline.graph.store import GraphStore
+        from pipeline.graph.api import build_shot_packet, get_frame_cast_records
+        from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
 
         def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
             cast_id = str(dialogue_record.get("cast_id") or "").lower()
@@ -3137,7 +3138,7 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
         issues.append("creative_output.md is stale relative to scene drafts")
     issues.extend(quality_gate_phase_2(project_dir))
     try:
-        from graph.prose_schema_counterwave import collect_phase2_schema_counter_signals, counter_signals_to_issues
+        from pipeline.graph.prose_schema_counterwave import collect_phase2_schema_counter_signals, counter_signals_to_issues
 
         issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(project_dir)))
     except Exception as exc:
@@ -7687,7 +7688,7 @@ def phase_1_creative_outline(dry_run: bool, phase_timers: dict) -> None:
         SKELETON_ONLY_MODE = value
 
     def build_bible_for_phase(base: Path) -> dict[str, str]:
-        from graph.bible_builder import build_bible
+        from pipeline.graph.bible_builder import build_bible
 
         return build_bible(base)
 
@@ -8057,7 +8058,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
     if not legacy_rep and enrich_key:
         try:
-            from graph.phase2_node_rep import run_phase2_node_rep
+            from pipeline.graph.phase2_node_rep import run_phase2_node_rep
             from pipeline.llm.xai_client import XAIClient
 
             log("Phase 2 node-REP fan-out — per-node agents from the start...")
@@ -8128,24 +8129,24 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
             "scene-chunk pass so Phase 3 remains mechanical"
         )
 
-    from graph.coordinator import (
+    from pipeline.graph.coordinator import (
         build_story_coordination_state,
         compute_continuity_drift,
         extract_prose_decision,
         extract_prose_sensitivity,
         inject_prose_coordination_context,
     )
-    from graph.prose_schema_counterwave import (
+    from pipeline.graph.prose_schema_counterwave import (
         apply_phase2_schema_counter_repairs,
         build_counterwave_context_by_scene,
         build_schema_template_context_by_scene,
         collect_phase2_schema_counter_signals,
         counter_signals_to_issues,
     )
-    from graph.schema_keeper_sensitivities import (
+    from pipeline.graph.schema_keeper_sensitivities import (
         build_schema_keeper_context_by_scene,
     )
-    from graph.guiding_agents import (
+    from pipeline.graph.guiding_agents import (
         build_guiding_context_by_scene,
         load_seed,
         select_agents,
@@ -8591,7 +8592,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
     enrich_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
     if enrich_enabled and enrich_key:
         try:
-            from graph.entity_enricher import run_entity_enrichment
+            from pipeline.graph.entity_enricher import run_entity_enrichment
 
             log("Phase 2 tail — enriching cast / locations / props with era + cultural grounding...")
             enrich_result = run_entity_enrichment(
@@ -8649,7 +8650,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                 # against a pre-enrichment graph. The dirty marker is the
                 # explicit signal that survives any mtime race.
                 try:
-                    from workspace_api import mark_pipeline_invalidation
+                    from web.workspace_api import mark_pipeline_invalidation
                     mark_pipeline_invalidation(
                         base,
                         3,
@@ -8752,13 +8753,13 @@ def _phase_3a_build_or_resume_graph(
     rebuild_forced: bool,
     run_id: str,
 ):
-    from graph.reference_collector import ReferenceImageCollector
-    from graph.schema import ProjectNode
-    from graph.store import GraphStore
+    from pipeline.graph.reference_collector import ReferenceImageCollector
+    from pipeline.graph.schema import ProjectNode
+    from pipeline.graph.store import GraphStore
     from pipeline.graph.parser import parse_cc_output
 
     def load_dirty_pipeline_phases(project_dir: Path):
-        from workspace_api import dirty_pipeline_phases
+        from web.workspace_api import dirty_pipeline_phases
 
         return dirty_pipeline_phases(project_dir)
 
@@ -8826,7 +8827,7 @@ def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
 def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
     """Phase 3 -- graphing driver."""
     def graph_store_factory(base: Path):
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
 
         return GraphStore(base)
 
@@ -8885,7 +8886,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     # from the last successful Phase 3 run.
     if not dry_run and not REBUILD_GRAPH:
         try:
-            from graph.store import GraphStore as _FastPathGraphStore
+            from pipeline.graph.store import GraphStore as _FastPathGraphStore
             _fp_store = _FastPathGraphStore(PROJECT_DIR)
             if _fp_store.exists():
                 source_dirty, source_path, source_mtime, graph_mtime = _phase_3_text_sources_newer_than_graph(PROJECT_DIR)
@@ -8965,7 +8966,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                 f"{len(graph.edges)} edges"
             )
             try:
-                from workspace_api import clear_pipeline_invalidations
+                from web.workspace_api import clear_pipeline_invalidations
                 clear_pipeline_invalidations(PROJECT_DIR, 3)
             except Exception as exc:
                 log_warn(f"Could not clear Phase 3 invalidation after parser rebuild: {exc}")
@@ -9070,7 +9071,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                     f"issue(s) not resolved — quarantining job and aborting pipeline."
                 )
                 try:
-                    from graph.continuity_quarantine import quarantine_job as _quarantine_job
+                    from pipeline.graph.continuity_quarantine import quarantine_job as _quarantine_job
                     _project_id_quar = str(PROJECT_DIR.name) if PROJECT_DIR else ""
                     _team_id_quar = os.getenv("MORPHEUSWIRE_TEAM_ID", "") or ""
                     _graph_snap_quar = PROJECT_DIR / "narrative_graph.json" if PROJECT_DIR else Path("narrative_graph.json")
@@ -9162,8 +9163,8 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         if not phase3_qa_tidy_enabled:
             log_ok("Phase 3 QA tidy disabled; Phase 2 REP owns dialogue/background/continuity inference")
         try:
-            from graph.qa_agent import run_qa_tidy as _run_qa_tidy
-            from graph.store import GraphStore as _QAGraphStore
+            from pipeline.graph.qa_agent import run_qa_tidy as _run_qa_tidy
+            from pipeline.graph.store import GraphStore as _QAGraphStore
             import asyncio as _asyncio_qa
 
             qa_api_key = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
@@ -9219,7 +9220,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     log_header("  PREFLIGHT GATE — Continuity Score + Phase 4 Cost Estimate")
     if not dry_run:
         try:
-            from graph.preflight_gate import run_preflight as _run_preflight
+            from pipeline.graph.preflight_gate import run_preflight as _run_preflight
         except ImportError as _pf_import_exc:
             log_warn(
                 f"preflight_gate_unavailable: graph.preflight_gate not importable "
@@ -9229,7 +9230,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
             _run_preflight = None
 
         if _run_preflight is not None:
-            from graph.store import GraphStore as _PreflightGraphStore
+            from pipeline.graph.store import GraphStore as _PreflightGraphStore
             _pf_store = _PreflightGraphStore(PROJECT_DIR)
             _pf_graph = _pf_store.load()
             # `issues` is the full issue list from the last 2C validate_continuity pass.
@@ -9295,13 +9296,13 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
         assemble_location_prompt,
         assemble_prop_prompt,
     )
-    from graph.runtime_state import (
+    from pipeline.graph.runtime_state import (
         mark_cast_asset,
         mark_location_asset,
         mark_prop_asset,
         save_graph_projection,
     )
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     _phase4_asset_validation.programmatic_asset_validation_and_regen(
         base,
@@ -9361,7 +9362,7 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
 
 
 def _audit_phase4_assets() -> dict:
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     return _phase4_asset_validation.audit_phase4_assets(PROJECT_DIR, graph_store_factory=GraphStore)
 
@@ -9414,8 +9415,8 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     return to the older continuously topped-up worker pool.
     """
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
-    from graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
-    from graph.store import GraphStore
+    from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
+    from pipeline.graph.store import GraphStore
 
     store = GraphStore(str(PROJECT_DIR))
     graph = store.load()
@@ -9625,7 +9626,7 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
     """Phase 5 -- final frame generation driver."""
 
     def graph_store_factory(*args, **kwargs):
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
 
         return GraphStore(*args, **kwargs)
 
@@ -9943,7 +9944,7 @@ def _write_dialogue_extension_audit(
 
 
 def _phase6_dialogue_extension_context() -> _phase6_dialogue_extension.DialogueExtensionContext:
-    from graph.runtime_state import project_relative_path
+    from pipeline.graph.runtime_state import project_relative_path
 
     return _phase6_dialogue_extension.DialogueExtensionContext(
         project_dir=PROJECT_DIR,
@@ -9988,7 +9989,7 @@ def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, An
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     def graph_store_factory(*args, **kwargs):
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
 
         return GraphStore(*args, **kwargs)
 
@@ -10018,10 +10019,10 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
         refine_rep_video_prompt,
     )
     from pipeline.graph.prompt_assembler import assemble_video_prompt
-    from graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
-    from graph.schema import VideoPromptNode
-    from graph.store import GraphStore
-    from graph.video_bundle_planner import (
+    from pipeline.graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
+    from pipeline.graph.schema import VideoPromptNode
+    from pipeline.graph.store import GraphStore
+    from pipeline.graph.video_bundle_planner import (
         apply_video_bundle_to_prompt,
         build_video_push_judge_contexts,
         merge_existing_video_bundle_prompts,
@@ -10101,7 +10102,7 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
 
 def phase_7_video_export(dry_run: bool, phase_timers: dict) -> str:
     def graph_store_factory(*args, **kwargs):
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
 
         return GraphStore(*args, **kwargs)
 
@@ -10280,7 +10281,7 @@ def main() -> None:
     PROJECT_DIR = PROJECTS_DIR / args.project
     if not PROJECT_DIR.exists():
         fail(f"Project not found: {PROJECT_DIR}\n"
-             f"Create one with: python3 create_project.py --name 'My Story' --id {args.project}")
+             f"Create one with: python3 scripts/create_project.py --name 'My Story' --id {args.project}")
     MANIFEST_PATH = PROJECT_DIR / "project_manifest.json"
     LOGS_DIR = PROJECT_DIR / "logs"
     PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"

@@ -31,13 +31,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from graph.api import get_frame_cast_records
-from graph.frame_dialogue import dialogue_records_by_id
+from pipeline.graph.api import get_frame_cast_records
+from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
-    from graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
+    from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
 except Exception:  # pragma: no cover
     _parse_manifest_v3 = None
-from graph.schema import (
+from pipeline.graph.schema import (
     NarrativeGraph,
     ProjectNode,
     Provenance,
@@ -136,7 +136,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     not.
     """
     try:
-        from graph.field_provenance import stamp_field_provenance
+        from pipeline.graph.field_provenance import stamp_field_provenance
     except Exception:  # pragma: no cover - import path safety
         return
     tag_id = (fields_map or {}).get("id") or ""

@@ -295,23 +295,27 @@
 - [ ] **5.6k** Delete `run_pipeline.py`
 
 ### Web/API Splits
-- [ ] **5.7** Split `server.py` → `web/sidecar.py` + route modules
+- [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules
+  - [x] Root `server.py` compatibility entrypoint removed; the sidecar app now lives in `web/sidecar_app.py` with `web/sidecar.py` as the package entry shell.
 - [~] **5.8** Split `web_gateway.py` → `web/gateway.py` + `web/auth_middleware.py` + `web/proxy.py` + `web/ws.py`
   - [x] `web/proxy.py` owns runtime HTTP proxying.
   - [x] `web/ws.py` owns runtime WebSocket proxying.
   - [x] `web/gateway.py` is the canonical gateway module entrypoint.
   - [x] `web/routes/gateway_health.py` owns gateway health/version/metrics routes.
-  - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching; `web_gateway.py` keeps compatibility wrappers.
-  - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes; `web_gateway.py` keeps compatibility wrappers.
+  - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching.
+  - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes.
   - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
   - [x] `web/routes/gateway_bridge_state.py` owns `/bridge/backend-state` and `/bridge/return-to-projects`.
   - [x] `web/routes/gateway_bridge_leases.py` owns `/bridge/projects/{project_id}/lease/claim`.
   - [x] `web/routes/gateway_bridge_jobs.py` owns `/bridge/projects/{project_id}/cancel-jobs`.
-  - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
+  - [x] Root `web_gateway.py` compatibility entrypoint removed; the gateway app now lives in `web/gateway_app.py`.
+  - [ ] Remaining gateway route groups still embedded in `web/gateway_app.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
+  - [x] Root `workspace_api.py` compatibility entrypoint removed; remaining workspace helpers live in `web/workspace_api.py` until fully drained.
 
 ### Subsystem Extracts
 - [ ] **5.10** Extract `admin_console/` from `team_console_api.py`
+  - [x] Root `team_console_api.py` compatibility entrypoint removed; admin-console naming/package cleanup is deferred to the skipped rename phase.
 - [ ] **5.11** Extract `access/` subsystem (`tiers`, `grants`, `trial`, `decorators`, `middleware`, `routes/admin`)
 - [ ] **5.12** Extract `alpha_gating/` subsystem (`whitelist`, `locked_state`, `contact_request`, `beta_signup`, `middleware`, `routes/*`)
 - [ ] **5.13** Collect `core/` infra:
@@ -337,17 +341,15 @@
 - [x] **5.20** Delete the now-empty runtime trace-cache directory
 
 ### Verification
-- [ ] **5.21** Directory structure matches §6.1 taxonomy
+- [x] **5.21** Directory structure matches §6.1 taxonomy
 - [x] **5.22** CI green after each commit
 - [x] **5.23** End-to-end smoke run produces mp4
 - [x] **5.24** Manual UI walkthrough confirms behavior
 
-**2026-05-13 validation note:** §6.1 is not fully matched yet. The current repo
-has the target major buckets (`apps/`, `pipeline/`, `web/`, `persistence/`,
-`access/`, `alpha_gating/`, `workers/`, `core/`, `agent_prompts/`,
-`supabase/`, `bin/`, `scripts/`, `tests/`, `docs/`) but still carries
-root-level compatibility surfaces such as `graph/`, `src/`, `public/`,
-`projects/`, and root Python entrypoints. The naming pass remains separate.
+**2026-05-13 validation note:** §6.1 is matched for tracked files. Root-level
+compatibility surfaces (`graph/`, `src/`, `public/`, `projects/`, root Python
+entrypoints, and `launch.sh`) were removed or moved into their owning packages.
+The naming pass remains separate and intentionally skipped for this slice.
 
 **Exit criteria:** Structure matches §6.1; CI green; smoke run produces mp4; UI walkthrough passes.
 

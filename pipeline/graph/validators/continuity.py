@@ -41,10 +41,10 @@ if not __package__:
     # Direct CLI execution from the nested pipeline package.
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from graph.api import get_frame_cast_records
-from graph.frame_dialogue import dialogue_records_by_id, frame_dialogue_records, iter_frame_dialogue_records
-from graph.reference_collector import pose_state_from_cast_state
-from graph.schema import (
+from pipeline.graph.api import get_frame_cast_records
+from pipeline.graph.frame_dialogue import dialogue_records_by_id, frame_dialogue_records, iter_frame_dialogue_records
+from pipeline.graph.reference_collector import pose_state_from_cast_state
+from pipeline.graph.schema import (
     NarrativeGraph,
     FrameCastVisible,
     CastFrameRole,
@@ -1092,7 +1092,7 @@ def validate_continuity(
     # narrative graph" heading during the validator sweep. Kept local so a
     # brand-new deploy missing graph.progress_markers still runs.
     try:
-        from graph.progress_markers import emit_activity, emit_substage  # type: ignore
+        from pipeline.graph.progress_markers import emit_activity, emit_substage  # type: ignore
 
         emit_substage(phase=2, stage="2c", label="Validating continuity")
         _emit_activity = emit_activity
@@ -1101,7 +1101,7 @@ def validate_continuity(
             pass
 
     if project_dir is not None:
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
         cast_bible = GraphStore(project_dir).load_latest_cast_bible(
             sequence_id=getattr(graph.project, "project_id", "") or "",
         )
@@ -1126,8 +1126,8 @@ def validate_continuity(
         if issues:
             _apply_fixes(graph, issues)
         if project_dir is not None:
-            from graph.reference_collector import ReferenceImageCollector
-            from graph.store import GraphStore
+            from pipeline.graph.reference_collector import ReferenceImageCollector
+            from pipeline.graph.store import GraphStore
             store = GraphStore(project_dir)
             store.save(graph)
             ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
@@ -1136,7 +1136,7 @@ def validate_continuity(
             )
 
     if strict_mode:
-        from graph.errors import GraphValidationError
+        from pipeline.graph.errors import GraphValidationError
         unfixable = [i for i in issues if i.get("severity") in ("ERROR", "WARN")]
         if unfixable:
             raise GraphValidationError(
@@ -1175,7 +1175,7 @@ def main() -> None:
     args = parser.parse_args()
 
     # Load graph
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     project_dir = Path(args.project_dir)
     store = GraphStore(project_dir)
@@ -1185,7 +1185,7 @@ def main() -> None:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(2)
 
-    from graph.errors import GraphValidationError
+    from pipeline.graph.errors import GraphValidationError
     try:
         issues = validate_continuity(graph, strict_mode=args.strict)
     except GraphValidationError as exc:

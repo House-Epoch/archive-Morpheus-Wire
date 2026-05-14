@@ -8,9 +8,9 @@ from pathlib import Path
 from PIL import Image
 
 from pipeline import legacy_runner as run_pipeline
-import server
-import web_gateway
-import workspace_api
+import web.sidecar_app as server
+import web.gateway_app as web_gateway
+import web.workspace_api as workspace_api
 
 
 def _cover_summary() -> dict:

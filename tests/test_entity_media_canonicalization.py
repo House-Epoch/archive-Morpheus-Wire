@@ -9,13 +9,13 @@ from pathlib import Path
 
 from PIL import Image
 
-import server
+import web.sidecar_app as server
 from pipeline import legacy_runner as run_pipeline
-import workspace_api
+import web.workspace_api as workspace_api
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
-from graph.runtime_state import mark_cast_variant_asset
-from graph.schema import CastStateVariant
-from graph.store import GraphStore
+from pipeline.graph.runtime_state import mark_cast_variant_asset
+from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.store import GraphStore
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 

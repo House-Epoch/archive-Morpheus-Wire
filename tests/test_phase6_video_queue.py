@@ -7,7 +7,7 @@ from pipeline.phase6_video_queue import (
     Phase6VideoQueueContext,
     run_phase6_refine_generate_queue,
 )
-from video_prompt_projection import build_video_request_projection
+from pipeline.video_prompt_projection import build_video_request_projection
 
 
 def _context(tmp_path: Path, **overrides) -> Phase6VideoQueueContext:

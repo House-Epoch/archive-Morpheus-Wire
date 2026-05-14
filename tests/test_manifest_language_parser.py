@@ -1,12 +1,12 @@
 import json
 
 from pipeline.graph.parser import parse_cc_output
-from graph.materializer import materialize_location_profiles, materialize_prop_profiles
+from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
-from graph.schema import ProjectNode
-from graph.store import GraphStore
+from pipeline.graph.schema import ProjectNode
+from pipeline.graph.store import GraphStore
 from pipeline import legacy_runner as run_pipeline
-import workspace_api
+import web.workspace_api as workspace_api
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):

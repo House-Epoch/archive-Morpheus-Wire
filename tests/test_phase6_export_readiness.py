@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from pipeline import legacy_runner as run_pipeline
-from workspace_api import phase_completion_state
+from web.workspace_api import phase_completion_state
 
 
 def _write_bytes(path: Path, size: int = 12_000) -> None:

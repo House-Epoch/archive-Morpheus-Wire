@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from media_paths import cast_composite_path
+from media.paths import cast_composite_path
 from pipeline.phase4_asset_validation import (
     MIN_VALID_SIZE,
     Phase4AssetValidationContext,

@@ -313,7 +313,7 @@ surface `OBJ-014`..`OBJ-017` hardened.
   payload so the dead-letter path is deterministic.
 - **Fix E** — `bin/local-dev.sh` mirrors Railway's 3-role split
   (sidecar + worker + gateway) so developers exercise the queue/claim
-  code paths locally. Previously `python3 server.py` alone ran
+  code paths locally. Previously `python3 -m web.sidecar_app` alone ran
   `worker_role=web` and never hit the surface this loop lived in.
 - **Migration** — `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`
   hardens the claim RPC to skip rows where

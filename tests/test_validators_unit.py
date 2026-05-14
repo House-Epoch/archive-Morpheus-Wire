@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from graph.schema import (
+from pipeline.graph.schema import (
     ProjectNode,
     CastNode,
     CastIdentity,
@@ -100,7 +100,7 @@ def test_continuity_validator_missing_cast_reference():
 
 def test_dialogue_validator_minimal_project(tmp_path: Path):
     from pipeline.graph.validators.dialogue import validate_dialogue_project
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     graph = _minimal_graph()
     # Write graph so validator can read it from disk if needed
@@ -113,7 +113,7 @@ def test_dialogue_validator_minimal_project(tmp_path: Path):
 
 def test_dialogue_validator_empty_project(tmp_path: Path):
     from pipeline.graph.validators.dialogue import validate_dialogue_project
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     # Initialize an empty graph so the validator has something to load
     graph = NarrativeGraph(project=ProjectNode(project_id="empty", title="Empty"))

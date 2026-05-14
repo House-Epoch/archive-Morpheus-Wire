@@ -147,7 +147,7 @@ def generate_pdf(output_path: Path) -> None:
     checks = [
         "☐ All modified Python files pass py_compile syntax check",
         "☐ pytest suite passes (3 skipped, 0 failures)",
-        "☐ GraphValidationError is importable from graph.errors",
+        "☐ GraphValidationError is importable from pipeline.graph.errors",
         "☐ strict_mode=True in validate_continuity() raises on unfixable ERROR/WARN",
         "☐ handlers/video_clip.py finally block unlinks both JPEG and PNG temp files",
         "☐ No bare 'except Exception: pass' blocks remain without DEBUG telemetry",

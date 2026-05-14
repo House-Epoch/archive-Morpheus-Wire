@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from media_paths import (
+from media.paths import (
     cast_composite_path,
     cast_composites_dir,
     location_primary_dir,

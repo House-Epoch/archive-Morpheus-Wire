@@ -28,7 +28,7 @@ from pipeline.graph.prompt_assembler import (
     assemble_location_prompt,
     assemble_prop_prompt,
 )
-from graph.runtime_state import (
+from pipeline.graph.runtime_state import (
     mark_cast_asset,
     mark_cast_variant_asset,
     mark_location_asset,
@@ -36,9 +36,9 @@ from graph.runtime_state import (
     project_relative_path,
     save_graph_projection,
 )
-from graph.schema import CastStateVariant
-from graph.store import GraphStore
-from media_paths import cast_composite_path, cast_variant_path, entity_image_candidates
+from pipeline.graph.schema import CastStateVariant
+from pipeline.graph.store import GraphStore
+from media.paths import cast_composite_path, cast_variant_path, entity_image_candidates
 from core.telemetry import current_phase, current_run_id
 
 
@@ -202,7 +202,7 @@ def _set_entity_status(graph, category: str, entity_id: str, status: str) -> Non
 
 def _preserve_locked_entity_from_disk(project_dir: Path, graph, category: str, entity_id: str) -> bool:
     try:
-        from graph.store import GraphStore
+        from pipeline.graph.store import GraphStore
 
         current_graph = GraphStore(project_dir).load()
     except Exception:

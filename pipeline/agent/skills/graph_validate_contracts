@@ -21,8 +21,8 @@ import sys
 from pydantic import ValidationError
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-from graph.store import GraphStore
-from graph.schema import NarrativeGraph
+from pipeline.graph.store import GraphStore
+from pipeline.graph.schema import NarrativeGraph
 
 
 def main() -> None:

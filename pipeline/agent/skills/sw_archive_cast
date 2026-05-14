@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-from media_paths import cast_composites_dir, cast_variants_dir
+from media.paths import cast_composites_dir, cast_variants_dir
 
 PROJECT_DIR_DEFAULT = os.environ.get(
     "PROJECT_DIR",

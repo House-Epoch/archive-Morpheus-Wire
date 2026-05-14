@@ -1,5 +1,5 @@
 from pipeline.graph.parser import parse_cc_output
-from graph.schema import ProjectNode
+from pipeline.graph.schema import ProjectNode
 
 
 def test_slash_outline_patterns_reach_graph(tmp_path):

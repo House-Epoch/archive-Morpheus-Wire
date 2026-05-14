@@ -14,11 +14,11 @@ from typing import Any
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from graph.api import get_frame_context
-from graph.frame_dialogue import iter_frame_dialogue_records
-from graph.store import GraphStore
+from pipeline.graph.api import get_frame_context
+from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
+from pipeline.graph.store import GraphStore
 
-from screenwire_contracts import default_dialogue_workflow
+from core.screenwire_contracts import default_dialogue_workflow
 
 
 @dataclass

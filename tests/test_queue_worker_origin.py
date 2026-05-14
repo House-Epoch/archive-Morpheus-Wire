@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-import server
+import web.sidecar_app as server
 
 
 def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:

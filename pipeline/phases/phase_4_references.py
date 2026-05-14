@@ -74,7 +74,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
     stop_tag_watcher = None
     if not dry_run:
         try:
-            from image_tagger import start_tag_watcher, stop_tag_watcher as _stop_tag_watcher
+            from media.image_tagger import start_tag_watcher, stop_tag_watcher as _stop_tag_watcher
 
             stop_tag_watcher = _stop_tag_watcher
             tag_watcher = start_tag_watcher(context.project_dir)
@@ -117,7 +117,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
 
     if not dry_run:
         try:
-            from image_tagger import tag_all_project_images
+            from media.image_tagger import tag_all_project_images
 
             tag_count, _tagged_paths = tag_all_project_images(context.project_dir)
             if tag_count:

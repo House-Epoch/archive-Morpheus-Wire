@@ -12,8 +12,8 @@ from typing import Any, Callable
 def write_parser_seed_sidecar(store: Any, graph: Any, *, log_warn: Callable[[str], None]) -> None:
     """Persist the raw parser output next to the master graph."""
     try:
-        from graph.schema import NarrativeGraph
-        from graph.store import _raw_model_data  # re-export from GraphStore module
+        from pipeline.graph.schema import NarrativeGraph
+        from pipeline.graph.store import _raw_model_data  # re-export from GraphStore module
 
         validated = NarrativeGraph.model_validate(_raw_model_data(graph))
         store.ensure_dirs()
@@ -94,7 +94,7 @@ def ensure_phase_3_simplified_contract(
     log_warn: Callable[[str], None],
 ) -> None:
     """Hard-stop legacy-shaped graph output before Phase 4 burns media jobs."""
-    from graph.store import GraphStore
+    from pipeline.graph.store import GraphStore
 
     store = GraphStore(project_dir)
     graph = store.load()

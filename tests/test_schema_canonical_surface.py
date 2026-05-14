@@ -25,7 +25,7 @@ CANONICAL_SCHEMA_CLASSES = {
 
 
 def test_schema_py_defines_only_canonical_node_classes() -> None:
-    schema_path = Path(__file__).resolve().parents[1] / "graph" / "schema.py"
+    schema_path = Path(__file__).resolve().parents[1] / "pipeline" / "graph" / "schema.py"
     tree = ast.parse(schema_path.read_text(encoding="utf-8"))
     class_names = {
         node.name
@@ -37,7 +37,7 @@ def test_schema_py_defines_only_canonical_node_classes() -> None:
 
 
 def test_schema_reexports_compatibility_support_types() -> None:
-    import graph.schema as schema
+    import pipeline.graph.schema as schema
 
     for name in (
         "NarrativeGraph",

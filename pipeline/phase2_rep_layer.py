@@ -32,7 +32,7 @@ async def run_phase2_rep_layer(
     if xai_client_cls is None:
         from pipeline.llm.xai_client import XAIClient as xai_client_cls
     if run_entity_rep_fn is None or apply_entity_graph_writes_fn is None or referential_integrity_sweep_fn is None:
-        from graph.entity_rep import (
+        from pipeline.graph.entity_rep import (
             apply_graph_writes,
             referential_integrity_sweep,
             run_entity_rep,
@@ -48,11 +48,11 @@ async def run_phase2_rep_layer(
             else referential_integrity_sweep_fn
         )
     if run_frame_position_rep_fn is None:
-        from graph.frame_position_rep import run_frame_position_rep as run_frame_position_rep_fn
+        from pipeline.graph.frame_position_rep import run_frame_position_rep as run_frame_position_rep_fn
     if run_state_variant_rep_fn is None:
-        from graph.state_variant_rep import run_state_variant_rep as run_state_variant_rep_fn
+        from pipeline.graph.state_variant_rep import run_state_variant_rep as run_state_variant_rep_fn
     if graph_store_cls is None:
-        from graph.store import GraphStore as graph_store_cls
+        from pipeline.graph.store import GraphStore as graph_store_cls
 
     client = xai_client_cls(api_key=api_key)
 

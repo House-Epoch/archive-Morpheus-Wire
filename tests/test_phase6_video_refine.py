@@ -8,7 +8,7 @@ from pipeline.phase6_video_refine import (
     neighbor_frame_image,
     refine_phase6_video_item,
 )
-from video_prompt_projection import build_video_request_projection
+from pipeline.video_prompt_projection import build_video_request_projection
 
 
 def _context(tmp_path, **overrides) -> VideoRefineContext:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import web.gateway
-import web_gateway
+import web.gateway_app as web_gateway
 
 
 def test_web_gateway_entrypoint_reexports_fastapi_app() -> None:

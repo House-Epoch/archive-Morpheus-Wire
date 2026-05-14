@@ -16,13 +16,13 @@ DIRECT_LEGACY_PATTERNS = (
 )
 
 SCAN_TARGETS = (
-    "graph",
-    "llm",
-    "skills",
+    "pipeline/graph",
+    "pipeline/llm",
+    "pipeline/agent/skills",
     "pipeline/legacy_runner.py",
-    "server.py",
-    "video_prompt_projection.py",
-    "workspace_api.py",
+    "web/sidecar_app.py",
+    "pipeline/video_prompt_projection.py",
+    "web/workspace_api.py",
 )
 
 # Remaining direct accesses are explicit compatibility surfaces or deferred
@@ -31,10 +31,10 @@ SCAN_TARGETS = (
 # - scene/shot payload compatibility until 3.18, 3.27, 3.35, 3.36
 # - Phase 2 prose contracts remain scene-shaped at the coordinator boundary
 ALLOWED_DIRECT_LEGACY_PATHS = {
-    Path("graph/coordinator.py"),
-    Path("graph/materializer.py"),
-    Path("graph/prose_schema_counterwave.py"),
-    Path("graph/schema.py"),
+    Path("pipeline/graph/coordinator.py"),
+    Path("pipeline/graph/materializer.py"),
+    Path("pipeline/graph/prose_schema_counterwave.py"),
+    Path("pipeline/graph/schema.py"),
 }
 
 

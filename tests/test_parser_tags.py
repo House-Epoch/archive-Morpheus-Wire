@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.graph.parser import parse_cc_output
-from graph.schema import ProjectNode
+from pipeline.graph.schema import ProjectNode
 
 
 def _parse_skeleton(tmp_path: Path, text: str):

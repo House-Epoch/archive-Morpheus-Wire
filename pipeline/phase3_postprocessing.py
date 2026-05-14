@@ -170,8 +170,8 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
 
 def reconcile_scene_cast_presence(project_dir: Path) -> None:
     """Fold actual visible-cast usage back into scene.cast_present after enrichment."""
-    from graph.api import build_shot_packet
-    from graph.store import GraphStore
+    from pipeline.graph.api import build_shot_packet
+    from pipeline.graph.store import GraphStore
 
     store = GraphStore(str(project_dir))
     graph = store.load()

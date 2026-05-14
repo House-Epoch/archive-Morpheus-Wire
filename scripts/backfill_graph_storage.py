@@ -44,7 +44,7 @@ from urllib.parse import quote
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from media_paths import (  # noqa: E402
+from media.paths import (  # noqa: E402
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
     storage_kind_for_relative_path,

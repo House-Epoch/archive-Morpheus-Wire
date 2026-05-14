@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sys
 
-import web_gateway
+import web.gateway_app as web_gateway
 
 
 def test_sidecar_launch_command_uses_module_entrypoint(monkeypatch) -> None:

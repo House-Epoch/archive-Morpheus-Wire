@@ -126,7 +126,7 @@ if [[ "${ROLE}" == "worker" ]]; then
   # If worker_main_spawn is not emitted within 30s, an external webhook fires.
   start_boot_watchdog
 
-  # Worker mode must still expose server.py's /internal/generate-* endpoints
+  # Worker mode must still expose the sidecar's /internal/generate-* endpoints
   # so the pipeline subprocess chain (run_pipeline.py -> pipeline/agent/skills/graph_generate_assets
   # -> POST /internal/generate-image) can reach Replicate. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
@@ -134,8 +134,8 @@ if [[ "${ROLE}" == "worker" ]]; then
   export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 
   spawn_server() {
-    log_jsonl info worker_sidecar_spawn "Starting server.py sidecar on port ${SW_PORT}"
-    python3 server.py &
+    log_jsonl info worker_sidecar_spawn "Starting web.sidecar_app sidecar on port ${SW_PORT}"
+    python3 -m web.sidecar_app &
     SERVER_PID=$!
   }
 
@@ -167,7 +167,7 @@ if [[ "${ROLE}" == "worker" ]]; then
     fi
     if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
       wait "${SERVER_PID}" 2>/dev/null || true
-      log_jsonl warning worker_sidecar_restart "server.py sidecar exited while worker remained alive; restarting sidecar"
+      log_jsonl warning worker_sidecar_restart "web.sidecar_app sidecar exited while worker remained alive; restarting sidecar"
       spawn_server
     fi
     sleep 2

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 
 import persistence.runtime as persistence_runtime
-import server
+import web.sidecar_app as server
 
 
 def _manifest(phase_4_status: str = "ready") -> dict:

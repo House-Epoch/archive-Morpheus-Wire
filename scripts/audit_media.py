@@ -69,6 +69,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+APP_DIR = Path(__file__).resolve().parents[1]
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from core.project_paths import default_projects_root
 
 logger = logging.getLogger("audit_media")
 
@@ -484,7 +489,7 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="Exit 2 if any fail-severity findings")
     args = parser.parse_args()
 
-    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or Path.cwd() / "projects").resolve()
+    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
     project_dir = projects_root / args.project
     if not project_dir.exists():
         print(f"ERROR: project not found: {project_dir}", file=sys.stderr)

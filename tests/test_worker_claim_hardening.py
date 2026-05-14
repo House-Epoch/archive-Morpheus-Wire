@@ -6,7 +6,7 @@ from pathlib import Path
 
 import workers.supabase_pipeline_worker as worker
 from persistence import SupabasePersistence, SupabaseSettings
-from workspace_api import (
+from web.workspace_api import (
     clear_pipeline_invalidations,
     dirty_pipeline_phases,
     mark_pipeline_invalidation,

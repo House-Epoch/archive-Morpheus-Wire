@@ -129,7 +129,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity not in {"strict", "balanced", "creative", "unbounded"}:
                 creativity = "balanced"
-            from screenwire_contracts import creative_freedom_contract, default_dialogue_workflow
+            from core.screenwire_contracts import creative_freedom_contract, default_dialogue_workflow
 
             freedom = creative_freedom_contract(creativity)
             onboarding["creativeFreedom"] = creativity

@@ -7,7 +7,7 @@ from pipeline.graph.parser import (
     extract_prop_tags,
     parse_cc_output,
 )
-from graph.phase2_node_rep import (
+from pipeline.graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
     _estimate_dialogue_required_duration,
     _frame_id_for,
@@ -19,7 +19,7 @@ from graph.phase2_node_rep import (
     assemble_creative_output,
     derive_spawn_manifest,
 )
-from graph.schema import CastFrameRole, ProjectNode, PropFrameRole
+from pipeline.graph.schema import CastFrameRole, ProjectNode, PropFrameRole
 
 
 def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path) -> None:

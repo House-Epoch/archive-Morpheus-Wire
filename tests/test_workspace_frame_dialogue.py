@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from workspace_api import (
+from web.workspace_api import (
     _build_dialogue_blocks,
     _frame_dialogue_records_from_graph,
     _graph_dialogue_lines,

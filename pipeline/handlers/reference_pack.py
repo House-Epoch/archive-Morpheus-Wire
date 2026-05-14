@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from media_paths import reference_category_for_path
+from media.paths import reference_category_for_path
 
 from ._placeholders import log_missing_reference
 

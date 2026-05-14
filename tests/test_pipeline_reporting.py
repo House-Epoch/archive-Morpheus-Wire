@@ -65,7 +65,7 @@ def test_expand_includes_keeps_missing_marker_and_warns(tmp_path: Path) -> None:
 def test_deploy_project_reporting_assets_uses_app_template_fallback(tmp_path: Path) -> None:
     projects_dir = tmp_path / "data" / "projects"
     app_dir = tmp_path / "app"
-    template = app_dir / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py"
+    template = app_dir / "pipeline" / "project_template" / "scripts" / "concatenate_project_snapshot.py"
     template.parent.mkdir(parents=True)
     template.write_text("print('snapshot')\n", encoding="utf-8")
     project_dir = tmp_path / "project"

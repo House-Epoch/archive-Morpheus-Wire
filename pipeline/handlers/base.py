@@ -57,7 +57,7 @@ try:
         get_breaker,
     )
     from persistence import get_persistence_client
-    from rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
+    from pipeline.rep_health_coordinator import aggregate_health_signals, modulate_local_breaker
     _REPLICATE_BREAKER = get_breaker(
         "replicate.predictions",
         failure_threshold=10,
