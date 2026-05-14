@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from web import team_console_api
-from web.admin_console import api, auth, content, members, news_more, news_posts, postgrest, state
+from web.admin_console import api, auth, content, members, news_more, news_posts, postgrest, state, trials
 
 
 def test_team_console_api_uses_admin_console_router() -> None:
@@ -69,3 +69,16 @@ def test_team_console_import_registers_packaged_member_routes() -> None:
     assert ("/api/team/{team_id}/members", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/members/{grant_id}", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/members/{grant_id}", frozenset({"DELETE"})) in routes
+
+
+def test_team_console_import_registers_packaged_trial_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/trials")
+    }
+
+    assert trials.grant_trial is not None
+    assert ("/api/team/{team_id}/trials", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/trials", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/trials/{grant_id}", frozenset({"DELETE"})) in routes
