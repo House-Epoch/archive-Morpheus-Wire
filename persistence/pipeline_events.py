@@ -109,6 +109,9 @@ class PipelineEvents(PipelineJobs):
             }
         owner_user_id_clean = (owner_user_id or "").strip() or None
         owner_email_clean = (owner_email or "").strip() or None
+        repeat_count_value = 1
+        if repeat_count is not None:
+            repeat_count_value = max(1, int(repeat_count))
         row = {
             "project_id": project_id,
             "job_key": job_key,
@@ -124,7 +127,7 @@ class PipelineEvents(PipelineJobs):
             "details": safe_details,
             "owner_user_id": owner_user_id_clean,
             "owner_email": owner_email_clean,
-            "repeat_count": int(repeat_count) if repeat_count is not None and int(repeat_count) > 1 else None,
+            "repeat_count": repeat_count_value,
             "last_seen_at": str(last_seen_at) if last_seen_at else None,
             "dedup_key": str(dedup_key)[:200] if dedup_key else None,
         }

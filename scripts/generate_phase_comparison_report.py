@@ -132,8 +132,13 @@ def build_phase3(phase1: dict, phase2: dict, project_dir: Path) -> NarrativeGrap
     for dlg in phase2["scenes"]["dialogue"]:
         graph.dialogue[dlg.dialogue_id] = dlg
     for cast_state in phase2["scenes"]["cast_states"]:
-        key = f"{cast_state.cast_id}@{cast_state.frame_id}"
-        graph.cast_frame_states[key] = cast_state
+        frame = graph.frames.get(cast_state.frame_id)
+        if frame is None:
+            continue
+        if not any(existing.cast_id == cast_state.cast_id for existing in frame.cast_visible):
+            frame.cast_visible.append(cast_state)
+        if cast_state.cast_id not in frame.cast_ids:
+            frame.cast_ids.append(cast_state.cast_id)
 
     # Wire edges
     edge_warnings: list[str] = []
@@ -380,9 +385,7 @@ def audit_frame_prompt_translation(graph: NarrativeGraph, project_dir: Path) -> 
             continue
 
         # Check: does image prompt contain the cast names?
-        for cast_state in graph.cast_frame_states.values():
-            if cast_state.frame_id != frame.frame_id:
-                continue
+        for cast_state in frame.cast_visible:
             cast_node = graph.cast.get(cast_state.cast_id)
             if not cast_node:
                 continue
@@ -637,7 +640,7 @@ def generate_pdf(
         )
         pdf.body_text(f"{scene.scene_id}: {len(scene_frames)} frames")
         for frm in scene_frames[:4]:
-            cast_ids = [cs.cast_id for cs in graph.cast_frame_states.values() if cs.frame_id == frm.frame_id]
+            cast_ids = [cs.cast_id for cs in frm.cast_visible]
             dlg_ids = [d.dialogue_id for d in graph.dialogue.values() if d.start_frame == frm.frame_id or d.end_frame == frm.frame_id]
             pdf.body_text(
                 f"  • {frm.frame_id}: {frm.action_summary[:80] if frm.action_summary else '(no action)'}\n"
@@ -760,7 +763,7 @@ def main() -> int:
     graph = build_phase3(phase1, phase2, project_dir)
     log.info("  Graph frames: %d, cast_states: %d, dialogue: %d",
              len(graph.frames),
-             len(graph.cast_frame_states),
+             sum(len(frame.cast_visible) for frame in graph.frames.values()),
              len(graph.dialogue))
 
     log.info("Running audits...")

@@ -49,6 +49,27 @@ def test_append_pipeline_event_flushes_buffered_event():
     assert row["repeat_count"] == 2
 
 
+def test_append_pipeline_event_defaults_repeat_count_to_one():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+
+    asyncio.run(
+        client.append_pipeline_event(
+            project_id="project_123",
+            event="frame_started",
+            level="info",
+        )
+    )
+
+    row = calls[0][2]["json"][0]
+    assert row["repeat_count"] == 1
+
+
 def test_list_pipeline_events_builds_filters():
     client = _client()
     captured = []

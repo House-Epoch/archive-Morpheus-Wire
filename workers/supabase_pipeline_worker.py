@@ -13,7 +13,7 @@ import time
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable, TypeVar
 
 import httpx
 from dotenv import load_dotenv
@@ -101,6 +101,18 @@ WORKER_FAILURE_BACKOFF_SECONDS = float(
 # exact retry loop we're guarding against.
 WORKER_ERROR_MARK_RETRIES = int(
     os.getenv("SCREENWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
+)
+WORKER_SUPABASE_TRANSIENT_RETRIES = max(
+    1,
+    int(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_RETRIES") or "3"),
+)
+WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS") or "1"),
+)
+WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS = max(
+    0.0,
+    float(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS") or "15"),
 )
 # Push partial work to Supabase Storage on this cadence so a worker crash never
 # loses more than ~30s of generated assets. The previous behaviour (sync only
@@ -218,6 +230,13 @@ WORKER_BUILD_REVISION = (
     or "dev"
 )
 LOGGER = configure_logging("screenwire-worker")
+_T = TypeVar("_T")
+_TRANSIENT_SUPABASE_STATUS_CODES = {500, 502, 503, 504, 520, 521, 522, 523, 524}
+_TRANSIENT_SUPABASE_STATUS_RE = re.compile(
+    r"(?:status(?:\scode)?\s*[=:]\s*|->\s*|http\s+|cloudflare\s+)?"
+    r"(500|502|503|504|520|521|522|523|524)\b",
+    re.IGNORECASE,
+)
 
 # Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
 # this worker with [cid=<uuid>] while a job is active, so an operator who
@@ -955,6 +974,194 @@ def _safe_marker_int(value: str | None, default: int = 0) -> int:
 
 def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _exception_chain(exc: BaseException) -> list[BaseException]:
+    chain: list[BaseException] = []
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        chain.append(current)
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return chain
+
+
+def _has_transient_supabase_5xx_text(*parts: object) -> bool:
+    text = "\n".join(str(part or "") for part in parts if part is not None)
+    if not text:
+        return False
+    lower = text.lower()
+    has_supabase_marker = any(
+        marker in lower
+        for marker in (
+            "supabase",
+            "postgrest",
+            "cloudflare",
+            "/rest/v1/",
+            "/rpc/",
+            "screenwire_pipeline_jobs",
+            "screenwire_project",
+        )
+    )
+    if not has_supabase_marker:
+        return False
+    if _TRANSIENT_SUPABASE_STATUS_RE.search(text):
+        return True
+    return "transport failed" in lower or "server disconnected" in lower
+
+
+def _is_transient_supabase_error(exc: BaseException) -> bool:
+    for item in _exception_chain(exc):
+        if isinstance(item, httpx.HTTPStatusError):
+            response = getattr(item, "response", None)
+            response_text = ""
+            with suppress(Exception):
+                response_text = response.text[:1000] if response is not None else ""
+            if (
+                response is not None
+                and response.status_code in _TRANSIENT_SUPABASE_STATUS_CODES
+                and _has_transient_supabase_5xx_text(item, getattr(response, "url", ""), response_text)
+            ):
+                return True
+        if isinstance(item, httpx.TransportError) and _has_transient_supabase_5xx_text(item):
+            return True
+    return _has_transient_supabase_5xx_text(
+        *(f"{type(item).__name__}: {item}" for item in _exception_chain(exc))
+    )
+
+
+def _transient_supabase_summary(*parts: object) -> str:
+    text = "\n".join(str(part or "") for part in parts if part is not None)
+    for line in reversed([line.strip() for line in text.splitlines() if line.strip()]):
+        if _has_transient_supabase_5xx_text(line):
+            return line[:500]
+    return text.strip()[:500]
+
+
+async def _with_transient_supabase_retry(
+    operation: Callable[[], Awaitable[_T]],
+    *,
+    operation_name: str,
+    project_id: str | None = None,
+    job_key: str | None = None,
+) -> _T:
+    for attempt in range(1, WORKER_SUPABASE_TRANSIENT_RETRIES + 1):
+        try:
+            return await operation()
+        except Exception as exc:
+            if attempt >= WORKER_SUPABASE_TRANSIENT_RETRIES or not _is_transient_supabase_error(exc):
+                raise
+            delay = min(
+                WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS,
+                WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS * (2 ** (attempt - 1)),
+            )
+            log_exception(
+                LOGGER,
+                "worker_supabase_transient_retry",
+                exc,
+                level=logging.WARNING,
+                operation=operation_name,
+                attempt=attempt,
+                next_attempt=attempt + 1,
+                delay_seconds=round(delay, 2),
+                project_id=project_id,
+                job_key=job_key,
+            )
+            if delay > 0:
+                await asyncio.sleep(delay)
+    raise RuntimeError(f"{operation_name} failed without returning")
+
+
+async def _requeue_transient_supabase_job(
+    persistence,
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    active_phase: int | None = None,
+    progress: int = 0,
+    payload: dict[str, Any] | None = None,
+    reason: str,
+    error_summary: str,
+) -> bool:
+    requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
+    requeue_payload.update(
+        {
+            "interrupted_at": _utc_iso(),
+            "interrupted_by": WORKER_NAME,
+            "interrupt_reason": reason,
+            "transient_supabase_retry": True,
+            "transient_supabase_error": error_summary[:500],
+        }
+    )
+    next_eligible = datetime.now(timezone.utc) + timedelta(seconds=30)
+    try:
+        await _with_transient_supabase_retry(
+            lambda: persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="queued",
+                progress=max(0, min(int(progress or 0), 99)),
+                message=(
+                    "Transient Supabase 5xx interrupted the video job; "
+                    "requeued for retry."
+                ),
+                active_phase=int(active_phase or target_phase or 0) or None,
+                target_phase=int(target_phase or 0) or None,
+                cancel_requested=False,
+                payload=requeue_payload,
+                worker_name=None,
+                owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+                owner_email=str(job.get("owner_email") or "").strip() or None,
+                next_eligible_at=next_eligible.isoformat(),
+            ),
+            operation_name="requeue_transient_supabase_job",
+            project_id=project_id,
+            job_key=job_key,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_transient_supabase_requeue_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            reason=reason,
+        )
+        return False
+
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_transient_supabase_requeued",
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        reason=reason,
+        error_summary=error_summary[:500],
+    )
+    with suppress(Exception):
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event="worker_transient_supabase_requeued",
+            level="warning",
+            job_key=job_key,
+            message=(
+                "Transient Supabase 5xx interrupted the video job; "
+                "queued for retry."
+            ),
+            details={
+                "target_phase": target_phase,
+                "active_phase": active_phase,
+                "reason": reason,
+                "error_summary": error_summary[:500],
+                "worker_name": WORKER_NAME,
+            },
+        )
+    return True
 
 
 class JobProgressState:
@@ -3432,6 +3639,41 @@ async def _run_claimed_job_body(
                         "Usage tracker complete_job (interrupt) failed: %s", _exc, exc_info=True
                     )
         else:
+            failure_tail_text = "\n".join(stderr_tail[-40:] + stdout_tail[-40:])
+            if target_phase >= 6 and _has_transient_supabase_5xx_text(failure_tail_text):
+                transient_summary = _transient_supabase_summary(failure_tail_text)
+                requeued = await _requeue_transient_supabase_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=target_phase,
+                    progress=0,
+                    payload=progress_state.snapshot_payload(target_phase=target_phase),
+                    reason="phase_6_subprocess_transient_supabase_5xx",
+                    error_summary=transient_summary,
+                )
+                if requeued:
+                    if usage_handle is not None and tracker is not None:
+                        try:
+                            await tracker.complete_job(
+                                usage_handle,
+                                status="interrupted",
+                                metadata={
+                                    "reason": "transient_supabase_5xx",
+                                    "target_phase": target_phase,
+                                    "error_summary": transient_summary,
+                                },
+                            )
+                        except Exception as _exc:
+                            LOGGER.debug(
+                                "Usage tracker complete_job (transient requeue) failed: %s",
+                                _exc,
+                                exc_info=True,
+                            )
+                    return
+
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
             async def _failure_sync_heartbeat(snapshot: dict[str, int]) -> None:
@@ -3829,6 +4071,23 @@ async def main() -> None:
         except Exception as exc:
             project_id = str(job.get("project_id") or "")
             job_key = str(job.get("job_key") or job.get("id") or "")
+            target_phase = int(job.get("target_phase") or 0)
+            if project_id and job_key and target_phase >= 6 and _is_transient_supabase_error(exc):
+                payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                requeued = await _requeue_transient_supabase_job(
+                    persistence,
+                    job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=int(job.get("active_phase") or target_phase or 0) or None,
+                    progress=int(job.get("progress") or 0),
+                    payload=payload,
+                    reason="phase_6_worker_transient_supabase_5xx",
+                    error_summary=_transient_supabase_summary(exc),
+                )
+                if requeued:
+                    return
             # Phase-3 loop fix D (2026-04-24): classify pre-subprocess
             # hydrate failures with a dedicated failure_cause so the UI
             # and SQL audit trails can distinguish them from generic
@@ -3869,8 +4128,8 @@ async def main() -> None:
                             status="error",
                             progress=100,
                             message=f"Worker error: {exc}",
-                            active_phase=int(job.get("target_phase") or 0),
-                            target_phase=int(job.get("target_phase") or 0),
+                            active_phase=target_phase,
+                            target_phase=target_phase,
                             payload=supervisor_payload,
                             worker_name=WORKER_NAME,
                         )
@@ -3917,7 +4176,7 @@ async def main() -> None:
                         details={
                             "failure_cause": supervisor_failure_cause,
                             "exception_type": type(exc).__name__,
-                            "target_phase": int(job.get("target_phase") or 0),
+                            "target_phase": target_phase,
                             "worker_name": WORKER_NAME,
                         },
                     )
@@ -3960,13 +4219,25 @@ async def main() -> None:
                 # versa). The follow-up deploy-origin alias migration lets
                 # deploy-hermetic-v2 reclaim historical deploy/untagged rows
                 # without opening the local-dev lane.
-                job = await persistence.claim_pipeline_job(
-                    WORKER_NAME,
-                    worker_origin=WORKER_ORIGIN,
-                    worker_revision=WORKER_BUILD_REVISION,
+                job = await _with_transient_supabase_retry(
+                    lambda: persistence.claim_pipeline_job(
+                        WORKER_NAME,
+                        worker_origin=WORKER_ORIGIN,
+                        worker_revision=WORKER_BUILD_REVISION,
+                    ),
+                    operation_name="claim_pipeline_job",
                 )
-            except Exception:
+            except Exception as exc:
                 slot_sem.release()
+                if _is_transient_supabase_error(exc):
+                    log_exception(
+                        LOGGER,
+                        "worker_claim_transient_supabase_failed",
+                        exc,
+                        level=logging.WARNING,
+                    )
+                    await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
+                    continue
                 raise
             if not job:
                 slot_sem.release()
