@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:25:08.512985+00:00`
+- Generated at: `2026-05-14T06:26:49.395057+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `769`
-- Text files embedded: `739`
+- Included files: `771`
+- Text files embedded: `741`
 - Binary files summarized: `30`
-- Total bytes scanned: `13241970`
+- Total bytes scanned: `13244619`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190438,6 +190438,68 @@ def test_workspace_api_reexports_workspace_cover_helpers() -> None:
     assert workspace_api._project_cover_rel is workspace_cover._project_cover_rel
 ```
 
+## `tests/test_workspace_frame_context.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+import web.workspace_api as workspace_api
+import web.workspace_frame_context as workspace_frame_context
+
+
+def test_build_frame_context_sorts_entity_states_and_includes_dialogue(monkeypatch, tmp_path: Path) -> None:
+    graph = {
+        "frames": {
+            "f_001": {
+                "frame_id": "f_001",
+                "scene_id": "beat_01",
+                "location_id": "loc_rooftop",
+                "location_condition_modifiers": ["rain"],
+                "location_atmosphere_override": "charged",
+                "location_lighting_override": "neon",
+                "location_damage_level": "minor",
+                "dialogue": [{"speaker_tag": "Nova", "cast_id": "cast_nova", "text": "Go."}],
+                "cast_visible": [{"cast_id": "cast_zed"}, {"cast_id": "cast_ava"}],
+                "prop_visible": [{"prop_id": "prop_zed"}, {"prop_id": "prop_ava"}],
+            }
+        },
+        "scenes": {"beat_01": {"scene_id": "beat_01", "title": "Rooftop"}},
+    }
+    monkeypatch.setattr(workspace_frame_context, "load_graph", lambda _project_dir: graph)
+
+    context = workspace_frame_context.build_frame_context(tmp_path, "f_001")
+
+    assert context is not None
+    assert context["scene"] == {"scene_id": "beat_01", "title": "Rooftop"}
+    assert context["dialogue"] == [
+        {"speaker": "Nova", "castId": "cast_nova", "line": "Go.", "performanceNote": ""}
+    ]
+    assert [item["cast_id"] for item in context["castStates"]] == ["cast_ava", "cast_zed"]
+    assert [item["prop_id"] for item in context["propStates"]] == ["prop_ava", "prop_zed"]
+    assert context["locationStates"] == [
+        {
+            "location_id": "loc_rooftop",
+            "frame_id": "f_001",
+            "condition_modifiers": ["rain"],
+            "atmosphere_override": "charged",
+            "lighting_override": "neon",
+            "damage_level": "minor",
+        }
+    ]
+
+
+def test_build_frame_context_returns_none_for_missing_frame(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(workspace_frame_context, "load_graph", lambda _project_dir: {"frames": {}})
+
+    assert workspace_frame_context.build_frame_context(tmp_path, "missing") is None
+
+
+def test_workspace_api_reexports_frame_context_helper() -> None:
+    assert workspace_api.build_frame_context is workspace_frame_context.build_frame_context
+```
+
 ## `tests/test_workspace_frame_dialogue.py`
 
 ```python
@@ -213011,6 +213073,7 @@ from web.workspace_context_review import (
     _context_review_field,
     write_context_review_from_graph,
 )
+from web.workspace_frame_context import build_frame_context
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -213029,52 +213092,6 @@ from web.workspace_graph import (
     record_review_entity_change,
     save_graph,
 )
-
-
-def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | None:
-    graph = load_graph(project_dir)
-    frames = graph.get("frames") or {}
-    if not isinstance(frames, dict):
-        return None
-    frame = frames.get(frame_id)
-    if not isinstance(frame, dict):
-        return None
-
-    scenes = graph.get("scenes") or {}
-    frame_scene = scenes.get(frame.get("scene_id")) if isinstance(scenes, dict) else None
-    frame_dialogue = _frame_dialogue_records_from_graph(frame, graph)
-
-    frame_cast_states = [
-        state for state in (frame.get("cast_visible") or [])
-        if isinstance(state, dict)
-    ]
-    frame_cast_states.sort(key=lambda item: str(item.get("cast_id") or ""))
-
-    frame_prop_states = [
-        state for state in (frame.get("prop_visible") or [])
-        if isinstance(state, dict)
-    ]
-    frame_prop_states.sort(key=lambda item: str(item.get("prop_id") or ""))
-
-    frame_location_states = []
-    if frame.get("location_id"):
-        frame_location_states.append({
-            "location_id": frame.get("location_id"),
-            "frame_id": frame_id,
-            "condition_modifiers": frame.get("location_condition_modifiers") or [],
-            "atmosphere_override": frame.get("location_atmosphere_override") or "",
-            "lighting_override": frame.get("location_lighting_override") or "",
-            "damage_level": frame.get("location_damage_level") or "none",
-        })
-
-    return {
-        "frame": frame,
-        "scene": frame_scene if isinstance(frame_scene, dict) else None,
-        "dialogue": frame_dialogue,
-        "castStates": frame_cast_states,
-        "propStates": frame_prop_states,
-        "locationStates": frame_location_states,
-    }
 
 
 def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
@@ -217426,6 +217443,64 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
         )
 
     return blocks
+```
+
+## `web/workspace_frame_context.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_dialogue import _frame_dialogue_records_from_graph
+from web.workspace_graph import load_graph
+
+
+def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | None:
+    graph = load_graph(project_dir)
+    frames = graph.get("frames") or {}
+    if not isinstance(frames, dict):
+        return None
+    frame = frames.get(frame_id)
+    if not isinstance(frame, dict):
+        return None
+
+    scenes = graph.get("scenes") or {}
+    frame_scene = scenes.get(frame.get("scene_id")) if isinstance(scenes, dict) else None
+    frame_dialogue = _frame_dialogue_records_from_graph(frame, graph)
+
+    frame_cast_states = [
+        state for state in (frame.get("cast_visible") or [])
+        if isinstance(state, dict)
+    ]
+    frame_cast_states.sort(key=lambda item: str(item.get("cast_id") or ""))
+
+    frame_prop_states = [
+        state for state in (frame.get("prop_visible") or [])
+        if isinstance(state, dict)
+    ]
+    frame_prop_states.sort(key=lambda item: str(item.get("prop_id") or ""))
+
+    frame_location_states = []
+    if frame.get("location_id"):
+        frame_location_states.append({
+            "location_id": frame.get("location_id"),
+            "frame_id": frame_id,
+            "condition_modifiers": frame.get("location_condition_modifiers") or [],
+            "atmosphere_override": frame.get("location_atmosphere_override") or "",
+            "lighting_override": frame.get("location_lighting_override") or "",
+            "damage_level": frame.get("location_damage_level") or "none",
+        })
+
+    return {
+        "frame": frame,
+        "scene": frame_scene if isinstance(frame_scene, dict) else None,
+        "dialogue": frame_dialogue,
+        "castStates": frame_cast_states,
+        "propStates": frame_prop_states,
+        "locationStates": frame_location_states,
+    }
 ```
 
 ## `web/workspace_graph.py`
