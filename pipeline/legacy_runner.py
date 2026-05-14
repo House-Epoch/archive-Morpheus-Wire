@@ -1628,22 +1628,12 @@ def list_dir_files(directory: Path, indent: str = "  ") -> int:
 
 
 def detect_resume_phase() -> int:
-    """Read the manifest and return the first phase that isn't complete (0-7).
-    If all phases are complete, returns 8 (nothing to do)."""
-    manifest = read_manifest()
-    phases = manifest.get("phases", {})
-    for i in range(8):
-        phase_data = phases.get(f"phase_{i}", {})
-        if phase_data.get("status") != "complete":
-            return i
-        reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-        if not reusable:
-            log_warn(
-                f"Resume will rerun phase {i} — existing artifacts are incomplete: "
-                + "; ".join(issues[:3])
-            )
-            return i
-    return 8  # all done
+    return _phase_reuse.detect_resume_phase(
+        read_manifest(),
+        project_dir=PROJECT_DIR,
+        phase_reuse_status_fn=_phase_reuse_status,
+        log_warn=log_warn,
+    )
 
 
 def verify_prerequisites(target_phase: int) -> None:

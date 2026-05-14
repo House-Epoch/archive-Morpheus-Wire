@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.phase_reuse import verify_prerequisites
+from pipeline.phase_reuse import detect_resume_phase, verify_prerequisites
 
 
 def _fail(message: str) -> None:
@@ -193,3 +193,64 @@ def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
         manifest_path=manifest_path,
         phase_reuse_status_fn=lambda phase, project_dir: (False, ["Dialogue density too low"]),
     )
+
+
+def test_detect_resume_phase_returns_first_incomplete_manifest_phase(tmp_path: Path) -> None:
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "pending"},
+        }
+    }
+
+    phase = detect_resume_phase(
+        manifest,
+        project_dir=tmp_path,
+        phase_reuse_status_fn=lambda _phase, _project_dir: (True, []),
+    )
+
+    assert phase == 1
+
+
+def test_detect_resume_phase_reruns_complete_phase_with_bad_artifacts(tmp_path: Path) -> None:
+    manifest = {
+        "phases": {
+            f"phase_{idx}": {"status": "complete"}
+            for idx in range(8)
+        }
+    }
+    warnings: list[str] = []
+
+    phase = detect_resume_phase(
+        manifest,
+        project_dir=tmp_path,
+        phase_reuse_status_fn=lambda phase_num, _project_dir: (
+            False,
+            ["graph/narrative_graph.json missing"],
+        )
+        if phase_num == 3
+        else (True, []),
+        log_warn=warnings.append,
+    )
+
+    assert phase == 3
+    assert warnings == [
+        "Resume will rerun phase 3 - existing artifacts are incomplete: graph/narrative_graph.json missing"
+    ]
+
+
+def test_detect_resume_phase_returns_eight_when_everything_reusable(tmp_path: Path) -> None:
+    manifest = {
+        "phases": {
+            f"phase_{idx}": {"status": "complete"}
+            for idx in range(8)
+        }
+    }
+
+    phase = detect_resume_phase(
+        manifest,
+        project_dir=tmp_path,
+        phase_reuse_status_fn=lambda _phase, _project_dir: (True, []),
+    )
+
+    assert phase == 8

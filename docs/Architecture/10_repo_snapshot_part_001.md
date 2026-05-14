@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T08:04:13.534211+00:00`
+- Generated at: `2026-05-14T08:40:17.501665+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `813`
 - Text files embedded: `783`
 - Binary files summarized: `30`
-- Total bytes scanned: `13311374`
+- Total bytes scanned: `13313625`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -133725,22 +133725,12 @@ def list_dir_files(directory: Path, indent: str = "  ") -> int:
 
 
 def detect_resume_phase() -> int:
-    """Read the manifest and return the first phase that isn't complete (0-7).
-    If all phases are complete, returns 8 (nothing to do)."""
-    manifest = read_manifest()
-    phases = manifest.get("phases", {})
-    for i in range(8):
-        phase_data = phases.get(f"phase_{i}", {})
-        if phase_data.get("status") != "complete":
-            return i
-        reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-        if not reusable:
-            log_warn(
-                f"Resume will rerun phase {i} — existing artifacts are incomplete: "
-                + "; ".join(issues[:3])
-            )
-            return i
-    return 8  # all done
+    return _phase_reuse.detect_resume_phase(
+        read_manifest(),
+        project_dir=PROJECT_DIR,
+        phase_reuse_status_fn=_phase_reuse_status,
+        log_warn=log_warn,
+    )
 
 
 def verify_prerequisites(target_phase: int) -> None:
@@ -150640,6 +150630,37 @@ def phase_reuse_status(
         return (True, [])
     issues = check(project_dir)
     return (not issues, issues)
+
+
+def detect_resume_phase(
+    manifest: dict,
+    *,
+    project_dir: Path,
+    phase_reuse_status_fn: Callable[[int, Path], tuple[bool, list[str]]] | None = None,
+    log_warn: Callable[[str], None] | None = None,
+) -> int:
+    """Return the first phase whose manifest state or artifacts require rerun."""
+    reuse_status = phase_reuse_status_fn or (
+        lambda phase, current_project_dir: phase_reuse_status(
+            phase,
+            current_project_dir,
+            log_warn=log_warn,
+        )
+    )
+    warn = log_warn or (lambda _message: None)
+    phases = manifest.get("phases", {}) if isinstance(manifest, dict) else {}
+    for phase_index in range(8):
+        phase_data = phases.get(f"phase_{phase_index}", {})
+        if phase_data.get("status") != "complete":
+            return phase_index
+        reusable, issues = reuse_status(phase_index, project_dir)
+        if not reusable:
+            warn(
+                f"Resume will rerun phase {phase_index} - existing artifacts are incomplete: "
+                + "; ".join(issues[:3])
+            )
+            return phase_index
+    return 8
 
 
 def normalized_onboarding_signature(project_dir: Path) -> dict:
@@ -184916,7 +184937,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.phase_reuse import verify_prerequisites
+from pipeline.phase_reuse import detect_resume_phase, verify_prerequisites
 
 
 def _fail(message: str) -> None:
@@ -185106,6 +185127,67 @@ def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
         manifest_path=manifest_path,
         phase_reuse_status_fn=lambda phase, project_dir: (False, ["Dialogue density too low"]),
     )
+
+
+def test_detect_resume_phase_returns_first_incomplete_manifest_phase(tmp_path: Path) -> None:
+    manifest = {
+        "phases": {
+            "phase_0": {"status": "complete"},
+            "phase_1": {"status": "pending"},
+        }
+    }
+
+    phase = detect_resume_phase(
+        manifest,
+        project_dir=tmp_path,
+        phase_reuse_status_fn=lambda _phase, _project_dir: (True, []),
+    )
+
+    assert phase == 1
+
+
+def test_detect_resume_phase_reruns_complete_phase_with_bad_artifacts(tmp_path: Path) -> None:
+    manifest = {
+        "phases": {
+            f"phase_{idx}": {"status": "complete"}
+            for idx in range(8)
+        }
+    }
+    warnings: list[str] = []
+
+    phase = detect_resume_phase(
+        manifest,
+        project_dir=tmp_path,
+        phase_reuse_status_fn=lambda phase_num, _project_dir: (
+            False,
+            ["graph/narrative_graph.json missing"],
+        )
+        if phase_num == 3
+        else (True, []),
+        log_warn=warnings.append,
+    )
+
+    assert phase == 3
+    assert warnings == [
+        "Resume will rerun phase 3 - existing artifacts are incomplete: graph/narrative_graph.json missing"
+    ]
+
+
+def test_detect_resume_phase_returns_eight_when_everything_reusable(tmp_path: Path) -> None:
+    manifest = {
+        "phases": {
+            f"phase_{idx}": {"status": "complete"}
+            for idx in range(8)
+        }
+    }
+
+    phase = detect_resume_phase(
+        manifest,
+        project_dir=tmp_path,
+        phase_reuse_status_fn=lambda _phase, _project_dir: (True, []),
+    )
+
+    assert phase == 8
 ```
 
 ## `tests/test_scene_beat_compatibility_allowlist.py`

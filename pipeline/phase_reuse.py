@@ -202,6 +202,37 @@ def phase_reuse_status(
     return (not issues, issues)
 
 
+def detect_resume_phase(
+    manifest: dict,
+    *,
+    project_dir: Path,
+    phase_reuse_status_fn: Callable[[int, Path], tuple[bool, list[str]]] | None = None,
+    log_warn: Callable[[str], None] | None = None,
+) -> int:
+    """Return the first phase whose manifest state or artifacts require rerun."""
+    reuse_status = phase_reuse_status_fn or (
+        lambda phase, current_project_dir: phase_reuse_status(
+            phase,
+            current_project_dir,
+            log_warn=log_warn,
+        )
+    )
+    warn = log_warn or (lambda _message: None)
+    phases = manifest.get("phases", {}) if isinstance(manifest, dict) else {}
+    for phase_index in range(8):
+        phase_data = phases.get(f"phase_{phase_index}", {})
+        if phase_data.get("status") != "complete":
+            return phase_index
+        reusable, issues = reuse_status(phase_index, project_dir)
+        if not reusable:
+            warn(
+                f"Resume will rerun phase {phase_index} - existing artifacts are incomplete: "
+                + "; ".join(issues[:3])
+            )
+            return phase_index
+    return 8
+
+
 def normalized_onboarding_signature(project_dir: Path) -> dict:
     config = _project_runtime_config.read_onboarding_config(project_dir)
     normalized = {
