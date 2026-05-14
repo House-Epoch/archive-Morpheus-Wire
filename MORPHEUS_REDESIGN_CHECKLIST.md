@@ -322,7 +322,7 @@
 
 ### Cleanup
 - [x] **5.18** Move `tools/` utilities → `scripts/`; delete `tools/`
-- [ ] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
+- [x] **5.19** Move `templates/*.html` → `supabase/templates/`; delete root `templates/`
 - [x] **5.20** Delete the now-empty runtime trace-cache directory
 
 ### Verification
