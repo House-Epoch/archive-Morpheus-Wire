@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T19:17:15.961856+00:00`
+- Generated at: `2026-05-14T19:24:18.777733+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `489`
-- Internal dependency edges: `1012`
+- Python modules indexed: `491`
+- Internal dependency edges: `1014`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -23,16 +23,16 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
+- `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.graph.api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `web.workspace_phase_status` -> `6` internal imports
+- `pipeline.project_cover` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -52,30 +52,30 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.logging` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
+- `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `persistence.runtime` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `persistence.runtime` <- `10` internal dependents
-- `pipeline.graph.frame_dialogue` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `426` time(s)
-- `pathlib` referenced `299` time(s)
-- `typing` referenced `293` time(s)
+- `__future__` referenced `428` time(s)
+- `pathlib` referenced `301` time(s)
+- `typing` referenced `295` time(s)
 - `json` referenced `144` time(s)
-- `dataclasses` referenced `110` time(s)
+- `dataclasses` referenced `111` time(s)
 - `os` referenced `101` time(s)
 - `logging` referenced `96` time(s)
 - `datetime` referenced `91` time(s)
 - `asyncio` referenced `85` time(s)
 - `re` referenced `78` time(s)
-- `collections` referenced `65` time(s)
+- `collections` referenced `66` time(s)
 - `sys` referenced `54` time(s)
 - `time` referenced `48` time(s)
 - `subprocess` referenced `30` time(s)
 - `hashlib` referenced `26` time(s)
 - `argparse` referenced `24` time(s)
-- `types` referenced `16` time(s)
+- `types` referenced `17` time(s)
 - `urllib` referenced `13` time(s)
 - `math` referenced `12` time(s)
 - `contextvars` referenced `11` time(s)
@@ -103,7 +103,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Third-Party Packages
 
 - `fastapi` referenced `155` time(s)
-- `pytest` referenced `33` time(s)
+- `pytest` referenced `34` time(s)
 - `httpx` referenced `28` time(s)
 - `PIL` referenced `24` time(s)
 - `pydantic` referenced `20` time(s)
@@ -457,6 +457,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_replicate` -> `tests/test_sidecar_replicate.py`
 - `tests.test_sidecar_report_routes` -> `tests/test_sidecar_report_routes.py`
 - `tests.test_sidecar_review_alignment` -> `tests/test_sidecar_review_alignment.py`
+- `tests.test_sidecar_review_finalization` -> `tests/test_sidecar_review_finalization.py`
 - `tests.test_sidecar_scaffold_refresh` -> `tests/test_sidecar_scaffold_refresh.py`
 - `tests.test_sidecar_schema_routes` -> `tests/test_sidecar_schema_routes.py`
 - `tests.test_sidecar_sentinel` -> `tests/test_sidecar_sentinel.py`
@@ -582,6 +583,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_queue_jobs` -> `web/sidecar_queue_jobs.py`
 - `web.sidecar_replicate` -> `web/sidecar_replicate.py`
 - `web.sidecar_review_alignment` -> `web/sidecar_review_alignment.py`
+- `web.sidecar_review_finalization` -> `web/sidecar_review_finalization.py`
 - `web.sidecar_scaffold_refresh` -> `web/sidecar_scaffold_refresh.py`
 - `web.sidecar_sentinel` -> `web/sidecar_sentinel.py`
 - `web.sidecar_timeline_helpers` -> `web/sidecar_timeline_helpers.py`
@@ -1235,6 +1237,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_replicate` -> `web.sidecar_replicate`
 - `tests.test_sidecar_report_routes` -> `web.routes.reports`
 - `tests.test_sidecar_review_alignment` -> `web.sidecar_review_alignment`
+- `tests.test_sidecar_review_finalization` -> `web.sidecar_review_finalization`
 - `tests.test_sidecar_scaffold_refresh` -> `web.sidecar_scaffold_refresh`
 - `tests.test_sidecar_schema_routes` -> `web.routes.schema`
 - `tests.test_sidecar_sentinel` -> `web.sidecar_sentinel`
@@ -1483,7 +1486,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `web.sidecar_project_scripts`
 - `web.sidecar_app` -> `web.sidecar_queue_jobs`
 - `web.sidecar_app` -> `web.sidecar_replicate`
-- `web.sidecar_app` -> `web.sidecar_review_alignment`
+- `web.sidecar_app` -> `web.sidecar_review_finalization`
 - `web.sidecar_app` -> `web.sidecar_scaffold_refresh`
 - `web.sidecar_app` -> `web.sidecar_sentinel`
 - `web.sidecar_app` -> `web.sidecar_timeline_helpers`
@@ -1501,6 +1504,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_project_context` -> `core.usage_tracking`
 - `web.sidecar_queue_jobs` -> `web`
 - `web.sidecar_queue_jobs` -> `web.sidecar_pipeline_jobs`
+- `web.sidecar_review_finalization` -> `web.sidecar_review_alignment`
 - `web.sidecar_sentinel` -> `media.image_tagger`
 - `web.sidecar_sentinel` -> `media.paths`
 - `web.sidecar_upload_helpers` -> `media.paths`

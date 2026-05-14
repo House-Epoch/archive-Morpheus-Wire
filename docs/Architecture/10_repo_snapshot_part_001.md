@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:17:15.940785+00:00`
+- Generated at: `2026-05-14T19:24:18.756954+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `859`
-- Text files embedded: `829`
+- Included files: `861`
+- Text files embedded: `831`
 - Binary files summarized: `30`
-- Total bytes scanned: `13424805`
+- Total bytes scanned: `13433825`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190684,6 +190684,193 @@ def test_review_change_impacted_frames_collects_entity_references() -> None:
     assert impacted == ["f_001", "f_002", "f_003"]
 ```
 
+## `tests/test_sidecar_review_finalization.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from web.sidecar_review_finalization import (
+    ReviewFinalizationDependencies,
+    finalize_entity_edits_before_phase5,
+    finalize_review_and_resume_phase4,
+)
+
+
+class FakeStore:
+    def __init__(self, graph: Any) -> None:
+        self.graph = graph
+
+    def load(self) -> Any:
+        return self.graph
+
+
+class FakeReferenceCollector:
+    def __init__(self, graph: Any, project_dir: Path, calls: list[dict[str, Any]]) -> None:
+        self.graph = graph
+        self.project_dir = project_dir
+        self.calls = calls
+
+    def sync_cast_bible(self, **kwargs: Any) -> None:
+        self.calls.append({"graph": self.graph, "project_dir": self.project_dir, "kwargs": kwargs})
+
+
+def _deps(
+    tmp_path: Path,
+    *,
+    changes: list[dict[str, Any]] | None = None,
+    invalidations: dict[str, Any] | None = None,
+    graph: Any | None = None,
+    xai_key: str = "",
+) -> tuple[ReviewFinalizationDependencies, dict[str, Any]]:
+    graph = graph or SimpleNamespace(project=SimpleNamespace(project_id="project_1"), frames={})
+    state: dict[str, Any] = {
+        "cleared": [],
+        "collector_calls": [],
+        "saved": [],
+        "scripts": [],
+    }
+
+    async def run_project_script(*args: str, label: str, job: dict[str, Any] | None = None) -> None:
+        state["scripts"].append({"args": args, "label": label, "job": job})
+
+    deps = ReviewFinalizationDependencies(
+        project_dir=tmp_path / "project_1",
+        skills_dir=tmp_path / "skills",
+        app_dir=tmp_path / "app",
+        load_review_entity_changes=lambda _project_dir: list(changes or []),
+        load_pipeline_invalidations=lambda _project_dir: dict(invalidations or {}),
+        graph_collection_name=lambda node_type: {"cast": "cast", "location": "locations", "prop": "props"}[node_type],
+        graph_store_factory=lambda _project_dir: FakeStore(graph),
+        reference_image_collector_factory=lambda graph, project_dir: FakeReferenceCollector(
+            graph,
+            project_dir,
+            state["collector_calls"],
+        ),
+        save_graph_projection=lambda graph, project_dir, *, store: state["saved"].append(
+            {"graph": graph, "project_dir": project_dir, "store": store}
+        ),
+        current_run_id=lambda: "run_1",
+        clear_review_entity_changes=lambda project_dir: state["cleared"].append(project_dir),
+        xai_api_key=lambda: xai_key,
+        xai_client_factory=lambda _api_key: None,
+        run_project_script=run_project_script,
+    )
+    return deps, state
+
+
+@pytest.mark.asyncio
+async def test_finalize_review_and_resume_phase4_skips_when_nothing_changed(tmp_path: Path) -> None:
+    deps, state = _deps(tmp_path)
+
+    await finalize_review_and_resume_phase4(deps=deps)
+
+    assert state["scripts"] == []
+    assert state["collector_calls"] == []
+    assert state["saved"] == []
+    assert state["cleared"] == []
+
+
+@pytest.mark.asyncio
+async def test_finalize_review_and_resume_phase4_rebuilds_context_and_clears_changes(tmp_path: Path) -> None:
+    deps, state = _deps(
+        tmp_path,
+        changes=[{"nodeType": "location", "nodeId": "loc_roof", "imagePath": "locations/primary/loc_roof.png"}],
+    )
+    job = {"progress": 3}
+
+    await finalize_review_and_resume_phase4(job, deps=deps)
+
+    assert job["progress"] == 36
+    assert job["message"] == "Rebuilding prompts and materialized review data..."
+    assert len(state["collector_calls"]) == 1
+    assert state["collector_calls"][0]["kwargs"]["run_id"] == "run_1"
+    assert len(state["saved"]) == 1
+    assert [entry["label"] for entry in state["scripts"]] == [
+        "review_graph_assemble_prompts",
+        "review_graph_validate_dialogue",
+        "review_prompt_pair_validator",
+        "review_graph_materialize",
+        "review_graph_validate_video_direction",
+    ]
+    assert state["cleared"] == [tmp_path / "project_1"]
+
+
+@pytest.mark.asyncio
+async def test_finalize_review_and_resume_phase4_runs_for_prompt_refresh_without_clearing(tmp_path: Path) -> None:
+    deps, state = _deps(
+        tmp_path,
+        invalidations={"phase_4": {"reason": "graph_artifact_updated"}},
+    )
+
+    await finalize_review_and_resume_phase4(deps=deps)
+
+    assert [entry["label"] for entry in state["scripts"]] == [
+        "review_graph_assemble_prompts",
+        "review_graph_validate_dialogue",
+        "review_prompt_pair_validator",
+        "review_graph_materialize",
+        "review_graph_validate_video_direction",
+    ]
+    assert state["cleared"] == []
+
+
+@pytest.mark.asyncio
+async def test_finalize_entity_edits_before_phase5_runs_for_impacted_frames(tmp_path: Path) -> None:
+    graph = SimpleNamespace(
+        project=SimpleNamespace(project_id="project_1"),
+        frames={
+            "f_001": SimpleNamespace(
+                frame_id="f_001",
+                cast_ids=[],
+                cast_visible=[],
+                location_id="loc_roof",
+                prop_ids=[],
+                prop_visible=[],
+            )
+        },
+    )
+    deps, state = _deps(
+        tmp_path,
+        changes=[{"nodeType": "location", "nodeId": "loc_roof"}],
+        graph=graph,
+        xai_key="",
+    )
+    job = {"progress": 1}
+
+    await finalize_entity_edits_before_phase5(job, deps=deps)
+
+    assert job["progress"] == 20
+    assert job["message"] == "Rebuilding video prompts after reviewed entity edits..."
+    assert state["saved"] == []
+    assert [entry["label"] for entry in state["scripts"]] == [
+        "phase5_review_graph_assemble_prompts",
+        "phase5_review_graph_validate_video_direction",
+        "phase5_review_graph_materialize",
+    ]
+    assert state["cleared"] == [tmp_path / "project_1"]
+
+
+@pytest.mark.asyncio
+async def test_finalize_entity_edits_before_phase5_skips_when_no_frames_impacted(tmp_path: Path) -> None:
+    graph = SimpleNamespace(project=SimpleNamespace(project_id="project_1"), frames={})
+    deps, state = _deps(
+        tmp_path,
+        changes=[{"nodeType": "location", "nodeId": "loc_roof"}],
+        graph=graph,
+    )
+
+    await finalize_entity_edits_before_phase5(deps=deps)
+
+    assert state["scripts"] == []
+    assert state["cleared"] == []
+```
+
 ## `tests/test_sidecar_scaffold_refresh.py`
 
 ```python
@@ -206245,7 +206432,7 @@ from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
-from web import sidecar_review_alignment as _sidecar_review_alignment
+from web import sidecar_review_finalization as _sidecar_review_finalization
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
@@ -208416,130 +208603,52 @@ async def _run_project_script(*args: str, label: str, job: dict[str, Any] | None
     )
 
 
-def _review_alignment_schema(node_type: str) -> dict[str, Any]:
-    return _sidecar_review_alignment.review_alignment_schema(node_type)
+def _review_finalization_deps() -> _sidecar_review_finalization.ReviewFinalizationDependencies:
+    def _graph_store_factory(project_dir: Path):
+        from pipeline.graph.store import GraphStore
 
+        return GraphStore(project_dir)
 
-def _review_alignment_instruction(node_type: str, node: Any) -> str:
-    return _sidecar_review_alignment.review_alignment_instruction(node_type, node)
+    def _reference_image_collector_factory(graph: Any, project_dir: Path):
+        from pipeline.graph.reference_collector import ReferenceImageCollector
 
+        return ReferenceImageCollector(graph, project_dir)
 
-def _apply_review_alignment_patch(node_type: str, node: Any, patch: dict[str, Any]) -> None:
-    _sidecar_review_alignment.apply_review_alignment_patch(node_type, node, patch)
+    def _save_graph_projection(graph: Any, project_dir: Path, *, store: Any) -> None:
+        from pipeline.graph.runtime_state import save_graph_projection
 
+        save_graph_projection(graph, project_dir, store=store)
 
-def _review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> list[str]:
-    return _sidecar_review_alignment.review_change_impacted_frames(graph, changes)
+    return _sidecar_review_finalization.ReviewFinalizationDependencies(
+        project_dir=PROJECT_DIR,
+        skills_dir=SKILLS_DIR,
+        app_dir=APP_DIR,
+        load_review_entity_changes=load_review_entity_changes,
+        load_pipeline_invalidations=load_pipeline_invalidations,
+        graph_collection_name=graph_collection_name,
+        graph_store_factory=_graph_store_factory,
+        reference_image_collector_factory=_reference_image_collector_factory,
+        save_graph_projection=_save_graph_projection,
+        current_run_id=current_run_id,
+        clear_review_entity_changes=clear_review_entity_changes,
+        xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
+        xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
+        run_project_script=_run_project_script,
+    )
 
 
 async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) -> None:
-    changes = load_review_entity_changes(PROJECT_DIR)
-    invalidations = load_pipeline_invalidations(PROJECT_DIR)
-    phase4_reason = str((invalidations.get("phase_4") or {}).get("reason") or "").strip()
-    needs_prompt_refresh = phase4_reason in {
-        "entity_graph_updated",
-        "graph_downstream_updated",
-        "entity_created",
-        "entity_deleted",
-        "entity_image_attached",
-        "reference_asset_updated",
-        "graph_artifact_updated",
-    }
-    if not changes and not needs_prompt_refresh:
-        return
-
-    from pipeline.graph.reference_collector import ReferenceImageCollector
-    from pipeline.graph.runtime_state import save_graph_projection
-    from pipeline.graph.store import GraphStore
-
-    store = GraphStore(PROJECT_DIR)
-    graph = store.load()
-    xai_key = os.getenv("XAI_API_KEY", "")
-
-    if job is not None and changes:
-        job["progress"] = max(int(job.get("progress") or 0), 12)
-        job["message"] = "Applying reviewed entity updates..."
-
-    if changes and xai_key:
-        client = XAIClient(api_key=xai_key)
-        for change in changes:
-            image_rel = str(change.get("imagePath") or "").strip()
-            node_type = str(change.get("nodeType") or "").strip().lower()
-            node_id = str(change.get("nodeId") or "").strip()
-            if not image_rel or not node_type or not node_id:
-                continue
-            registry_name = graph_collection_name(node_type)
-            registry = getattr(graph, registry_name, None)
-            node = registry.get(node_id) if registry is not None else None
-            image_path = PROJECT_DIR / image_rel
-            if node is None or not image_path.exists():
-                continue
-            patch = await client.generate_json_with_image(
-                image_path=image_path,
-                prompt=_review_alignment_instruction(node_type, node),
-                schema=_review_alignment_schema(node_type),
-                system_prompt="You align ScreenWire graph entity descriptions to uploaded reference images. Return only compact factual corrections.",
-                model="grok-4-1-fast-reasoning",
-                task_hint="entity_review_alignment",
-                temperature=0.0,
-                max_tokens=1200,
-            )
-            _apply_review_alignment_patch(node_type, node, patch)
-
-    if job is not None:
-        job["progress"] = max(int(job.get("progress") or 0), 20)
-        job["message"] = "Refreshing cast bible and prompt context..."
-
-    ReferenceImageCollector(graph, PROJECT_DIR).sync_cast_bible(
-        store=store,
-        run_id=current_run_id(),
-        sequence_id=getattr(graph.project, "project_id", "") or PROJECT_DIR.name,
+    await _sidecar_review_finalization.finalize_review_and_resume_phase4(
+        job,
+        deps=_review_finalization_deps(),
     )
-
-    save_graph_projection(graph, PROJECT_DIR, store=store)
-
-    if job is not None:
-        job["progress"] = max(int(job.get("progress") or 0), 36)
-        job["message"] = "Rebuilding prompts and materialized review data..."
-
-    await _run_project_script(str(SKILLS_DIR / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="review_graph_assemble_prompts", job=job)
-    await _run_project_script(str(SKILLS_DIR / "graph_validate_dialogue"), "--project-dir", str(PROJECT_DIR), label="review_graph_validate_dialogue", job=job)
-    await _run_project_script(str(APP_DIR / "pipeline" / "graph" / "prompt_pair_validator.py"), "--project-dir", str(PROJECT_DIR), label="review_prompt_pair_validator", job=job)
-    await _run_project_script(str(SKILLS_DIR / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="review_graph_materialize", job=job)
-    await _run_project_script(str(SKILLS_DIR / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="review_graph_validate_video_direction", job=job)
-    if changes:
-        clear_review_entity_changes(PROJECT_DIR)
 
 
 async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None) -> None:
-    changes = load_review_entity_changes(PROJECT_DIR)
-    if not changes:
-        return
-
-    from pipeline.graph.runtime_state import save_graph_projection
-    from pipeline.graph.store import GraphStore
-
-    store = GraphStore(PROJECT_DIR)
-    graph = store.load()
-    impacted_frames = _review_change_impacted_frames(graph, changes)
-    if not impacted_frames:
-        return
-
-    xai_key = os.getenv("XAI_API_KEY", "")
-    if xai_key:
-        if job is not None:
-            job["progress"] = max(int(job.get("progress") or 0), 12)
-            job["message"] = "Refreshing video direction for reviewed entities..."
-        save_graph_projection(graph, PROJECT_DIR, store=store)
-
-    if job is not None:
-        job["progress"] = max(int(job.get("progress") or 0), 20)
-        job["message"] = "Rebuilding video prompts after reviewed entity edits..."
-
-    await _run_project_script(str(SKILLS_DIR / "graph_assemble_prompts"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_assemble_prompts", job=job)
-    await _run_project_script(str(SKILLS_DIR / "graph_validate_video_direction"), "--project-dir", str(PROJECT_DIR), "--fix", label="phase5_review_graph_validate_video_direction", job=job)
-    await _run_project_script(str(SKILLS_DIR / "graph_materialize"), "--project-dir", str(PROJECT_DIR), label="phase5_review_graph_materialize", job=job)
-    clear_review_entity_changes(PROJECT_DIR)
+    await _sidecar_review_finalization.finalize_entity_edits_before_phase5(
+        job,
+        deps=_review_finalization_deps(),
+    )
 
 
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
@@ -214442,6 +214551,207 @@ def review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> 
                 if any(record.prop_id == node_id for record in getattr(frame, "prop_visible", []) or []):
                     frame_ids.add(frame.frame_id)
     return sorted(frame_ids)
+```
+
+## `web/sidecar_review_finalization.py`
+
+```python
+"""Review finalization orchestration for sidecar pipeline prelaunch steps."""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_review_alignment import (
+    apply_review_alignment_patch,
+    review_alignment_instruction,
+    review_alignment_schema,
+    review_change_impacted_frames,
+)
+
+
+@dataclass(frozen=True)
+class ReviewFinalizationDependencies:
+    project_dir: Path
+    skills_dir: Path
+    app_dir: Path
+    load_review_entity_changes: Callable[[Path], list[dict[str, Any]]]
+    load_pipeline_invalidations: Callable[[Path], dict[str, Any]]
+    graph_collection_name: Callable[[str], str]
+    graph_store_factory: Callable[[Path], Any]
+    reference_image_collector_factory: Callable[[Any, Path], Any]
+    save_graph_projection: Callable[..., Any]
+    current_run_id: Callable[[], Any]
+    clear_review_entity_changes: Callable[[Path], Any]
+    xai_api_key: Callable[[], str]
+    xai_client_factory: Callable[[str], Any]
+    run_project_script: Callable[..., Awaitable[None]]
+
+
+_PHASE4_PROMPT_REFRESH_REASONS = {
+    "entity_graph_updated",
+    "graph_downstream_updated",
+    "entity_created",
+    "entity_deleted",
+    "entity_image_attached",
+    "reference_asset_updated",
+    "graph_artifact_updated",
+}
+
+
+def _set_job_progress(job: dict[str, Any] | None, progress: int, message: str) -> None:
+    if job is None:
+        return
+    job["progress"] = max(int(job.get("progress") or 0), progress)
+    job["message"] = message
+
+
+async def finalize_review_and_resume_phase4(
+    job: dict[str, Any] | None = None,
+    *,
+    deps: ReviewFinalizationDependencies,
+) -> None:
+    changes = deps.load_review_entity_changes(deps.project_dir)
+    invalidations = deps.load_pipeline_invalidations(deps.project_dir)
+    phase4_reason = str((invalidations.get("phase_4") or {}).get("reason") or "").strip()
+    needs_prompt_refresh = phase4_reason in _PHASE4_PROMPT_REFRESH_REASONS
+    if not changes and not needs_prompt_refresh:
+        return
+
+    store = deps.graph_store_factory(deps.project_dir)
+    graph = store.load()
+    xai_key = deps.xai_api_key()
+
+    _set_job_progress(job if changes else None, 12, "Applying reviewed entity updates...")
+
+    if changes and xai_key:
+        client = deps.xai_client_factory(xai_key)
+        for change in changes:
+            image_rel = str(change.get("imagePath") or "").strip()
+            node_type = str(change.get("nodeType") or "").strip().lower()
+            node_id = str(change.get("nodeId") or "").strip()
+            if not image_rel or not node_type or not node_id:
+                continue
+            registry_name = deps.graph_collection_name(node_type)
+            registry = getattr(graph, registry_name, None)
+            node = registry.get(node_id) if registry is not None else None
+            image_path = deps.project_dir / image_rel
+            if node is None or not image_path.exists():
+                continue
+            patch = await client.generate_json_with_image(
+                image_path=image_path,
+                prompt=review_alignment_instruction(node_type, node),
+                schema=review_alignment_schema(node_type),
+                system_prompt=(
+                    "You align ScreenWire graph entity descriptions to uploaded reference images. "
+                    "Return only compact factual corrections."
+                ),
+                model="grok-4-1-fast-reasoning",
+                task_hint="entity_review_alignment",
+                temperature=0.0,
+                max_tokens=1200,
+            )
+            apply_review_alignment_patch(node_type, node, patch)
+
+    _set_job_progress(job, 20, "Refreshing cast bible and prompt context...")
+
+    deps.reference_image_collector_factory(graph, deps.project_dir).sync_cast_bible(
+        store=store,
+        run_id=deps.current_run_id(),
+        sequence_id=getattr(graph.project, "project_id", "") or deps.project_dir.name,
+    )
+
+    deps.save_graph_projection(graph, deps.project_dir, store=store)
+
+    _set_job_progress(job, 36, "Rebuilding prompts and materialized review data...")
+
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_assemble_prompts"),
+        "--project-dir",
+        str(deps.project_dir),
+        label="review_graph_assemble_prompts",
+        job=job,
+    )
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_validate_dialogue"),
+        "--project-dir",
+        str(deps.project_dir),
+        label="review_graph_validate_dialogue",
+        job=job,
+    )
+    await deps.run_project_script(
+        str(deps.app_dir / "pipeline" / "graph" / "prompt_pair_validator.py"),
+        "--project-dir",
+        str(deps.project_dir),
+        label="review_prompt_pair_validator",
+        job=job,
+    )
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_materialize"),
+        "--project-dir",
+        str(deps.project_dir),
+        label="review_graph_materialize",
+        job=job,
+    )
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_validate_video_direction"),
+        "--project-dir",
+        str(deps.project_dir),
+        "--fix",
+        label="review_graph_validate_video_direction",
+        job=job,
+    )
+    if changes:
+        deps.clear_review_entity_changes(deps.project_dir)
+
+
+async def finalize_entity_edits_before_phase5(
+    job: dict[str, Any] | None = None,
+    *,
+    deps: ReviewFinalizationDependencies,
+) -> None:
+    changes = deps.load_review_entity_changes(deps.project_dir)
+    if not changes:
+        return
+
+    store = deps.graph_store_factory(deps.project_dir)
+    graph = store.load()
+    impacted_frames = review_change_impacted_frames(graph, changes)
+    if not impacted_frames:
+        return
+
+    xai_key = deps.xai_api_key()
+    if xai_key:
+        _set_job_progress(job, 12, "Refreshing video direction for reviewed entities...")
+        deps.save_graph_projection(graph, deps.project_dir, store=store)
+
+    _set_job_progress(job, 20, "Rebuilding video prompts after reviewed entity edits...")
+
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_assemble_prompts"),
+        "--project-dir",
+        str(deps.project_dir),
+        label="phase5_review_graph_assemble_prompts",
+        job=job,
+    )
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_validate_video_direction"),
+        "--project-dir",
+        str(deps.project_dir),
+        "--fix",
+        label="phase5_review_graph_validate_video_direction",
+        job=job,
+    )
+    await deps.run_project_script(
+        str(deps.skills_dir / "graph_materialize"),
+        "--project-dir",
+        str(deps.project_dir),
+        label="phase5_review_graph_materialize",
+        job=job,
+    )
+    deps.clear_review_entity_changes(deps.project_dir)
 ```
 
 ## `web/sidecar_scaffold_refresh.py`
