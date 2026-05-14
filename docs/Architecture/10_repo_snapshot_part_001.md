@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:35:06.260001+00:00`
+- Generated at: `2026-05-14T19:37:34.236190+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `863`
-- Text files embedded: `833`
+- Included files: `865`
+- Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13449308`
+- Total bytes scanned: `13454786`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188805,6 +188805,119 @@ def test_tag_all_images_route_maps_tagger_failure_to_500(tmp_path: Path) -> None
     assert response.json() == {"detail": "tagging failed"}
 ```
 
+## `tests/test_sidecar_internal_generation_utils.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from web.sidecar_internal_generation import (
+    InternalGenerationUtilityDependencies,
+    refine_video_prompts,
+    upload_to_replicate,
+)
+
+
+def _deps(
+    project_dir: Path,
+    *,
+    upload_calls: list[Path] | None = None,
+    refine_video_prompt=None,
+    refine_all_video_prompts=None,
+) -> InternalGenerationUtilityDependencies:
+    async def upload(path: Path) -> str:
+        if upload_calls is not None:
+            upload_calls.append(path)
+        return f"replicate://{path.name}"
+
+    return InternalGenerationUtilityDependencies(
+        project_dir=lambda: project_dir,
+        upload_to_replicate=upload,
+        refine_video_prompt=refine_video_prompt,
+        refine_all_video_prompts=refine_all_video_prompts,
+    )
+
+
+@pytest.mark.asyncio
+async def test_upload_to_replicate_resolves_relative_project_path(tmp_path: Path) -> None:
+    calls: list[Path] = []
+
+    result = await upload_to_replicate(
+        SimpleNamespace(file_path="frames/f_001.png"),
+        deps=_deps(tmp_path, upload_calls=calls),
+    )
+
+    assert calls == [tmp_path / "frames/f_001.png"]
+    assert result == {"url": "replicate://f_001.png"}
+
+
+@pytest.mark.asyncio
+async def test_upload_to_replicate_preserves_absolute_path(tmp_path: Path) -> None:
+    calls: list[Path] = []
+    source = tmp_path / "source.png"
+
+    result = await upload_to_replicate(
+        SimpleNamespace(file_path=str(source)),
+        deps=_deps(tmp_path / "project", upload_calls=calls),
+    )
+
+    assert calls == [source]
+    assert result == {"url": "replicate://source.png"}
+
+
+@pytest.mark.asyncio
+async def test_refine_video_prompts_refines_requested_frames(tmp_path: Path) -> None:
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text(json.dumps({"prompt": "one"}), encoding="utf-8")
+    (prompt_dir / "f_002_video.json").write_text(
+        json.dumps({"prompt": "two", "refined_by": "grok-vision"}),
+        encoding="utf-8",
+    )
+    (prompt_dir / "f_003_video.json").write_text(json.dumps({"prompt": "three"}), encoding="utf-8")
+    refined_inputs: list[dict[str, Any]] = []
+
+    async def refine_one(data: dict[str, Any], project_dir: Path) -> dict[str, Any]:
+        assert project_dir == tmp_path
+        refined_inputs.append(data)
+        if data["prompt"] == "three":
+            return {"prompt": "three", "refined_by": "grok-vision-failed"}
+        return {"prompt": data["prompt"], "refined_by": "grok-vision"}
+
+    result = await refine_video_prompts(
+        SimpleNamespace(frame_ids=["f_001", "f_002", "missing", "f_003"], concurrency=3),
+        deps=_deps(tmp_path, refine_video_prompt=refine_one, refine_all_video_prompts=None),
+    )
+
+    assert result == {"refined": 1, "skipped": 2, "failed": 1}
+    assert refined_inputs == [{"prompt": "one"}, {"prompt": "three"}]
+    assert json.loads((prompt_dir / "f_001_video.json").read_text(encoding="utf-8"))["refined_by"] == "grok-vision"
+    assert json.loads((prompt_dir / "f_003_video.json").read_text(encoding="utf-8"))["refined_by"] == "grok-vision-failed"
+
+
+@pytest.mark.asyncio
+async def test_refine_video_prompts_delegates_full_run(tmp_path: Path) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def refine_all(project_dir: Path, *, concurrency: int) -> dict[str, int]:
+        calls.append({"project_dir": project_dir, "concurrency": concurrency})
+        return {"refined": 2}
+
+    result = await refine_video_prompts(
+        SimpleNamespace(frame_ids=None, concurrency=7),
+        deps=_deps(tmp_path, refine_video_prompt=None, refine_all_video_prompts=refine_all),
+    )
+
+    assert calls == [{"project_dir": tmp_path, "concurrency": 7}]
+    assert result == {"refined": 2}
+```
+
 ## `tests/test_sidecar_internal_routes.py`
 
 ```python
@@ -206787,6 +206900,7 @@ from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_internal_generation as _sidecar_internal_generation
 from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
@@ -210994,11 +211108,13 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
 # ---------------------------------------------------------------------------
 
 async def api_upload_to_replicate(req: UploadToReplicateRequest):
-    file_path = Path(req.file_path)
-    if not file_path.is_absolute():
-        file_path = PROJECT_DIR / file_path
-    url = await _upload_to_replicate(file_path)
-    return {"url": url}
+    return await _sidecar_internal_generation.upload_to_replicate(
+        req,
+        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
+            project_dir=_current_project_dir,
+            upload_to_replicate=_upload_to_replicate,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -211006,44 +211122,13 @@ async def api_upload_to_replicate(req: UploadToReplicateRequest):
 # ---------------------------------------------------------------------------
 
 async def api_refine_video_prompts(req: RefineVideoPromptsRequest):
-    """Run Grok vision refinement on video prompts.
-
-    Reads each video prompt JSON, sends the frame image + graph prompt
-    to grok-2-vision, and writes back a refined prompt grounded in what
-    the frame actually shows.
-    """
-    from pipeline.graph.prompt_assembler.refiner import refine_video_prompt, refine_all_video_prompts
-
-    if req.frame_ids:
-        # Refine specific frames
-        import json as _json
-        prompt_dir = PROJECT_DIR / "video" / "prompts"
-        results = {"refined": 0, "skipped": 0, "failed": 0}
-        for fid in req.frame_ids:
-            jp = prompt_dir / f"{fid}_video.json"
-            if not jp.exists():
-                results["skipped"] += 1
-                continue
-            data = _json.loads(jp.read_text(encoding="utf-8"))
-            if data.get("refined_by") == "grok-vision":
-                results["skipped"] += 1
-                continue
-            refined = await refine_video_prompt(data, PROJECT_DIR)
-            jp.write_text(
-                _json.dumps(refined, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            if refined.get("refined_by") == "grok-vision":
-                results["refined"] += 1
-            elif "failed" in refined.get("refined_by", ""):
-                results["failed"] += 1
-            else:
-                results["skipped"] += 1
-        return results
-    else:
-        return await refine_all_video_prompts(
-            PROJECT_DIR, concurrency=req.concurrency
-        )
+    return await _sidecar_internal_generation.refine_video_prompts(
+        req,
+        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
+            project_dir=_current_project_dir,
+            upload_to_replicate=_upload_to_replicate,
+        ),
+    )
 
 
 app.include_router(
@@ -212498,6 +212583,83 @@ def current_request_user(request: Request | WebSocket) -> dict[str, str]:
     if not user_id and _SPAWN_OWNER_USER_ID:
         user_id = _SPAWN_OWNER_USER_ID
     return {"id": user_id, "email": email}
+```
+
+## `web/sidecar_internal_generation.py`
+
+```python
+"""Internal generation bridge helpers for the sidecar app."""
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class InternalGenerationUtilityDependencies:
+    project_dir: Callable[[], Path]
+    upload_to_replicate: Callable[[Path], Awaitable[str]]
+    refine_video_prompt: Callable[[dict[str, Any], Path], Awaitable[dict[str, Any]]] | None = None
+    refine_all_video_prompts: Callable[..., Awaitable[Any]] | None = None
+
+
+async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
+    file_path = Path(req.file_path)
+    if not file_path.is_absolute():
+        file_path = deps.project_dir() / file_path
+    url = await deps.upload_to_replicate(file_path)
+    return {"url": url}
+
+
+async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, int] | Any:
+    project_dir = deps.project_dir()
+    frame_ids = list(req.frame_ids or [])
+    if not frame_ids:
+        refine_all_video_prompts_fn = deps.refine_all_video_prompts
+        if refine_all_video_prompts_fn is None:
+            from pipeline.graph.prompt_assembler.refiner import refine_all_video_prompts
+
+            refine_all_video_prompts_fn = refine_all_video_prompts
+        return await refine_all_video_prompts_fn(
+            project_dir,
+            concurrency=req.concurrency,
+        )
+
+    refine_video_prompt_fn = deps.refine_video_prompt
+    if refine_video_prompt_fn is None:
+        from pipeline.graph.prompt_assembler.refiner import refine_video_prompt
+
+        refine_video_prompt_fn = refine_video_prompt
+
+    prompt_dir = project_dir / "video" / "prompts"
+    results = {"refined": 0, "skipped": 0, "failed": 0}
+    for frame_id in frame_ids:
+        prompt_path = prompt_dir / f"{frame_id}_video.json"
+        if not prompt_path.exists():
+            results["skipped"] += 1
+            continue
+
+        data = json.loads(prompt_path.read_text(encoding="utf-8"))
+        if data.get("refined_by") == "grok-vision":
+            results["skipped"] += 1
+            continue
+
+        refined = await refine_video_prompt_fn(data, project_dir)
+        prompt_path.write_text(
+            json.dumps(refined, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        refined_by = str(refined.get("refined_by") or "")
+        if refined_by == "grok-vision":
+            results["refined"] += 1
+        elif "failed" in refined_by:
+            results["failed"] += 1
+        else:
+            results["skipped"] += 1
+    return results
 ```
 
 ## `web/sidecar_job_sync.py`

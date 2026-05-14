@@ -315,6 +315,7 @@ graph TD
     tests_test_sidecar_health_route["tests.test_sidecar_health_route"]
     tests_test_sidecar_identity_context["tests.test_sidecar_identity_context"]
     tests_test_sidecar_image_routes["tests.test_sidecar_image_routes"]
+    tests_test_sidecar_internal_generation_utils["tests.test_sidecar_internal_generation_utils"]
     tests_test_sidecar_internal_routes["tests.test_sidecar_internal_routes"]
     tests_test_sidecar_job_sync["tests.test_sidecar_job_sync"]
     tests_test_sidecar_logging["tests.test_sidecar_logging"]
@@ -447,6 +448,7 @@ graph TD
     web_sidecar_dirty_markers["web.sidecar_dirty_markers"]
     web_sidecar_generation_helpers["web.sidecar_generation_helpers"]
     web_sidecar_identity_context["web.sidecar_identity_context"]
+    web_sidecar_internal_generation["web.sidecar_internal_generation"]
     web_sidecar_job_sync["web.sidecar_job_sync"]
     web_sidecar_logging["web.sidecar_logging"]
     web_sidecar_manifest_heal["web.sidecar_manifest_heal"]
@@ -1094,6 +1096,7 @@ graph TD
     tests_test_sidecar_identity_context --> web
     tests_test_sidecar_identity_context --> web_sidecar_identity_context
     tests_test_sidecar_image_routes --> web_routes_images
+    tests_test_sidecar_internal_generation_utils --> web_sidecar_internal_generation
     tests_test_sidecar_internal_routes --> web_routes_internal
     tests_test_sidecar_job_sync --> web_sidecar_job_sync
     tests_test_sidecar_logging --> web_sidecar_logging
@@ -1308,7 +1311,6 @@ graph TD
     web_sidecar_app --> persistence_pipeline_jobs
     web_sidecar_app --> persistence_runtime
     web_sidecar_app --> pipeline_graph_api
-    web_sidecar_app --> pipeline_graph_prompt_assembler_refiner
     web_sidecar_app --> pipeline_graph_reference_collector
     web_sidecar_app --> pipeline_graph_runtime_state
     web_sidecar_app --> pipeline_graph_store
@@ -1350,6 +1352,7 @@ graph TD
     web_sidecar_app --> web_sidecar_dirty_markers
     web_sidecar_app --> web_sidecar_generation_helpers
     web_sidecar_app --> web_sidecar_identity_context
+    web_sidecar_app --> web_sidecar_internal_generation
     web_sidecar_app --> web_sidecar_job_sync
     web_sidecar_app --> web_sidecar_logging
     web_sidecar_app --> web_sidecar_manifest_heal
@@ -1376,6 +1379,7 @@ graph TD
     web_sidecar_asset_overlay --> media_paths
     web_sidecar_generation_helpers --> media_paths
     web_sidecar_generation_helpers --> pipeline_graph_store
+    web_sidecar_internal_generation --> pipeline_graph_prompt_assembler_refiner
     web_sidecar_project_context --> core_usage_tracking
     web_sidecar_queue_jobs --> web
     web_sidecar_queue_jobs --> web_sidecar_pipeline_jobs

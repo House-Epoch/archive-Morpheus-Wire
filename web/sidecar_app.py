@@ -33,6 +33,7 @@ from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_internal_generation as _sidecar_internal_generation
 from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
@@ -4240,11 +4241,13 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
 # ---------------------------------------------------------------------------
 
 async def api_upload_to_replicate(req: UploadToReplicateRequest):
-    file_path = Path(req.file_path)
-    if not file_path.is_absolute():
-        file_path = PROJECT_DIR / file_path
-    url = await _upload_to_replicate(file_path)
-    return {"url": url}
+    return await _sidecar_internal_generation.upload_to_replicate(
+        req,
+        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
+            project_dir=_current_project_dir,
+            upload_to_replicate=_upload_to_replicate,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -4252,44 +4255,13 @@ async def api_upload_to_replicate(req: UploadToReplicateRequest):
 # ---------------------------------------------------------------------------
 
 async def api_refine_video_prompts(req: RefineVideoPromptsRequest):
-    """Run Grok vision refinement on video prompts.
-
-    Reads each video prompt JSON, sends the frame image + graph prompt
-    to grok-2-vision, and writes back a refined prompt grounded in what
-    the frame actually shows.
-    """
-    from pipeline.graph.prompt_assembler.refiner import refine_video_prompt, refine_all_video_prompts
-
-    if req.frame_ids:
-        # Refine specific frames
-        import json as _json
-        prompt_dir = PROJECT_DIR / "video" / "prompts"
-        results = {"refined": 0, "skipped": 0, "failed": 0}
-        for fid in req.frame_ids:
-            jp = prompt_dir / f"{fid}_video.json"
-            if not jp.exists():
-                results["skipped"] += 1
-                continue
-            data = _json.loads(jp.read_text(encoding="utf-8"))
-            if data.get("refined_by") == "grok-vision":
-                results["skipped"] += 1
-                continue
-            refined = await refine_video_prompt(data, PROJECT_DIR)
-            jp.write_text(
-                _json.dumps(refined, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            if refined.get("refined_by") == "grok-vision":
-                results["refined"] += 1
-            elif "failed" in refined.get("refined_by", ""):
-                results["failed"] += 1
-            else:
-                results["skipped"] += 1
-        return results
-    else:
-        return await refine_all_video_prompts(
-            PROJECT_DIR, concurrency=req.concurrency
-        )
+    return await _sidecar_internal_generation.refine_video_prompts(
+        req,
+        deps=_sidecar_internal_generation.InternalGenerationUtilityDependencies(
+            project_dir=_current_project_dir,
+            upload_to_replicate=_upload_to_replicate,
+        ),
+    )
 
 
 app.include_router(
