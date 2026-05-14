@@ -72,6 +72,7 @@ from web.workspace_dialogue import (
     _graph_dialogue_lines,
 )
 from web.workspace_chat import _build_chat_history
+from web.workspace_schema import detect_schema_staleness, refresh_schema
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -3837,26 +3838,6 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
             }
         )
     return storyboard
-
-
-def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
-    """Legacy schema-lift endpoint compatibility.
-
-    The simplified manifest schema writes world fields only on WorldContext.
-    Graph construction inherits those fields into location/prop graph nodes
-    and all PromptNodes, so no compatibility backfill endpoint is needed.
-    """
-    return {"stale": False}
-
-
-def refresh_schema(project_dir: Path) -> dict[str, Any]:
-    """Compatibility endpoint retained for older clients.
-
-    There is no client-triggered schema lift in the simplified manifest flow.
-    Stage 1 writes canonical fields, and graph construction copies WorldContext
-    into location/prop nodes plus PromptNodes when graphing completes.
-    """
-    return {"applied": False, "reason": "simplified_manifest_schema"}
 
 
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:

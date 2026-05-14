@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:16:22.221799+00:00`
+- Generated at: `2026-05-14T06:18:12.482539+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `763`
-- Text files embedded: `733`
+- Included files: `765`
+- Text files embedded: `735`
 - Binary files summarized: `30`
-- Total bytes scanned: `13235238`
+- Total bytes scanned: `13236071`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190510,6 +190510,30 @@ def test_workspace_api_reexports_workspace_graph_helpers() -> None:
     assert workspace_api.attach_entity_image is workspace_graph.attach_entity_image
 ```
 
+## `tests/test_workspace_schema.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+import web.workspace_api as workspace_api
+import web.workspace_schema as workspace_schema
+
+
+def test_schema_compatibility_helpers_are_noops(tmp_path: Path) -> None:
+    assert workspace_schema.detect_schema_staleness(tmp_path) == {"stale": False}
+    assert workspace_schema.refresh_schema(tmp_path) == {
+        "applied": False,
+        "reason": "simplified_manifest_schema",
+    }
+
+
+def test_workspace_api_reexports_schema_helpers() -> None:
+    assert workspace_api.detect_schema_staleness is workspace_schema.detect_schema_staleness
+    assert workspace_api.refresh_schema is workspace_schema.refresh_schema
+```
+
 ## `tests/test_workspace_sources.py`
 
 ```python
@@ -212845,6 +212869,7 @@ from web.workspace_dialogue import (
     _graph_dialogue_lines,
 )
 from web.workspace_chat import _build_chat_history
+from web.workspace_schema import detect_schema_staleness, refresh_schema
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -216612,26 +216637,6 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
     return storyboard
 
 
-def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
-    """Legacy schema-lift endpoint compatibility.
-
-    The simplified manifest schema writes world fields only on WorldContext.
-    Graph construction inherits those fields into location/prop graph nodes
-    and all PromptNodes, so no compatibility backfill endpoint is needed.
-    """
-    return {"stale": False}
-
-
-def refresh_schema(project_dir: Path) -> dict[str, Any]:
-    """Compatibility endpoint retained for older clients.
-
-    There is no client-triggered schema lift in the simplified manifest flow.
-    Stage 1 writes canonical fields, and graph construction copies WorldContext
-    into location/prop nodes plus PromptNodes when graphing completes.
-    """
-    return {"applied": False, "reason": "simplified_manifest_schema"}
-
-
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -217766,6 +217771,35 @@ def attach_entity_image(
             clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     return updated
+```
+
+## `web/workspace_schema.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+
+def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
+    """Legacy schema-lift endpoint compatibility.
+
+    The simplified manifest schema writes world fields only on WorldContext.
+    Graph construction inherits those fields into location/prop graph nodes
+    and all PromptNodes, so no compatibility backfill endpoint is needed.
+    """
+    return {"stale": False}
+
+
+def refresh_schema(project_dir: Path) -> dict[str, Any]:
+    """Compatibility endpoint retained for older clients.
+
+    There is no client-triggered schema lift in the simplified manifest flow.
+    Stage 1 writes canonical fields, and graph construction copies WorldContext
+    into location/prop nodes plus PromptNodes when graphing completes.
+    """
+    return {"applied": False, "reason": "simplified_manifest_schema"}
 ```
 
 ## `web/workspace_sources.py`
