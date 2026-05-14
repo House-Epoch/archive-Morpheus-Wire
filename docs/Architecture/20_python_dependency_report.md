@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T00:16:05.440033+00:00`
+- Generated at: `2026-05-14T00:19:29.987219+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `350`
-- Internal dependency edges: `684`
+- Python modules indexed: `352`
+- Internal dependency edges: `686`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -15,24 +15,24 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `pipeline.legacy_runner` -> `64` internal imports
 - `server` -> `44` internal imports
-- `web_gateway` -> `33` internal imports
+- `web_gateway` -> `34` internal imports
 - `persistence` -> `12` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `team_console_api` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `workspace_api` -> `6` internal imports
-- `team_console_api` -> `6` internal imports
-- `graph.reference_collector` -> `5` internal imports
-- `tests.test_media_content_types` -> `5` internal imports
+- `pipeline.handlers.xai_image` -> `5` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -42,30 +42,30 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.store` <- `22` internal dependents
 - `pipeline` <- `20` internal dependents
 - `graph.api` <- `19` internal dependents
-- `workspace_api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
+- `workspace_api` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
 - `pipeline.legacy_runner` <- `13` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `9` internal dependents
-- `video_prompt_projection` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
+- `graph.field_provenance` <- `7` internal dependents
 - `core.telemetry` <- `7` internal dependents
 - `pipeline.handlers.models` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `287` time(s)
+- `__future__` referenced `289` time(s)
+- `typing` referenced `201` time(s)
 - `pathlib` referenced `201` time(s)
-- `typing` referenced `199` time(s)
 - `json` referenced `109` time(s)
-- `dataclasses` referenced `86` time(s)
+- `dataclasses` referenced `87` time(s)
 - `os` referenced `77` time(s)
-- `logging` referenced `73` time(s)
+- `logging` referenced `74` time(s)
 - `asyncio` referenced `69` time(s)
 - `datetime` referenced `65` time(s)
 - `re` referenced `61` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `107` time(s)
+- `fastapi` referenced `110` time(s)
 - `httpx` referenced `25` time(s)
 - `PIL` referenced `22` time(s)
 - `pydantic` referenced `20` time(s)
@@ -330,6 +330,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_prompt_cast_contract` -> `tests/test_frame_prompt_cast_contract.py`
 - `tests.test_gateway_auth_middleware` -> `tests/test_gateway_auth_middleware.py`
 - `tests.test_gateway_auth_routes` -> `tests/test_gateway_auth_routes.py`
+- `tests.test_gateway_bridge_state_routes` -> `tests/test_gateway_bridge_state_routes.py`
 - `tests.test_gateway_entrypoint` -> `tests/test_gateway_entrypoint.py`
 - `tests.test_gateway_health_routes` -> `tests/test_gateway_health_routes.py`
 - `tests.test_gateway_proxy_split` -> `tests/test_gateway_proxy_split.py`
@@ -455,6 +456,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.entities` -> `web/routes/entities.py`
 - `web.routes.frame_review` -> `web/routes/frame_review.py`
 - `web.routes.gateway_auth` -> `web/routes/gateway_auth.py`
+- `web.routes.gateway_bridge_state` -> `web/routes/gateway_bridge_state.py`
 - `web.routes.gateway_health` -> `web/routes/gateway_health.py`
 - `web.routes.gateway_public` -> `web/routes/gateway_public.py`
 - `web.routes.graph` -> `web/routes/graph.py`
@@ -911,6 +913,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_auth_middleware` -> `web.auth_middleware`
 - `tests.test_gateway_auth_routes` -> `web.auth_middleware`
 - `tests.test_gateway_auth_routes` -> `web.routes.gateway_auth`
+- `tests.test_gateway_bridge_state_routes` -> `web.routes.gateway_bridge_state`
 - `tests.test_gateway_entrypoint` -> `web.gateway`
 - `tests.test_gateway_entrypoint` -> `web_gateway`
 - `tests.test_gateway_health_routes` -> `web.routes.gateway_health`
@@ -1141,6 +1144,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `web.proxy`
 - `web_gateway` -> `web.routes`
 - `web_gateway` -> `web.routes.gateway_auth`
+- `web_gateway` -> `web.routes.gateway_bridge_state`
 - `web_gateway` -> `web.routes.gateway_health`
 - `web_gateway` -> `web.routes.gateway_public`
 - `web_gateway` -> `web.ws`

@@ -304,6 +304,7 @@
   - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching; `web_gateway.py` keeps compatibility wrappers.
   - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes; `web_gateway.py` keeps compatibility wrappers.
   - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
+  - [x] `web/routes/gateway_bridge_state.py` owns `/bridge/backend-state` and `/bridge/return-to-projects`.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 

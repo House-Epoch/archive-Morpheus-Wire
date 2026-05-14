@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T00:16:05.403184+00:00`
+- Generated at: `2026-05-14T00:19:29.949045+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `765`
-- Text files embedded: `731`
+- Included files: `767`
+- Text files embedded: `733`
 - Binary files summarized: `34`
-- Total bytes scanned: `12837083`
+- Total bytes scanned: `12841451`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6892,6 +6892,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching; `web_gateway.py` keeps compatibility wrappers.
   - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes; `web_gateway.py` keeps compatibility wrappers.
   - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
+  - [x] `web/routes/gateway_bridge_state.py` owns `/bridge/backend-state` and `/bridge/return-to-projects`.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
@@ -197203,6 +197204,123 @@ def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
     assert response.headers["retry-after"] == "2"
 ```
 
+## `tests/test_gateway_bridge_state_routes.py`
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
+
+from web.routes.gateway_bridge_state import (
+    GatewayBridgeStateDependencies,
+    register_gateway_bridge_state_routes,
+)
+
+
+def _client_for(
+    *,
+    rows: list[dict[str, Any]] | None = None,
+    running_ids: set[str] | None = None,
+    fetch_error: HTTPException | None = None,
+    calls: dict[str, Any] | None = None,
+) -> TestClient:
+    app = FastAPI()
+    calls = calls if calls is not None else {"fetches": [], "stopped": [], "logs": []}
+    running_ids = running_ids or set()
+
+    async def require_authenticated_user(_request: Request) -> dict[str, Any]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
+        calls["fetches"].append(owner_user_id)
+        if fetch_error is not None:
+            raise fetch_error
+        return rows or []
+
+    async def runtime_stop_project(project_id: str) -> None:
+        calls["stopped"].append(project_id)
+
+    deps = GatewayBridgeStateDependencies(
+        require_authenticated_user=require_authenticated_user,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        runtime_is_running=lambda project_id: project_id in running_ids,
+        runtime_stop_project=runtime_stop_project,
+        gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+    )
+    register_gateway_bridge_state_routes(app, lambda: deps)
+    return TestClient(app)
+
+
+def test_backend_state_prefers_running_recent_project() -> None:
+    client = _client_for(
+        rows=[
+            {"id": "project-old", "last_opened_at": "2026-05-12T00:00:00Z"},
+            {"id": "project-new", "last_opened_at": "2026-05-13T00:00:00Z"},
+        ],
+        running_ids={"project-old"},
+    )
+
+    response = client.get("/bridge/backend-state")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "currentProjectId": "project-old",
+        "apiBaseUrl": "/runtime/project-old",
+        "running": True,
+        "runtimeAvailable": True,
+    }
+
+
+def test_backend_state_falls_back_to_most_recent_project_when_none_running() -> None:
+    client = _client_for(
+        rows=[
+            {"id": "project-old", "last_opened_at": "2026-05-12T00:00:00Z"},
+            {"id": "project-new", "last_opened_at": "2026-05-13T00:00:00Z"},
+        ],
+    )
+
+    response = client.get("/bridge/backend-state")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "currentProjectId": None,
+        "apiBaseUrl": "/runtime/project-new",
+        "running": False,
+        "runtimeAvailable": True,
+    }
+
+
+def test_return_to_projects_stops_first_running_recent_project() -> None:
+    calls: dict[str, Any] = {"fetches": [], "stopped": [], "logs": []}
+    client = _client_for(
+        rows=[
+            {"id": "project-old", "last_opened_at": "2026-05-12T00:00:00Z"},
+            {"id": "project-new", "last_opened_at": "2026-05-13T00:00:00Z"},
+        ],
+        running_ids={"project-new", "project-old"},
+        calls=calls,
+    )
+
+    response = client.post("/bridge/return-to-projects")
+
+    assert response.status_code == 200
+    assert response.json() == {"currentProjectId": None, "apiBaseUrl": "", "running": False}
+    assert calls["stopped"] == ["project-new"]
+
+
+def test_backend_state_logs_cloud_lookup_failure() -> None:
+    calls: dict[str, Any] = {"fetches": [], "stopped": [], "logs": []}
+    client = _client_for(fetch_error=HTTPException(status_code=503, detail="supabase down"), calls=calls)
+
+    response = client.get("/bridge/backend-state")
+
+    assert response.status_code == 503
+    assert calls["logs"][0][0][1] == "bridge_backend_state_cloud_lookup_failed"
+```
+
 ## `tests/test_gateway_entrypoint.py`
 
 ```python
@@ -197223,6 +197341,8 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/auth/bootstrap" in paths
     assert "/auth/trial-invite/redeem" in paths
     assert "/api/news-more/posts" in paths
+    assert "/bridge/backend-state" in paths
+    assert "/bridge/return-to-projects" in paths
 ```
 
 ## `tests/test_gateway_health_routes.py`
@@ -217280,6 +217400,127 @@ def register_gateway_auth_routes(
         return await auth_bootstrap(request, deps=deps_factory())
 ```
 
+## `web/routes/gateway_bridge_state.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, HTTPException, Request
+
+
+@dataclass(frozen=True)
+class GatewayBridgeStateDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    fetch_user_projects_rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    runtime_is_running: Callable[[str], bool]
+    runtime_stop_project: Callable[[str], Awaitable[None]]
+    gateway_log: Callable[..., None]
+
+
+def _sorted_project_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(
+        rows,
+        key=lambda item: (
+            str(item.get("last_opened_at") or ""),
+            str(item.get("updated_at") or ""),
+        ),
+        reverse=True,
+    )
+
+
+async def bridge_backend_state(
+    request: Request,
+    *,
+    deps: GatewayBridgeStateDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    try:
+        rows = await deps.fetch_user_projects_rows(owner_user_id)
+    except HTTPException as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_backend_state_cloud_lookup_failed",
+            owner_user_id=owner_user_id,
+            status_code=exc.status_code,
+            error=str(exc.detail),
+        )
+        raise
+
+    current_project_id: str | None = None
+    for row in _sorted_project_rows(rows):
+        candidate = str(row.get("id") or "")
+        if candidate and deps.runtime_is_running(candidate):
+            current_project_id = candidate
+            break
+
+    running = current_project_id is not None
+    most_recent_project_id: str | None = current_project_id
+    if most_recent_project_id is None:
+        for row in _sorted_project_rows(rows):
+            candidate = str(row.get("id") or "")
+            if candidate:
+                most_recent_project_id = candidate
+                break
+
+    api_base_url = f"/runtime/{most_recent_project_id}" if most_recent_project_id else ""
+    return {
+        "currentProjectId": current_project_id,
+        "apiBaseUrl": api_base_url,
+        "running": running,
+        "runtimeAvailable": most_recent_project_id is not None,
+    }
+
+
+async def bridge_return_to_projects(
+    request: Request,
+    *,
+    deps: GatewayBridgeStateDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    try:
+        rows = await deps.fetch_user_projects_rows(owner_user_id)
+    except HTTPException as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_return_cloud_lookup_failed",
+            owner_user_id=owner_user_id,
+            status_code=exc.status_code,
+            error=str(exc.detail),
+        )
+        raise
+
+    for row in _sorted_project_rows(rows):
+        candidate = str(row.get("id") or "")
+        if candidate and deps.runtime_is_running(candidate):
+            await deps.runtime_stop_project(candidate)
+            break
+
+    return {
+        "currentProjectId": None,
+        "apiBaseUrl": "",
+        "running": False,
+    }
+
+
+def register_gateway_bridge_state_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeStateDependencies],
+) -> None:
+    @app.get("/bridge/backend-state")
+    async def bridge_backend_state_route(request: Request) -> dict[str, Any]:
+        return await bridge_backend_state(request, deps=deps_factory())
+
+    @app.post("/bridge/return-to-projects")
+    async def bridge_return_to_projects_route(request: Request) -> dict[str, Any]:
+        return await bridge_return_to_projects(request, deps=deps_factory())
+```
+
 ## `web/routes/gateway_health.py`
 
 ```python
@@ -219614,6 +219855,7 @@ from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.routes import gateway_auth as _gateway_auth
+from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
 
@@ -221918,6 +222160,16 @@ def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
     )
 
 
+def _gateway_bridge_state_dependencies() -> _gateway_bridge_state.GatewayBridgeStateDependencies:
+    return _gateway_bridge_state.GatewayBridgeStateDependencies(
+        require_authenticated_user=require_authenticated_user,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        runtime_is_running=runtime_manager.is_running,
+        runtime_stop_project=runtime_manager.stop_project,
+        gateway_log=gateway_log,
+    )
+
+
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
@@ -221940,6 +222192,7 @@ _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_depen
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
+_gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -222177,113 +222430,18 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@app.get("/bridge/backend-state")
 async def bridge_backend_state(request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    try:
-        rows = await fetch_user_projects_rows(owner_user_id)
-    except HTTPException as exc:
-        gateway_log(
-            logging.WARNING,
-            "bridge_backend_state_cloud_lookup_failed",
-            owner_user_id=owner_user_id,
-            status_code=exc.status_code,
-            error=str(exc.detail),
-        )
-        raise
-    sorted_rows = sorted(
-        rows,
-        key=lambda item: (
-            str(item.get("last_opened_at") or ""),
-            str(item.get("updated_at") or ""),
-        ),
-        reverse=True,
+    return await _gateway_bridge_state.bridge_backend_state(
+        request,
+        deps=_gateway_bridge_state_dependencies(),
     )
-    current_project_id: str | None = None
-    for row in sorted_rows:
-        candidate = str(row.get("id") or "")
-        if candidate and runtime_manager.is_running(candidate):
-            current_project_id = candidate
-            break
-    running = current_project_id is not None
-    # Fallback to the most-recently-opened project even if its runtime
-    # backend isn't booted yet — the /runtime/<id>/... proxy lazily
-    # spawns it via ensure_runtime_backend on first hit. Returning the
-    # bare gateway origin here meant the studio's first poll concatenated
-    # /api/projects/<id>/workspace onto a URL the gateway has no native
-    # route for, fell through to the SPA static fallback, and got
-    # index.html with HTTP 200 — silently freezing pipeline tracking.
-    most_recent_project_id: str | None = current_project_id
-    if most_recent_project_id is None:
-        for row in sorted_rows:
-            candidate = str(row.get("id") or "")
-            if candidate:
-                most_recent_project_id = candidate
-                break
-    # Return a *relative* runtime path (no scheme/host) so the browser
-    # resolves it against whatever origin it's currently on. In prod the
-    # gateway serves SPA + API on the same origin (app.morpheuswire.io),
-    # in local dev Vite at :5173 proxies /runtime/* to the gateway, and
-    # in containerized browsers (REP-Box, e2e harnesses) the page's own
-    # origin is correct by definition. Hard-coding request.base_url here
-    # leaked the gateway's own bind address (e.g. 127.0.0.1:3000) into
-    # the SPA, which then 404'd from any host that wasn't the gateway
-    # itself (the entire reason the studio froze with ERR_CONNECTION_REFUSED
-    # when reached via host.docker.internal).
-    api_base_url = (
-        f"/runtime/{most_recent_project_id}"
-        if most_recent_project_id
-        else ""
-    )
-    return {
-        "currentProjectId": current_project_id,
-        "apiBaseUrl": api_base_url,
-        "running": running,
-        # Tells the studio whether `apiBaseUrl` points at a running
-        # backend (running=True), or at a runtime that will spawn on
-        # first hit (running=False but apiBaseUrl set), or has no
-        # binding at all (apiBaseUrl == ""). Lets the UI stop polling
-        # phase state when there is genuinely nothing to poll.
-        "runtimeAvailable": most_recent_project_id is not None,
-    }
 
 
-@app.post("/bridge/return-to-projects")
 async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    try:
-        rows = await fetch_user_projects_rows(owner_user_id)
-    except HTTPException as exc:
-        gateway_log(
-            logging.WARNING,
-            "bridge_return_cloud_lookup_failed",
-            owner_user_id=owner_user_id,
-            status_code=exc.status_code,
-            error=str(exc.detail),
-        )
-        raise
-    for row in sorted(
-        rows,
-        key=lambda item: (
-            str(item.get("last_opened_at") or ""),
-            str(item.get("updated_at") or ""),
-        ),
-        reverse=True,
-    ):
-        candidate = str(row.get("id") or "")
-        if candidate and runtime_manager.is_running(candidate):
-            await runtime_manager.stop_project(candidate)
-            break
-    # Same same-origin contract as bridge_backend_state — return an
-    # empty apiBaseUrl rather than the gateway's bind address, so the
-    # studio resolves all subsequent fetches against its own origin.
-    return {
-        "currentProjectId": None,
-        "apiBaseUrl": "",
-        "running": False,
-    }
+    return await _gateway_bridge_state.bridge_return_to_projects(
+        request,
+        deps=_gateway_bridge_state_dependencies(),
+    )
 
 
 @app.post("/bridge/projects")
