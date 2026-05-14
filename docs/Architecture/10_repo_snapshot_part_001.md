@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:33:54.436298+00:00`
+- Generated at: `2026-05-14T20:36:42.810938+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `879`
-- Text files embedded: `849`
+- Included files: `881`
+- Text files embedded: `851`
 - Binary files summarized: `30`
-- Total bytes scanned: `13543011`
+- Total bytes scanned: `13548626`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -193020,6 +193020,92 @@ async def test_finalize_entity_edits_before_phase5_skips_when_no_frames_impacted
     assert state["cleared"] == []
 ```
 
+## `tests/test_sidecar_review_runtime.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import web.sidecar_review_runtime as review_runtime_module
+from web.sidecar_review_runtime import SidecarReviewRuntime
+
+
+def _runtime(tmp_path: Path) -> SidecarReviewRuntime:
+    return SidecarReviewRuntime(
+        project_dir=lambda: tmp_path / "project_1",
+        skills_dir=tmp_path / "skills",
+        app_dir=tmp_path / "app",
+        load_review_entity_changes=lambda _project_dir: [],
+        load_pipeline_invalidations=lambda _project_dir: {},
+        graph_collection_name=lambda node_type: node_type,
+        current_run_id=lambda: "run_1",
+        clear_review_entity_changes=lambda _project_dir: None,
+        xai_api_key=lambda: "test-key",
+        xai_client_factory=lambda _api_key: object(),
+        current_project_id=lambda: "project_1",
+        current_request_id=lambda: "request_1",
+        tail_text=lambda value: str(value or ""),
+        log=lambda *_args, **_kwargs: None,
+        log_event=lambda *_args, **_kwargs: None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_runtime_runs_project_script_with_sidecar_dependencies(tmp_path: Path, monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def fake_run_project_script(*args: str, **kwargs: Any) -> None:
+        calls.append({"args": args, **kwargs})
+
+    monkeypatch.setattr(review_runtime_module._project_scripts, "run_project_script", fake_run_project_script)
+
+    await _runtime(tmp_path).run_project_script("script.py", "--flag", label="script_label", job={"id": "job_1"})
+
+    assert calls[0]["args"] == ("script.py", "--flag")
+    assert calls[0]["label"] == "script_label"
+    assert calls[0]["app_dir"] == tmp_path / "app"
+    assert calls[0]["current_project_id"]() == "project_1"
+    assert calls[0]["current_request_id"]() == "request_1"
+    assert calls[0]["job"] == {"id": "job_1"}
+
+
+def test_review_runtime_builds_review_finalization_dependencies(tmp_path: Path) -> None:
+    deps = _runtime(tmp_path).review_finalization_deps()
+
+    assert deps.project_dir == tmp_path / "project_1"
+    assert deps.skills_dir == tmp_path / "skills"
+    assert deps.app_dir == tmp_path / "app"
+    assert deps.xai_api_key() == "test-key"
+    assert deps.current_run_id() == "run_1"
+
+
+@pytest.mark.asyncio
+async def test_review_runtime_delegates_phase_finalizers(tmp_path: Path, monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def fake_phase4(job: dict[str, Any] | None = None, *, deps: Any) -> None:
+        calls.append({"phase": 4, "job": job, "project_dir": deps.project_dir})
+
+    async def fake_phase5(job: dict[str, Any] | None = None, *, deps: Any) -> None:
+        calls.append({"phase": 5, "job": job, "project_dir": deps.project_dir})
+
+    monkeypatch.setattr(review_runtime_module._review_finalization, "finalize_review_and_resume_phase4", fake_phase4)
+    monkeypatch.setattr(review_runtime_module._review_finalization, "finalize_entity_edits_before_phase5", fake_phase5)
+
+    runtime = _runtime(tmp_path)
+    await runtime.finalize_review_and_resume_phase4({"id": "phase4"})
+    await runtime.finalize_entity_edits_before_phase5({"id": "phase5"})
+
+    assert calls == [
+        {"phase": 4, "job": {"id": "phase4"}, "project_dir": tmp_path / "project_1"},
+        {"phase": 5, "job": {"id": "phase5"}, "project_dir": tmp_path / "project_1"},
+    ]
+```
+
 ## `tests/test_sidecar_scaffold_refresh.py`
 
 ```python
@@ -208882,10 +208968,9 @@ from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
-from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_replicate_runtime as _sidecar_replicate_runtime
-from web import sidecar_review_finalization as _sidecar_review_finalization
+from web import sidecar_review_runtime as _sidecar_review_runtime
 from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
@@ -210696,66 +210781,27 @@ def _project_entity_by_id(project_id: str, entity_id: str) -> dict[str, Any]:
     return entity
 
 
-async def _run_project_script(*args: str, label: str, job: dict[str, Any] | None = None) -> None:
-    await _sidecar_project_scripts.run_project_script(
-        *args,
-        label=label,
-        app_dir=APP_DIR,
-        current_project_id=_current_project_id,
-        current_request_id=_request_id_var.get,
-        tail_text=_tail_text,
-        log=log,
-        log_event=log_event,
-        job=job,
-    )
-
-
-def _review_finalization_deps() -> _sidecar_review_finalization.ReviewFinalizationDependencies:
-    def _graph_store_factory(project_dir: Path):
-        from pipeline.graph.store import GraphStore
-
-        return GraphStore(project_dir)
-
-    def _reference_image_collector_factory(graph: Any, project_dir: Path):
-        from pipeline.graph.reference_collector import ReferenceImageCollector
-
-        return ReferenceImageCollector(graph, project_dir)
-
-    def _save_graph_projection(graph: Any, project_dir: Path, *, store: Any) -> None:
-        from pipeline.graph.runtime_state import save_graph_projection
-
-        save_graph_projection(graph, project_dir, store=store)
-
-    return _sidecar_review_finalization.ReviewFinalizationDependencies(
-        project_dir=PROJECT_DIR,
-        skills_dir=SKILLS_DIR,
-        app_dir=APP_DIR,
-        load_review_entity_changes=load_review_entity_changes,
-        load_pipeline_invalidations=load_pipeline_invalidations,
-        graph_collection_name=graph_collection_name,
-        graph_store_factory=_graph_store_factory,
-        reference_image_collector_factory=_reference_image_collector_factory,
-        save_graph_projection=_save_graph_projection,
-        current_run_id=current_run_id,
-        clear_review_entity_changes=clear_review_entity_changes,
-        xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
-        xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
-        run_project_script=_run_project_script,
-    )
-
-
-async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) -> None:
-    await _sidecar_review_finalization.finalize_review_and_resume_phase4(
-        job,
-        deps=_review_finalization_deps(),
-    )
-
-
-async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None) -> None:
-    await _sidecar_review_finalization.finalize_entity_edits_before_phase5(
-        job,
-        deps=_review_finalization_deps(),
-    )
+_review_runtime = _sidecar_review_runtime.SidecarReviewRuntime(
+    project_dir=_current_project_dir,
+    skills_dir=SKILLS_DIR,
+    app_dir=APP_DIR,
+    load_review_entity_changes=load_review_entity_changes,
+    load_pipeline_invalidations=load_pipeline_invalidations,
+    graph_collection_name=graph_collection_name,
+    current_run_id=current_run_id,
+    clear_review_entity_changes=clear_review_entity_changes,
+    xai_api_key=lambda: os.getenv("XAI_API_KEY", ""),
+    xai_client_factory=lambda api_key: XAIClient(api_key=api_key),
+    current_project_id=_current_project_id,
+    current_request_id=_request_id_var.get,
+    tail_text=_tail_text,
+    log=log,
+    log_event=log_event,
+)
+_run_project_script = _review_runtime.run_project_script
+_review_finalization_deps = _review_runtime.review_finalization_deps
+_finalize_review_and_resume_phase4 = _review_runtime.finalize_review_and_resume_phase4
+_finalize_entity_edits_before_phase5 = _review_runtime.finalize_entity_edits_before_phase5
 
 
 def _approval_key(gate: str) -> str:
@@ -217629,6 +217675,103 @@ async def finalize_entity_edits_before_phase5(
         job=job,
     )
     deps.clear_review_entity_changes(deps.project_dir)
+```
+
+## `web/sidecar_review_runtime.py`
+
+```python
+"""Runtime adapter for sidecar review finalization and project scripts."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from web import sidecar_project_scripts as _project_scripts
+from web import sidecar_review_finalization as _review_finalization
+
+
+@dataclass(frozen=True)
+class SidecarReviewRuntime:
+    project_dir: Callable[[], Path]
+    skills_dir: Path
+    app_dir: Path
+    load_review_entity_changes: Callable[[Path], list[dict[str, Any]]]
+    load_pipeline_invalidations: Callable[[Path], dict[str, Any]]
+    graph_collection_name: Callable[[str], str]
+    current_run_id: Callable[[], Any]
+    clear_review_entity_changes: Callable[[Path], Any]
+    xai_api_key: Callable[[], str]
+    xai_client_factory: Callable[[str], Any]
+    current_project_id: Callable[[], str]
+    current_request_id: Callable[[], str | None]
+    tail_text: Callable[[str | bytes | None], str]
+    log: Callable[..., None]
+    log_event: Callable[..., None]
+
+    async def run_project_script(
+        self,
+        *args: str,
+        label: str,
+        job: dict[str, Any] | None = None,
+    ) -> None:
+        await _project_scripts.run_project_script(
+            *args,
+            label=label,
+            app_dir=self.app_dir,
+            current_project_id=self.current_project_id,
+            current_request_id=self.current_request_id,
+            tail_text=self.tail_text,
+            log=self.log,
+            log_event=self.log_event,
+            job=job,
+        )
+
+    def review_finalization_deps(self) -> _review_finalization.ReviewFinalizationDependencies:
+        def _graph_store_factory(project_dir: Path) -> Any:
+            from pipeline.graph.store import GraphStore
+
+            return GraphStore(project_dir)
+
+        def _reference_image_collector_factory(graph: Any, project_dir: Path) -> Any:
+            from pipeline.graph.reference_collector import ReferenceImageCollector
+
+            return ReferenceImageCollector(graph, project_dir)
+
+        def _save_graph_projection(graph: Any, project_dir: Path, *, store: Any) -> None:
+            from pipeline.graph.runtime_state import save_graph_projection
+
+            save_graph_projection(graph, project_dir, store=store)
+
+        return _review_finalization.ReviewFinalizationDependencies(
+            project_dir=self.project_dir(),
+            skills_dir=self.skills_dir,
+            app_dir=self.app_dir,
+            load_review_entity_changes=self.load_review_entity_changes,
+            load_pipeline_invalidations=self.load_pipeline_invalidations,
+            graph_collection_name=self.graph_collection_name,
+            graph_store_factory=_graph_store_factory,
+            reference_image_collector_factory=_reference_image_collector_factory,
+            save_graph_projection=_save_graph_projection,
+            current_run_id=self.current_run_id,
+            clear_review_entity_changes=self.clear_review_entity_changes,
+            xai_api_key=self.xai_api_key,
+            xai_client_factory=self.xai_client_factory,
+            run_project_script=self.run_project_script,
+        )
+
+    async def finalize_review_and_resume_phase4(self, job: dict[str, Any] | None = None) -> None:
+        await _review_finalization.finalize_review_and_resume_phase4(
+            job,
+            deps=self.review_finalization_deps(),
+        )
+
+    async def finalize_entity_edits_before_phase5(self, job: dict[str, Any] | None = None) -> None:
+        await _review_finalization.finalize_entity_edits_before_phase5(
+            job,
+            deps=self.review_finalization_deps(),
+        )
 ```
 
 ## `web/sidecar_scaffold_refresh.py`
