@@ -354,6 +354,7 @@ graph TD
     web_admin_console_api["web.admin_console.api"]
     web_admin_console_auth["web.admin_console.auth"]
     web_admin_console_content["web.admin_console.content"]
+    web_admin_console_news_posts["web.admin_console.news_posts"]
     web_admin_console_postgrest["web.admin_console.postgrest"]
     web_admin_console_state["web.admin_console.state"]
     web_auth_middleware["web.auth_middleware"]
@@ -1030,6 +1031,7 @@ graph TD
     tests_test_team_console_split --> web_admin_console_api
     tests_test_team_console_split --> web_admin_console_auth
     tests_test_team_console_split --> web_admin_console_content
+    tests_test_team_console_split --> web_admin_console_news_posts
     tests_test_team_console_split --> web_admin_console_postgrest
     tests_test_team_console_split --> web_admin_console_state
     tests_test_team_console_split --> web_team_console_api
@@ -1103,6 +1105,10 @@ graph TD
     web_admin_console_auth --> web_admin_console_state
     web_admin_console_auth --> web_gateway_app
     web_admin_console_content --> web_admin_console_state
+    web_admin_console_news_posts --> web_admin_console_api
+    web_admin_console_news_posts --> web_admin_console_auth
+    web_admin_console_news_posts --> web_admin_console_content
+    web_admin_console_news_posts --> web_admin_console_postgrest
     web_admin_console_postgrest --> web_admin_console_state
     web_admin_console_postgrest --> web_gateway_app
     web_error_responses --> pipeline_graph_api
@@ -1212,9 +1218,11 @@ graph TD
     web_team_console_api --> observability_audit_log
     web_team_console_api --> observability_health_score
     web_team_console_api --> persistence
+    web_team_console_api --> web_admin_console
     web_team_console_api --> web_admin_console_api
     web_team_console_api --> web_admin_console_auth
     web_team_console_api --> web_admin_console_content
+    web_team_console_api --> web_admin_console_news_posts
     web_team_console_api --> web_admin_console_postgrest
     web_team_console_api --> web_admin_console_state
     web_team_console_api --> web_gateway_app

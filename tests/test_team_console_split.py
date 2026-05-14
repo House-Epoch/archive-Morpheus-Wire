@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from web import team_console_api
-from web.admin_console import api, auth, content, postgrest, state
+from web.admin_console import api, auth, content, news_posts, postgrest, state
 
 
 def test_team_console_api_uses_admin_console_router() -> None:
@@ -30,3 +30,16 @@ def test_admin_console_content_sanitizes_executable_html() -> None:
     assert "onclick" not in sanitized.lower()
     assert "javascript:" not in sanitized.lower()
 
+
+def test_team_console_import_registers_packaged_news_post_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/news-posts")
+    }
+
+    assert news_posts.list_news_posts is not None
+    assert ("/api/team/{team_id}/news-posts", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/news-posts", frozenset({"POST"})) in routes
+    assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"PATCH"})) in routes
+    assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"DELETE"})) in routes
