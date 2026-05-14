@@ -33,6 +33,7 @@ from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
@@ -1314,77 +1315,27 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
 
 
 async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return
-    try:
-        project_id = str(job.get("projectId") or _current_project_id())
-        project_dir = _assert_project(project_id)
-        await persistence.ensure_project(project_dir)
-        # Owner attribution: prefer fields stamped onto the job dict at
-        # construction time (when the request handler had a Request in
-        # scope), fall back to the request-user contextvar bound by
-        # ui_route_audit_middleware. Background sync calls fired from
-        # asyncio tasks inherit that contextvar automatically. Without
-        # this, screenwire_pipeline_jobs rows landed with owner_*=null,
-        # which broke RLS, multi-tenant isolation, and any per-user
-        # worker routing the claim RPC needed.
-        ctx_user = current_request_user_ctx()
-        owner_user_id = (
-            str(job.get("ownerUserId") or "").strip()
-            or ctx_user.get("id")
-            or ""
-        ) or None
-        owner_email = (
-            str(job.get("ownerEmail") or "").strip()
-            or ctx_user.get("email")
-            or ""
-        ) or None
-        await persistence.update_pipeline_job(
-            project_id=project_id,
-            job_key=str(job.get("id") or ""),
-            status=str(job.get("status") or "queued"),
-            progress=int(job.get("progress") or 0),
-            message=str(job.get("message") or ""),
-            active_phase=int(job.get("activePhase") or 0) or None,
-            target_phase=int(job.get("targetPhase") or 0) or None,
-            cancel_requested=bool(job.get("cancelRequested")),
-            # Pillar 1.3 — thread the web-side correlation_id into the job
-            # payload so the worker can adopt the same trace ID on claim.
-            # If the job dict already carries one (it will once the local
-            # UI state is the source of truth) we preserve it.
-            payload={
-                "phaseNumbers": list(job.get("phaseNumbers") or []),
-                "cancelRequested": bool(job.get("cancelRequested")),
-                "correlation_id": str(job.get("correlationId") or current_correlation_id()),
-                "worker_origin": _resolve_worker_origin(),
-                "dispatch_revision": _service_build_revision(),
-            },
-            worker_name=str(job.get("workerName") or ""),
-            owner_user_id=owner_user_id,
-            owner_email=owner_email,
-        )
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "job_sync_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=str(job.get("projectId") or _current_project_id()),
-            job_key=str(job.get("id") or ""),
-            job_status=str(job.get("status") or ""),
-            target_phase=int(job.get("targetPhase") or 0) or None,
-        )
+    await _sidecar_job_sync.sync_job_state_to_supabase(
+        job,
+        deps=_sidecar_job_sync.JobSyncDependencies(
+            persistence=get_pipeline_jobs_persistence(http_client),
+            current_project_id=_current_project_id,
+            assert_project=_assert_project,
+            current_request_user_ctx=current_request_user_ctx,
+            current_correlation_id=current_correlation_id,
+            resolve_worker_origin=_resolve_worker_origin,
+            service_build_revision=_service_build_revision,
+            log_exception=log_exception_with_context,
+        ),
+    )
 
 
 def _schedule_job_sync(job: dict[str, Any]) -> None:
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    task = loop.create_task(_sync_job_state_to_supabase(job))
-    _scheduled_job_sync_tasks.add(task)
-    task.add_done_callback(_scheduled_job_sync_tasks.discard)
+    _sidecar_job_sync.schedule_job_sync(
+        job,
+        task_set=_scheduled_job_sync_tasks,
+        sync_job_state_to_supabase=_sync_job_state_to_supabase,
+    )
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:

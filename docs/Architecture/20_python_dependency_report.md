@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T19:26:20.722551+00:00`
+- Generated at: `2026-05-14T19:31:17.104340+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `491`
-- Internal dependency edges: `1014`
+- Python modules indexed: `493`
+- Internal dependency edges: `1016`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -13,7 +13,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `web.sidecar_app` -> `76` internal imports
+- `web.sidecar_app` -> `77` internal imports
 - `pipeline.legacy_runner` -> `70` internal imports
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
@@ -26,50 +26,50 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `web.workspace_phase_status` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
-- `web.workspace_api` <- `32` internal dependents
 - `media.paths` <- `32` internal dependents
+- `web.workspace_api` <- `32` internal dependents
 - `pipeline.graph.schema` <- `29` internal dependents
-- `pipeline.graph.store` <- `25` internal dependents
 - `persistence` <- `25` internal dependents
+- `pipeline.graph.store` <- `25` internal dependents
 - `pipeline.graph.api` <- `20` internal dependents
 - `pipeline` <- `18` internal dependents
-- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web.workspace_state` <- `17` internal dependents
+- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web` <- `16` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.logging` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `core.logging` <- `11` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `428` time(s)
-- `pathlib` referenced `301` time(s)
-- `typing` referenced `297` time(s)
+- `__future__` referenced `430` time(s)
+- `pathlib` referenced `303` time(s)
+- `typing` referenced `299` time(s)
 - `json` referenced `144` time(s)
-- `dataclasses` referenced `111` time(s)
+- `dataclasses` referenced `112` time(s)
 - `os` referenced `101` time(s)
-- `logging` referenced `97` time(s)
+- `logging` referenced `98` time(s)
 - `datetime` referenced `92` time(s)
-- `asyncio` referenced `85` time(s)
+- `asyncio` referenced `87` time(s)
 - `re` referenced `78` time(s)
-- `collections` referenced `67` time(s)
+- `collections` referenced `68` time(s)
 - `sys` referenced `54` time(s)
 - `time` referenced `48` time(s)
 - `subprocess` referenced `30` time(s)
@@ -103,7 +103,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Third-Party Packages
 
 - `fastapi` referenced `155` time(s)
-- `pytest` referenced `35` time(s)
+- `pytest` referenced `36` time(s)
 - `httpx` referenced `28` time(s)
 - `PIL` referenced `24` time(s)
 - `pydantic` referenced `20` time(s)
@@ -442,6 +442,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_identity_context` -> `tests/test_sidecar_identity_context.py`
 - `tests.test_sidecar_image_routes` -> `tests/test_sidecar_image_routes.py`
 - `tests.test_sidecar_internal_routes` -> `tests/test_sidecar_internal_routes.py`
+- `tests.test_sidecar_job_sync` -> `tests/test_sidecar_job_sync.py`
 - `tests.test_sidecar_logging` -> `tests/test_sidecar_logging.py`
 - `tests.test_sidecar_manifest_heal` -> `tests/test_sidecar_manifest_heal.py`
 - `tests.test_sidecar_manifest_reconciler` -> `tests/test_sidecar_manifest_reconciler.py`
@@ -572,6 +573,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_dirty_markers` -> `web/sidecar_dirty_markers.py`
 - `web.sidecar_generation_helpers` -> `web/sidecar_generation_helpers.py`
 - `web.sidecar_identity_context` -> `web/sidecar_identity_context.py`
+- `web.sidecar_job_sync` -> `web/sidecar_job_sync.py`
 - `web.sidecar_logging` -> `web/sidecar_logging.py`
 - `web.sidecar_manifest_heal` -> `web/sidecar_manifest_heal.py`
 - `web.sidecar_manifest_reconciler` -> `web/sidecar_manifest_reconciler.py`
@@ -1222,6 +1224,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_identity_context` -> `web.sidecar_identity_context`
 - `tests.test_sidecar_image_routes` -> `web.routes.images`
 - `tests.test_sidecar_internal_routes` -> `web.routes.internal`
+- `tests.test_sidecar_job_sync` -> `web.sidecar_job_sync`
 - `tests.test_sidecar_logging` -> `web.sidecar_logging`
 - `tests.test_sidecar_manifest_heal` -> `web.sidecar_manifest_heal`
 - `tests.test_sidecar_manifest_reconciler` -> `web.sidecar_manifest_reconciler`
@@ -1476,6 +1479,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `web.sidecar_dirty_markers`
 - `web.sidecar_app` -> `web.sidecar_generation_helpers`
 - `web.sidecar_app` -> `web.sidecar_identity_context`
+- `web.sidecar_app` -> `web.sidecar_job_sync`
 - `web.sidecar_app` -> `web.sidecar_logging`
 - `web.sidecar_app` -> `web.sidecar_manifest_heal`
 - `web.sidecar_app` -> `web.sidecar_manifest_reconciler`

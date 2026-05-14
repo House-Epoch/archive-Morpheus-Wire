@@ -104,6 +104,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "infra_cost_end_failed",
     "infra_cost_start_failed",
     "infra_tracker_install_failed",
+    "job_sync_failed",
     "local_pipeline_job_failed",
     "location_generated",
     "location_generation_failed",

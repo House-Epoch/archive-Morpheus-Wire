@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:26:20.701238+00:00`
+- Generated at: `2026-05-14T19:31:17.082941+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `861`
-- Text files embedded: `831`
+- Included files: `863`
+- Text files embedded: `833`
 - Binary files summarized: `30`
-- Total bytes scanned: `13437514`
+- Total bytes scanned: `13443946`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -77045,6 +77045,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "infra_cost_end_failed",
     "infra_cost_start_failed",
     "infra_tracker_install_failed",
+    "job_sync_failed",
     "local_pipeline_job_failed",
     "location_generated",
     "location_generation_failed",
@@ -188920,6 +188921,176 @@ def test_internal_batch_routes_preserve_concurrency_validation() -> None:
     assert response.status_code == 422
 ```
 
+## `tests/test_sidecar_job_sync.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_job_sync import (
+    JobSyncDependencies,
+    schedule_job_sync,
+    sync_job_state_to_supabase,
+)
+
+
+class FakePipelineJobsPersistence:
+    def __init__(self) -> None:
+        self.ensured: list[Path] = []
+        self.updates: list[dict[str, Any]] = []
+
+    async def ensure_project(self, project_dir: Path) -> None:
+        self.ensured.append(project_dir)
+
+    async def update_pipeline_job(self, **kwargs: Any) -> None:
+        self.updates.append(kwargs)
+
+
+def _deps(
+    persistence: Any,
+    *,
+    user_ctx: dict[str, str] | None = None,
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] | None = None,
+    project_dir: Path | None = None,
+) -> JobSyncDependencies:
+    target_dir = project_dir or Path("/tmp/project_1")
+
+    def log_exception(*args: Any, **kwargs: Any) -> None:
+        if logs is not None:
+            logs.append((args, kwargs))
+
+    return JobSyncDependencies(
+        persistence=persistence,
+        current_project_id=lambda: "project_1",
+        assert_project=lambda project_id: target_dir / project_id,
+        current_request_user_ctx=lambda: user_ctx or {},
+        current_correlation_id=lambda: "trace-fallback",
+        resolve_worker_origin=lambda: "deploy-hermetic-v2",
+        service_build_revision=lambda: "rev123",
+        log_exception=log_exception,
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_job_state_to_supabase_persists_job_state_and_owner_fields() -> None:
+    persistence = FakePipelineJobsPersistence()
+
+    await sync_job_state_to_supabase(
+        {
+            "id": "job_1",
+            "projectId": "project_2",
+            "status": "running",
+            "progress": 37,
+            "message": "Rendering",
+            "activePhase": 5,
+            "targetPhase": 6,
+            "phaseNumbers": [5, 6],
+            "cancelRequested": True,
+            "correlationId": "trace-job",
+            "workerName": "sidecar-worker",
+            "ownerUserId": "job-user",
+            "ownerEmail": "job@example.com",
+        },
+        deps=_deps(persistence, user_ctx={"id": "ctx-user", "email": "ctx@example.com"}),
+    )
+
+    assert persistence.ensured == [Path("/tmp/project_1/project_2")]
+    assert persistence.updates == [
+        {
+            "project_id": "project_2",
+            "job_key": "job_1",
+            "status": "running",
+            "progress": 37,
+            "message": "Rendering",
+            "active_phase": 5,
+            "target_phase": 6,
+            "cancel_requested": True,
+            "payload": {
+                "phaseNumbers": [5, 6],
+                "cancelRequested": True,
+                "correlation_id": "trace-job",
+                "worker_origin": "deploy-hermetic-v2",
+                "dispatch_revision": "rev123",
+            },
+            "worker_name": "sidecar-worker",
+            "owner_user_id": "job-user",
+            "owner_email": "job@example.com",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sync_job_state_to_supabase_falls_back_to_context_owner_and_trace() -> None:
+    persistence = FakePipelineJobsPersistence()
+
+    await sync_job_state_to_supabase(
+        {
+            "id": "job_1",
+            "status": "queued",
+            "progress": 0,
+            "message": "",
+            "targetPhase": 4,
+        },
+        deps=_deps(persistence, user_ctx={"id": "ctx-user", "email": "ctx@example.com"}),
+    )
+
+    update = persistence.updates[0]
+    assert update["project_id"] == "project_1"
+    assert update["active_phase"] is None
+    assert update["target_phase"] == 4
+    assert update["payload"]["correlation_id"] == "trace-fallback"
+    assert update["owner_user_id"] == "ctx-user"
+    assert update["owner_email"] == "ctx@example.com"
+
+
+@pytest.mark.asyncio
+async def test_sync_job_state_to_supabase_noops_without_persistence() -> None:
+    await sync_job_state_to_supabase({"id": "job_1"}, deps=_deps(None))
+
+
+@pytest.mark.asyncio
+async def test_sync_job_state_to_supabase_logs_failures() -> None:
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    class FailingPersistence:
+        async def ensure_project(self, _project_dir: Path) -> None:
+            raise RuntimeError("boom")
+
+    await sync_job_state_to_supabase(
+        {"id": "job_1", "projectId": "project_2", "status": "running", "targetPhase": 6},
+        deps=_deps(FailingPersistence(), logs=logs),
+    )
+
+    assert logs[0][0][0:2] == ("SupabasePersistence", "job_sync_failed")
+    assert logs[0][1]["project_id"] == "project_2"
+    assert logs[0][1]["job_key"] == "job_1"
+    assert logs[0][1]["job_status"] == "running"
+    assert logs[0][1]["target_phase"] == 6
+
+
+@pytest.mark.asyncio
+async def test_schedule_job_sync_tracks_and_discards_task() -> None:
+    synced: list[dict[str, Any]] = []
+    task_set: set[Any] = set()
+
+    async def sync(job: dict[str, Any]) -> None:
+        synced.append(job)
+
+    task = schedule_job_sync({"id": "job_1"}, task_set=task_set, sync_job_state_to_supabase=sync)
+
+    assert task is not None
+    assert task in task_set
+    await task
+    await asyncio.sleep(0)
+    assert synced == [{"id": "job_1"}]
+    assert task_set == set()
+```
+
 ## `tests/test_sidecar_logging.py`
 
 ```python
@@ -206503,6 +206674,7 @@ from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_manifest_heal as _sidecar_manifest_heal
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
@@ -207784,77 +207956,27 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
 
 
 async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return
-    try:
-        project_id = str(job.get("projectId") or _current_project_id())
-        project_dir = _assert_project(project_id)
-        await persistence.ensure_project(project_dir)
-        # Owner attribution: prefer fields stamped onto the job dict at
-        # construction time (when the request handler had a Request in
-        # scope), fall back to the request-user contextvar bound by
-        # ui_route_audit_middleware. Background sync calls fired from
-        # asyncio tasks inherit that contextvar automatically. Without
-        # this, screenwire_pipeline_jobs rows landed with owner_*=null,
-        # which broke RLS, multi-tenant isolation, and any per-user
-        # worker routing the claim RPC needed.
-        ctx_user = current_request_user_ctx()
-        owner_user_id = (
-            str(job.get("ownerUserId") or "").strip()
-            or ctx_user.get("id")
-            or ""
-        ) or None
-        owner_email = (
-            str(job.get("ownerEmail") or "").strip()
-            or ctx_user.get("email")
-            or ""
-        ) or None
-        await persistence.update_pipeline_job(
-            project_id=project_id,
-            job_key=str(job.get("id") or ""),
-            status=str(job.get("status") or "queued"),
-            progress=int(job.get("progress") or 0),
-            message=str(job.get("message") or ""),
-            active_phase=int(job.get("activePhase") or 0) or None,
-            target_phase=int(job.get("targetPhase") or 0) or None,
-            cancel_requested=bool(job.get("cancelRequested")),
-            # Pillar 1.3 — thread the web-side correlation_id into the job
-            # payload so the worker can adopt the same trace ID on claim.
-            # If the job dict already carries one (it will once the local
-            # UI state is the source of truth) we preserve it.
-            payload={
-                "phaseNumbers": list(job.get("phaseNumbers") or []),
-                "cancelRequested": bool(job.get("cancelRequested")),
-                "correlation_id": str(job.get("correlationId") or current_correlation_id()),
-                "worker_origin": _resolve_worker_origin(),
-                "dispatch_revision": _service_build_revision(),
-            },
-            worker_name=str(job.get("workerName") or ""),
-            owner_user_id=owner_user_id,
-            owner_email=owner_email,
-        )
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "job_sync_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=str(job.get("projectId") or _current_project_id()),
-            job_key=str(job.get("id") or ""),
-            job_status=str(job.get("status") or ""),
-            target_phase=int(job.get("targetPhase") or 0) or None,
-        )
+    await _sidecar_job_sync.sync_job_state_to_supabase(
+        job,
+        deps=_sidecar_job_sync.JobSyncDependencies(
+            persistence=get_pipeline_jobs_persistence(http_client),
+            current_project_id=_current_project_id,
+            assert_project=_assert_project,
+            current_request_user_ctx=current_request_user_ctx,
+            current_correlation_id=current_correlation_id,
+            resolve_worker_origin=_resolve_worker_origin,
+            service_build_revision=_service_build_revision,
+            log_exception=log_exception_with_context,
+        ),
+    )
 
 
 def _schedule_job_sync(job: dict[str, Any]) -> None:
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    task = loop.create_task(_sync_job_state_to_supabase(job))
-    _scheduled_job_sync_tasks.add(task)
-    task.add_done_callback(_scheduled_job_sync_tasks.discard)
+    _sidecar_job_sync.schedule_job_sync(
+        job,
+        task_set=_scheduled_job_sync_tasks,
+        sync_job_state_to_supabase=_sync_job_state_to_supabase,
+    )
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
@@ -212306,6 +212428,117 @@ def current_request_user(request: Request | WebSocket) -> dict[str, str]:
     if not user_id and _SPAWN_OWNER_USER_ID:
         user_id = _SPAWN_OWNER_USER_ID
     return {"id": user_id, "email": email}
+```
+
+## `web/sidecar_job_sync.py`
+
+```python
+"""Supabase job-state sync helpers for the sidecar app."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class JobSyncDependencies:
+    persistence: Any
+    current_project_id: Callable[[], str]
+    assert_project: Callable[[str], Path]
+    current_request_user_ctx: Callable[[], dict[str, str]]
+    current_correlation_id: Callable[[], str]
+    resolve_worker_origin: Callable[[], str]
+    service_build_revision: Callable[[], str]
+    log_exception: Callable[..., None]
+
+
+def _optional_phase(value: Any) -> int | None:
+    parsed = int(value or 0)
+    return parsed or None
+
+
+def _project_id_for_log(job: dict[str, Any], deps: JobSyncDependencies) -> str:
+    return str(job.get("projectId") or deps.current_project_id())
+
+
+async def sync_job_state_to_supabase(
+    job: dict[str, Any],
+    *,
+    deps: JobSyncDependencies,
+) -> None:
+    persistence = deps.persistence
+    if persistence is None:
+        return
+
+    try:
+        project_id = str(job.get("projectId") or deps.current_project_id())
+        project_dir = deps.assert_project(project_id)
+        await persistence.ensure_project(project_dir)
+
+        ctx_user = deps.current_request_user_ctx() or {}
+        owner_user_id = (
+            str(job.get("ownerUserId") or "").strip()
+            or ctx_user.get("id")
+            or ""
+        ) or None
+        owner_email = (
+            str(job.get("ownerEmail") or "").strip()
+            or ctx_user.get("email")
+            or ""
+        ) or None
+
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=str(job.get("id") or ""),
+            status=str(job.get("status") or "queued"),
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=_optional_phase(job.get("activePhase")),
+            target_phase=_optional_phase(job.get("targetPhase")),
+            cancel_requested=bool(job.get("cancelRequested")),
+            payload={
+                "phaseNumbers": list(job.get("phaseNumbers") or []),
+                "cancelRequested": bool(job.get("cancelRequested")),
+                "correlation_id": str(job.get("correlationId") or deps.current_correlation_id()),
+                "worker_origin": deps.resolve_worker_origin(),
+                "dispatch_revision": deps.service_build_revision(),
+            },
+            worker_name=str(job.get("workerName") or ""),
+            owner_user_id=owner_user_id,
+            owner_email=owner_email,
+        )
+    except Exception as exc:
+        deps.log_exception(
+            "SupabasePersistence",
+            "job_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=_project_id_for_log(job, deps),
+            job_key=str(job.get("id") or ""),
+            job_status=str(job.get("status") or ""),
+            target_phase=_optional_phase(job.get("targetPhase")),
+        )
+
+
+def schedule_job_sync(
+    job: dict[str, Any],
+    *,
+    task_set: set[asyncio.Task[Any]],
+    sync_job_state_to_supabase: Callable[[dict[str, Any]], Awaitable[None]],
+) -> asyncio.Task[Any] | None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+
+    task = loop.create_task(sync_job_state_to_supabase(job))
+    task_set.add(task)
+    task.add_done_callback(task_set.discard)
+    return task
 ```
 
 ## `web/sidecar_logging.py`
