@@ -372,6 +372,7 @@ graph TD
     web_error_responses["web.error_responses"]
     web_gateway["web.gateway"]
     web_gateway_app["web.gateway_app"]
+    web_gateway_project_summary["web.gateway_project_summary"]
     web_gateway_write_leases["web.gateway_write_leases"]
     web_proxy["web.proxy"]
     web_routes["web.routes"]
@@ -1186,6 +1187,7 @@ graph TD
     web_gateway_app --> web_auth_middleware
     web_gateway_app --> web_body_limit
     web_gateway_app --> web_error_responses
+    web_gateway_app --> web_gateway_project_summary
     web_gateway_app --> web_gateway_write_leases
     web_gateway_app --> web_proxy
     web_gateway_app --> web_routes
@@ -1203,6 +1205,7 @@ graph TD
     web_gateway_app --> web_team_console_api
     web_gateway_app --> web_workspace_api
     web_gateway_app --> web_ws
+    web_gateway_project_summary --> web_workspace_api
     web_routes_concept --> core_screenwire_contracts
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_entities --> media_image_tagger

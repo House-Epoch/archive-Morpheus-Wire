@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:59:09.718992+00:00`
+- Generated at: `2026-05-14T08:04:13.534211+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `812`
-- Text files embedded: `782`
+- Included files: `813`
+- Text files embedded: `783`
 - Binary files summarized: `30`
-- Total bytes scanned: `13312088`
+- Total bytes scanned: `13311374`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -194493,10 +194493,8 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -194559,14 +194557,10 @@ from core.logging import configure_logging, log_event
 from core.project_paths import default_projects_root, project_template_root
 from persistence.runtime import install_pipeline_event_sink
 from web.workspace_api import (
-    _normalize_pipeline_invalidations,
     phase_completion_state,
-    pipeline_artifact_progress,
-    pipeline_runtime_progress,
-    resolve_clean_phase_status,
-    resolve_dirty_phase_status,
 )
 from web import auth_middleware as _auth_middleware
+from web import gateway_project_summary as _gateway_project_summary
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.gateway_write_leases import (
@@ -195003,284 +194997,82 @@ def access_token_from_request(request: Request | WebSocket) -> str | None:
     return _auth_middleware.access_token_from_request(request)
 
 
+def _gateway_project_summary_dependencies() -> _gateway_project_summary.GatewayProjectSummaryDependencies:
+    return _gateway_project_summary.GatewayProjectSummaryDependencies(
+        projects_root=PROJECTS_ROOT,
+        user_project_approval_columns=USER_PROJECT_APPROVAL_COLUMNS,
+        user_project_dir=user_project_dir,
+        gateway_log=gateway_log,
+    )
+
+
 def read_json_if_exists(path: Path, fallback: Any) -> Any:
-    if not path.exists():
-        return fallback
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        # OSError: race between exists() and read_text (file vanished / perm).
-        # ValueError: json.JSONDecodeError on corrupt manifest.
-        return fallback
+    return _gateway_project_summary.read_json_if_exists(path, fallback)
 
 
 def _should_force_cloud_scaffold() -> bool:
-    """Whether to re-pull project scaffold files from Supabase Storage on every
-    /bridge/projects/{id}/select.
-
-    The product is designed web-first: Supabase Storage is the source of truth
-    for every project's manifest/graph/onboarding scaffold, and the on-disk
-    project tree is a per-request cache. Defaulting this to ON in every
-    environment makes local hosts behave identically to a cold Railway pod —
-    the local server is a thin optional router (for extensions/mods) and does
-    not act as authoritative storage.
-
-    Override with ``MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD=0`` to keep the legacy
-    behaviour (rehydrate only when the local manifest is missing).
-    """
-    raw = os.getenv("MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD")
-    if raw is None:
-        return True
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return _gateway_project_summary.should_force_cloud_scaffold()
 
 
 def slugify_project_id(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", name.lower()))
-    slug = slug.strip("_") or "project"
-    return f"{slug}_{int(time.time() * 1000)}"
+    return _gateway_project_summary.slugify_project_id(name)
 
 
 def normalize_creativity(value: str | None) -> str:
-    if value in {"strict", "balanced", "creative", "unbounded"}:
-        return value
-    return "balanced"
+    return _gateway_project_summary.normalize_creativity(value)
 
 
 def latest_completed_at(manifest: dict[str, Any]) -> str | None:
-    latest = None
-    for phase in (manifest.get("phases") or {}).values():
-        completed_at = phase.get("completedAt")
-        if isinstance(completed_at, str) and completed_at:
-            if latest is None or completed_at > latest:
-                latest = completed_at
-    return latest
+    return _gateway_project_summary.latest_completed_at(manifest)
 
 
 def count_registry_items(graph: dict[str, Any], key: str) -> int:
-    registry = graph.get(key)
-    if isinstance(registry, dict):
-        return len(registry)
-    return 0
+    return _gateway_project_summary.count_registry_items(graph, key)
 
 
 def isoformat_from_timestamp(timestamp: float) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(timestamp))
+    return _gateway_project_summary.isoformat_from_timestamp(timestamp)
 
 
 def update_onboarding_description(project_dir: Path, description: str) -> None:
-    """Persist the description the user typed in the new-project modal.
-
-    Stored as `initialDescription` (a wizard pre-fill hint), NOT `extraDetails`.
-    Writing the modal text directly into `extraDetails` used to trip
-    derive_workflow_status's "concept submitted" heuristic, so the project
-    came back as `generating_assets` and the OnboardingWizard never rendered
-    \u2014 the user got dropped straight into the project workspace.
-    """
-    normalized = description.strip()
-    if not normalized:
-        return
-
-    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
-    onboarding = read_json_if_exists(onboarding_path, {})
-    if isinstance(onboarding, dict):
-        onboarding["initialDescription"] = normalized
-        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+    _gateway_project_summary.update_onboarding_description(project_dir, description)
 
 
 def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
-    cast_items = manifest.get("cast") or []
-    location_items = manifest.get("locations") or []
-    prop_items = manifest.get("props") or []
-
-    cast_ready = len([item for item in cast_items if item.get("compositePath") or item.get("compositeStatus") == "complete"])
-    location_ready = len([item for item in location_items if item.get("primaryImagePath") or item.get("imagePath") or item.get("imageStatus") == "complete"])
-    prop_ready = len([item for item in prop_items if item.get("imagePath") or item.get("imageStatus") == "complete"])
-
-    return cast_ready + location_ready + prop_ready
+    return _gateway_project_summary.count_completed_reference_assets(manifest, graph)
 
 
 def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
-    cast_expected = len(manifest.get("cast") or []) or count_registry_items(graph, "cast")
-    location_expected = len(manifest.get("locations") or []) or count_registry_items(graph, "locations")
-    prop_expected = len(manifest.get("props") or []) or count_registry_items(graph, "props")
-    return cast_expected + location_expected + prop_expected
+    return _gateway_project_summary.expected_reference_entity_count(manifest, graph)
 
 
 def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any], workspace_state: dict[str, Any]) -> dict[str, Any]:
-    """Status string + 0-100 progress for a project row.
-
-    CONCURRENCY_ROADMAP F1 — single source of truth for the progress
-    number. This function now delegates the 0-100 computation to
-    `workspace_api.pipeline_runtime_progress`, which is the same
-    function the sidecar uses when building the workspace snapshot.
-    Previously the gateway used uniform phase counting
-    (`completed/7 * 100`) pegged to hardcoded per-stage floors (45 for
-    reference_review, 58 for generating_frames, etc.), which meant the
-    home-screen card and the in-project navbar routinely disagreed by
-    10-25% for the same project. Using the weighted PHASE_WEIGHTS
-    math for both surfaces keeps them in sync.
-
-    The status STRING logic is unchanged — it's based on approval
-    gates + artifact presence (correct semantic for "what stage is
-    this in") and doesn't depend on the progress number at all.
-    """
-    phases = manifest.get("phases") or {}
-
-    approvals = workspace_state.get("approvals") or {}
-    creative_output = project_dir / "creative_output" / "creative_output.md"
-    skeleton = project_dir / "creative_output" / "outline_skeleton.md"
-    manifest_doc = project_dir / "creative_output" / "manifest.md"
-    has_skeleton = skeleton.exists() or creative_output.exists() or manifest_doc.exists()
-    reference_expected = expected_reference_entity_count(manifest, graph)
-    reference_ready = count_completed_reference_assets(manifest, graph)
-    has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
-    completion = phase_completion_state(project_dir, manifest)
-    phase_2_complete = bool(completion.get(2))
-    phase_3_complete = bool(completion.get(3))
-    pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
-
-    # Weighted progress from the canonical pipeline_runtime_progress
-    # function. target_phase=7 (the final phase) so we get the full
-    # 0-100 range; subProgress + activePhase are discarded here since
-    # callers of this function only use status + progress.
-    try:
-        runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=7)
-        progress = int(runtime.get("progress") or 0)
-    except Exception as exc:
-        # Defensive fallback: if anything blows up inside the runtime
-        # computation (e.g. a malformed manifest on a brand-new
-        # project), fall back to a conservative uniform estimate. The
-        # status string below still resolves correctly.
-        gateway_log(
-            logging.WARNING,
-            "pipeline_runtime_progress_fallback",
-            project_dir=str(project_dir),
-            error=str(exc)[:300],
-        )
-        completed = sum(1 for idx in range(8) if completion.get(idx))
-        progress = round((completed / 8) * 100)
-
-    # An onboarding config with `conceptSubmittedAt` means the user reached the
-    # end of the OnboardingWizard and clicked Create Project. We need an
-    # explicit marker because `extraDetails`/`logline`/`synopsis` can be
-    # populated by the create-modal description, the seed file scaffolder, or
-    # other automation \u2014 and inferring "concept submitted" from any of those
-    # would make the wizard get skipped on freshly created projects.
-    # phase_1_started is kept as a defensive fallback for legacy projects that
-    # were created before the explicit marker existed.
-    onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
-    has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
-    phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
-
-    # Audit finding I1: when `pipelineInvalidations` marks a phase
-    # dirty, we must apply the same dirty-phase resolution the sidecar
-    # uses (`workspace_api._status_from_phase_files`). Otherwise the
-    # gateway and sidecar can disagree — e.g. the sidecar correctly
-    # reports `reference_review` after a phase_4 invalidation while
-    # the gateway here would still say `complete` from leftover clips
-    # on disk. The shared helper `resolve_dirty_phase_status` is the
-    # single source of truth.
-    invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
-    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
-    if invalidations:
-        dirty_status = resolve_dirty_phase_status(
-            approvals,
-            invalidations,
-            artifact_progress,
-            has_skeleton=has_skeleton,
-            has_reference_assets=has_reference_assets,
-            phase_2_complete=phase_2_complete,
-            phase_3_complete=phase_3_complete,
-            pre_assets_approved=pre_assets_approved,
-            has_submitted_concept=has_submitted_concept,
-            phase_1_started=phase_1_started,
-        )
-        if dirty_status is not None:
-            return {"status": dirty_status, "progress": progress}
-
-    # Clean-state resolution is also delegated to a shared helper. The
-    # gateway used to use ad-hoc disk checks (`has_clips`, `has_composed_frames`)
-    # and a flatter fall-through that returned "generating_video" the
-    # moment `timelineApprovedAt` was set, even when the composed frames
-    # weren't fully on disk yet. The sidecar correctly rolled back to
-    # "generating_frames" in that case using the richer `artifact_progress`
-    # signals — which produced the live drift observed on
-    # `frame_budget_test_*` (home card "Rendering Film", project view
-    # "Generating Frames"). Routing both paths through
-    # `resolve_clean_phase_status` keeps them aligned.
-    clean_status = resolve_clean_phase_status(
-        approvals,
-        artifact_progress,
-        has_skeleton=has_skeleton,
-        has_reference_assets=has_reference_assets,
-        phase_2_complete=phase_2_complete,
-        phase_3_complete=phase_3_complete,
-        pre_assets_approved=pre_assets_approved,
-        has_submitted_concept=has_submitted_concept,
-        phase_1_started=phase_1_started,
+    return _gateway_project_summary.derive_workflow_status(
+        project_dir,
+        manifest,
+        graph,
+        workspace_state,
+        deps=_gateway_project_summary_dependencies(),
     )
-    return {"status": clean_status, "progress": progress}
 
 
 def current_gate_for_status(status: str) -> str | None:
-    mapping = {
-        "skeleton_review": "skeleton",
-        "entity_review": "pre_assets",
-        "reference_review": "references",
-        "timeline_review": "timeline",
-    }
-    return mapping.get(str(status or "").strip().lower())
+    return _gateway_project_summary.current_gate_for_status(status)
 
 
 def workspace_state_with_user_project_row(
     workspace_state: dict[str, Any],
     row: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Overlay durable user_projects approvals onto the local UI state cache."""
-    if not isinstance(row, dict):
-        return workspace_state
-    state = dict(workspace_state or {})
-    approvals = dict(state.get("approvals") or {})
-    for approval_key, column_name in USER_PROJECT_APPROVAL_COLUMNS.items():
-        value = row.get(column_name)
-        if value:
-            approvals[approval_key] = value
-    if approvals:
-        state["approvals"] = approvals
-    return state
+    return _gateway_project_summary.workspace_state_with_user_project_row(
+        workspace_state,
+        row,
+        deps=_gateway_project_summary_dependencies(),
+    )
 
 
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
-    """Return a stable URL for the project cover, whether or not the file
-    exists on this pod's local disk.
-
-    After we moved web to scaffold-only hydrate, `reports/project_cover.png`
-    no longer lands under `/data` — bulk media lives exclusively on
-    Supabase Storage now. If we only returned a URL when the file was
-    local, the home-screen project cards would all render without cover
-    art after the volume detach.
-
-    The `/bridge/projects/{id}/cover` endpoint itself now falls through
-    to a Supabase signed-URL redirect when the local file is missing,
-    so it's safe to hand out the URL and let the endpoint decide. If the
-    cover still has not been generated, the endpoint degrades to a bundled
-    placeholder rather than breaking the project card.
-    Use the project manifest's updated_at (if we have it) as the
-    cache-buster; fall back to the local mtime; last resort is a fixed
-    version tag so the browser still caches across reloads.
-    """
-    if cover_path.exists():
-        return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    # Local file missing — common post-volume-detach case. Still hand
-    # back the bridge URL; the endpoint handles the Supabase fallback.
-    manifest_path = cover_path.parent.parent / "project_manifest.json"
-    cache_buster = "remote"
-    if manifest_path.exists():
-        try:
-            cache_buster = str(manifest_path.stat().st_mtime_ns)
-        except OSError:
-            pass
-    return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
+    return _gateway_project_summary.project_cover_url(project_id, cover_path)
 
 
 def build_project_summary_scoped(
@@ -195289,27 +195081,16 @@ def build_project_summary_scoped(
     *,
     user_project_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Per-user variant of build_project_summary. Resolves the project dir
-    under the owner's namespace and returns the same payload shape."""
-    project_dir = user_project_dir(owner_user_id, project_id)
-    if not project_dir.exists() or not project_dir.is_dir():
-        raise HTTPException(status_code=404, detail="Project not found.")
-    return _build_project_summary_from_dir(project_id, project_dir, user_project_row=user_project_row)
+    return _gateway_project_summary.build_project_summary_scoped(
+        owner_user_id,
+        project_id,
+        user_project_row=user_project_row,
+        deps=_gateway_project_summary_dependencies(),
+    )
 
 
 def _sentence_limited_summary(*parts: Any) -> str:
-    fragments: list[str] = []
-    for part in parts:
-        text = str(part or "").strip()
-        if text:
-            fragments.append(text)
-    if not fragments:
-        return ""
-    summary = " ".join(fragments)
-    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
-    if not sentences:
-        sentences = [summary]
-    return " ".join(sentences[:2]).strip()
+    return _gateway_project_summary.sentence_limited_summary(*parts)
 
 
 def _project_selection_description_from_dir(
@@ -195319,32 +195100,12 @@ def _project_selection_description_from_dir(
     cover_meta: dict[str, Any],
     graph: dict[str, Any],
 ) -> str:
-    world = graph.get("world") if isinstance(graph, dict) else {}
-    if isinstance(world, dict):
-        world_description = _sentence_limited_summary(
-            world.get("world_description"),
-            world.get("culture"),
-            world.get("era"),
-        )
-        if world_description:
-            return world_description
-
-    bible_summary = read_json_if_exists(project_dir / "bible" / "bible_summary.json", {})
-    if isinstance(bible_summary, dict):
-        bible_description = _sentence_limited_summary(
-            bible_summary.get("story_premise"),
-            bible_summary.get("foundation_excerpt"),
-        )
-        if bible_description:
-            return bible_description
-
-    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
-    if cover_description:
-        return cover_description
-
-    # Fallback only. Built projects should show their generated world
-    # description instead of the uploaded source text.
-    return _sentence_limited_summary(onboarding.get("initialDescription") or onboarding.get("extraDetails"))
+    return _gateway_project_summary.project_selection_description_from_dir(
+        project_dir,
+        onboarding=onboarding,
+        cover_meta=cover_meta,
+        graph=graph,
+    )
 
 
 def _build_project_summary_from_dir(
@@ -195353,73 +195114,25 @@ def _build_project_summary_from_dir(
     *,
     user_project_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
-    onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
-    cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
-    graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
-    workspace_state = workspace_state_with_user_project_row(
-        read_json_if_exists(project_dir / "logs" / "ui_workspace_state.json", {}),
-        user_project_row,
-    )
-    phase_summary = derive_workflow_status(project_dir, manifest, graph, workspace_state)
-    project_stat = project_dir.stat()
-    created_at = (
-        ((manifest.get("phases") or {}).get("phase_0") or {}).get("completedAt")
-        or latest_completed_at(manifest)
-        or isoformat_from_timestamp(project_stat.st_ctime)
-    )
-    updated_at = (
-        manifest.get("updatedAt")
-        or cover_meta.get("generatedAt")
-        or latest_completed_at(manifest)
-        or isoformat_from_timestamp(project_stat.st_mtime)
-        or created_at
-    )
-    cover_path = project_dir / "reports" / "project_cover.png"
-    description = _project_selection_description_from_dir(
+    return _gateway_project_summary.build_project_summary_from_dir(
+        project_id,
         project_dir,
-        onboarding=onboarding,
-        cover_meta=cover_meta,
-        graph=graph,
+        user_project_row=user_project_row,
+        deps=_gateway_project_summary_dependencies(),
     )
-    return {
-        "id": project_id,
-        "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": description,
-        "status": phase_summary["status"],
-        "createdAt": created_at,
-        "updatedAt": updated_at,
-        "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
-        "generationMode": "assisted",
-        "progress": phase_summary["progress"],
-        "currentGate": current_gate_for_status(phase_summary["status"]),
-        "coverImageUrl": project_cover_url(project_id, cover_path),
-        "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
-    }
 
 
 def build_project_summary(project_id: str) -> dict[str, Any]:
-    project_dir = PROJECTS_ROOT / project_id
-    if not project_dir.exists() or not project_dir.is_dir():
-        raise HTTPException(status_code=404, detail="Project not found.")
-    return _build_project_summary_from_dir(project_id, project_dir)
+    return _gateway_project_summary.build_project_summary(
+        project_id,
+        deps=_gateway_project_summary_dependencies(),
+    )
 
 
 def list_projects() -> list[dict[str, Any]]:
-    if not PROJECTS_ROOT.exists():
-        return []
-
-    projects = []
-    for project_dir in PROJECTS_ROOT.iterdir():
-        if not project_dir.is_dir() or project_dir.name == "_template":
-            continue
-        try:
-            projects.append(build_project_summary(project_dir.name))
-        except HTTPException:
-            continue
-
-    projects.sort(key=lambda item: item.get("updatedAt") or "", reverse=True)
-    return projects
+    return _gateway_project_summary.list_projects(
+        deps=_gateway_project_summary_dependencies(),
+    )
 
 
 def user_project_dir(owner_user_id: str, project_id: str) -> Path:
@@ -197137,6 +196850,374 @@ if __name__ == "__main__":
         forwarded_allow_ips="*",
         access_log=False,
     )
+```
+
+## `web/gateway_project_summary.py`
+
+```python
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+
+from web.workspace_api import (
+    _normalize_pipeline_invalidations,
+    phase_completion_state,
+    pipeline_artifact_progress,
+    pipeline_runtime_progress,
+    resolve_clean_phase_status,
+    resolve_dirty_phase_status,
+)
+
+
+@dataclass(frozen=True)
+class GatewayProjectSummaryDependencies:
+    projects_root: Path
+    user_project_approval_columns: Mapping[str, str]
+    user_project_dir: Callable[[str, str], Path]
+    gateway_log: Callable[..., None]
+
+
+def read_json_if_exists(path: Path, fallback: Any) -> Any:
+    if not path.exists():
+        return fallback
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+
+
+def should_force_cloud_scaffold() -> bool:
+    import os
+
+    raw = os.getenv("MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD")
+    if raw is None:
+        return True
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def slugify_project_id(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", name.lower()))
+    slug = slug.strip("_") or "project"
+    return f"{slug}_{int(time.time() * 1000)}"
+
+
+def normalize_creativity(value: str | None) -> str:
+    if value in {"strict", "balanced", "creative", "unbounded"}:
+        return value
+    return "balanced"
+
+
+def latest_completed_at(manifest: dict[str, Any]) -> str | None:
+    latest = None
+    for phase in (manifest.get("phases") or {}).values():
+        completed_at = phase.get("completedAt")
+        if isinstance(completed_at, str) and completed_at:
+            if latest is None or completed_at > latest:
+                latest = completed_at
+    return latest
+
+
+def count_registry_items(graph: dict[str, Any], key: str) -> int:
+    registry = graph.get(key)
+    if isinstance(registry, dict):
+        return len(registry)
+    return 0
+
+
+def isoformat_from_timestamp(timestamp: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(timestamp))
+
+
+def update_onboarding_description(project_dir: Path, description: str) -> None:
+    normalized = description.strip()
+    if not normalized:
+        return
+
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding = read_json_if_exists(onboarding_path, {})
+    if isinstance(onboarding, dict):
+        onboarding["initialDescription"] = normalized
+        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+
+
+def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
+    cast_items = manifest.get("cast") or []
+    location_items = manifest.get("locations") or []
+    prop_items = manifest.get("props") or []
+
+    cast_ready = len([item for item in cast_items if item.get("compositePath") or item.get("compositeStatus") == "complete"])
+    location_ready = len([item for item in location_items if item.get("primaryImagePath") or item.get("imagePath") or item.get("imageStatus") == "complete"])
+    prop_ready = len([item for item in prop_items if item.get("imagePath") or item.get("imageStatus") == "complete"])
+
+    return cast_ready + location_ready + prop_ready
+
+
+def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
+    cast_expected = len(manifest.get("cast") or []) or count_registry_items(graph, "cast")
+    location_expected = len(manifest.get("locations") or []) or count_registry_items(graph, "locations")
+    prop_expected = len(manifest.get("props") or []) or count_registry_items(graph, "props")
+    return cast_expected + location_expected + prop_expected
+
+
+def derive_workflow_status(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    graph: dict[str, Any],
+    workspace_state: dict[str, Any],
+    *,
+    deps: GatewayProjectSummaryDependencies,
+) -> dict[str, Any]:
+    phases = manifest.get("phases") or {}
+
+    approvals = workspace_state.get("approvals") or {}
+    creative_output = project_dir / "creative_output" / "creative_output.md"
+    skeleton = project_dir / "creative_output" / "outline_skeleton.md"
+    manifest_doc = project_dir / "creative_output" / "manifest.md"
+    has_skeleton = skeleton.exists() or creative_output.exists() or manifest_doc.exists()
+    reference_expected = expected_reference_entity_count(manifest, graph)
+    reference_ready = count_completed_reference_assets(manifest, graph)
+    has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
+    completion = phase_completion_state(project_dir, manifest)
+    phase_2_complete = bool(completion.get(2))
+    phase_3_complete = bool(completion.get(3))
+    pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
+
+    try:
+        runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=7)
+        progress = int(runtime.get("progress") or 0)
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "pipeline_runtime_progress_fallback",
+            project_dir=str(project_dir),
+            error=str(exc)[:300],
+        )
+        completed = sum(1 for idx in range(8) if completion.get(idx))
+        progress = round((completed / 8) * 100)
+
+    onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
+    phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
+
+    invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
+    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+    if invalidations:
+        dirty_status = resolve_dirty_phase_status(
+            approvals,
+            invalidations,
+            artifact_progress,
+            has_skeleton=has_skeleton,
+            has_reference_assets=has_reference_assets,
+            phase_2_complete=phase_2_complete,
+            phase_3_complete=phase_3_complete,
+            pre_assets_approved=pre_assets_approved,
+            has_submitted_concept=has_submitted_concept,
+            phase_1_started=phase_1_started,
+        )
+        if dirty_status is not None:
+            return {"status": dirty_status, "progress": progress}
+
+    clean_status = resolve_clean_phase_status(
+        approvals,
+        artifact_progress,
+        has_skeleton=has_skeleton,
+        has_reference_assets=has_reference_assets,
+        phase_2_complete=phase_2_complete,
+        phase_3_complete=phase_3_complete,
+        pre_assets_approved=pre_assets_approved,
+        has_submitted_concept=has_submitted_concept,
+        phase_1_started=phase_1_started,
+    )
+    return {"status": clean_status, "progress": progress}
+
+
+def current_gate_for_status(status: str) -> str | None:
+    mapping = {
+        "skeleton_review": "skeleton",
+        "entity_review": "pre_assets",
+        "reference_review": "references",
+        "timeline_review": "timeline",
+    }
+    return mapping.get(str(status or "").strip().lower())
+
+
+def workspace_state_with_user_project_row(
+    workspace_state: dict[str, Any],
+    row: dict[str, Any] | None,
+    *,
+    deps: GatewayProjectSummaryDependencies,
+) -> dict[str, Any]:
+    if not isinstance(row, dict):
+        return workspace_state
+    state = dict(workspace_state or {})
+    approvals = dict(state.get("approvals") or {})
+    for approval_key, column_name in deps.user_project_approval_columns.items():
+        value = row.get(column_name)
+        if value:
+            approvals[approval_key] = value
+    if approvals:
+        state["approvals"] = approvals
+    return state
+
+
+def project_cover_url(project_id: str, cover_path: Path) -> str | None:
+    if cover_path.exists():
+        return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    manifest_path = cover_path.parent.parent / "project_manifest.json"
+    cache_buster = "remote"
+    if manifest_path.exists():
+        try:
+            cache_buster = str(manifest_path.stat().st_mtime_ns)
+        except OSError:
+            pass
+    return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
+
+
+def build_project_summary_scoped(
+    owner_user_id: str,
+    project_id: str,
+    *,
+    user_project_row: dict[str, Any] | None = None,
+    deps: GatewayProjectSummaryDependencies,
+) -> dict[str, Any]:
+    project_dir = deps.user_project_dir(owner_user_id, project_id)
+    if not project_dir.exists() or not project_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return build_project_summary_from_dir(project_id, project_dir, user_project_row=user_project_row, deps=deps)
+
+
+def sentence_limited_summary(*parts: Any) -> str:
+    fragments: list[str] = []
+    for part in parts:
+        text = str(part or "").strip()
+        if text:
+            fragments.append(text)
+    if not fragments:
+        return ""
+    summary = " ".join(fragments)
+    sentences = [item.strip() for item in re.split(r"(?<=[.!?])\s+", summary) if item.strip()]
+    if not sentences:
+        sentences = [summary]
+    return " ".join(sentences[:2]).strip()
+
+
+def project_selection_description_from_dir(
+    project_dir: Path,
+    *,
+    onboarding: dict[str, Any],
+    cover_meta: dict[str, Any],
+    graph: dict[str, Any],
+) -> str:
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = read_json_if_exists(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_description = sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    return sentence_limited_summary(onboarding.get("initialDescription") or onboarding.get("extraDetails"))
+
+
+def build_project_summary_from_dir(
+    project_id: str,
+    project_dir: Path,
+    *,
+    user_project_row: dict[str, Any] | None = None,
+    deps: GatewayProjectSummaryDependencies,
+) -> dict[str, Any]:
+    manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
+    onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
+    workspace_state = workspace_state_with_user_project_row(
+        read_json_if_exists(project_dir / "logs" / "ui_workspace_state.json", {}),
+        user_project_row,
+        deps=deps,
+    )
+    phase_summary = derive_workflow_status(project_dir, manifest, graph, workspace_state, deps=deps)
+    project_stat = project_dir.stat()
+    created_at = (
+        ((manifest.get("phases") or {}).get("phase_0") or {}).get("completedAt")
+        or latest_completed_at(manifest)
+        or isoformat_from_timestamp(project_stat.st_ctime)
+    )
+    updated_at = (
+        manifest.get("updatedAt")
+        or cover_meta.get("generatedAt")
+        or latest_completed_at(manifest)
+        or isoformat_from_timestamp(project_stat.st_mtime)
+        or created_at
+    )
+    cover_path = project_dir / "reports" / "project_cover.png"
+    description = project_selection_description_from_dir(
+        project_dir,
+        onboarding=onboarding,
+        cover_meta=cover_meta,
+        graph=graph,
+    )
+    return {
+        "id": project_id,
+        "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
+        "description": description,
+        "status": phase_summary["status"],
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+        "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
+        "generationMode": "assisted",
+        "progress": phase_summary["progress"],
+        "currentGate": current_gate_for_status(phase_summary["status"]),
+        "coverImageUrl": project_cover_url(project_id, cover_path),
+        "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
+    }
+
+
+def build_project_summary(project_id: str, *, deps: GatewayProjectSummaryDependencies) -> dict[str, Any]:
+    project_dir = deps.projects_root / project_id
+    if not project_dir.exists() or not project_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return build_project_summary_from_dir(project_id, project_dir, deps=deps)
+
+
+def list_projects(*, deps: GatewayProjectSummaryDependencies) -> list[dict[str, Any]]:
+    if not deps.projects_root.exists():
+        return []
+
+    projects = []
+    for project_dir in deps.projects_root.iterdir():
+        if not project_dir.is_dir() or project_dir.name == "_template":
+            continue
+        try:
+            projects.append(build_project_summary(project_dir.name, deps=deps))
+        except HTTPException:
+            continue
+
+    projects.sort(key=lambda item: item.get("updatedAt") or "", reverse=True)
+    return projects
 ```
 
 ## `web/gateway_write_leases.py`
