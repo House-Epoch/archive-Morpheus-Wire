@@ -89,6 +89,7 @@ from web.workspace_context_review import (
     write_context_review_from_graph,
 )
 from web.workspace_frame_context import build_frame_context
+from web.workspace_concept import _build_creative_concept
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -1489,37 +1490,6 @@ def _build_project_summary(
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
         "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
-    }
-
-
-def _build_creative_concept(
-    project_dir: Path,
-    manifest: dict[str, Any],
-    onboarding: dict[str, Any],
-) -> dict[str, Any]:
-    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
-    pitch_md = read_text(project_dir / "source_files" / "pitch.md")
-    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
-    first_line = next((line.strip() for line in source_summary.splitlines() if line.strip()), "")
-    genres = onboarding.get("genre") or onboarding.get("genres") or []
-    if isinstance(genres, str):
-        genre_text = genres
-    else:
-        genre_text = ", ".join(str(item) for item in genres if str(item).strip())
-    moods = onboarding.get("mood") or []
-    if isinstance(moods, str):
-        tone = moods
-    else:
-        tone = ", ".join(str(item) for item in moods if str(item).strip())
-
-    return {
-        "title": project_name,
-        "logline": first_line or f"{project_name} concept",
-        "synopsis": source_summary,
-        "tone": tone,
-        "genre": genre_text,
-        "sourceText": source_summary,
-        "sourceDocuments": _build_source_documents(project_dir),
     }
 
 

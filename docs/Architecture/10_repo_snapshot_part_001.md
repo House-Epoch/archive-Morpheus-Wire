@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:26:49.395057+00:00`
+- Generated at: `2026-05-14T06:28:37.481083+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `771`
-- Text files embedded: `741`
+- Included files: `773`
+- Text files embedded: `743`
 - Binary files summarized: `30`
-- Total bytes scanned: `13244619`
+- Total bytes scanned: `13246492`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190312,6 +190312,56 @@ def test_workspace_api_reexports_workspace_chat_helper() -> None:
     assert workspace_api._build_chat_history is workspace_chat._build_chat_history
 ```
 
+## `tests/test_workspace_concept.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+import web.workspace_api as workspace_api
+import web.workspace_concept as workspace_concept
+
+
+def test_build_creative_concept_uses_onboarding_details_and_sources(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir()
+    (source_dir / "notes.md").write_text("Source notes", encoding="utf-8")
+
+    concept = workspace_concept._build_creative_concept(
+        tmp_path,
+        {"projectName": "Signal Film"},
+        {
+            "extraDetails": "A rooftop signal.\nSecond line.",
+            "genre": ["thriller", "sci-fi"],
+            "mood": "tense",
+        },
+    )
+
+    assert concept["title"] == "Signal Film"
+    assert concept["logline"] == "A rooftop signal."
+    assert concept["synopsis"] == "A rooftop signal.\nSecond line."
+    assert concept["genre"] == "thriller, sci-fi"
+    assert concept["tone"] == "tense"
+    assert concept["sourceDocuments"][0]["name"] == "notes.md"
+
+
+def test_build_creative_concept_falls_back_to_pitch(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir()
+    (source_dir / "pitch.md").write_text("Pitch logline.", encoding="utf-8")
+
+    concept = workspace_concept._build_creative_concept(tmp_path, {}, {"projectName": "Pitch Project"})
+
+    assert concept["title"] == "Pitch Project"
+    assert concept["logline"] == "Pitch logline."
+    assert concept["sourceText"] == "Pitch logline."
+
+
+def test_workspace_api_reexports_creative_concept_helper() -> None:
+    assert workspace_api._build_creative_concept is workspace_concept._build_creative_concept
+```
+
 ## `tests/test_workspace_context_review.py`
 
 ```python
@@ -213074,6 +213124,7 @@ from web.workspace_context_review import (
     write_context_review_from_graph,
 )
 from web.workspace_frame_context import build_frame_context
+from web.workspace_concept import _build_creative_concept
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -214474,37 +214525,6 @@ def _build_project_summary(
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
         "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
-    }
-
-
-def _build_creative_concept(
-    project_dir: Path,
-    manifest: dict[str, Any],
-    onboarding: dict[str, Any],
-) -> dict[str, Any]:
-    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
-    pitch_md = read_text(project_dir / "source_files" / "pitch.md")
-    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
-    first_line = next((line.strip() for line in source_summary.splitlines() if line.strip()), "")
-    genres = onboarding.get("genre") or onboarding.get("genres") or []
-    if isinstance(genres, str):
-        genre_text = genres
-    else:
-        genre_text = ", ".join(str(item) for item in genres if str(item).strip())
-    moods = onboarding.get("mood") or []
-    if isinstance(moods, str):
-        tone = moods
-    else:
-        tone = ", ".join(str(item) for item in moods if str(item).strip())
-
-    return {
-        "title": project_name,
-        "logline": first_line or f"{project_name} concept",
-        "synopsis": source_summary,
-        "tone": tone,
-        "genre": genre_text,
-        "sourceText": source_summary,
-        "sourceDocuments": _build_source_documents(project_dir),
     }
 
 
@@ -216807,6 +216827,49 @@ from web.workspace_state import load_json
 def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     history = load_json(project_dir / "logs" / "ui_chat_history.json", [])
     return history if isinstance(history, list) else []
+```
+
+## `web/workspace_concept.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_sources import _build_source_documents
+from web.workspace_state import read_text
+
+
+def _build_creative_concept(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    onboarding: dict[str, Any],
+) -> dict[str, Any]:
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    pitch_md = read_text(project_dir / "source_files" / "pitch.md")
+    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
+    first_line = next((line.strip() for line in source_summary.splitlines() if line.strip()), "")
+    genres = onboarding.get("genre") or onboarding.get("genres") or []
+    if isinstance(genres, str):
+        genre_text = genres
+    else:
+        genre_text = ", ".join(str(item) for item in genres if str(item).strip())
+    moods = onboarding.get("mood") or []
+    if isinstance(moods, str):
+        tone = moods
+    else:
+        tone = ", ".join(str(item) for item in moods if str(item).strip())
+
+    return {
+        "title": project_name,
+        "logline": first_line or f"{project_name} concept",
+        "synopsis": source_summary,
+        "tone": tone,
+        "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
+    }
 ```
 
 ## `web/workspace_context_review.py`

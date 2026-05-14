@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_sources import _build_source_documents
+from web.workspace_state import read_text
+
+
+def _build_creative_concept(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    onboarding: dict[str, Any],
+) -> dict[str, Any]:
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    pitch_md = read_text(project_dir / "source_files" / "pitch.md")
+    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
+    first_line = next((line.strip() for line in source_summary.splitlines() if line.strip()), "")
+    genres = onboarding.get("genre") or onboarding.get("genres") or []
+    if isinstance(genres, str):
+        genre_text = genres
+    else:
+        genre_text = ", ".join(str(item) for item in genres if str(item).strip())
+    moods = onboarding.get("mood") or []
+    if isinstance(moods, str):
+        tone = moods
+    else:
+        tone = ", ".join(str(item) for item in moods if str(item).strip())
+
+    return {
+        "title": project_name,
+        "logline": first_line or f"{project_name} concept",
+        "synopsis": source_summary,
+        "tone": tone,
+        "genre": genre_text,
+        "sourceText": source_summary,
+        "sourceDocuments": _build_source_documents(project_dir),
+    }
