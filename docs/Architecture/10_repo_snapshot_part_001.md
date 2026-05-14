@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:23:06.931602+00:00`
+- Generated at: `2026-05-14T07:25:36.581168+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `799`
-- Text files embedded: `769`
+- Included files: `800`
+- Text files embedded: `770`
 - Binary files summarized: `30`
-- Total bytes scanned: `13284264`
+- Total bytes scanned: `13285180`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -189342,7 +189342,7 @@ def test_running_job_payload_preserves_dispatch_metadata():
 from __future__ import annotations
 
 from web import team_console_api
-from web.admin_console import api, auth, content, news_posts, postgrest, state
+from web.admin_console import api, auth, content, news_more, news_posts, postgrest, state
 
 
 def test_team_console_api_uses_admin_console_router() -> None:
@@ -189384,6 +189384,18 @@ def test_team_console_import_registers_packaged_news_post_routes() -> None:
     assert ("/api/team/{team_id}/news-posts", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"DELETE"})) in routes
+
+
+def test_team_console_import_registers_packaged_news_more_routes() -> None:
+    routes = {
+        (route.path, frozenset(route.methods or set()))
+        for route in team_console_api.router.routes
+        if getattr(route, "path", "").startswith("/api/team/{team_id}/news-more-posts")
+    }
+
+    assert news_more.list_news_more_posts is not None
+    assert ("/api/team/{team_id}/news-more-posts", frozenset({"GET"})) in routes
+    assert ("/api/team/{team_id}/news-more-posts", frozenset({"POST"})) in routes
 ```
 
 ## `tests/test_top_level_taxonomy.py`
@@ -192447,6 +192459,79 @@ def _news_more_payload_from_body(body: dict[str, Any], viewer: dict[str, Any]) -
         "created_by_user_id": viewer.get("user_id") or None,
         "created_by_email": viewer.get("email") or None,
     }
+```
+
+## `web/admin_console/news_more.py`
+
+```python
+"""Team Console legacy News & More publishing routes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+
+from web.admin_console.api import router
+from web.admin_console.auth import _require_admin_viewer
+from web.admin_console.content import _news_more_payload_from_body, _serialize_news_more_post
+from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
+
+
+@router.get("/{team_id}/news-more-posts")
+async def list_news_more_posts(
+    team_id: str,
+    request: Request,
+    include_drafts: bool = Query(True),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    """List News & More posts for the Team Console composer."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "select": (
+            "id,title,eyebrow,summary,body_html,code_block,code_language,status,"
+            "featured,sort_order,published_at,created_by_email,created_at,updated_at"
+        ),
+        "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if not include_drafts:
+        params["status"] = "eq.published"
+
+    rows = await _pgrest_service_get("news_more_posts", params=params)
+    posts = [_serialize_news_more_post(row) for row in (rows if isinstance(rows, list) else [])]
+    return JSONResponse({"posts": posts, "limit": limit, "offset": offset})
+
+
+@router.post("/{team_id}/news-more-posts")
+async def create_news_more_post(team_id: str, request: Request) -> JSONResponse:
+    """Publish a News & More post with optional rich embedded HTML/CSS."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="body_must_be_object")
+
+    payload = _news_more_payload_from_body(body, viewer)
+    rows = await _pgrest_write(
+        "POST",
+        "news_more_posts",
+        body=payload,
+        prefer="return=representation",
+    )
+    if not rows:
+        raise HTTPException(status_code=500, detail="news_post_create_returned_no_rows")
+    result = rows[0] if isinstance(rows, list) else rows
+    return JSONResponse({"post": _serialize_news_more_post(result)}, status_code=201)
 ```
 
 ## `web/admin_console/news_posts.py`
@@ -211400,65 +211485,6 @@ async def update_admin_project(
 
 
 # ---------------------------------------------------------------------------
-# News & More Publishing
-# ---------------------------------------------------------------------------
-
-@router.get("/{team_id}/news-more-posts")
-async def list_news_more_posts(
-    team_id: str,
-    request: Request,
-    include_drafts: bool = Query(True),
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-) -> JSONResponse:
-    """List News & More posts for the Team Console composer."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    params: dict[str, Any] = {
-        "select": (
-            "id,title,eyebrow,summary,body_html,code_block,code_language,status,"
-            "featured,sort_order,published_at,created_by_email,created_at,updated_at"
-        ),
-        "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
-        "limit": str(limit),
-        "offset": str(offset),
-    }
-    if not include_drafts:
-        params["status"] = "eq.published"
-
-    rows = await _pgrest_service_get("news_more_posts", params=params)
-    posts = [_serialize_news_more_post(row) for row in (rows if isinstance(rows, list) else [])]
-    return JSONResponse({"posts": posts, "limit": limit, "offset": offset})
-
-
-@router.post("/{team_id}/news-more-posts")
-async def create_news_more_post(team_id: str, request: Request) -> JSONResponse:
-    """Publish a News & More post with optional rich embedded HTML/CSS."""
-    viewer = await _require_admin_viewer(request)
-    await _ensure_team_member(team_id, viewer["token"])
-
-    try:
-        body = await request.json()
-    except Exception:  # noqa: bare-except-ok
-        body = {}
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="body_must_be_object")
-
-    payload = _news_more_payload_from_body(body, viewer)
-    rows = await _pgrest_write(
-        "POST",
-        "news_more_posts",
-        body=payload,
-        prefer="return=representation",
-    )
-    if not rows:
-        raise HTTPException(status_code=500, detail="news_post_create_returned_no_rows")
-    result = rows[0] if isinstance(rows, list) else rows
-    return JSONResponse({"post": _serialize_news_more_post(result)}, status_code=201)
-
-
-# ---------------------------------------------------------------------------
 # Requests — contact_requests + beta_signups review queue
 # ---------------------------------------------------------------------------
 
@@ -214094,6 +214120,7 @@ async def list_deployments(
 
 # Imported at module end to register package-owned routes after the legacy
 # Team Console route definitions above.
+from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
 ```
 
