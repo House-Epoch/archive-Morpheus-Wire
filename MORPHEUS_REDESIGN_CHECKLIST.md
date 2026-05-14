@@ -299,6 +299,7 @@
   - Root `run_pipeline.py` is already gone; remaining work is draining `pipeline/legacy_runner.py`. Drained project-runtime, cast-identity, and Phase 6 quality-gate helper wrappers from the legacy runner, with tests now targeting the extracted modules directly.
   - Drained the Phase 3 simplified-contract gap wrapper; legacy runner now calls `pipeline.phase3_simplified_contract` directly, and the test targets the extracted module.
   - Drained Phase 6 dialogue-extension module-level wrappers; the driver context now injects the extracted module functions directly, and dialogue tracking tests target `pipeline.phase6_dialogue_extension`.
+  - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules

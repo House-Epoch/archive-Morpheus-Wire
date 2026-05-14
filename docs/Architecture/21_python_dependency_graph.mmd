@@ -122,6 +122,7 @@ graph TD
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
     pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
     pipeline_phase2_rep_layer["pipeline.phase2_rep_layer"]
+    pipeline_phase2_round_snapshot["pipeline.phase2_round_snapshot"]
     pipeline_phase2_schema_auto_coerce["pipeline.phase2_schema_auto_coerce"]
     pipeline_phase3_graph_builder["pipeline.phase3_graph_builder"]
     pipeline_phase3_graph_staleness["pipeline.phase3_graph_staleness"]
@@ -237,6 +238,7 @@ graph TD
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
     tests_test_phase2_rep_layer["tests.test_phase2_rep_layer"]
     tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
+    tests_test_phase2_round_snapshot["tests.test_phase2_round_snapshot"]
     tests_test_phase2_schema_auto_coerce["tests.test_phase2_schema_auto_coerce"]
     tests_test_phase3_graph_builder["tests.test_phase3_graph_builder"]
     tests_test_phase3_graph_staleness["tests.test_phase3_graph_staleness"]
@@ -605,6 +607,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
     pipeline_legacy_runner --> pipeline_phase2_graph_healer
     pipeline_legacy_runner --> pipeline_phase2_rep_layer
+    pipeline_legacy_runner --> pipeline_phase2_round_snapshot
     pipeline_legacy_runner --> pipeline_phase2_schema_auto_coerce
     pipeline_legacy_runner --> pipeline_phase3_graph_builder
     pipeline_legacy_runner --> pipeline_phase3_graph_staleness
@@ -687,7 +690,7 @@ graph TD
     pipeline_quality_gates --> pipeline_graph_validators_prompt_pair
     scripts_audit_harness --> core_project_paths
     scripts_audit_harness --> pipeline_graph_guiding_agents
-    scripts_audit_harness --> pipeline_legacy_runner
+    scripts_audit_harness --> pipeline_phase2_round_snapshot
     scripts_audit_media --> core_project_paths
     scripts_backfill_graph_storage --> media_paths
     scripts_backfill_replicate_history --> core_usage_tracking
@@ -822,6 +825,7 @@ graph TD
     tests_test_phase2_node_rep --> pipeline_graph_schema
     tests_test_phase2_rep_layer --> pipeline_phase2_rep_layer
     tests_test_phase2_rep_round_budget --> pipeline_schema_rep_rounds
+    tests_test_phase2_round_snapshot --> pipeline_phase2_round_snapshot
     tests_test_phase2_schema_auto_coerce --> pipeline_phase2_schema_auto_coerce
     tests_test_phase3_graph_builder --> pipeline_phase3_graph_builder
     tests_test_phase3_graph_staleness --> pipeline_phase3_graph_staleness

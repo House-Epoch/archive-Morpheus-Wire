@@ -88,6 +88,7 @@ from pipeline import phase6_video_transcription as _phase6_video_transcription
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
+from pipeline import phase2_round_snapshot as _phase2_round_snapshot
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline.cast_identity_quality import (
     edit_distance_le_one as _cast_edit_distance_le_one,
@@ -3264,112 +3265,6 @@ def _detect_existing_scene_drafts(scenes_dir: Path, *, min_bytes: int = 200) -> 
             continue
         drafts[int(match.group(1))] = path
     return drafts
-
-
-def _build_round_graph_snapshot(project_dir: Path) -> dict:
-    """Return a lightweight graph-shaped dict for guiding agents to read
-    during Phase 2 REP rounds.
-
-    Phase 3 hasn't run yet at this point, so narrative_graph.json doesn't
-    exist. We assemble a partial view from:
-      - bible files (cast/locations/props) — populated at Phase 1
-      - the in-progress creative_output.md — frame contracts already
-        emitted by current/prior rounds (parsed inline)
-      - cc_parser's collect_phase2_schema_counter_signals tells us
-        which entities are referenced
-
-    Shape mirrors the canonical narrative_graph.json: keys cast, locations,
-    props, frames, and frame_order. Per-frame cast/prop facts are populated
-    directly on each frame from the prose contracts.
-    """
-    import json as _json
-    import re as _re
-
-    snapshot: dict[str, Any] = {
-        "cast": {},
-        "locations": {},
-        "props": {},
-        "frames": {},
-        "frame_order": [],
-    }
-
-    bible_dir = project_dir / "bible"
-    for kind, key in [("cast", "cast"), ("locations", "locations"), ("props", "props")]:
-        bible_path = bible_dir / f"bible_{kind}.json"
-        if not bible_path.exists():
-            continue
-        try:
-            data = _json.loads(bible_path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        items = data if isinstance(data, list) else (data.get(key) or list(data.values()) if isinstance(data, dict) else [])
-        for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict):
-                continue
-            ident = item.get(f"{key.rstrip('s')}_id") or item.get(f"{kind.rstrip('s')}_id") or item.get("id")
-            if ident:
-                snapshot[key][ident] = item
-
-    # Walk creative_output.md for FRAME_CONTRACT blocks; build frames plus
-    # frame-owned cast_visible / prop_visible records.
-    creative_path = project_dir / "creative_output" / "creative_output.md"
-    if not creative_path.exists():
-        return snapshot
-    text = creative_path.read_text(encoding="utf-8", errors="replace")
-
-    contract_re = _re.compile(
-        r"///FRAME_CONTRACT:\s*(?:beat_id|scene_id)=((?:scene|beat)_\w+) \| local_frame=(\d+)\n(.*?)(?=^///|\Z)",
-        _re.MULTILINE | _re.DOTALL,
-    )
-    cast_field_re = _re.compile(r"\|\s*cast\.([^.]+)\.([^:]+):\s*(.*)")
-    prop_field_re = _re.compile(r"\|\s*prop\.([^.]+)\.([^:]+):\s*(.*)")
-    frame_seq = 0
-    for m in contract_re.finditer(text):
-        frame_seq += 1
-        fid = f"f_{frame_seq:03d}"
-        scene_id = m.group(1)
-        block = m.group(3)
-        snapshot["frames"][fid] = {
-            "frame_id": fid,
-            "scene_id": scene_id,
-            "directing": {},
-            "cast_visible": [],
-            "cast_ids": [],
-            "prop_visible": [],
-            "prop_ids": [],
-        }
-        snapshot["frame_order"].append(fid)
-        # movement_path lookup so the continuity-drift agent can read it
-        mp_match = _re.search(r"\|\s*directing\.movement_path:\s*(.+)", block)
-        if mp_match:
-            snapshot["frames"][fid]["directing"]["movement_path"] = mp_match.group(1).strip()
-        for cm in cast_field_re.finditer(block):
-            cast_id = cm.group(1).strip()
-            field = cm.group(2).strip()
-            value = cm.group(3).strip()
-            frame = snapshot["frames"][fid]
-            records = frame.setdefault("cast_visible", [])
-            record = next((item for item in records if item.get("cast_id") == cast_id), None)
-            if record is None:
-                record = {"cast_id": cast_id, "frame_id": fid}
-                records.append(record)
-            record[field] = value
-            if cast_id not in frame["cast_ids"]:
-                frame["cast_ids"].append(cast_id)
-        for pm in prop_field_re.finditer(block):
-            prop_id = pm.group(1).strip()
-            field = pm.group(2).strip()
-            value = pm.group(3).strip()
-            frame = snapshot["frames"][fid]
-            records = frame.setdefault("prop_visible", [])
-            record = next((item for item in records if item.get("prop_id") == prop_id), None)
-            if record is None:
-                record = {"prop_id": prop_id, "frame_id": fid}
-                records.append(record)
-            record[field] = value
-            if prop_id not in frame["prop_ids"]:
-                frame["prop_ids"].append(prop_id)
-    return snapshot
 
 
 def _scan_phase_1_state(project_dir: Path) -> dict:
@@ -8245,7 +8140,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
         guiding_context_by_scene: dict[int, str] = {}
         if _audit_seed:
             try:
-                _round_graph = _build_round_graph_snapshot(base)
+                _round_graph = _phase2_round_snapshot.build_round_graph_snapshot(base)
                 if schema_round == 1:
                     skel_path = base / "creative_output" / "outline_skeleton.md"
                     if skel_path.exists():

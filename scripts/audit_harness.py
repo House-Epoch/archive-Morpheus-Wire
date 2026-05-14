@@ -97,12 +97,12 @@ def load_graph(project_dir: Path) -> dict:
     graph_path = project_dir / "graph" / "narrative_graph.json"
     if graph_path.exists():
         return json.loads(graph_path.read_text(encoding="utf-8"))
-    # Fall back to the in-progress snapshot via run_pipeline's helper.
+    # Fall back to the in-progress Phase 2 snapshot.
     try:
-        from pipeline.legacy_runner import _build_round_graph_snapshot  # type: ignore[attr-defined]
+        from pipeline.phase2_round_snapshot import build_round_graph_snapshot
     except ImportError:
         return {}
-    snap = _build_round_graph_snapshot(project_dir)
+    snap = build_round_graph_snapshot(project_dir)
     skel = project_dir / "creative_output" / "outline_skeleton.md"
     if skel.exists():
         snap["_skeleton_text"] = skel.read_text(encoding="utf-8")
