@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T09:56:21.401519+00:00`
+- Generated at: `2026-05-14T09:59:38.790391+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `454`
-- Internal dependency edges: `967`
+- Python modules indexed: `456`
+- Internal dependency edges: `969`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -14,7 +14,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `pipeline.legacy_runner` -> `70` internal imports
-- `web.sidecar_app` -> `59` internal imports
+- `web.sidecar_app` -> `60` internal imports
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `19` internal imports
@@ -26,11 +26,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.graph.api` -> `7` internal imports
+- `pipeline.quality_gates` -> `8` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
 
@@ -43,33 +43,33 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.store` <- `24` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
 - `pipeline` <- `18` internal dependents
-- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web.workspace_state` <- `17` internal dependents
+- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web` <- `15` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `web.gateway_app` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `core.logging` <- `10` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `core.logging` <- `10` internal dependents
 - `persistence.runtime` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
+- `core.screenwire_contracts` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `391` time(s)
-- `pathlib` referenced `269` time(s)
-- `typing` referenced `267` time(s)
-- `json` referenced `137` time(s)
+- `__future__` referenced `393` time(s)
+- `pathlib` referenced `271` time(s)
+- `typing` referenced `268` time(s)
+- `json` referenced `139` time(s)
 - `dataclasses` referenced `108` time(s)
-- `os` referenced `96` time(s)
+- `os` referenced `97` time(s)
 - `logging` referenced `90` time(s)
 - `datetime` referenced `87` time(s)
-- `re` referenced `77` time(s)
-- `asyncio` referenced `77` time(s)
-- `collections` referenced `54` time(s)
+- `re` referenced `78` time(s)
+- `asyncio` referenced `78` time(s)
+- `collections` referenced `55` time(s)
 - `sys` referenced `52` time(s)
 - `time` referenced `47` time(s)
 - `subprocess` referenced `30` time(s)
@@ -107,8 +107,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `PIL` referenced `24` time(s)
 - `pytest` referenced `24` time(s)
 - `pydantic` referenced `20` time(s)
+- `watchdog` referenced `10` time(s)
 - `starlette` referenced `9` time(s)
-- `watchdog` referenced `8` time(s)
 - `opentelemetry` referenced `7` time(s)
 - `dotenv` referenced `7` time(s)
 - `fpdf` referenced `3` time(s)
@@ -437,6 +437,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_image_routes` -> `tests/test_sidecar_image_routes.py`
 - `tests.test_sidecar_internal_routes` -> `tests/test_sidecar_internal_routes.py`
 - `tests.test_sidecar_logging` -> `tests/test_sidecar_logging.py`
+- `tests.test_sidecar_manifest_reconciler` -> `tests/test_sidecar_manifest_reconciler.py`
 - `tests.test_sidecar_project_context` -> `tests/test_sidecar_project_context.py`
 - `tests.test_sidecar_project_file_routes` -> `tests/test_sidecar_project_file_routes.py`
 - `tests.test_sidecar_project_files` -> `tests/test_sidecar_project_files.py`
@@ -548,6 +549,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_generation_helpers` -> `web/sidecar_generation_helpers.py`
 - `web.sidecar_identity_context` -> `web/sidecar_identity_context.py`
 - `web.sidecar_logging` -> `web/sidecar_logging.py`
+- `web.sidecar_manifest_reconciler` -> `web/sidecar_manifest_reconciler.py`
 - `web.sidecar_project_context` -> `web/sidecar_project_context.py`
 - `web.sidecar_project_files` -> `web/sidecar_project_files.py`
 - `web.sidecar_replicate` -> `web/sidecar_replicate.py`
@@ -1179,6 +1181,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_image_routes` -> `web.routes.images`
 - `tests.test_sidecar_internal_routes` -> `web.routes.internal`
 - `tests.test_sidecar_logging` -> `web.sidecar_logging`
+- `tests.test_sidecar_manifest_reconciler` -> `web.sidecar_manifest_reconciler`
 - `tests.test_sidecar_project_context` -> `web.sidecar_project_context`
 - `tests.test_sidecar_project_file_routes` -> `web.routes.project_files`
 - `tests.test_sidecar_project_files` -> `web.sidecar_project_files`
@@ -1414,6 +1417,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `web.sidecar_generation_helpers`
 - `web.sidecar_app` -> `web.sidecar_identity_context`
 - `web.sidecar_app` -> `web.sidecar_logging`
+- `web.sidecar_app` -> `web.sidecar_manifest_reconciler`
 - `web.sidecar_app` -> `web.sidecar_project_context`
 - `web.sidecar_app` -> `web.sidecar_project_files`
 - `web.sidecar_app` -> `web.sidecar_replicate`
