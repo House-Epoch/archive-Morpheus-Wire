@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:55:08.777946+00:00`
+- Generated at: `2026-05-14T06:04:51.829337+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `754`
-- Text files embedded: `724`
+- Included files: `756`
+- Text files embedded: `726`
 - Binary files summarized: `30`
-- Total bytes scanned: `13227160`
+- Total bytes scanned: `13229773`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -170336,6 +170336,7 @@ from PIL import Image
 
 import web.sidecar_app as server
 import web.workspace_api as workspace_api
+import web.workspace_graph as workspace_graph
 from pipeline.phase4_asset_validation import (
     MIN_VALID_SIZE,
     Phase4AssetValidationContext,
@@ -170427,8 +170428,8 @@ def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
     target = workspace_api.entity_upload_path(tmp_path, "prop_signal_pager", "prop", ".png")
     _write_image(target, "PNG")
 
-    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *args, **kwargs: None)
 
     workspace_api.attach_entity_image(
         tmp_path,
@@ -175090,11 +175091,11 @@ from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 def _disable_remote_persistence(monkeypatch) -> None:
     import persistence.runtime as persistence_runtime
-    import web.workspace_api as workspace_api
+    import web.workspace_graph as workspace_graph
 
     monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
 
 
 def _seed_graph(project_dir: Path) -> None:
@@ -190386,6 +190387,85 @@ def test_workspace_reaction_frame_context_resolves_frame_owned_dialogue() -> Non
             "performanceNote": "hushed",
         }
     ]
+```
+
+## `tests/test_workspace_graph.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+import web.workspace_api as workspace_api
+import web.workspace_graph as workspace_graph
+
+
+def test_graph_file_helpers_round_trip_and_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sync_calls: list[tuple[Path, dict[str, object]]] = []
+    monkeypatch.setattr(
+        workspace_graph,
+        "sync_graph_snapshot_to_local",
+        lambda project_dir, **kwargs: sync_calls.append((project_dir, kwargs)),
+    )
+
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "cast_id": "cast_nova",
+                "name": "Nova",
+            },
+        },
+        "props": {
+            "prop_signal": "not-a-node",
+        },
+    }
+    workspace_graph.save_graph(tmp_path, graph)
+
+    assert workspace_graph.graph_path(tmp_path) == tmp_path / "graph" / "narrative_graph.json"
+    assert workspace_graph.graph_collection_name("locations") == "locations"
+    assert workspace_graph.load_graph(tmp_path) == graph
+    assert sync_calls == [(tmp_path, {})]
+    assert workspace_graph.get_graph_node(tmp_path, "cast", "cast_nova") == graph["cast"]["cast_nova"]
+    assert workspace_graph.get_graph_node(tmp_path, "prop", "prop_signal") is None
+
+    with pytest.raises(ValueError, match="Unsupported graph node type"):
+        workspace_graph.graph_collection_name("unknown")
+
+
+def test_review_entity_changes_deduplicate_actions_and_clear(tmp_path: Path) -> None:
+    workspace_graph.record_review_entity_change(tmp_path, "cast", "cast_nova", action="created")
+    workspace_graph.record_review_entity_change(tmp_path, "cast", "cast_nova", action="created")
+    workspace_graph.record_review_entity_change(
+        tmp_path,
+        "cast",
+        "cast_nova",
+        action="image_updated",
+        image_path="cast/composites/cast_nova_ref.png",
+    )
+    workspace_graph.record_review_entity_change(tmp_path, "frame", "f_001", action="ignored")
+
+    changes = workspace_graph.load_review_entity_changes(tmp_path)
+    assert len(changes) == 1
+    assert changes[0]["nodeType"] == "cast"
+    assert changes[0]["nodeId"] == "cast_nova"
+    assert changes[0]["actions"] == ["created", "image_updated"]
+    assert changes[0]["imagePath"] == "cast/composites/cast_nova_ref.png"
+    assert changes[0]["updatedAt"]
+
+    workspace_graph.clear_review_entity_changes(tmp_path)
+
+    assert workspace_graph.load_review_entity_changes(tmp_path) == []
+
+
+def test_workspace_api_reexports_workspace_graph_helpers() -> None:
+    assert workspace_api.load_graph is workspace_graph.load_graph
+    assert workspace_api.get_graph_node is workspace_graph.get_graph_node
+    assert workspace_api.patch_graph_node is workspace_graph.patch_graph_node
+    assert workspace_api.create_graph_node is workspace_graph.create_graph_node
+    assert workspace_api.delete_graph_node is workspace_graph.delete_graph_node
+    assert workspace_api.attach_entity_image is workspace_graph.attach_entity_image
 ```
 
 ## `tests/test_workspace_state.py`
@@ -212578,7 +212658,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
 from media.paths import (
     cast_composite_path,
     cast_composites_dir,
@@ -212627,6 +212706,20 @@ from web.workspace_assets import (
     frame_upload_path,
     project_file_url as _project_file_url,
 )
+from web.workspace_graph import (
+    attach_entity_image,
+    clear_review_entity_changes,
+    create_graph_node,
+    delete_graph_node,
+    get_graph_node,
+    graph_collection_name,
+    graph_path,
+    load_graph,
+    load_review_entity_changes,
+    patch_graph_node,
+    record_review_entity_change,
+    save_graph,
+)
 
 
 _PROJECT_COVER_IMAGE_REL = "reports/project_cover.png"
@@ -212645,305 +212738,6 @@ _SOURCE_DOCUMENT_TEXT_EXTENSIONS = {
     ".pdf",
     ".docx",
 }
-
-
-_GRAPH_COLLECTIONS = {
-    "cast": "cast",
-    "location": "locations",
-    "locations": "locations",
-    "prop": "props",
-    "props": "props",
-    "scene": "scenes",
-    "scenes": "scenes",
-    "frame": "frames",
-    "frames": "frames",
-    "dialogue": "dialogue",
-}
-
-
-def graph_path(project_dir: Path) -> Path:
-    return project_dir / "graph" / "narrative_graph.json"
-
-
-def load_graph(project_dir: Path) -> dict[str, Any]:
-    sync_graph_snapshot_to_local(project_dir)
-    return load_json(graph_path(project_dir), {})
-
-
-def save_graph(project_dir: Path, graph: dict[str, Any]) -> None:
-    path = graph_path(project_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
-    invalidate_workspace_snapshot_cache(project_dir)
-
-
-def graph_collection_name(node_type: str) -> str:
-    normalized = str(node_type or "").strip().lower()
-    if normalized not in _GRAPH_COLLECTIONS:
-        raise ValueError(f"Unsupported graph node type: {node_type}")
-    return _GRAPH_COLLECTIONS[normalized]
-
-
-def get_graph_node(project_dir: Path, node_type: str, node_id: str) -> dict[str, Any] | None:
-    graph = load_graph(project_dir)
-    collection_name = graph_collection_name(node_type)
-    collection = graph.get(collection_name) or {}
-    if not isinstance(collection, dict):
-        return None
-    node = collection.get(node_id)
-    return node if isinstance(node, dict) else None
-
-
-def _deep_merge_node(current: Any, updates: Any) -> Any:
-    if isinstance(current, dict) and isinstance(updates, dict):
-        merged = {**current}
-        for key, value in updates.items():
-            if value is None:
-                merged[key] = None
-            else:
-                merged[key] = _deep_merge_node(merged.get(key), value)
-        return merged
-    return updates
-
-
-def patch_graph_node(
-    project_dir: Path,
-    node_type: str,
-    node_id: str,
-    updates: dict[str, Any],
-    *,
-    modified_by: str = "ui",
-    suppress_invalidation: bool = False,
-) -> dict[str, Any]:
-    if not isinstance(updates, dict):
-        raise ValueError("Graph updates must be an object")
-
-    collection_name = graph_collection_name(node_type)
-    from pipeline.graph.runtime_state import save_graph_projection
-    from pipeline.graph.store import GraphStore
-
-    sync_graph_snapshot_to_local(project_dir, force=True)
-    store = GraphStore(project_dir)
-    graph = store.load()
-    collection = getattr(graph, collection_name, None)
-    if collection is None:
-        raise ValueError(f"Graph collection '{collection_name}' is not editable")
-    existing = collection.get(node_id)
-    if existing is None:
-        raise KeyError(node_id)
-
-    updated = _deep_merge_node(existing.model_dump(), updates)
-    updated_model = existing.__class__.model_validate(updated)
-    provenance = getattr(updated_model, "provenance", None)
-    if provenance is not None:
-        provenance.last_modified_at = datetime.now(timezone.utc).isoformat()
-        provenance.last_modified_by = modified_by
-    collection[node_id] = updated_model
-    save_graph_projection(graph, project_dir, store=store)
-    schedule_graph_persistence(
-        project_dir,
-        operation="patch",
-        node_type=node_type,
-        node_id=node_id,
-        actor=modified_by,
-        payload={"updates": updates},
-    )
-    if collection_name in {"cast", "locations", "props"}:
-        record_review_entity_change(project_dir, node_type, node_id, action="updated")
-        if not suppress_invalidation:
-            mark_pipeline_invalidation(
-                project_dir,
-                4,
-                "entity_graph_updated",
-                source=modified_by,
-                subject_type=node_type,
-                subject_id=node_id,
-                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-            )
-    elif (
-        not suppress_invalidation
-        and collection_name in {"scenes", "frames", "dialogue"}
-    ):
-        mark_pipeline_invalidation(
-            project_dir,
-            5,
-            "graph_downstream_updated",
-            source=modified_by,
-            subject_type=node_type,
-            subject_id=node_id,
-            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
-        )
-    return updated_model.model_dump()
-
-
-def _slug_token(value: str) -> str:
-    cleaned = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower())
-    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
-    return cleaned or "item"
-
-
-def _entity_collection_and_id_field(node_type: str) -> tuple[str, str]:
-    collection_name = graph_collection_name(node_type)
-    mapping = {
-        "cast": ("cast", "cast_id"),
-        "locations": ("locations", "location_id"),
-        "props": ("props", "prop_id"),
-    }
-    if collection_name not in mapping:
-        raise ValueError(f"Unsupported entity node type: {node_type}")
-    return mapping[collection_name]
-
-
-def _next_entity_id(collection: Any, node_type: str, preferred_name: str) -> str:
-    prefix_map = {
-        "cast": "cast",
-        "location": "loc",
-        "prop": "prop",
-    }
-    normalized_type = str(node_type or "").strip().lower().rstrip("s")
-    prefix = prefix_map.get(normalized_type, normalized_type or "entity")
-    base = f"{prefix}_{_slug_token(preferred_name)}"
-    candidate = base
-    counter = 2
-    while candidate in collection:
-        candidate = f"{base}_{counter:02d}"
-        counter += 1
-    return candidate
-
-
-def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
-    if store.exists():
-        return store.load()
-    manifest = load_json(project_dir / "project_manifest.json", {})
-    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
-    return store.initialize(
-        project_dir.name,
-        title=str(project_name or project_dir.name),
-        pipeline=str(onboarding.get("pipeline") or "story_upload"),
-        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
-        extra_details=str(onboarding.get("extraDetails") or ""),
-        source_files=[
-            str(item)
-            for item in (onboarding.get("sourceFiles") or [])
-            if isinstance(item, str)
-        ],
-    )
-
-
-def create_graph_node(
-    project_dir: Path,
-    node_type: str,
-    data: dict[str, Any],
-    *,
-    modified_by: str = "ui",
-) -> dict[str, Any]:
-    from pipeline.graph.api import upsert_node
-    from pipeline.graph.runtime_state import save_graph_projection
-    from pipeline.graph.store import GraphStore
-
-    if not isinstance(data, dict):
-        raise ValueError("Graph node payload must be an object")
-
-    normalized_type = str(node_type or "").strip().lower().rstrip("s")
-    collection_name, id_field = _entity_collection_and_id_field(normalized_type)
-    sync_graph_snapshot_to_local(project_dir, force=True)
-    store = GraphStore(project_dir)
-    graph = _load_or_initialize_graph(store, project_dir)
-    registry = getattr(graph, collection_name)
-
-    name = str(data.get("name") or "").strip()
-    if not name:
-        raise ValueError("Entity name is required")
-
-    node_id = str(data.get(id_field) or "").strip() or _next_entity_id(registry, normalized_type, name)
-    description = str(data.get("description") or "").strip()
-    metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-    metadata_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
-    appearance = str(metadata.get("appearance") or "").strip()
-
-    if normalized_type == "cast":
-        identity_payload = {
-            "age_descriptor": str(metadata_identity.get("age_descriptor") or metadata.get("age") or "").strip() or None,
-            "gender": str(metadata_identity.get("gender") or metadata.get("gender") or "").strip() or None,
-            "ethnicity": str(metadata_identity.get("ethnicity") or metadata.get("ethnicity") or "").strip() or None,
-            "head": str(metadata_identity.get("head") or metadata.get("head") or appearance or "").strip(),
-            "eyes": str(metadata_identity.get("eyes") or metadata.get("eyes") or "").strip(),
-            "hair": str(metadata_identity.get("hair") or metadata.get("hair") or "").strip(),
-            "face": str(metadata_identity.get("face") or metadata.get("face") or "").strip(),
-            "skin": str(metadata_identity.get("skin") or metadata.get("skin") or "").strip() or None,
-            "build": str(metadata_identity.get("build") or metadata.get("build") or "").strip() or None,
-            "stature": str(metadata_identity.get("stature") or metadata.get("stature") or "").strip(),
-            "upperbody": str(metadata_identity.get("upperbody") or metadata.get("upperbody") or "").strip(),
-            "lowerbody": str(metadata_identity.get("lowerbody") or metadata.get("lowerbody") or "").strip(),
-        }
-        payload = {
-            "cast_id": node_id,
-            "name": name,
-            "display_name": name,
-            "source_name": name,
-            "personality": description,
-            "story_summary": str(metadata.get("story_summary") or description),
-            "identity": identity_payload,
-        }
-    elif normalized_type == "location":
-        payload = {
-            "location_id": node_id,
-            "name": name,
-            "description": description,
-            "size": str(metadata.get("size") or "").strip(),
-            "structures": str(metadata.get("structures") or metadata.get("structure") or "").strip(),
-            "appearance": str(metadata.get("appearance") or appearance or description).strip(),
-            "views": str(metadata.get("views") or metadata.get("directional_views") or "").strip(),
-            "northfacing": str(metadata.get("northfacing") or metadata.get("north_facing") or "").strip(),
-            "southfacing": str(metadata.get("southfacing") or metadata.get("south_facing") or "").strip(),
-            "eastfacing": str(metadata.get("eastfacing") or metadata.get("east_facing") or "").strip(),
-            "westfacing": str(metadata.get("westfacing") or metadata.get("west_facing") or "").strip(),
-            "story_summary": str(metadata.get("story_summary") or description),
-            "parent_location_id": str(metadata.get("parent_location_id") or metadata.get("parent") or "").strip() or None,
-        }
-    else:
-        payload = {
-            "prop_id": node_id,
-            "name": name,
-            "description": description,
-            "appearance": str(metadata.get("appearance") or appearance or description).strip(),
-            "use": str(metadata.get("use") or metadata.get("operation") or "").strip(),
-            "story_summary": str(metadata.get("story_summary") or description),
-            "state_variants": metadata.get("state_variants") if isinstance(metadata.get("state_variants"), dict) else {},
-        }
-
-    upsert_node(
-        graph,
-        normalized_type,
-        payload,
-        {
-            "source_prose_chunk": f"UI entity creation: {name}",
-            "generated_by": modified_by,
-            "confidence": 1.0,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        },
-    )
-    save_graph_projection(graph, project_dir, store=store)
-    schedule_graph_persistence(
-        project_dir,
-        operation="create",
-        node_type=normalized_type,
-        node_id=node_id,
-        actor=modified_by,
-        payload={"node": getattr(graph, collection_name)[node_id].model_dump()},
-    )
-    record_review_entity_change(project_dir, normalized_type, node_id, action="created")
-    mark_pipeline_invalidation(
-        project_dir,
-        4,
-        "entity_created",
-        source=modified_by,
-        subject_type=normalized_type,
-        subject_id=node_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-    )
-    return getattr(graph, collection_name)[node_id].model_dump()
 
 
 def _context_review_field(value: Any) -> str:
@@ -213082,214 +212876,6 @@ def write_context_review_from_graph(project_dir: Path) -> Path:
     out_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     invalidate_workspace_snapshot_cache(project_dir)
     return out_path
-
-
-def delete_graph_node(
-    project_dir: Path,
-    node_type: str,
-    node_id: str,
-    *,
-    modified_by: str = "ui",
-) -> None:
-    from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
-    from pipeline.graph.runtime_state import save_graph_projection
-    from pipeline.graph.store import GraphStore
-
-    normalized_type = str(node_type or "").strip().lower().rstrip("s")
-    collection_name, _id_field = _entity_collection_and_id_field(normalized_type)
-    sync_graph_snapshot_to_local(project_dir, force=True)
-    store = GraphStore(project_dir)
-    graph = store.load()
-    registry = getattr(graph, collection_name)
-    if node_id not in registry:
-        raise KeyError(node_id)
-
-    if normalized_type == "cast":
-        if any(record.get("cast_id") == node_id for record in iter_frame_dialogue_records(graph)):
-            raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
-        for scene in graph.beats.values():
-            scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
-        for frame in graph.frames.values():
-            frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != node_id]
-            frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
-    elif normalized_type == "location":
-        if any(scene.location_id == node_id for scene in graph.beats.values()) or any(
-            frame.location_id == node_id for frame in graph.frames.values()
-        ):
-            raise ValueError(f"Cannot delete location '{node_id}' while beats or frames still reference it")
-        for frame in graph.frames.values():
-            if frame.location_id == node_id:
-                frame.location_id = None
-                frame.location_condition_modifiers = []
-                frame.location_atmosphere_override = ""
-                frame.location_lighting_override = ""
-                frame.location_damage_level = "none"
-    elif normalized_type == "prop":
-        for scene in graph.beats.values():
-            scene.props_present = [prop_id for prop_id in scene.props_present if prop_id != node_id]
-        for frame in graph.frames.values():
-            frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != node_id]
-            frame.prop_ids = [prop_id for prop_id in frame.prop_ids if prop_id != node_id]
-
-    graph.edges = [
-        edge for edge in graph.edges
-        if edge.source_id != node_id and edge.target_id != node_id
-    ]
-    registry.pop(node_id, None)
-    save_graph_projection(graph, project_dir, store=store)
-    schedule_graph_persistence(
-        project_dir,
-        operation="delete",
-        node_type=normalized_type,
-        node_id=node_id,
-        actor=modified_by,
-        payload={},
-    )
-    record_review_entity_change(project_dir, normalized_type, node_id, action="deleted")
-    mark_pipeline_invalidation(
-        project_dir,
-        4,
-        "entity_deleted",
-        source=modified_by,
-        subject_type=normalized_type,
-        subject_id=node_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-    )
-
-
-def record_review_entity_change(
-    project_dir: Path,
-    node_type: str,
-    node_id: str,
-    *,
-    action: str,
-    image_path: str | None = None,
-) -> None:
-    normalized_type = str(node_type or "").strip().lower().rstrip("s")
-    if normalized_type not in {"cast", "location", "prop"}:
-        return
-
-    state = load_workspace_state(project_dir)
-    entries = [item for item in state.get("reviewEntityChanges") or [] if isinstance(item, dict)]
-    existing = next(
-        (
-            item
-            for item in entries
-            if item.get("nodeType") == normalized_type and item.get("nodeId") == node_id
-        ),
-        None,
-    )
-    if existing is None:
-        existing = {
-            "nodeType": normalized_type,
-            "nodeId": node_id,
-            "actions": [],
-        }
-        entries.append(existing)
-
-    actions = [str(item).strip() for item in existing.get("actions") or [] if str(item).strip()]
-    if action not in actions:
-        actions.append(action)
-    existing["actions"] = actions
-    if image_path:
-        existing["imagePath"] = image_path
-    existing["updatedAt"] = datetime.now(timezone.utc).isoformat()
-    state["reviewEntityChanges"] = entries
-    save_workspace_state(project_dir, state)
-
-
-def load_review_entity_changes(project_dir: Path) -> list[dict[str, Any]]:
-    state = load_workspace_state(project_dir)
-    return [item for item in state.get("reviewEntityChanges") or [] if isinstance(item, dict)]
-
-
-def clear_review_entity_changes(project_dir: Path) -> None:
-    state = load_workspace_state(project_dir)
-    state["reviewEntityChanges"] = []
-    save_workspace_state(project_dir, state)
-
-
-def attach_entity_image(
-    project_dir: Path,
-    entity_type: str,
-    entity_id: str,
-    target_path: Path,
-    *,
-    modified_by: str = "ui_upload",
-    storage_object_path: str | None = None,
-    storage_bucket: str | None = None,
-) -> dict[str, Any]:
-    rel_path = target_path.relative_to(project_dir).as_posix()
-    is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
-    is_agent_upload = modified_by.startswith("morpheus") or modified_by.startswith("agent")
-    is_locked_upload = is_user_upload or is_agent_upload
-    # `user_uploaded` is a sentinel status that the Phase 4 asset
-    # generator honours to skip regeneration — uploads should
-    # OVERRIDE generation, not be overwritten by it. Default
-    # generated assets stay marked "complete" as before. Agent-owned
-    # replacements get their own locked tier: Morpheus can intentionally
-    # replace a user upload, but later automatic generation still cannot
-    # replace the agent-selected reference.
-    composite_status = (
-        "user_uploaded"
-        if is_user_upload
-        else "agent_locked" if is_agent_upload else "complete"
-    )
-    if entity_type == "cast":
-        updates = {
-            "composite_path": rel_path,
-            "composite_status": composite_status,
-        }
-    elif entity_type == "location":
-        updates = {
-            "primary_image_path": rel_path,
-            "image_status": composite_status,
-        }
-    else:
-        updates = {
-            "image_path": rel_path,
-            "image_status": composite_status,
-        }
-    # Keep the graph's storage pointer aligned with the canonical logical path.
-    # A user upload can replace `*.jpg` with canonical `*.png`; leaving the old
-    # storage pointer lets web-only snapshots keep serving the stale sibling.
-    updates["storage_object_path"] = str(storage_object_path or "").strip() or None
-    updates["storage_bucket"] = str(storage_bucket or "").strip() or None
-    updated = patch_graph_node(
-        project_dir,
-        entity_type,
-        entity_id,
-        updates,
-        modified_by=modified_by,
-        suppress_invalidation=True,
-    )
-    record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
-    # Locked uploads should NOT trigger Phase 4 regen — they ARE the
-    # reference. They do, however, dirty downstream frame/video outputs so
-    # any already-started visual generation can restart from the new source.
-    # Only non-upload writers invalidate Phase 4 because those changes came
-    # from automation and need the reference set rebuilt.
-    if is_locked_upload:
-        mark_pipeline_invalidation(
-            project_dir,
-            5,
-            "user_reference_image_uploaded" if is_user_upload else "agent_reference_image_locked",
-            source=modified_by,
-            subject_type=entity_type,
-            subject_id=entity_id,
-            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
-        )
-    else:
-        mark_pipeline_invalidation(
-            project_dir,
-            4,
-            "entity_reference_image_updated",
-            source=modified_by,
-            subject_type=entity_type,
-            subject_id=entity_id,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
-        )
-    return updated
 
 
 def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | None:
@@ -217619,6 +217205,516 @@ def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) ->
     ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
     ext = ext or ".png"
     return project_dir / frame_image_path(frame_id, ext)
+```
+
+## `web/workspace_graph.py`
+
+```python
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
+from web.workspace_state import (
+    invalidate_workspace_snapshot_cache,
+    load_json,
+    load_workspace_state,
+    mark_pipeline_invalidation,
+    save_workspace_state,
+)
+
+
+_GRAPH_COLLECTIONS = {
+    "cast": "cast",
+    "location": "locations",
+    "locations": "locations",
+    "prop": "props",
+    "props": "props",
+    "scene": "scenes",
+    "scenes": "scenes",
+    "frame": "frames",
+    "frames": "frames",
+    "dialogue": "dialogue",
+}
+
+
+def graph_path(project_dir: Path) -> Path:
+    return project_dir / "graph" / "narrative_graph.json"
+
+
+def load_graph(project_dir: Path) -> dict[str, Any]:
+    sync_graph_snapshot_to_local(project_dir)
+    return load_json(graph_path(project_dir), {})
+
+
+def save_graph(project_dir: Path, graph: dict[str, Any]) -> None:
+    path = graph_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
+
+
+def graph_collection_name(node_type: str) -> str:
+    normalized = str(node_type or "").strip().lower()
+    if normalized not in _GRAPH_COLLECTIONS:
+        raise ValueError(f"Unsupported graph node type: {node_type}")
+    return _GRAPH_COLLECTIONS[normalized]
+
+
+def get_graph_node(project_dir: Path, node_type: str, node_id: str) -> dict[str, Any] | None:
+    graph = load_graph(project_dir)
+    collection_name = graph_collection_name(node_type)
+    collection = graph.get(collection_name) or {}
+    if not isinstance(collection, dict):
+        return None
+    node = collection.get(node_id)
+    return node if isinstance(node, dict) else None
+
+
+def _deep_merge_node(current: Any, updates: Any) -> Any:
+    if isinstance(current, dict) and isinstance(updates, dict):
+        merged = {**current}
+        for key, value in updates.items():
+            if value is None:
+                merged[key] = None
+            else:
+                merged[key] = _deep_merge_node(merged.get(key), value)
+        return merged
+    return updates
+
+
+def patch_graph_node(
+    project_dir: Path,
+    node_type: str,
+    node_id: str,
+    updates: dict[str, Any],
+    *,
+    modified_by: str = "ui",
+    suppress_invalidation: bool = False,
+) -> dict[str, Any]:
+    if not isinstance(updates, dict):
+        raise ValueError("Graph updates must be an object")
+
+    collection_name = graph_collection_name(node_type)
+    from pipeline.graph.runtime_state import save_graph_projection
+    from pipeline.graph.store import GraphStore
+
+    sync_graph_snapshot_to_local(project_dir, force=True)
+    store = GraphStore(project_dir)
+    graph = store.load()
+    collection = getattr(graph, collection_name, None)
+    if collection is None:
+        raise ValueError(f"Graph collection '{collection_name}' is not editable")
+    existing = collection.get(node_id)
+    if existing is None:
+        raise KeyError(node_id)
+
+    updated = _deep_merge_node(existing.model_dump(), updates)
+    updated_model = existing.__class__.model_validate(updated)
+    provenance = getattr(updated_model, "provenance", None)
+    if provenance is not None:
+        provenance.last_modified_at = datetime.now(timezone.utc).isoformat()
+        provenance.last_modified_by = modified_by
+    collection[node_id] = updated_model
+    save_graph_projection(graph, project_dir, store=store)
+    schedule_graph_persistence(
+        project_dir,
+        operation="patch",
+        node_type=node_type,
+        node_id=node_id,
+        actor=modified_by,
+        payload={"updates": updates},
+    )
+    if collection_name in {"cast", "locations", "props"}:
+        record_review_entity_change(project_dir, node_type, node_id, action="updated")
+        if not suppress_invalidation:
+            mark_pipeline_invalidation(
+                project_dir,
+                4,
+                "entity_graph_updated",
+                source=modified_by,
+                subject_type=node_type,
+                subject_id=node_id,
+                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            )
+    elif not suppress_invalidation and collection_name in {"scenes", "frames", "dialogue"}:
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "graph_downstream_updated",
+            source=modified_by,
+            subject_type=node_type,
+            subject_id=node_id,
+            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        )
+    return updated_model.model_dump()
+
+
+def _slug_token(value: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower())
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    return cleaned or "item"
+
+
+def _entity_collection_and_id_field(node_type: str) -> tuple[str, str]:
+    collection_name = graph_collection_name(node_type)
+    mapping = {
+        "cast": ("cast", "cast_id"),
+        "locations": ("locations", "location_id"),
+        "props": ("props", "prop_id"),
+    }
+    if collection_name not in mapping:
+        raise ValueError(f"Unsupported entity node type: {node_type}")
+    return mapping[collection_name]
+
+
+def _next_entity_id(collection: Any, node_type: str, preferred_name: str) -> str:
+    prefix_map = {
+        "cast": "cast",
+        "location": "loc",
+        "prop": "prop",
+    }
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    prefix = prefix_map.get(normalized_type, normalized_type or "entity")
+    base = f"{prefix}_{_slug_token(preferred_name)}"
+    candidate = base
+    counter = 2
+    while candidate in collection:
+        candidate = f"{base}_{counter:02d}"
+        counter += 1
+    return candidate
+
+
+def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
+    if store.exists():
+        return store.load()
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    return store.initialize(
+        project_dir.name,
+        title=str(project_name or project_dir.name),
+        pipeline=str(onboarding.get("pipeline") or "story_upload"),
+        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
+        extra_details=str(onboarding.get("extraDetails") or ""),
+        source_files=[
+            str(item)
+            for item in (onboarding.get("sourceFiles") or [])
+            if isinstance(item, str)
+        ],
+    )
+
+
+def create_graph_node(
+    project_dir: Path,
+    node_type: str,
+    data: dict[str, Any],
+    *,
+    modified_by: str = "ui",
+) -> dict[str, Any]:
+    from pipeline.graph.api import upsert_node
+    from pipeline.graph.runtime_state import save_graph_projection
+    from pipeline.graph.store import GraphStore
+
+    if not isinstance(data, dict):
+        raise ValueError("Graph node payload must be an object")
+
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    collection_name, id_field = _entity_collection_and_id_field(normalized_type)
+    sync_graph_snapshot_to_local(project_dir, force=True)
+    store = GraphStore(project_dir)
+    graph = _load_or_initialize_graph(store, project_dir)
+    registry = getattr(graph, collection_name)
+
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise ValueError("Entity name is required")
+
+    node_id = str(data.get(id_field) or "").strip() or _next_entity_id(registry, normalized_type, name)
+    description = str(data.get("description") or "").strip()
+    metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    metadata_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
+    appearance = str(metadata.get("appearance") or "").strip()
+
+    if normalized_type == "cast":
+        identity_payload = {
+            "age_descriptor": str(metadata_identity.get("age_descriptor") or metadata.get("age") or "").strip() or None,
+            "gender": str(metadata_identity.get("gender") or metadata.get("gender") or "").strip() or None,
+            "ethnicity": str(metadata_identity.get("ethnicity") or metadata.get("ethnicity") or "").strip() or None,
+            "head": str(metadata_identity.get("head") or metadata.get("head") or appearance or "").strip(),
+            "eyes": str(metadata_identity.get("eyes") or metadata.get("eyes") or "").strip(),
+            "hair": str(metadata_identity.get("hair") or metadata.get("hair") or "").strip(),
+            "face": str(metadata_identity.get("face") or metadata.get("face") or "").strip(),
+            "skin": str(metadata_identity.get("skin") or metadata.get("skin") or "").strip() or None,
+            "build": str(metadata_identity.get("build") or metadata.get("build") or "").strip() or None,
+            "stature": str(metadata_identity.get("stature") or metadata.get("stature") or "").strip(),
+            "upperbody": str(metadata_identity.get("upperbody") or metadata.get("upperbody") or "").strip(),
+            "lowerbody": str(metadata_identity.get("lowerbody") or metadata.get("lowerbody") or "").strip(),
+        }
+        payload = {
+            "cast_id": node_id,
+            "name": name,
+            "display_name": name,
+            "source_name": name,
+            "personality": description,
+            "story_summary": str(metadata.get("story_summary") or description),
+            "identity": identity_payload,
+        }
+    elif normalized_type == "location":
+        payload = {
+            "location_id": node_id,
+            "name": name,
+            "description": description,
+            "size": str(metadata.get("size") or "").strip(),
+            "structures": str(metadata.get("structures") or metadata.get("structure") or "").strip(),
+            "appearance": str(metadata.get("appearance") or appearance or description).strip(),
+            "views": str(metadata.get("views") or metadata.get("directional_views") or "").strip(),
+            "northfacing": str(metadata.get("northfacing") or metadata.get("north_facing") or "").strip(),
+            "southfacing": str(metadata.get("southfacing") or metadata.get("south_facing") or "").strip(),
+            "eastfacing": str(metadata.get("eastfacing") or metadata.get("east_facing") or "").strip(),
+            "westfacing": str(metadata.get("westfacing") or metadata.get("west_facing") or "").strip(),
+            "story_summary": str(metadata.get("story_summary") or description),
+            "parent_location_id": str(metadata.get("parent_location_id") or metadata.get("parent") or "").strip() or None,
+        }
+    else:
+        payload = {
+            "prop_id": node_id,
+            "name": name,
+            "description": description,
+            "appearance": str(metadata.get("appearance") or appearance or description).strip(),
+            "use": str(metadata.get("use") or metadata.get("operation") or "").strip(),
+            "story_summary": str(metadata.get("story_summary") or description),
+            "state_variants": metadata.get("state_variants") if isinstance(metadata.get("state_variants"), dict) else {},
+        }
+
+    upsert_node(
+        graph,
+        normalized_type,
+        payload,
+        {
+            "source_prose_chunk": f"UI entity creation: {name}",
+            "generated_by": modified_by,
+            "confidence": 1.0,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    save_graph_projection(graph, project_dir, store=store)
+    schedule_graph_persistence(
+        project_dir,
+        operation="create",
+        node_type=normalized_type,
+        node_id=node_id,
+        actor=modified_by,
+        payload={"node": getattr(graph, collection_name)[node_id].model_dump()},
+    )
+    record_review_entity_change(project_dir, normalized_type, node_id, action="created")
+    mark_pipeline_invalidation(
+        project_dir,
+        4,
+        "entity_created",
+        source=modified_by,
+        subject_type=normalized_type,
+        subject_id=node_id,
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+    )
+    return getattr(graph, collection_name)[node_id].model_dump()
+
+
+def delete_graph_node(
+    project_dir: Path,
+    node_type: str,
+    node_id: str,
+    *,
+    modified_by: str = "ui",
+) -> None:
+    from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
+    from pipeline.graph.runtime_state import save_graph_projection
+    from pipeline.graph.store import GraphStore
+
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    collection_name, _id_field = _entity_collection_and_id_field(normalized_type)
+    sync_graph_snapshot_to_local(project_dir, force=True)
+    store = GraphStore(project_dir)
+    graph = store.load()
+    registry = getattr(graph, collection_name)
+    if node_id not in registry:
+        raise KeyError(node_id)
+
+    if normalized_type == "cast":
+        if any(record.get("cast_id") == node_id for record in iter_frame_dialogue_records(graph)):
+            raise ValueError(f"Cannot delete cast '{node_id}' while dialogue still references it")
+        for scene in graph.beats.values():
+            scene.cast_present = [cast_id for cast_id in scene.cast_present if cast_id != node_id]
+        for frame in graph.frames.values():
+            frame.cast_visible = [record for record in frame.cast_visible if record.cast_id != node_id]
+            frame.cast_ids = [cast_id for cast_id in frame.cast_ids if cast_id != node_id]
+    elif normalized_type == "location":
+        if any(scene.location_id == node_id for scene in graph.beats.values()) or any(
+            frame.location_id == node_id for frame in graph.frames.values()
+        ):
+            raise ValueError(f"Cannot delete location '{node_id}' while beats or frames still reference it")
+        for frame in graph.frames.values():
+            if frame.location_id == node_id:
+                frame.location_id = None
+                frame.location_condition_modifiers = []
+                frame.location_atmosphere_override = ""
+                frame.location_lighting_override = ""
+                frame.location_damage_level = "none"
+    elif normalized_type == "prop":
+        for scene in graph.beats.values():
+            scene.props_present = [prop_id for prop_id in scene.props_present if prop_id != node_id]
+        for frame in graph.frames.values():
+            frame.prop_visible = [record for record in frame.prop_visible if record.prop_id != node_id]
+            frame.prop_ids = [prop_id for prop_id in frame.prop_ids if prop_id != node_id]
+
+    graph.edges = [
+        edge for edge in graph.edges
+        if edge.source_id != node_id and edge.target_id != node_id
+    ]
+    registry.pop(node_id, None)
+    save_graph_projection(graph, project_dir, store=store)
+    schedule_graph_persistence(
+        project_dir,
+        operation="delete",
+        node_type=normalized_type,
+        node_id=node_id,
+        actor=modified_by,
+        payload={},
+    )
+    record_review_entity_change(project_dir, normalized_type, node_id, action="deleted")
+    mark_pipeline_invalidation(
+        project_dir,
+        4,
+        "entity_deleted",
+        source=modified_by,
+        subject_type=normalized_type,
+        subject_id=node_id,
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+    )
+
+
+def record_review_entity_change(
+    project_dir: Path,
+    node_type: str,
+    node_id: str,
+    *,
+    action: str,
+    image_path: str | None = None,
+) -> None:
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    if normalized_type not in {"cast", "location", "prop"}:
+        return
+
+    state = load_workspace_state(project_dir)
+    entries = [item for item in state.get("reviewEntityChanges") or [] if isinstance(item, dict)]
+    existing = next(
+        (
+            item
+            for item in entries
+            if item.get("nodeType") == normalized_type and item.get("nodeId") == node_id
+        ),
+        None,
+    )
+    if existing is None:
+        existing = {
+            "nodeType": normalized_type,
+            "nodeId": node_id,
+            "actions": [],
+        }
+        entries.append(existing)
+
+    actions = [str(item).strip() for item in existing.get("actions") or [] if str(item).strip()]
+    if action not in actions:
+        actions.append(action)
+    existing["actions"] = actions
+    if image_path:
+        existing["imagePath"] = image_path
+    existing["updatedAt"] = datetime.now(timezone.utc).isoformat()
+    state["reviewEntityChanges"] = entries
+    save_workspace_state(project_dir, state)
+
+
+def load_review_entity_changes(project_dir: Path) -> list[dict[str, Any]]:
+    state = load_workspace_state(project_dir)
+    return [item for item in state.get("reviewEntityChanges") or [] if isinstance(item, dict)]
+
+
+def clear_review_entity_changes(project_dir: Path) -> None:
+    state = load_workspace_state(project_dir)
+    state["reviewEntityChanges"] = []
+    save_workspace_state(project_dir, state)
+
+
+def attach_entity_image(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    target_path: Path,
+    *,
+    modified_by: str = "ui_upload",
+    storage_object_path: str | None = None,
+    storage_bucket: str | None = None,
+) -> dict[str, Any]:
+    rel_path = target_path.relative_to(project_dir).as_posix()
+    is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
+    is_agent_upload = modified_by.startswith("morpheus") or modified_by.startswith("agent")
+    is_locked_upload = is_user_upload or is_agent_upload
+    composite_status = (
+        "user_uploaded"
+        if is_user_upload
+        else "agent_locked" if is_agent_upload else "complete"
+    )
+    if entity_type == "cast":
+        updates = {
+            "composite_path": rel_path,
+            "composite_status": composite_status,
+        }
+    elif entity_type == "location":
+        updates = {
+            "primary_image_path": rel_path,
+            "image_status": composite_status,
+        }
+    else:
+        updates = {
+            "image_path": rel_path,
+            "image_status": composite_status,
+        }
+    updates["storage_object_path"] = str(storage_object_path or "").strip() or None
+    updates["storage_bucket"] = str(storage_bucket or "").strip() or None
+    updated = patch_graph_node(
+        project_dir,
+        entity_type,
+        entity_id,
+        updates,
+        modified_by=modified_by,
+        suppress_invalidation=True,
+    )
+    record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
+    if is_locked_upload:
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "user_reference_image_uploaded" if is_user_upload else "agent_reference_image_locked",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+        )
+    else:
+        mark_pipeline_invalidation(
+            project_dir,
+            4,
+            "entity_reference_image_updated",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+    return updated
 ```
 
 ## `web/workspace_state.py`

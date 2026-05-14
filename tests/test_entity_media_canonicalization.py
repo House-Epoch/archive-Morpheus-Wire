@@ -11,6 +11,7 @@ from PIL import Image
 
 import web.sidecar_app as server
 import web.workspace_api as workspace_api
+import web.workspace_graph as workspace_graph
 from pipeline.phase4_asset_validation import (
     MIN_VALID_SIZE,
     Phase4AssetValidationContext,
@@ -102,8 +103,8 @@ def test_attach_entity_image_marks_prop_upload_and_replaces_storage_pointer(
     target = workspace_api.entity_upload_path(tmp_path, "prop_signal_pager", "prop", ".png")
     _write_image(target, "PNG")
 
-    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *args, **kwargs: None)
 
     workspace_api.attach_entity_image(
         tmp_path,

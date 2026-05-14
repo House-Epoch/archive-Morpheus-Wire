@@ -20,11 +20,11 @@ from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 def _disable_remote_persistence(monkeypatch) -> None:
     import persistence.runtime as persistence_runtime
-    import web.workspace_api as workspace_api
+    import web.workspace_graph as workspace_graph
 
     monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "schedule_graph_persistence", lambda *args, **kwargs: None)
-    monkeypatch.setattr(workspace_api, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *args, **kwargs: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *args, **kwargs: None)
 
 
 def _seed_graph(project_dir: Path) -> None:
