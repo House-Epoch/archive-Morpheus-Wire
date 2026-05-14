@@ -337,6 +337,7 @@ graph TD
     tests_test_workspace_schema["tests.test_workspace_schema"]
     tests_test_workspace_sources["tests.test_workspace_sources"]
     tests_test_workspace_state["tests.test_workspace_state"]
+    tests_test_workspace_timeline["tests.test_workspace_timeline"]
     tests_test_workspace_timeline_video_pushes["tests.test_workspace_timeline_video_pushes"]
     tests_test_workspace_utils["tests.test_workspace_utils"]
     tests_test_xai_client_json_parse["tests.test_xai_client_json_parse"]
@@ -403,6 +404,7 @@ graph TD
     web_workspace_schema["web.workspace_schema"]
     web_workspace_sources["web.workspace_sources"]
     web_workspace_state["web.workspace_state"]
+    web_workspace_timeline["web.workspace_timeline"]
     web_workspace_utils["web.workspace_utils"]
     web_ws["web.ws"]
     workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
@@ -1044,6 +1046,9 @@ graph TD
     tests_test_workspace_sources --> web_workspace_api
     tests_test_workspace_sources --> web_workspace_sources
     tests_test_workspace_state --> web_workspace_state
+    tests_test_workspace_timeline --> web
+    tests_test_workspace_timeline --> web_workspace_api
+    tests_test_workspace_timeline --> web_workspace_timeline
     tests_test_workspace_timeline_video_pushes --> web_workspace_api
     tests_test_workspace_utils --> web_workspace_api
     tests_test_workspace_utils --> web_workspace_utils
@@ -1172,6 +1177,7 @@ graph TD
     web_workspace_api --> web_workspace_schema
     web_workspace_api --> web_workspace_sources
     web_workspace_api --> web_workspace_state
+    web_workspace_api --> web_workspace_timeline
     web_workspace_api --> web_workspace_utils
     web_workspace_assets --> media_paths
     web_workspace_chat --> web_workspace_state
@@ -1200,6 +1206,10 @@ graph TD
     web_workspace_media --> web_workspace_utils
     web_workspace_sources --> web_workspace_state
     web_workspace_state --> media_paths
+    web_workspace_timeline --> web_workspace_assets
+    web_workspace_timeline --> web_workspace_media
+    web_workspace_timeline --> web_workspace_state
+    web_workspace_timeline --> web_workspace_utils
     workers_supabase_pipeline_worker --> core_circuit_breaker
     workers_supabase_pipeline_worker --> core_logging
     workers_supabase_pipeline_worker --> core_project_paths

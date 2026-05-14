@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+
+from web import workspace_api, workspace_timeline
+
+
+def _touch(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"media")
+
+
+def _write_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_workspace_api_reexports_timeline_helpers_for_compatibility():
+    helper_names = [
+        "_build_storyboard_frames",
+        "_build_timeline_frames",
+        "_materialized_manifest_frames",
+        "_prompt_path",
+        "_prop_ids_for_frame",
+        "_sequence_for_frame",
+        "_visible_cast_ids_for_frame",
+    ]
+
+    for helper_name in helper_names:
+        assert getattr(workspace_api, helper_name) is getattr(workspace_timeline, helper_name)
+
+
+def test_sequence_and_frame_presence_helpers():
+    graph = {
+        "frames": {
+            "f_001": {
+                "cast_visible": [
+                    {"cast_id": "cast_nova", "frame_role": "foreground"},
+                    {"cast_id": "cast_nova", "frame_role": "foreground"},
+                    {"cast_id": "cast_echo", "frame_role": "referenced"},
+                ],
+                "prop_visible": [
+                    {"prop_id": "prop_signal"},
+                    {"prop_id": "prop_signal"},
+                    {"prop_id": "prop_key"},
+                ],
+            }
+        }
+    }
+
+    assert workspace_timeline._sequence_for_frame({"sequenceIndex": "4"}, 9) == 4
+    assert workspace_timeline._sequence_for_frame({"sequenceIndex": "bad"}, 9) == 9
+    assert workspace_timeline._visible_cast_ids_for_frame(graph, "f_001") == ["cast_nova"]
+    assert workspace_timeline._prop_ids_for_frame(graph, "f_001") == ["prop_key", "prop_signal"]
+
+
+def test_materialized_manifest_frames_merge_graph_storage_and_graph_only_frames():
+    graph = {
+        "frame_order": ["f_001", "f_002"],
+        "scenes": {"scene_1": {"cast_present": ["cast_scene"]}},
+        "frames": {
+            "f_001": {
+                "composed_image_path": "frames/composed/f_001_gen.png",
+                "storage_object_path": "storage/frames/f_001.png",
+                "video_storage_object_path": "storage/video/f_001.mp4",
+            },
+            "f_002": {
+                "scene_id": "scene_1",
+                "sequence_index": 2,
+                "location_id": "loc_rooftop",
+                "source_text": "Graph-only frame.",
+                "dialogue_ids": ["dlg_001"],
+                "cast_visible": [{"cast_id": "cast_nova", "frame_role": "foreground"}],
+                "prop_visible": [{"prop_id": "prop_signal"}],
+                "composed_image_path": "frames/composed/f_002_gen.png",
+            },
+        },
+    }
+    manifest = {"frames": [{"frameId": "f_001", "sequenceIndex": 1}]}
+
+    frames = workspace_timeline._materialized_manifest_frames(manifest, graph)
+
+    assert frames[0]["generatedImagePath"] == "frames/composed/f_001_gen.png"
+    assert frames[0]["storage_object_path"] == "storage/frames/f_001.png"
+    assert frames[0]["video_storage_object_path"] == "storage/video/f_001.mp4"
+    assert frames[1]["frameId"] == "f_002"
+    assert frames[1]["castIds"] == ["cast_nova"]
+    assert frames[1]["propIds"] == ["prop_signal"]
+    assert frames[1]["dialogueRef"] == "dlg_001"
+
+
+def test_build_timeline_frames_uses_graph_prompts_and_storage_paths(tmp_path):
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "frame_order": ["f_001"],
+            "frames": {
+                "f_001": {
+                    "scene_id": "scene_1",
+                    "sequence_index": 1,
+                    "source_text": "Graph source text.",
+                    "suggested_duration": 4,
+                    "dialogue_ids": ["dlg_001", "dlg_002"],
+                    "composed_image_path": "frames/composed/f_001_gen.png",
+                    "storage_object_path": "storage/frames/f_001.png",
+                    "video_storage_object_path": "storage/video/f_001.webm",
+                }
+            },
+        },
+    )
+    _write_json(tmp_path / "frames/prompts/f_001_image.json", {"prompt": "Prompt from file."})
+    _write_json(tmp_path / "video/prompts/f_001_video.json", {"duration": 7})
+
+    frames = workspace_timeline._build_timeline_frames(tmp_path, {"frames": []})
+
+    assert len(frames) == 1
+    assert frames[0]["id"] == "f_001"
+    assert frames[0]["sceneId"] == "scene_1"
+    assert frames[0]["prompt"] == "Prompt from file."
+    assert frames[0]["status"] == "complete"
+    assert frames[0]["duration"] == 7.0
+    assert frames[0]["dialogueId"] == "dlg_001"
+    assert frames[0]["dialogueIds"] == ["dlg_001", "dlg_002"]
+    assert frames[0]["imageUrl"] == f"/api/projects/{tmp_path.name}/file/frames/composed/f_001_gen.png"
+    assert frames[0]["videoPath"] == "video/clips/f_001.webm"
+
+
+def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path):
+    _touch(tmp_path / "frames/composed/f_001.png")
+    manifest = {
+        "frames": [
+            {
+                "frameId": "f_001",
+                "sequenceIndex": 2,
+                "sceneId": "scene_1",
+                "generatedImagePath": "frames/composed/f_001.png",
+                "narrativeBeat": "A rooftop signal blinks.",
+                "shotDescription": "close-up | signal light",
+            }
+        ]
+    }
+
+    storyboard = workspace_timeline._build_storyboard_frames(tmp_path, manifest)
+
+    assert storyboard == [
+        {
+            "id": "f_001",
+            "sceneId": "scene_1",
+            "sequence": 1,
+            "description": "A rooftop signal blinks.",
+            "shotType": "Close-Up",
+            "imageUrl": storyboard[0]["imageUrl"],
+            "status": "approved",
+        }
+    ]
+    assert storyboard[0]["imageUrl"].startswith(f"/api/projects/{tmp_path.name}/file/frames/composed/f_001.png?v=")
