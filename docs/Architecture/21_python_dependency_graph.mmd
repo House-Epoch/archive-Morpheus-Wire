@@ -321,6 +321,7 @@ graph TD
     tests_test_sidecar_schema_routes["tests.test_sidecar_schema_routes"]
     tests_test_sidecar_skeleton_route["tests.test_sidecar_skeleton_route"]
     tests_test_sidecar_static_route["tests.test_sidecar_static_route"]
+    tests_test_sidecar_timeline_helpers["tests.test_sidecar_timeline_helpers"]
     tests_test_sidecar_timeline_route["tests.test_sidecar_timeline_route"]
     tests_test_sidecar_workers_route["tests.test_sidecar_workers_route"]
     tests_test_sidecar_workspace_route["tests.test_sidecar_workspace_route"]
@@ -423,6 +424,7 @@ graph TD
     web_sidecar_project_context["web.sidecar_project_context"]
     web_sidecar_project_files["web.sidecar_project_files"]
     web_sidecar_replicate["web.sidecar_replicate"]
+    web_sidecar_timeline_helpers["web.sidecar_timeline_helpers"]
     web_team_console_api["web.team_console_api"]
     web_workspace_api["web.workspace_api"]
     web_workspace_assets["web.workspace_assets"]
@@ -1055,6 +1057,7 @@ graph TD
     tests_test_sidecar_schema_routes --> web_routes_schema
     tests_test_sidecar_skeleton_route --> web_routes_skeleton
     tests_test_sidecar_static_route --> web_routes_static
+    tests_test_sidecar_timeline_helpers --> web_sidecar_timeline_helpers
     tests_test_sidecar_timeline_route --> web_routes_timeline
     tests_test_sidecar_workers_route --> web_routes_workers
     tests_test_sidecar_workspace_route --> web_routes_workspace
@@ -1250,6 +1253,7 @@ graph TD
     web_sidecar_app --> pipeline_llm_morpheus_agent
     web_sidecar_app --> pipeline_llm_xai_client
     web_sidecar_app --> pipeline_orchestrator
+    web_sidecar_app --> web
     web_sidecar_app --> web_routes_agents
     web_sidecar_app --> web_routes_chat
     web_sidecar_app --> web_routes_concept
@@ -1280,6 +1284,7 @@ graph TD
     web_sidecar_app --> web_sidecar_project_context
     web_sidecar_app --> web_sidecar_project_files
     web_sidecar_app --> web_sidecar_replicate
+    web_sidecar_app --> web_sidecar_timeline_helpers
     web_sidecar_app --> web_workspace_api
     web_sidecar_app --> web_workspace_sources
     web_sidecar_project_context --> core_usage_tracking
