@@ -332,6 +332,7 @@ graph TD
     tests_test_workspace_frame_context["tests.test_workspace_frame_context"]
     tests_test_workspace_frame_dialogue["tests.test_workspace_frame_dialogue"]
     tests_test_workspace_graph["tests.test_workspace_graph"]
+    tests_test_workspace_media["tests.test_workspace_media"]
     tests_test_workspace_schema["tests.test_workspace_schema"]
     tests_test_workspace_sources["tests.test_workspace_sources"]
     tests_test_workspace_state["tests.test_workspace_state"]
@@ -396,6 +397,7 @@ graph TD
     web_workspace_dialogue["web.workspace_dialogue"]
     web_workspace_frame_context["web.workspace_frame_context"]
     web_workspace_graph["web.workspace_graph"]
+    web_workspace_media["web.workspace_media"]
     web_workspace_schema["web.workspace_schema"]
     web_workspace_sources["web.workspace_sources"]
     web_workspace_state["web.workspace_state"]
@@ -1029,6 +1031,9 @@ graph TD
     tests_test_workspace_frame_dialogue --> web_workspace_dialogue
     tests_test_workspace_graph --> web_workspace_api
     tests_test_workspace_graph --> web_workspace_graph
+    tests_test_workspace_media --> web
+    tests_test_workspace_media --> web_workspace_api
+    tests_test_workspace_media --> web_workspace_media
     tests_test_workspace_schema --> web_workspace_api
     tests_test_workspace_schema --> web_workspace_schema
     tests_test_workspace_sources --> web_workspace_api
@@ -1157,6 +1162,7 @@ graph TD
     web_workspace_api --> web_workspace_dialogue
     web_workspace_api --> web_workspace_frame_context
     web_workspace_api --> web_workspace_graph
+    web_workspace_api --> web_workspace_media
     web_workspace_api --> web_workspace_schema
     web_workspace_api --> web_workspace_sources
     web_workspace_api --> web_workspace_state
@@ -1179,6 +1185,9 @@ graph TD
     web_workspace_graph --> pipeline_graph_runtime_state
     web_workspace_graph --> pipeline_graph_store
     web_workspace_graph --> web_workspace_state
+    web_workspace_media --> media_paths
+    web_workspace_media --> web_workspace_assets
+    web_workspace_media --> web_workspace_utils
     web_workspace_sources --> web_workspace_state
     web_workspace_state --> media_paths
     workers_supabase_pipeline_worker --> core_circuit_breaker
