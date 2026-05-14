@@ -315,6 +315,7 @@ graph TD
     tests_test_sidecar_internal_routes["tests.test_sidecar_internal_routes"]
     tests_test_sidecar_logging["tests.test_sidecar_logging"]
     tests_test_sidecar_manifest_reconciler["tests.test_sidecar_manifest_reconciler"]
+    tests_test_sidecar_pipeline_jobs["tests.test_sidecar_pipeline_jobs"]
     tests_test_sidecar_project_context["tests.test_sidecar_project_context"]
     tests_test_sidecar_project_file_routes["tests.test_sidecar_project_file_routes"]
     tests_test_sidecar_project_files["tests.test_sidecar_project_files"]
@@ -431,6 +432,7 @@ graph TD
     web_sidecar_identity_context["web.sidecar_identity_context"]
     web_sidecar_logging["web.sidecar_logging"]
     web_sidecar_manifest_reconciler["web.sidecar_manifest_reconciler"]
+    web_sidecar_pipeline_jobs["web.sidecar_pipeline_jobs"]
     web_sidecar_project_context["web.sidecar_project_context"]
     web_sidecar_project_files["web.sidecar_project_files"]
     web_sidecar_replicate["web.sidecar_replicate"]
@@ -1065,6 +1067,7 @@ graph TD
     tests_test_sidecar_internal_routes --> web_routes_internal
     tests_test_sidecar_logging --> web_sidecar_logging
     tests_test_sidecar_manifest_reconciler --> web_sidecar_manifest_reconciler
+    tests_test_sidecar_pipeline_jobs --> web_sidecar_pipeline_jobs
     tests_test_sidecar_project_context --> web_sidecar_project_context
     tests_test_sidecar_project_file_routes --> web_routes_project_files
     tests_test_sidecar_project_files --> web_sidecar_project_files
@@ -1305,6 +1308,7 @@ graph TD
     web_sidecar_app --> web_sidecar_identity_context
     web_sidecar_app --> web_sidecar_logging
     web_sidecar_app --> web_sidecar_manifest_reconciler
+    web_sidecar_app --> web_sidecar_pipeline_jobs
     web_sidecar_app --> web_sidecar_project_context
     web_sidecar_app --> web_sidecar_project_files
     web_sidecar_app --> web_sidecar_replicate

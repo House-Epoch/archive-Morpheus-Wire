@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:15:20.937604+00:00`
+- Generated at: `2026-05-14T18:18:32.137081+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `834`
-- Text files embedded: `804`
+- Included files: `836`
+- Text files embedded: `806`
 - Binary files summarized: `30`
-- Total bytes scanned: `13363254`
+- Total bytes scanned: `13367504`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188744,6 +188744,135 @@ def test_manifest_reconciler_moves_bad_json_to_dead_letters(tmp_path: Path) -> N
     assert (update_path.parent / "dead_letters" / "bad.json").read_text(encoding="utf-8") == "{bad"
 ```
 
+## `tests/test_sidecar_pipeline_jobs.py`
+
+```python
+from __future__ import annotations
+
+from datetime import timezone
+from pathlib import Path
+
+from web.sidecar_pipeline_jobs import (
+    build_pipeline_job_command,
+    default_job_complete_message,
+    default_job_name,
+    default_job_running_message,
+    parse_utc_datetime,
+    pipeline_job_status_from_row,
+    pipeline_status_for_phase,
+    queue_completion_covers_dirty_state,
+    stop_phase_and_approvals_for_target_phase,
+)
+
+
+def test_pipeline_job_labels_and_statuses() -> None:
+    assert pipeline_status_for_phase(2) == "generating_assets"
+    assert pipeline_status_for_phase(4) == "generating_references"
+    assert pipeline_status_for_phase(5) == "generating_frames"
+    assert pipeline_status_for_phase(6) == "generating_video"
+    assert default_job_name("preproduction_build", 3) == "Script Build"
+    assert default_job_name("frame_generation", 5) == "Frame Generation"
+    assert default_job_name("custom_job", 9) == "Custom Job"
+    assert default_job_running_message("preproduction_build", 3, 2) == "Validating manifest checkpoint..."
+    assert default_job_running_message("video_generation", 6, 6) == "Generating approved video clips..."
+    assert default_job_complete_message("reference_build", 4) == "Reference image populate completed"
+
+
+def test_build_pipeline_job_command_routes_video_through_export() -> None:
+    orchestrator = Path("/repo/pipeline/orchestrator.py")
+
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=6,
+    ) == [
+        "/usr/bin/python",
+        str(orchestrator),
+        "--project",
+        "project_1",
+        "--resume",
+        "--through-phase",
+        "7",
+        "--live",
+    ]
+    assert build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=orchestrator,
+        project_id="project_1",
+        target_phase=1,
+        skeleton_only=True,
+    )[-4:] == ["--phase", "1", "--skeleton-only", "--live"]
+
+
+def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:
+    assert pipeline_job_status_from_row(None) is None
+    assert pipeline_job_status_from_row({"status": ""}) is None
+
+    projected = pipeline_job_status_from_row(
+        {
+            "status": "ERROR",
+            "updated_at": "2026-05-01T00:00:00Z",
+            "message": "Stopped",
+            "payload": {"phaseNumbers": [6]},
+            "cancel_requested": True,
+        }
+    )
+
+    assert projected == {
+        "status": "error",
+        "updated_at": "2026-05-01T00:00:00Z",
+        "message": "Stopped",
+        "payload": {"phaseNumbers": [6]},
+        "cancel_requested": True,
+    }
+
+
+def test_stop_phase_and_approvals_for_target_phase() -> None:
+    assert stop_phase_and_approvals_for_target_phase(4) is None
+    assert stop_phase_and_approvals_for_target_phase(5) == (
+        5,
+        ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+    )
+    assert stop_phase_and_approvals_for_target_phase(6) == (
+        6,
+        ("timelineApprovedAt", "videoApprovedAt"),
+    )
+
+
+def test_parse_utc_datetime_normalizes_timezone() -> None:
+    parsed = parse_utc_datetime("2026-05-01T12:30:00Z")
+
+    assert parsed is not None
+    assert parsed.tzinfo == timezone.utc
+    assert parsed.isoformat() == "2026-05-01T12:30:00+00:00"
+    assert parse_utc_datetime("not a datetime") is None
+
+
+def test_queue_completion_covers_dirty_state() -> None:
+    complete_row = {
+        "status": "complete",
+        "target_phase": 6,
+        "updated_at": "2026-05-01T12:30:00Z",
+    }
+
+    assert queue_completion_covers_dirty_state(
+        complete_row,
+        target_phase=6,
+        invalidations={"phase_5": {"dirtyAt": "2026-05-01T12:00:00Z"}},
+    )
+    assert not queue_completion_covers_dirty_state(
+        complete_row,
+        target_phase=6,
+        invalidations={"phase_5": {"dirtyAt": "2026-05-01T12:31:00Z"}},
+    )
+    assert not queue_completion_covers_dirty_state(
+        {"status": "complete", "target_phase": 5, "updated_at": "2026-05-01T12:30:00Z"},
+        target_phase=6,
+        invalidations={},
+    )
+```
+
 ## `tests/test_sidecar_project_context.py`
 
 ```python
@@ -204663,6 +204792,7 @@ from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
+from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
@@ -206073,63 +206203,19 @@ def _schedule_job_sync(job: dict[str, Any]) -> None:
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
-    if phase_number <= 3:
-        return "generating_assets"
-    if phase_number == 4:
-        return "generating_references"
-    if phase_number == 5:
-        return "generating_frames"
-    return "generating_video"
+    return _sidecar_pipeline_jobs.pipeline_status_for_phase(phase_number)
 
 
 def _default_job_name(job_name: str, target_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Creative Outline"
-    if job_name == "preproduction_build" or target_phase == 3:
-        return "Script Build"
-    if job_name == "reference_build" or target_phase == 4:
-        return "Reference Image Populate"
-    if job_name == "frame_generation" or target_phase == 5:
-        return "Frame Generation"
-    if job_name == "video_generation" or target_phase == 6:
-        return "Video Generation"
-    return job_name.replace("_", " ").title()
+    return _sidecar_pipeline_jobs.default_job_name(job_name, target_phase)
 
 
 def _default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Building creative outline..."
-    if job_name == "preproduction_build" or target_phase == 3:
-        if active_phase <= 0:
-            return "Initializing creative build..."
-        if active_phase == 1:
-            return "Building creative outline..."
-        if active_phase == 2:
-            return "Validating manifest checkpoint..."
-        return "Preparing writer-authored frame contracts..."
-    if job_name == "reference_build" or target_phase == 4:
-        return "Populating reference images..."
-    if job_name == "frame_generation" or target_phase == 5:
-        return "Generating approved frames..."
-    if job_name == "video_generation" or target_phase == 6:
-        return "Generating approved video clips..."
-    return f"Running pipeline phase {active_phase}"
+    return _sidecar_pipeline_jobs.default_job_running_message(job_name, target_phase, active_phase)
 
 
 def _default_job_complete_message(job_name: str, target_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Creative outline completed"
-    if job_name == "preproduction_build" or target_phase == 3:
-        return "Script build completed"
-    if job_name == "reference_build" or target_phase == 4:
-        return "Reference image populate completed"
-    if job_name == "frame_generation" or target_phase == 5:
-        return "Frame generation completed"
-    if job_name == "video_generation" or target_phase == 6:
-        return "Video generation completed"
-    if target_phase >= 0:
-        return f"Phase {target_phase} completed"
-    return "Pipeline phases completed"
+    return _sidecar_pipeline_jobs.default_job_complete_message(job_name, target_phase)
 
 
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
@@ -206369,40 +206455,13 @@ def _next_pipeline_target(
 
 
 def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
-    cmd = [
-        sys.executable,
-        str(ORCHESTRATOR_PATH),
-        "--project",
-        _current_project_id(),
-    ]
-    # Post-approval catch-up should resume from the approved gate itself rather
-    # than rewinding earlier "complete" phases based on reuse warnings.
-    if skeleton_only:
-        cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase == 6:
-        # Phase 6 (video clip generation) is the natural pair with Phase 7
-        # (ffmpeg stitch → video/export/<slug>_final.mp4). The Export Wizard
-        # has nothing to render until Phase 7 produces that file. Live audit
-        # caught a complete Phase 6 with empty video/export/ — operators
-        # had clips but no downloadable program. Run both phases under
-        # the same job_key so the user sees "Video Generation" complete
-        # only when the final mp4 lands.
-        cmd.extend(["--phase", "6"])
-        # Then add Phase 7 via --through-phase: with --phase set, the
-        # runner walks from the chosen phase forward, so we use --resume
-        # --through-phase 7 instead.
-        cmd = cmd[:-2]  # drop --phase 6
-        cmd.extend(["--resume", "--through-phase", "7"])
-    elif target_phase == 3:
-        cmd.extend(["--phase", "3"])
-    elif target_phase == 4:
-        cmd.extend(["--phase", "4"])
-    elif target_phase >= 5:
-        cmd.extend(["--phase", str(target_phase)])
-    else:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    cmd.append("--live")
-    return cmd
+    return _sidecar_pipeline_jobs.build_pipeline_job_command(
+        executable=sys.executable,
+        orchestrator_path=ORCHESTRATOR_PATH,
+        project_id=_current_project_id(),
+        target_phase=target_phase,
+        skeleton_only=skeleton_only,
+    )
 
 
 def _dirty_preproduction_start_phase(target_phase: int) -> int | None:
@@ -206418,37 +206477,7 @@ def _job_checkpoint_progress(target_phase: int) -> tuple[int, int]:
 
 
 def _pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Project a cached `screenwire_pipeline_jobs` row onto the shape
-    expected by `workspace_api._active_phase_detail` /
-    `pipeline_runtime_progress` for Pillar 2.4B (graph_state_persistence
-    2026-04-23 Fix 1).
-
-    The row is the one we already fetched in
-    `_project_workers_payload_async` (a single `list_pipeline_jobs` call
-    per workspace snapshot) or in `_schedule_pipeline_job` — NOT a
-    fresh Supabase lookup. Returning `None` for a missing / malformed
-    row keeps the legacy pre-Fix-1 progress behaviour.
-    """
-    if not isinstance(row, dict):
-        return None
-    status = str(row.get("status") or "").strip().lower()
-    if not status:
-        return None
-    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-    return {
-        "status": status,
-        "updated_at": str(row.get("updated_at") or ""),
-        "message": str(row.get("message") or ""),
-        "payload": payload,
-        # Pause-vs-fail split: the worker sets status="error" when a
-        # user-initiated cancel finalizes (see workers/supabase_pipeline_worker.py
-        # ~L2007) AND keeps cancel_requested=True on the row. The UI was
-        # painting both as red "Failed" — misleading because the user did
-        # this on purpose. Surface the flag so workspace_api can emit
-        # subProgress.kind="paused" and the studio can swap in a yellow
-        # "Paused" pill + Resume CTA.
-        "cancel_requested": bool(row.get("cancel_requested")),
-    }
+    return _sidecar_pipeline_jobs.pipeline_job_status_from_row(row)
 
 
 def _job_progress_details(
@@ -206561,11 +206590,7 @@ async def _clear_invalid_video_generation_state(
 
 def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("targetPhase") or 0)
-    if target_phase >= 6:
-        return 6, ("timelineApprovedAt", "videoApprovedAt")
-    if target_phase == 5:
-        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
-    return None
+    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
 
 
 async def _terminate_job_process(job: dict[str, Any]) -> None:
@@ -206929,16 +206954,7 @@ async def _maybe_heal_stale_rep_converge_block(
 
 
 def _parse_utc_datetime(value: Any) -> datetime | None:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    return _sidecar_pipeline_jobs.parse_utc_datetime(value)
 
 
 def _queue_completion_covers_dirty_state(
@@ -206947,33 +206963,11 @@ def _queue_completion_covers_dirty_state(
     target_phase: int,
     invalidations: dict[str, Any],
 ) -> bool:
-    if str((row or {}).get("status") or "").strip().lower() != "complete":
-        return False
-    try:
-        completed_target = int((row or {}).get("target_phase") or 0)
-    except (TypeError, ValueError):
-        completed_target = 0
-    if completed_target < target_phase:
-        return False
-
-    completed_at = _parse_utc_datetime(
-        (row or {}).get("updated_at")
-        or (row or {}).get("completed_at")
-        or (row or {}).get("created_at")
+    return _sidecar_pipeline_jobs.queue_completion_covers_dirty_state(
+        row,
+        target_phase=target_phase,
+        invalidations=invalidations,
     )
-    if completed_at is None:
-        return False
-
-    for key, payload in (invalidations or {}).items():
-        if not re.fullmatch(r"phase_\d+", str(key)):
-            continue
-        phase_number = int(str(key).split("_", 1)[1])
-        if phase_number > target_phase:
-            continue
-        dirty_at = _parse_utc_datetime((payload or {}).get("dirtyAt"))
-        if dirty_at is None or dirty_at > completed_at:
-            return False
-    return True
 
 
 async def _completed_queue_job_covers_dirty_state(
@@ -207043,11 +207037,7 @@ async def _clear_queue_invalidations_covered_by_completion(
 
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("target_phase") or 0)
-    if target_phase >= 6:
-        return 6, ("timelineApprovedAt", "videoApprovedAt")
-    if target_phase == 5:
-        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
-    return None
+    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
 
 
 async def _cancel_queue_job(
@@ -211748,6 +211738,180 @@ class _ManifestQueueHandler(FileSystemEventHandler):
         if event.is_directory:
             return
         self.reconciler.ingest_file(Path(event.src_path))
+```
+
+## `web/sidecar_pipeline_jobs.py`
+
+```python
+"""Pipeline job utility helpers used by the sidecar app."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def pipeline_status_for_phase(phase_number: int) -> str:
+    if phase_number <= 3:
+        return "generating_assets"
+    if phase_number == 4:
+        return "generating_references"
+    if phase_number == 5:
+        return "generating_frames"
+    return "generating_video"
+
+
+def default_job_name(job_name: str, target_phase: int) -> str:
+    if job_name == "skeleton_generation":
+        return "Creative Outline"
+    if job_name == "preproduction_build" or target_phase == 3:
+        return "Script Build"
+    if job_name == "reference_build" or target_phase == 4:
+        return "Reference Image Populate"
+    if job_name == "frame_generation" or target_phase == 5:
+        return "Frame Generation"
+    if job_name == "video_generation" or target_phase == 6:
+        return "Video Generation"
+    return job_name.replace("_", " ").title()
+
+
+def default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
+    if job_name == "skeleton_generation":
+        return "Building creative outline..."
+    if job_name == "preproduction_build" or target_phase == 3:
+        if active_phase <= 0:
+            return "Initializing creative build..."
+        if active_phase == 1:
+            return "Building creative outline..."
+        if active_phase == 2:
+            return "Validating manifest checkpoint..."
+        return "Preparing writer-authored frame contracts..."
+    if job_name == "reference_build" or target_phase == 4:
+        return "Populating reference images..."
+    if job_name == "frame_generation" or target_phase == 5:
+        return "Generating approved frames..."
+    if job_name == "video_generation" or target_phase == 6:
+        return "Generating approved video clips..."
+    return f"Running pipeline phase {active_phase}"
+
+
+def default_job_complete_message(job_name: str, target_phase: int) -> str:
+    if job_name == "skeleton_generation":
+        return "Creative outline completed"
+    if job_name == "preproduction_build" or target_phase == 3:
+        return "Script build completed"
+    if job_name == "reference_build" or target_phase == 4:
+        return "Reference image populate completed"
+    if job_name == "frame_generation" or target_phase == 5:
+        return "Frame generation completed"
+    if job_name == "video_generation" or target_phase == 6:
+        return "Video generation completed"
+    if target_phase >= 0:
+        return f"Phase {target_phase} completed"
+    return "Pipeline phases completed"
+
+
+def stop_phase_and_approvals_for_target_phase(target_phase: int) -> tuple[int, tuple[str, ...]] | None:
+    if target_phase >= 6:
+        return 6, ("timelineApprovedAt", "videoApprovedAt")
+    if target_phase == 5:
+        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+    return None
+
+
+def build_pipeline_job_command(
+    *,
+    executable: str,
+    orchestrator_path: Path,
+    project_id: str,
+    target_phase: int,
+    skeleton_only: bool = False,
+) -> list[str]:
+    cmd = [
+        executable,
+        str(orchestrator_path),
+        "--project",
+        project_id,
+    ]
+    if skeleton_only:
+        cmd.extend(["--phase", "1", "--skeleton-only"])
+    elif target_phase == 6:
+        cmd.extend(["--resume", "--through-phase", "7"])
+    elif target_phase == 3:
+        cmd.extend(["--phase", "3"])
+    elif target_phase == 4:
+        cmd.extend(["--phase", "4"])
+    elif target_phase >= 5:
+        cmd.extend(["--phase", str(target_phase)])
+    else:
+        cmd.extend(["--resume", "--through-phase", str(target_phase)])
+    cmd.append("--live")
+    return cmd
+
+
+def pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(row, dict):
+        return None
+    status = str(row.get("status") or "").strip().lower()
+    if not status:
+        return None
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return {
+        "status": status,
+        "updated_at": str(row.get("updated_at") or ""),
+        "message": str(row.get("message") or ""),
+        "payload": payload,
+        "cancel_requested": bool(row.get("cancel_requested")),
+    }
+
+
+def parse_utc_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def queue_completion_covers_dirty_state(
+    row: dict[str, Any] | None,
+    *,
+    target_phase: int,
+    invalidations: dict[str, Any],
+) -> bool:
+    if str((row or {}).get("status") or "").strip().lower() != "complete":
+        return False
+    try:
+        completed_target = int((row or {}).get("target_phase") or 0)
+    except (TypeError, ValueError):
+        completed_target = 0
+    if completed_target < target_phase:
+        return False
+
+    completed_at = parse_utc_datetime(
+        (row or {}).get("updated_at")
+        or (row or {}).get("completed_at")
+        or (row or {}).get("created_at")
+    )
+    if completed_at is None:
+        return False
+
+    for key, payload in (invalidations or {}).items():
+        text_key = str(key)
+        if not text_key.startswith("phase_") or not text_key[6:].isdigit():
+            continue
+        phase_number = int(text_key.split("_", 1)[1])
+        if phase_number > target_phase:
+            continue
+        dirty_at = parse_utc_datetime((payload or {}).get("dirtyAt"))
+        if dirty_at is None or dirty_at > completed_at:
+            return False
+    return True
 ```
 
 ## `web/sidecar_project_context.py`
