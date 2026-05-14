@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T04:43:53.690171+00:00`
+- Generated at: `2026-05-14T04:50:59.594854+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `734`
-- Text files embedded: `704`
+- Included files: `735`
+- Text files embedded: `705`
 - Binary files summarized: `30`
-- Total bytes scanned: `13188622`
+- Total bytes scanned: `13194617`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1064,6 +1064,7 @@ CMD ["/app/bin/start-service.sh"]
   - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
   - Drained Phase 4 asset-validation module-level wrappers; Phase 4/5 now inject `pipeline.phase4_asset_validation` directly, and media canonicalization tests target the extracted module.
   - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
+  - Extracted manifest-language normalization, contract gates, cleanup, repair, and stitching helpers to `pipeline.manifest_language`; manifest tests now target the extracted module, and Phase 3 quality-gate logic lives in `pipeline.quality_gates`.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules
@@ -132147,7 +132148,6 @@ from pipeline.llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
     SyncXAIClient,
     build_prompt_cache_key,
-    is_multi_agent_model,
 )
 from pipeline.phases.phase_0_onboard import Phase0Context, run_phase_0
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
@@ -132168,6 +132168,7 @@ from pipeline import phase3_media_snapshot as _phase3_media_snapshot
 from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import phase5_frame_worker as _phase5_frame_worker
+from pipeline import manifest_language as _manifest_language
 from pipeline import project_cover as _project_cover
 from pipeline import phase6_dialogue_extension as _phase6_dialogue_extension
 from pipeline import phase6_video_clips as _phase6_video_clips
@@ -132181,10 +132182,7 @@ from pipeline import phase2_rep_layer as _phase2_rep_layer
 from pipeline import phase2_round_snapshot as _phase2_round_snapshot
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline.cast_identity_quality import (
-    edit_distance_le_one as _cast_edit_distance_le_one,
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
-    is_allowed_numbered_cast_name as _cast_is_allowed_numbered_cast_name,
-    suspicious_cast_name_reasons as _cast_suspicious_cast_name_reasons,
 )
 from pipeline.frame_continuity import (
     apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
@@ -132309,87 +132307,13 @@ PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
 )
 PHASE_1_HEALER_MODEL = os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309")
-PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
-    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
-).strip().lower() not in {"0", "false", "no", "off"}
-PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
-    "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
-    PHASE_1_HEALER_MODEL,
-)
-PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
-    1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
-)
-PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS = [REDACTED]
-    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS", "6000")
-)
 PHASE_2_PROSE_MODEL = DEFAULT_REASONING_MODEL
 PHASE_2_HEALER_MODEL = os.getenv("MORPHEUSWIRE_PHASE2_HEALER_MODEL", "grok-4.20-multi-agent-0309")
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 
-def _manifest_agent_generate(
-    *,
-    prompt: str,
-    system_prompt: str,
-    cache_key: str,
-    max_output_tokens: int,
-) -> tuple[str, str | None]:
-    """Call the configured Stage 1 manifest model without model coercion."""
-    client = SyncXAIClient()
-    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
-        return client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        )
-
-    return (
-        client.generate_text(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=PHASE_1_MANIFEST_MODEL,
-            cache_key=cache_key,
-            max_tokens=max_output_tokens,
-            temperature=PHASE_1_MANIFEST_TEMPERATURE,
-        ),
-        None,
-    )
-
-
-def _xai_generate_with_model(
-    *,
-    model: str,
-    prompt: str,
-    system_prompt: str,
-    cache_key: str,
-    max_output_tokens: int,
-    temperature: float,
-) -> str:
-    """Call a specific xAI model without letting task-hint aliasing change it."""
-    client = SyncXAIClient()
-    if is_multi_agent_model(model):
-        text, _response_id = client.generate_multi_agent(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            model=model,
-            cache_key=cache_key,
-            max_output_tokens=max_output_tokens,
-            temperature=temperature,
-        )
-        return text
-
-    return client.generate_text(
-        prompt=prompt,
-        system_prompt=system_prompt,
-        model=model,
-        cache_key=cache_key,
-        max_tokens=max_output_tokens,
-        temperature=temperature,
-    )
+_manifest_agent_generate = _manifest_language._manifest_agent_generate
 
 # Exit code emitted when the Phase 3C circuit breaker fires a hard halt.
 # Distinct from generic failure (1) so orchestrators / CI can identify
@@ -133866,274 +133790,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
 
 
 def quality_gate_phase_3(base: Path) -> list[str]:
-    """Validate Phase 2 outputs. Returns list of failure reasons."""
-    issues = []
-
-    # Manifest frame count
-    manifest = json.loads((base / "project_manifest.json").read_text())
-    output_size = _project_runtime_config.project_output_size(base, manifest)
-    frames = manifest.get("frames", [])
-    manifest_frames_by_id = {
-        frame.get("frameId"): frame for frame in frames if frame.get("frameId")
-    }
-    if len(frames) < 10:
-        issues.append(f"Only {len(frames)} frames in manifest — expected 10+ for this story size")
-
-    # Frame-budget overshoot soft warning. The CC's frame-allocation contract
-    # in agent_prompts/creative_coordinator.md is "approximately N", not an
-    # exact cap, and the Phase 3a parser counts the prose markers it actually
-    # finds. So a `frameBudget=10` skeleton can land 12-15 frames if the CC
-    # weighs the opening or close more heavily. That's normally fine, but a
-    # 50%+ overshoot is a strong signal the budget got ignored — costs the
-    # user 1.5×–2× on Phase 5 video generation. Surface as a quality-gate
-    # warning (logged, non-blocking) so operators can spot the drift in
-    # screenwire_pipeline_events without auto-failing legitimate runs.
-    requested_budget = _project_runtime_config.project_frame_budget(base, manifest)
-    if requested_budget and len(frames) > int(requested_budget * 1.5):
-        log_warn(
-            f"Frame count {len(frames)} exceeds requested budget "
-            f"{requested_budget} by >50% — CC over-allocated; review the "
-            f"per-scene beat distribution in outline_skeleton.md"
-        )
-
-    # Check frame entity tags
-    missing_tags = 0
-    for f in frames:
-        if not f.get("castIds") and not f.get("locationId"):
-            missing_tags += 1
-    if missing_tags > 0 and missing_tags > len(frames) * 0.2:
-        issues.append(f"{missing_tags}/{len(frames)} frames missing castIds/locationId tags")
-
-    # Dialogue
-    dialogue_path = base / "dialogue.json"
-    if not dialogue_path.exists():
-        issues.append("dialogue.json missing")
-    else:
-        try:
-            dlg = json.loads(dialogue_path.read_text())
-            lines = dlg if isinstance(dlg, list) else dlg.get("lines", dlg.get("dialogue", []))
-            if len(lines) < 3:
-                issues.append(f"Only {len(lines)} dialogue line(s) — expected more")
-        except (json.JSONDecodeError, Exception) as e:
-            issues.append(f"dialogue.json parse error: {e}")
-
-    # Cast/location/prop profiles
-    cast_jsons = list((base / "cast").glob("*.json"))
-    protagonist_count = _project_runtime_config.count_protagonists(manifest, base)
-    min_cast_profiles = 1 if output_size == "short" and protagonist_count == 1 else 2
-    if min_cast_profiles != 2:
-        log(
-            "Phase 2 gate adjusted for short single-protagonist project: "
-            f"min_cast_profiles={min_cast_profiles}"
-        )
-    if len(cast_jsons) < min_cast_profiles:
-        issues.append(
-            f"Only {len(cast_jsons)} cast profile(s) — expected at least {min_cast_profiles} "
-            f"for output size {output_size}"
-        )
-
-    loc_jsons = list((base / "locations").glob("*.json"))
-    if len(loc_jsons) < 1:
-        issues.append(f"No location profiles found")
-
-    # Graph-level cast integrity
-    graph_path = base / "graph" / "narrative_graph.json"
-    if not graph_path.exists():
-        issues.append("graph/narrative_graph.json missing")
-        return issues
-
-    try:
-        from pipeline.graph.store import GraphStore
-        from pipeline.graph.api import build_shot_packet, get_frame_cast_records
-        from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
-
-        def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
-            cast_id = str(dialogue_record.get("cast_id") or "").lower()
-            speaker = str(dialogue_record.get("speaker") or "").lower()
-            source_text = (getattr(frame, "source_text", "") or "").lower()
-            if any(
-                token in f"{cast_id} {speaker} {source_text}"
-                for token in ("voice over", "voiceover", "voice_over", "on phone", "phone")
-            ):
-                return False
-
-            first_line = source_text.splitlines()[0].strip() if source_text else ""
-            if "(" in first_line and ")" in first_line and visible_cast_ids:
-                alias = first_line.split("(", 1)[1].split(")", 1)[0].strip().lower()
-                for visible_cast_id in visible_cast_ids:
-                    cast_node = graph.cast.get(visible_cast_id)
-                    if cast_node is None:
-                        continue
-                    for raw in (
-                        getattr(cast_node, "display_name", None),
-                        getattr(cast_node, "name", None),
-                        getattr(cast_node, "source_name", None),
-                    ):
-                        normalized = re.sub(r"\s+", " ", (raw or "").strip()).lower()
-                        if normalized and alias == normalized:
-                            return False
-            return True
-
-        store = GraphStore(str(base))
-        graph = store.load()
-        dialogue_records = list(iter_frame_dialogue_records(graph))
-        dialogue_records_by_id_map = {
-            str(record.get("dialogue_id") or ""): record
-            for record in dialogue_records
-            if str(record.get("dialogue_id") or "")
-        }
-        skeleton_path = base / "creative_output" / "outline_skeleton.md"
-        if skeleton_path.exists():
-            skeleton_text = skeleton_path.read_text(encoding="utf-8")
-            authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
-            if authored_dialogue_tags and authored_dialogue_tags != len(dialogue_records):
-                issues.append(
-                    f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
-                    f"but graph has {len(dialogue_records)} dialogue record(s)"
-                )
-
-        primary_dialogue_frames = {
-            str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
-            for record in dialogue_records
-            if str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
-        }
-        if len(dialogue_records) > len(primary_dialogue_frames):
-            issues.append(
-                f"Dialogue coverage mismatch: {len(dialogue_records)} dialogue record(s) but only "
-                f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
-            )
-
-        scene_cast_conflicts: list[str] = []
-        manifest_cast_conflicts: list[str] = []
-        missing_manifest_frames: list[str] = []
-        dialogue_presence_conflicts: list[str] = []
-
-        for frame_id in graph.frame_order:
-            frame = graph.frames.get(frame_id)
-            if not frame:
-                continue
-
-            raw_visible_cast_ids = sorted({
-                cs.cast_id
-                for cs in get_frame_cast_records(graph, frame_id)
-                if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
-            })
-            try:
-                visible_cast_ids = sorted(set(build_shot_packet(graph, frame_id).visible_cast_ids or raw_visible_cast_ids))
-            except Exception:
-                visible_cast_ids = raw_visible_cast_ids
-
-            beat = graph.beats.get(frame.beat_id)
-            beat_cast_ids = set(getattr(beat, "cast_present", []) or [])
-            extra_cast = [cast_id for cast_id in visible_cast_ids if cast_id not in beat_cast_ids]
-            if extra_cast:
-                scene_cast_conflicts.append(
-                    f"{frame_id} ({frame.beat_id}) has visible cast not in beat.cast_present: {', '.join(extra_cast)}"
-                )
-
-            manifest_frame = manifest_frames_by_id.get(frame_id)
-            if not manifest_frame:
-                missing_manifest_frames.append(frame_id)
-            else:
-                manifest_cast_ids = sorted(manifest_frame.get("castIds") or [])
-                if manifest_cast_ids != visible_cast_ids:
-                    manifest_cast_conflicts.append(
-                        f"{frame_id}: manifest.castIds={manifest_cast_ids} graph.visibleCast={visible_cast_ids}"
-                    )
-
-            if frame.dialogue_ids:
-                for dialogue_id in frame.dialogue_ids:
-                    dialogue_record = dialogue_records_by_id_map.get(dialogue_id)
-                    if not dialogue_record:
-                        continue
-                    speaker_cast_id = str(dialogue_record.get("cast_id") or "").strip()
-                    if (
-                        dialogue_record.get("primary_visual_frame") == frame_id
-                        and _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids)
-                        and speaker_cast_id not in visible_cast_ids
-                    ):
-                        dialogue_presence_conflicts.append(
-                            f"{frame_id}: primary dialogue speaker {speaker_cast_id} missing from visible cast"
-                        )
-
-        if missing_manifest_frames:
-            issues.append(
-                f"{len(missing_manifest_frames)} graph frames missing from manifest.frames[] "
-                f"(sample: {', '.join(missing_manifest_frames[:5])})"
-            )
-        if scene_cast_conflicts:
-            issues.append(
-                f"{len(scene_cast_conflicts)} frame(s) have visible cast outside scene.cast_present "
-                f"(sample: {'; '.join(scene_cast_conflicts[:3])})"
-            )
-        if manifest_cast_conflicts:
-            issues.append(
-                f"{len(manifest_cast_conflicts)} frame(s) have manifest castIds that do not match graph visible cast "
-                f"(sample: {'; '.join(manifest_cast_conflicts[:3])})"
-            )
-        if dialogue_presence_conflicts:
-            issues.append(
-                f"{len(dialogue_presence_conflicts)} primary dialogue frame(s) omit the speaker from visible cast "
-                f"(sample: {'; '.join(dialogue_presence_conflicts[:3])})"
-            )
-
-        total_graph_frames = max(len(graph.frame_order), 1)
-        dialogue_frames = sum(
-            1
-            for frame_id in graph.frame_order
-            if (
-                (frame := graph.frames.get(frame_id)) is not None
-                and (frame.is_dialogue or bool(frame.dialogue_ids))
-            )
-        )
-        dialogue_ratio = dialogue_frames / total_graph_frames
-        if total_graph_frames >= 2 and dialogue_ratio < 0.45:
-            issues.append(
-                f"Dialogue density too low: {dialogue_frames}/{total_graph_frames} frame(s) "
-                f"({dialogue_ratio:.0%}) carry dialogue or dialogue reaction coverage — target is at least 45%"
-            )
-
-        suspicious_cast_names: list[str] = []
-        seen_cast_tokens: dict[str, tuple[str, str]] = {}
-        near_duplicate_cast_names: list[str] = []
-        for cast_id, cast_node in sorted(graph.cast.items()):
-            display_name = getattr(cast_node, "display_name", None) or cast_node.name
-            reasons = _cast_suspicious_cast_name_reasons(display_name)
-            if reasons:
-                suspicious_cast_names.append(f"{cast_id} ({display_name}): {', '.join(reasons)}")
-            compact = re.sub(r"[^a-z0-9]+", "", display_name.lower())
-            if not compact:
-                continue
-            for seen_compact, (seen_cast_id, seen_display_name) in seen_cast_tokens.items():
-                if compact == seen_compact or _cast_edit_distance_le_one(compact, seen_compact):
-                    current_numbered = _cast_is_allowed_numbered_cast_name(display_name)
-                    seen_numbered = _cast_is_allowed_numbered_cast_name(seen_display_name)
-                    if current_numbered and seen_numbered:
-                        current_role = display_name.strip().lower().split()[0]
-                        seen_role = seen_display_name.strip().lower().split()[0]
-                        if current_role == seen_role:
-                            continue
-                    near_duplicate_cast_names.append(
-                        f"{seen_cast_id} and {cast_id} have near-duplicate display names"
-                    )
-                    break
-            seen_cast_tokens.setdefault(compact, (cast_id, display_name))
-
-        if suspicious_cast_names:
-            issues.append(
-                f"{len(suspicious_cast_names)} cast name(s) look unnormalized "
-                f"(sample: {'; '.join(suspicious_cast_names[:3])})"
-            )
-        if near_duplicate_cast_names:
-            issues.append(
-                f"{len(near_duplicate_cast_names)} near-duplicate cast name pair(s) detected "
-                f"(sample: {'; '.join(near_duplicate_cast_names[:3])})"
-            )
-
-    except Exception as e:
-        issues.append(f"graph cast integrity check failed: {e}")
-
-    return issues
+    return _quality_gates.quality_gate_phase_3(base)
 
 
 def quality_gate_phase_4(base: Path) -> list[str]:
@@ -136565,1528 +136222,52 @@ def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
     return candidate
 
 
-def _single_manifest_mode_enabled() -> bool:
-    # The legacy outline/prose Stage 1 path has been retired. Stage 1 now
-    # always writes the single stitched manifest through the hermetic
-    # skeleton -> frame-wave pipeline.
-    return True
-
-
-def _manifest_doc_path(project_dir: Path) -> Path:
-    return project_dir / MANIFEST_DOC_REL
-
-
-_MANIFEST_CANONICAL_MAIN_NODES = {
-    "project": "Project",
-    "world": "World",
-    "visual": "VisualDirection",
-    "visualdirection": "VisualDirection",
-    "visual_direction": "VisualDirection",
-    "cast": "Cast",
-    "locations": "Locations",
-    "location": "Locations",
-    "props": "Props",
-    "prop": "Props",
-    "beats": "Beats",
-    "beat": "Beats",
-}
-
-
-_MANIFEST_CANONICAL_CHILD_NODES = {
-    "state": "State",
-    "states": "State",
-    "sub_location": "Sub_Locations",
-    "sub_locations": "Sub_Locations",
-    "sublocation": "Sub_Locations",
-    "sublocations": "Sub_Locations",
-    "principle": "Principles",
-    "principles": "Principles",
-    "frame": "Frames",
-    "frames": "Frames",
-}
-
-
-_MANIFEST_CANONICAL_FIELDS = {
-    "id": "id",
-    "project_id": "project_id",
-    "name": "name",
-    "title": "title",
-    "age": "age",
-    "gender": "gender",
-    "description": "description",
-    "world_description": "description",
-    "world_descriptions": "description",
-    "visuals": "visuals",
-    "culture": "culture",
-    "rules": "rules",
-    "capabilities": "capabilities",
-    "capabilites": "capabilities",
-    "head": "head",
-    "eyes": "eyes",
-    "hair": "hair",
-    "face": "face",
-    "skin": "skin",
-    "build": "build",
-    "stature": "stature",
-    "upperbody": "upperbody",
-    "upper_body": "upperbody",
-    "lowerbody": "lowerbody",
-    "lower_body": "lowerbody",
-    "clothing": "clothing",
-    "top": "top",
-    "bottom": "bottom",
-    "headwear": "headwear",
-    "head_ware": "headwear",
-    "footwear": "footwear",
-    "foot_ware": "footwear",
-    "accessory": "accessory",
-    "accessories": "accessory",
-    "condition": "condition",
-    "size": "size",
-    "structures": "structures",
-    "structure": "structure",
-    "appearance": "appearance",
-    "views": "views",
-    "directional_views": "views",
-    "use": "use",
-    "operation": "operation",
-    "time_of_day": "time_of_day",
-    "cast_present": "cast_present",
-    "primary_location": "primary_location",
-    "props_present": "props_present",
-    "cast_visible": "cast_visible",
-    "location": "location",
-    "props": "props",
-    "prop": "props",
-    "dialogue": "dialogue",
-    "dialog": "dialogue",
-    "background": "background_visual_description",
-    "background_visual": "background_visual_description",
-    "background_visual_description": "background_visual_description",
-    "sfx": "sfx_description",
-    "sfx_description": "sfx_description",
-    "atmosphere": "atmospheric_sound_description",
-    "atmospheric_sound": "atmospheric_sound_description",
-    "atmospheric_sound_description": "atmospheric_sound_description",
-    "shot": "shot_description",
-    "shot_description": "shot_description",
-    "lighting": "lighting",
-    "emotion": "emotion",
-    "ethnicity": "ethnicity",
-    "frame_budget": "frame_budget",
-    "output_size": "output_size",
-    "media_style": "media_style",
-    "style_prefix": "style_prefix",
-    "aspect_ratio": "aspect_ratio",
-    "dialogue_policy": "dialogue_policy",
-    "creative_freedom": "creative_freedom",
-    "source_anchor": "source_anchor",
-    "era": "era",
-}
-
-
-def _manifest_gate_norm_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", (value or "").strip().lower()).strip("_")
-
-
-def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
-    normalized = _manifest_gate_norm_key(value)
-    return mapping.get(normalized, normalized)
-
-
-def _manifest_tolerant_marker_line(stripped: str) -> str:
-    # Model drift: LLM sometimes emits /:beats instead of ///Beats after the first beat
-    if re.match(r"^/:beats?\b", stripped, flags=re.IGNORECASE):
-        return "///Beats"
-    if stripped.startswith("///:"):
-        # If the model wrote ///:beats, convert directly to ///Beats instead of /:beats
-        body = stripped[4:].strip()
-        if re.match(r"beats?\b", body, flags=re.IGNORECASE):
-            return "///Beats"
-        return "/:" + stripped[4:]
-    if stripped.startswith("|:") or stripped.startswith("#:"):
-        return "/:" + stripped[2:]
-    if stripped.startswith("//:") and "=" in stripped:
-        head = stripped[3 : stripped.index("=")].split("::", 1)[0].strip()
-        if head and head[0].islower() and _manifest_gate_norm_key(head) not in _MANIFEST_CANONICAL_CHILD_NODES:
-            return "/:" + stripped[3:]
-    return stripped
-
-
-def _canonicalize_manifest_language(text: str) -> str:
-    """Normalize manifest-language spelling before syntax gates parse it.
-
-    The parser remains case-tolerant, but the authored `manifest.md` should be
-    stable enough for humans, UI review, and model training. Main/embedded
-    nodes keep the user-facing Pascal_Snake form; fields are lower_snake_case.
-    """
-    lines: list[str] = []
-    for raw_line in (text or "").splitlines():
-        stripped = raw_line.lstrip()
-        indent = raw_line[: len(raw_line) - len(stripped)]
-        stripped = _manifest_tolerant_marker_line(stripped)
-
-        if stripped.startswith("///"):
-            body = stripped[3:].strip()
-            match = re.match(r"([A-Za-z][A-Za-z0-9_\-\s]*?)(\s+/:.*|:.*|\s.*|$)", body)
-            if match:
-                node = match.group(1).strip()
-                rest = match.group(2) or ""
-                canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node))
-                if canonical:
-                    lines.append(f"{indent}///{canonical}{rest.rstrip()}")
-                    continue
-
-        if stripped.startswith("//:"):
-            body = stripped[3:].strip()
-            match = re.match(r"([A-Za-z][A-Za-z0-9_\-\s]*?)(\s+/:.*|:.*|\s.*|$)", body)
-            if match:
-                node = match.group(1).strip()
-                rest = match.group(2) or ""
-                canonical = _MANIFEST_CANONICAL_CHILD_NODES.get(_manifest_gate_norm_key(node))
-                if canonical:
-                    lines.append(f"{indent}//:{canonical}{rest.rstrip()}")
-                    continue
-
-        if stripped.startswith("/:"):
-            body = stripped[2:].strip()
-            left, sep, value = body.partition("=")
-            if not sep and "::" not in left:
-                normalized_left = _manifest_gate_norm_key(left)
-                for open_field in (
-                    "appearance",
-                    "description",
-                    "structures",
-                    "structure",
-                    "size",
-                    "use",
-                    "operation",
-                    "emotion",
-                    "shot_description",
-                    "sfx_description",
-                    "atmospheric_sound_description",
-                    "background_visual_description",
-                ):
-                    if normalized_left.startswith(open_field + "_"):
-                        left = _manifest_canonical_key(open_field, _MANIFEST_CANONICAL_FIELDS)
-                        value = normalized_left.removeprefix(open_field + "_")
-                        sep = "="
-                        break
-            parts = [part.strip() for part in left.split("::")]
-            if parts and parts[0]:
-                field = _manifest_canonical_key(parts[0], _MANIFEST_CANONICAL_FIELDS)
-                left = "::".join([field, *parts[1:]])
-                lines.append(f"{indent}/:{left}{sep}{value}" if sep else f"{indent}/:{left}")
-                continue
-
-        lines.append(raw_line.rstrip())
-
-    output = _manifest_expand_mode_b_sections("\n".join(lines)).strip()
-    return output + ("\n" if output else "")
-
-
-def _manifest_gate_entity_id(value: str, prefix: str) -> str:
-    normalized = _manifest_gate_norm_key(value)
-    if not normalized:
-        return ""
-    return normalized if normalized.startswith(prefix + "_") else f"{prefix}_{normalized}"
-
-
-def _manifest_gate_field(line: str) -> tuple[str, list[str], str]:
-    body = line.strip()[2:].strip() if line.strip().startswith("/:") else line.strip()
-    left, sep, value = body.partition("=")
-    parts = [part.strip() for part in left.split("::") if part.strip()]
-    key = _manifest_gate_norm_key(parts[0] if parts else "")
-    tags = parts[1:]
-    return key, tags, value.strip() if sep else ""
-
-
-def _manifest_expand_mode_b_sections(text: str) -> str:
-    """Expand one-header multi-entity Cast/Locations/Props emissions.
-
-    The hermetic prompt requires Mode-A (`///Cast` before every entity), but
-    Grok sometimes emits Mode-B: one section header followed by multiple
-    entity `/:id=` blocks. The research prototype tolerates that shape, so the
-    runtime normalizer expands it before gates and parser passes inspect ids.
-    """
-    out: list[str] = []
-    section_kind: str | None = None
-    in_child = False
-    child_name = ""
-    canonical_header_by_kind = {"cast": "Cast", "locations": "Locations", "props": "Props"}
-    prefix_by_kind = {"cast": "cast_", "locations": "loc_", "props": "prop_"}
-
-    for raw_line in (text or "").splitlines():
-        stripped = raw_line.strip()
-        if stripped.startswith("///"):
-            body = stripped[3:].strip().split("/:", 1)[0].strip()
-            node_name = body.split()[0] if body else ""
-            canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node_name))
-            section_kind = None
-            if canonical == "Cast":
-                section_kind = "cast"
-            elif canonical == "Locations":
-                section_kind = "locations"
-            elif canonical == "Props":
-                section_kind = "props"
-            in_child = False
-            child_name = ""
-            out.append(raw_line.rstrip())
-            continue
-
-        if stripped.startswith("//:"):
-            body = stripped[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
-            child_name = _manifest_gate_norm_key(body)
-            in_child = True
-            out.append(raw_line.rstrip())
-            continue
-
-        if section_kind and stripped.startswith("/:"):
-            key, _tags, value = _manifest_gate_field(stripped)
-            if key == "id" and value:
-                prefix = prefix_by_kind.get(section_kind, "")
-                looks_like_new_entity = not in_child or (
-                    child_name == "state" and prefix and _manifest_gate_norm_key(value).startswith(prefix)
-                )
-                if looks_like_new_entity:
-                    previous = ""
-                    for candidate in reversed(out):
-                        if candidate.strip():
-                            previous = candidate.strip()
-                            break
-                    expected_header = "///" + canonical_header_by_kind[section_kind]
-                    if previous != expected_header:
-                        out.append(expected_header)
-                    in_child = False
-                    child_name = ""
-        out.append(raw_line.rstrip())
-
-    return "\n".join(out)
-
-
-def _manifest_contract_issues(text: str) -> list[str]:
-    """Strict manifest-language gate for Stage 1 single-document output.
-
-    The parser can sometimes recover from malformed manifest language by
-    auto-creating referenced nodes or inferring variants later. That recovery is
-    useful operationally, but Stage 1 training should reject those patterns so
-    the Manifest Agent learns the contract directly.
-    """
-    issues: list[str] = []
-    declared_cast: set[str] = set()
-    declared_locations: set[str] = set()
-    declared_props: set[str] = set()
-    cast_states: dict[str, set[str]] = {}
-    removed_manifest_fields = {
-        "entry",
-        "exit",
-        "cultural_grounding",
-        "material_palette",
-        "architecture_keywords",
-        "flora",
-        "time_of_day_variants",
-        "scene_staging",
-        "emotional_arc",
-        "tension_delta",
-        "prompt_metadata",
-        "storage_metadata",
-        "generated_media_paths",
-        "image_path",
-        "reference_image_path",
-        "media_path",
-        "status",
-    }
-
-    current_main = ""
-    current_child = ""
-    current_cast_id = ""
-    current_location_id = ""
-    current_prop_id = ""
-
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
-        line = raw_line.strip()
-        if not line:
-            continue
-
-        if re.match(r"^/:\s*(?:Principles|State|States|Sub[_\s-]*Locations?)\b", line, flags=re.IGNORECASE):
-            issues.append(
-                f"line {line_no}: embedded node '{line}' uses /:; use //: for embedded nodes"
-            )
-
-        if line.startswith("///"):
-            body = line[3:].strip()
-            body = body.split("/:", 1)[0].strip()
-            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
-            if kind.startswith("cast"):
-                current_main = "cast"
-            elif kind.startswith("location"):
-                current_main = "location"
-            elif kind.startswith("prop"):
-                current_main = "prop"
-            else:
-                current_main = kind
-            current_child = ""
-            current_cast_id = ""
-            current_location_id = ""
-            current_prop_id = ""
-            continue
-
-        if line.startswith("//:"):
-            current_child = _manifest_gate_norm_key(line[3:].strip())
-            continue
-
-        if not line.startswith("/:"):
-            continue
-
-        key, _tags, value = _manifest_gate_field(line)
-        if key in removed_manifest_fields or key.startswith("directing"):
-            issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
-        if key == "era" and current_main in {"cast", "location", "prop"}:
-            issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
-        if key != "id" or not value:
-            continue
-        if current_main == "cast" and not current_child:
-            current_cast_id = _manifest_gate_entity_id(value, "cast")
-            declared_cast.add(current_cast_id)
-            cast_states.setdefault(current_cast_id, set()).add("base")
-        elif current_main == "cast" and current_child == "state" and current_cast_id:
-            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
-        elif current_main == "location" and not current_child:
-            current_location_id = _manifest_gate_entity_id(value, "loc")
-            declared_locations.add(current_location_id)
-        elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
-            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
-        elif current_main == "prop" and not current_child:
-            current_prop_id = _manifest_gate_entity_id(value, "prop")
-            declared_props.add(current_prop_id)
-
-    in_frame = False
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
-        line = raw_line.strip()
-        if not line:
-            continue
-        if re.match(r"^(?:---)?Frame\b|^//:\s*Frames?\b", line, flags=re.IGNORECASE):
-            in_frame = True
-            continue
-        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
-            in_frame = False
-            continue
-        if not line.startswith("/:"):
-            continue
-
-        key, tags, _value = _manifest_gate_field(line)
-        if key == "cast_present" and not tags:
-            continue
-
-        if key in {"cast_present", "cast_visible", "dialogue"}:
-            if not tags:
-                issues.append(f"line {line_no}: /:{key} missing cast id tag")
-                continue
-            cast_id = _manifest_gate_entity_id(tags[0], "cast")
-            if tags[0] != cast_id:
-                issues.append(f"line {line_no}: /:{key} must use canonical cast id, got '{tags[0]}'")
-            if cast_id not in declared_cast:
-                issues.append(f"line {line_no}: /:{key} references undeclared cast '{cast_id}'")
-
-        if key == "cast_present":
-            for tag in tags:
-                cast_id = _manifest_gate_entity_id(tag, "cast")
-                if cast_id not in declared_cast:
-                    issues.append(f"line {line_no}: /:cast_present references undeclared cast '{cast_id}'")
-
-        if key == "cast_visible":
-            if len(tags) > 1 and _manifest_gate_norm_key(tags[1]).startswith("cast_"):
-                issues.append(
-                    f"line {line_no}: /:cast_visible groups multiple cast ids; write one /:cast_visible line per cast"
-                )
-            if len(tags) < 6:
-                issues.append(f"line {line_no}: /:cast_visible has {len(tags)} tag(s); expected 6 ordered tags")
-            else:
-                cast_id = _manifest_gate_entity_id(tags[0], "cast")
-                state_id = _manifest_gate_norm_key(tags[5])
-                if state_id and state_id != "base" and state_id not in cast_states.get(cast_id, set()):
-                    issues.append(
-                        f"line {line_no}: /:cast_visible uses undeclared state '{state_id}' for '{cast_id}'"
-                    )
-
-        if key in {"primary_location", "location"}:
-            if not tags:
-                issues.append(f"line {line_no}: /:{key} missing location id tag")
-                continue
-            location_id = _manifest_gate_entity_id(tags[0], "loc")
-            if len(tags) != 1:
-                chained_location_id = _manifest_gate_entity_id(tags[-1], "loc")
-                chain_is_declared = chained_location_id in declared_locations and all(
-                    _manifest_gate_entity_id(tag, "loc") in declared_locations for tag in tags[:-1]
-                )
-                if chain_is_declared:
-                    location_id = chained_location_id
-                else:
-                    issues.append(
-                        f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
-                    )
-            if location_id not in declared_locations:
-                issues.append(
-                    f"line {line_no}: /:{key} references undeclared location '{location_id}'"
-                )
-
-        if key == "props_present":
-            if in_frame:
-                issues.append(f"line {line_no}: /:props_present is beat-level only; use /:props inside frames")
-            for tag in tags:
-                prop_id = _manifest_gate_entity_id(tag, "prop")
-                if prop_id not in declared_props:
-                    issues.append(f"line {line_no}: /:props_present references undeclared prop '{prop_id}'")
-
-        if key in {"props", "prop"}:
-            if not tags:
-                continue
-            prop_id = _manifest_gate_entity_id(tags[0], "prop")
-            if prop_id not in declared_props:
-                issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
-
-    return _dedupe_issues(issues)
-
-
-def _manifest_document_issues(project_dir: Path) -> list[str]:
-    path = _manifest_doc_path(project_dir)
-    issues: list[str] = []
-    if not path.exists():
-        return ["creative_output/manifest.md missing"]
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        return [f"creative_output/manifest.md unreadable: {exc}"]
-
-    stripped = text.strip()
-    if len(stripped) < 1000:
-        issues.append(f"creative_output/manifest.md too small ({path.stat().st_size} bytes)")
-    if not re.search(r"^///\s*World\b|^///SETTING:", text, flags=re.MULTILINE | re.IGNORECASE):
-        issues.append("creative_output/manifest.md missing ///World")
-    if not re.search(r"^///\s*Cast(?:\b|_)|^///CAST:", text, flags=re.MULTILINE | re.IGNORECASE):
-        issues.append("creative_output/manifest.md missing ///Cast nodes")
-    if not re.search(r"^///\s*Locations?(?:\b|_)|^///LOCATION:", text, flags=re.MULTILINE | re.IGNORECASE):
-        issues.append("creative_output/manifest.md missing ///Location nodes")
-    if not re.search(r"^///\s*Beats?\b|^--Beat\b|^///BEAT:|^///SCENE:", text, flags=re.MULTILINE | re.IGNORECASE):
-        issues.append("creative_output/manifest.md missing ///Beats sections")
-    if not re.search(r"^---Frame\b|^//:\s*Frames?\b|^///\s+", text, flags=re.MULTILINE | re.IGNORECASE):
-        issues.append("creative_output/manifest.md missing frame sections")
-    if "/:" not in text:
-        issues.append("creative_output/manifest.md missing /: field syntax")
-    expected_frame_budget = _project_runtime_config.project_frame_budget(project_dir)
-    authored_frame_count = len(
-        re.findall(r"^(?:---Frame\b|//:\s*Frames?\b)", text, flags=re.MULTILINE | re.IGNORECASE)
-    )
-    if expected_frame_budget is not None and authored_frame_count != expected_frame_budget:
-        issues.append(
-            "creative_output/manifest.md frame count "
-            f"{authored_frame_count} does not match frameBudget {expected_frame_budget}"
-        )
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
-        line = raw_line.strip()
-        if not line:
-            continue
-        if (
-            line.startswith(("///", "//:", "/:"))
-            or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE)
-            or re.match(r"^(?:---)?Frame\b", line, flags=re.IGNORECASE)
-            or line.startswith("```")
-        ):
-            continue
-        issues.append(
-            f"line {line_no}: non-manifest prose is not allowed; write a complete //:Frames block instead"
-        )
-    issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
-    return _dedupe_issues(issues)
-
-
-def _manifest_issue_line_number(issue: str) -> int | None:
-    match = re.match(r"line\s+(\d+)\s*:", str(issue or "").strip(), flags=re.IGNORECASE)
-    if not match:
-        return None
-    try:
-        return int(match.group(1))
-    except ValueError:
-        return None
-
-
-def _manifest_block_spans(text: str) -> list[dict[str, Any]]:
-    """Return independently cleanable manifest blocks with 1-based line spans."""
-    lines = (text or "").splitlines()
-    if not lines:
-        return []
-
-    starts = [
-        index
-        for index, raw_line in enumerate(lines)
-        if raw_line.strip().startswith("///")
-    ]
-    if not starts:
-        return [{"index": 0, "start": 1, "end": len(lines), "text": "\n".join(lines)}]
-
-    blocks: list[dict[str, Any]] = []
-    if starts[0] > 0:
-        blocks.append(
-            {
-                "index": len(blocks),
-                "start": 1,
-                "end": starts[0],
-                "text": "\n".join(lines[: starts[0]]),
-            }
-        )
-
-    for offset, start in enumerate(starts):
-        end = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
-        blocks.append(
-            {
-                "index": len(blocks),
-                "start": start + 1,
-                "end": end,
-                "text": "\n".join(lines[start:end]),
-            }
-        )
-
-    return blocks
-
-
-def _manifest_cleanup_ledger_text(text: str) -> str:
-    declared_cast, cast_states = _manifest_cast_state_index(text)
-    declared_locations: set[str] = set()
-    declared_props: set[str] = set()
-    current_main = ""
-    current_child = ""
-
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line.startswith("///"):
-            body = line[3:].strip().split("/:", 1)[0].strip()
-            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
-            if kind.startswith("location"):
-                current_main = "location"
-            elif kind.startswith("prop"):
-                current_main = "prop"
-            elif kind.startswith("cast"):
-                current_main = "cast"
-            else:
-                current_main = kind
-            current_child = ""
-            continue
-        if line.startswith("//:"):
-            current_child = _manifest_gate_norm_key(line[3:].strip().split("=", 1)[0])
-            continue
-        if not line.startswith("/:"):
-            continue
-        key, _tags, value = _manifest_gate_field(line)
-        if key != "id" or not value:
-            continue
-        if current_main == "location":
-            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
-        elif current_main == "prop":
-            declared_props.add(_manifest_gate_entity_id(value, "prop"))
-        elif current_main == "cast" and current_child == "state":
-            # Cast states are already captured by _manifest_cast_state_index.
-            continue
-
-    lines = ["Canonical ids already declared in the document:"]
-    if declared_cast:
-        lines.append("- Cast: " + ", ".join(sorted(declared_cast)))
-    if cast_states:
-        state_bits = [
-            f"{cast_id} states={','.join(sorted(states))}"
-            for cast_id, states in sorted(cast_states.items())
-        ]
-        lines.append("- Cast states: " + "; ".join(state_bits))
-    if declared_locations:
-        lines.append("- Locations: " + ", ".join(sorted(declared_locations)))
-    if declared_props:
-        lines.append("- Props: " + ", ".join(sorted(declared_props)))
-    if len(lines) == 1:
-        lines.append("- No ids could be read yet; preserve authored ids and canonicalize prefixes only.")
-    return "\n".join(lines)
-
-
-def _manifest_cleanup_agent_generate(
-    *,
-    block_text: str,
-    issues: list[str],
-    ledger_text: str,
-    attempt: str,
-    block_index: int,
-    system_prompt: str,
-) -> str:
-    prompt = (
-        "Repair only the manifest-language syntax and canonical casing in this block.\n"
-        "Do not add story content. Do not change the frame count.\n\n"
-        + ledger_text
-        + "\n\nISSUES REPORTED BY THE DETERMINISTIC GATE:\n"
-        + "\n".join(f"- {issue}" for issue in issues[:30])
-        + "\n\n---BEGIN MANIFEST BLOCK---\n"
-        + block_text.strip()
-        + "\n---END MANIFEST BLOCK---\n"
-        + "\nReturn only the corrected manifest block."
-    )
-    return _xai_generate_with_model(
-        model=PHASE_1_MANIFEST_CLEANUP_MODEL,
-        prompt=prompt,
-        system_prompt=system_prompt,
-        cache_key=build_prompt_cache_key(
-            "manifest-canonical-cleanup",
-            PROJECT_DIR.name if PROJECT_DIR else "project",
-            attempt,
-            str(block_index),
-            PHASE_1_MANIFEST_CLEANUP_MODEL,
-            hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
-            hashlib.sha256(block_text.encode("utf-8")).hexdigest(),
-            hashlib.sha256("\n".join(issues).encode("utf-8")).hexdigest(),
-        ),
-        max_output_tokens=PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS,
-        temperature=0.1,
-    )
-
-
-def _manifest_validate_cleanup_block(original: str, cleaned: str) -> tuple[bool, str]:
-    normalized = _canonicalize_manifest_language(_strip_manifest_response_fences(cleaned)).strip()
-    if not normalized:
-        return False, "empty_cleanup_output"
-    if original.strip().startswith("///") and not normalized.startswith("///"):
-        return False, "missing_main_node_header"
-    original_frames = _manifest_frame_block_count(original)
-    cleaned_frames = _manifest_frame_block_count(normalized)
-    if cleaned_frames != original_frames:
-        return False, f"frame_count_changed:{original_frames}->{cleaned_frames}"
-    return True, normalized + "\n"
-
-
-def _manifest_run_canonical_cleanup_wave(
-    project_dir: Path,
-    text: str,
-    issues: list[str],
-    *,
-    attempt: str,
-) -> tuple[str, dict[str, Any]]:
-    """Run issue-scoped cleanup agents over malformed manifest blocks.
-
-    This is not enrichment. The wave only rewrites blocks that the deterministic
-    syntax gate already flagged, and each cleaned block must preserve its local
-    frame count before being accepted.
-    """
-    if not PHASE_1_MANIFEST_CLEANUP_ENABLED or not issues:
-        return text, {"changed": 0, "rejected": 0, "targeted": 0}
-
-    prompt_path = PROMPTS_DIR / "manifest_canonical_cleanup.md"
-    if not prompt_path.exists():
-        log_warn(f"Canonical cleanup prompt missing at {prompt_path}; skipping cleanup wave")
-        return text, {"changed": 0, "rejected": 0, "targeted": 0}
-
-    line_issues: dict[int, list[str]] = {}
-    for issue in issues:
-        line_no = _manifest_issue_line_number(issue)
-        if line_no is not None:
-            line_issues.setdefault(line_no, []).append(issue)
-    if not line_issues:
-        return text, {"changed": 0, "rejected": 0, "targeted": 0}
-
-    blocks = _manifest_block_spans(text)
-    if not blocks:
-        return text, {"changed": 0, "rejected": 0, "targeted": 0}
-
-    dirty: list[dict[str, Any]] = []
-    for block in blocks:
-        block_issues: list[str] = []
-        for line_no, issue_list in line_issues.items():
-            if int(block["start"]) <= line_no <= int(block["end"]):
-                block_issues.extend(issue_list)
-        if block_issues:
-            block = dict(block)
-            block["issues"] = _dedupe_issues(block_issues)
-            dirty.append(block)
-
-    if not dirty:
-        return text, {"changed": 0, "rejected": 0, "targeted": 0}
-
-    system_prompt = _expand_includes(
-        prompt_path.read_text(encoding="utf-8"),
-        prompt_path.parent,
-    )
-    ledger_text = _manifest_cleanup_ledger_text(text)
-    cleaned_blocks: dict[int, str] = {}
-    rejections: list[str] = []
-
-    log(
-        "Running canonical cleanup wave on "
-        f"{len(dirty)} manifest block(s) with {PHASE_1_MANIFEST_CLEANUP_MODEL}"
-    )
-    with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_CLEANUP_WORKERS, len(dirty))) as executor:
-        futures = {
-            executor.submit(
-                _manifest_cleanup_agent_generate,
-                block_text=str(block["text"]),
-                issues=list(block["issues"]),
-                ledger_text=ledger_text,
-                attempt=attempt,
-                block_index=int(block["index"]),
-                system_prompt=system_prompt,
-            ): block
-            for block in dirty
-        }
-        for future in as_completed(futures):
-            block = futures[future]
-            try:
-                raw_cleaned = future.result()
-            except Exception as exc:
-                rejections.append(
-                    f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
-                )
-                continue
-            ok, cleaned_or_reason = _manifest_validate_cleanup_block(
-                str(block["text"]),
-                raw_cleaned,
-            )
-            if not ok:
-                rejections.append(f"block {block['index']}: {cleaned_or_reason}")
-                continue
-            if cleaned_or_reason.strip() != str(block["text"]).strip():
-                cleaned_blocks[int(block["index"])] = cleaned_or_reason.rstrip()
-
-    if not cleaned_blocks:
-        return text, {
-            "changed": 0,
-            "rejected": len(rejections),
-            "targeted": len(dirty),
-            "rejections": rejections,
-        }
-
-    output_blocks: list[str] = []
-    for block in blocks:
-        output_blocks.append(cleaned_blocks.get(int(block["index"]), str(block["text"]).rstrip()))
-    cleaned_text = _canonicalize_manifest_language("\n".join(output_blocks).strip() + "\n")
-    return cleaned_text, {
-        "changed": len(cleaned_blocks),
-        "rejected": len(rejections),
-        "targeted": len(dirty),
-        "rejections": rejections,
-    }
-
-
-def _manifest_repair_display_name(entity_id: str, prefix: str) -> str:
-    raw = _manifest_gate_norm_key(entity_id).removeprefix(prefix + "_")
-    return " ".join(part.capitalize() for part in raw.split("_") if part) or entity_id
-
-
-def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
-    """Collect nearby frame language for a referenced id before closure repair."""
-    snippets: list[str] = []
-    frame_blocks = re.split(r"(?=^//:\s*Frames?\b)", text or "", flags=re.MULTILINE | re.IGNORECASE)
-    contextual_fields = {
-        "cast_visible",
-        "dialogue",
-        "background_visual_description",
-        "shot_description",
-        "lighting",
-        "location",
-        "props",
-        "props_present",
-        "primary_location",
-    }
-    for block in frame_blocks:
-        if entity_id not in block:
-            continue
-        for raw_line in block.splitlines():
-            line = raw_line.strip()
-            if not line.startswith("/:"):
-                continue
-            key, tags, value = _manifest_gate_field(line)
-            if key not in contextual_fields:
-                continue
-            if entity_id not in line and key not in {"background_visual_description", "shot_description", "lighting"}:
-                continue
-            label = key.replace("_", " ")
-            tag_text = " ".join(tag.replace("_", " ") for tag in tags if tag and tag != entity_id)
-            value_text = (value or "").replace("_", " ")
-            snippet = re.sub(r"\s+", " ", f"{label}: {tag_text} {value_text}").strip(" ;")
-            if snippet and snippet not in snippets:
-                snippets.append(snippet)
-            if len(snippets) >= 8:
-                return snippets
-    return snippets
-
-
-def _manifest_repair_summary(snippets: list[str], fallback: str) -> str:
-    if not snippets:
-        return fallback
-    summary = "; ".join(snippets[:3])
-    return summary[:500].rstrip(" ;") or fallback
-
-
-def _manifest_repair_closure(project_dir: Path, issues: list[str]) -> dict[str, int]:
-    """Add minimal declarations for referenced-but-undeclared manifest ids.
-
-    This is a last-mile graph closure repair, not a creative rewrite. It only
-    handles ids that are already referenced by valid beat/frame fields and that
-    the gate reports as undeclared.
-    """
-    missing_cast: set[str] = set()
-    missing_locations: set[str] = set()
-    missing_props: set[str] = set()
-    for issue in issues:
-        match = re.search(r"undeclared cast '([^']+)'", issue)
-        if match:
-            missing_cast.add(_manifest_gate_entity_id(match.group(1), "cast"))
-            continue
-        match = re.search(r"undeclared location '([^']+)'", issue)
-        if match:
-            missing_locations.add(_manifest_gate_entity_id(match.group(1), "loc"))
-            continue
-        match = re.search(r"undeclared prop '([^']+)'", issue)
-        if match:
-            missing_props.add(_manifest_gate_entity_id(match.group(1), "prop"))
-
-    manifest_path = _manifest_doc_path(project_dir)
-    if not manifest_path.exists() or not (missing_cast or missing_locations or missing_props):
-        return {"cast": 0, "locations": 0, "props": 0}
-
-    text = manifest_path.read_text(encoding="utf-8", errors="replace")
-    existing = set(re.findall(r"^/:id=([a-z0-9_]+)\s*$", text, flags=re.MULTILINE))
-    missing_cast.difference_update(existing)
-    missing_locations.difference_update(existing)
-    missing_props.difference_update(existing)
-    if not (missing_cast or missing_locations or missing_props):
-        return {"cast": 0, "locations": 0, "props": 0}
-
-    blocks: list[str] = []
-    for cast_id in sorted(missing_cast):
-        name = _manifest_repair_display_name(cast_id, "cast")
-        snippets = _manifest_repair_context_snippets(text, cast_id)
-        context = _manifest_repair_summary(
-            snippets,
-            f"{name} appears in the referenced frame action and must remain visually consistent with the source context.",
-        )
-        blocks.extend(
-            [
-                "///Cast",
-                f"/:id={cast_id}",
-                f"/:name={name}",
-                "/:age=source_implied",
-                "/:gender=source_implied",
-                f"/:description={context}",
-                f"/:head::eyes=source consistent eyes for {name} ::hair=source consistent hair for {name} ::face=face continuity drawn from referenced frame context",
-                f"/:build::stature=source consistent stature for {name} ::upperbody=role appropriate upper-body silhouette ::lowerbody=role appropriate lower-body stance",
-                "//:State",
-                "/:id=base",
-                f"/:description={name}'s base appearance follows the same referenced frame context: {context}",
-                "/:clothing::top=source consistent top ::bottom=source consistent bottom ::accessory=source consistent accessory ::condition=continuity consistent",
-                "",
-            ]
-        )
-
-    for loc_id in sorted(missing_locations):
-        name = _manifest_repair_display_name(loc_id, "loc")
-        snippets = _manifest_repair_context_snippets(text, loc_id)
-        context = _manifest_repair_summary(
-            snippets,
-            f"{name} is the declared environment for the referenced frame action.",
-        )
-        blocks.extend(
-            [
-                "///Locations",
-                f"/:id={loc_id}",
-                f"/:name={name}",
-                f"/:size=scale implied by frame action in {name}",
-                f"/:structures=visible structures inferred from referenced frame context: {context}",
-                f"/:appearance={context}",
-                f"/:views::north_facing=primary approach into {name} ::south_facing=deep view through {name} action space ::east_facing=active subject side of {name} ::west_facing=reaction side of {name}",
-                "",
-            ]
-        )
-
-    for prop_id in sorted(missing_props):
-        name = _manifest_repair_display_name(prop_id, "prop")
-        snippets = _manifest_repair_context_snippets(text, prop_id)
-        context = _manifest_repair_summary(
-            snippets,
-            f"{name} is visible or used in the referenced frame action.",
-        )
-        blocks.extend(
-            [
-                "///Props",
-                f"/:id={prop_id}",
-                f"/:name={name}",
-                f"/:appearance={context}",
-                f"/:use={name} participates in the referenced frame action: {context}",
-                "//:State",
-                "/:id=base",
-                f"/:appearance={name} in the visible state implied by frame context.",
-                f"/:use={name} follows the referenced frame action.",
-                "",
-            ]
-        )
-
-    insertion = "\n".join(blocks).strip() + "\n\n"
-    match = re.search(r"^///\s*Beats?\b", text, flags=re.MULTILINE | re.IGNORECASE)
-    if match:
-        repaired = text[: match.start()].rstrip() + "\n\n" + insertion + text[match.start():].lstrip()
-    else:
-        repaired = text.rstrip() + "\n\n" + insertion
-    manifest_path.write_text(_canonicalize_manifest_language(repaired), encoding="utf-8")
-    return {
-        "cast": len(missing_cast),
-        "locations": len(missing_locations),
-        "props": len(missing_props),
-    }
-
-
-def _manifest_doc_ready(project_dir: Path) -> bool:
-    return not _manifest_document_issues(project_dir)
-
-
-def _strip_manifest_response_fences(raw: str) -> str:
-    text = (raw or "").strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if lines and lines[0].strip().startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    first_indices = [
-        idx
-        for token in ("///Project", "///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "//:Frames", "--Beat")
-        if (idx := text.find(token)) >= 0
-    ]
-    if first_indices:
-        text = text[min(first_indices):].strip()
-    return text + ("\n" if text and not text.endswith("\n") else "")
-
-
-def _manifest_strip_source_anchor_lines(text: str) -> str:
-    lines: list[str] = []
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip()
-        if line.startswith("/:"):
-            key, _tags, _value = _manifest_gate_field(line)
-            if key == "source_anchor":
-                continue
-        lines.append(raw_line.rstrip())
-    output = "\n".join(lines).strip()
-    return output + ("\n" if output else "")
-
-
-def _manifest_remove_frame_blocks(text: str) -> str:
-    """Drop accidental frame blocks from the skeleton layer before stitching."""
-    lines: list[str] = []
-    skipping = False
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip()
-        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
-            skipping = True
-            continue
-        if skipping and line.startswith("///"):
-            skipping = False
-        elif skipping:
-            continue
-        lines.append(raw_line.rstrip())
-    output = "\n".join(lines).strip()
-    return output + ("\n" if output else "")
-
-
-def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
-    """Extract hermetic skeleton beat spans for source slicing and stitching."""
-    lines = (skeleton_text or "").splitlines()
-    starts = [
-        index
-        for index, line in enumerate(lines)
-        if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
-        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
-    ]
-    beats: list[dict[str, Any]] = []
-    for order, start in enumerate(starts, start=1):
-        end = len(lines)
-        for candidate in starts:
-            if candidate > start:
-                end = candidate
-                break
-        block_lines = lines[start:end]
-        beat_id = ""
-        anchor = ""
-        for raw_line in block_lines:
-            line = raw_line.strip()
-            if not line.startswith("/:"):
-                continue
-            key, _tags, value = _manifest_gate_field(line)
-            if key == "id" and value and not beat_id:
-                beat_id = _manifest_gate_norm_key(value)
-            elif key == "source_anchor" and value and not anchor:
-                anchor = value.strip()
-        if not beat_id:
-            beat_id = f"scene_{order:02d}"
-        beats.append(
-            {
-                "id": beat_id,
-                "source_anchor": anchor,
-                "start": start,
-                "end": end,
-                "header_text": "\n".join(block_lines).strip(),
-            }
-        )
-    return beats
-
-
-def _manifest_find_anchor_position(source: str, anchor: str) -> int:
-    anchor = (anchor or "").strip()
-    if not source or not anchor:
-        return -1
-    exact = source.find(anchor)
-    if exact >= 0:
-        return exact
-    tokens = [re.escape(token) for token in anchor.split() if token.strip()]
-    if not tokens:
-        return -1
-    try:
-        match = re.search(r"\s+".join(tokens), source, flags=re.IGNORECASE)
-    except re.error:
-        return -1
-    return match.start() if match else -1
-
-
-def _manifest_source_slices_for_beats(
-    source_inputs: str,
-    beats: list[dict[str, Any]],
-    *,
-    pad: int = 1200,
-) -> dict[str, str]:
-    if not beats:
-        return {}
-    source = source_inputs or ""
-    fallback_span = max(1, len(source) // max(1, len(beats)))
-    starts: list[int] = []
-    for index, beat in enumerate(beats):
-        pos = _manifest_find_anchor_position(source, str(beat.get("source_anchor") or ""))
-        if pos < 0:
-            pos = min(len(source), index * fallback_span)
-        starts.append(pos)
-
-    slices: dict[str, str] = {}
-    for index, beat in enumerate(beats):
-        start = max(0, starts[index] - pad)
-        next_start = starts[index + 1] if index + 1 < len(starts) else len(source)
-        if next_start <= starts[index]:
-            next_start = min(len(source), starts[index] + fallback_span)
-        end = min(len(source), next_start + pad)
-        slices[str(beat["id"])] = source[start:end].strip()
-    return slices
-
-
-def _manifest_allocate_frame_targets(
-    beats: list[dict[str, Any]],
-    slices: dict[str, str],
-    frame_budget: int | None,
-) -> dict[str, int]:
-    if not beats:
-        return {}
-    if frame_budget is None:
-        targets: dict[str, int] = {}
-        for beat in beats:
-            length = len((slices.get(str(beat["id"])) or "").strip())
-            if length >= 7000:
-                target = 6
-            elif length >= 3500:
-                target = 5
-            elif length >= 1500:
-                target = 4
-            else:
-                target = 3
-            targets[str(beat["id"])] = target
-        return targets
-
-    total = max(0, int(frame_budget))
-    n = len(beats)
-    if total == 0:
-        return {str(beat["id"]): 0 for beat in beats}
-    if total < n:
-        selected: set[int] = set()
-        if total == 1:
-            selected.add(0)
-        else:
-            for k in range(total):
-                selected.add(round(k * (n - 1) / max(1, total - 1)))
-        targets = {str(beat["id"]): (1 if index in selected else 0) for index, beat in enumerate(beats)}
-        while sum(targets.values()) < total:
-            for beat in beats:
-                beat_id = str(beat["id"])
-                if targets[beat_id] == 0:
-                    targets[beat_id] = 1
-                    break
-        return targets
-
-    targets = {str(beat["id"]): 1 for beat in beats}
-    remaining = total - n
-    if remaining <= 0:
-        return targets
-
-    weights = [max(1, len((slices.get(str(beat["id"])) or "").strip())) for beat in beats]
-    weight_total = sum(weights) or len(weights)
-    raw_alloc = [(remaining * weight / weight_total) for weight in weights]
-    floors = [int(math.floor(value)) for value in raw_alloc]
-    for beat, add_count in zip(beats, floors):
-        targets[str(beat["id"])] += add_count
-    leftover = remaining - sum(floors)
-    remainders = sorted(
-        enumerate(raw_alloc),
-        key=lambda item: (item[1] - math.floor(item[1]), weights[item[0]]),
-        reverse=True,
-    )
-    for index, _value in remainders[:leftover]:
-        targets[str(beats[index]["id"])] += 1
-    return targets
-
-
-def _manifest_sanitize_frame_output(raw: str) -> str:
-    text = _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
-    lines: list[str] = []
-    in_frame = False
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
-            lines.append("//:Frames")
-            in_frame = True
-            continue
-        if line.startswith("///"):
-            continue
-        if line.startswith("/:") and in_frame:
-            key, _tags, _value = _manifest_gate_field(line)
-            if key == "source_anchor":
-                continue
-            lines.append(line)
-    output = "\n".join(lines).strip()
-    return output + ("\n" if output else "")
-
-
-def _manifest_frame_block_count(text: str) -> int:
-    return len(re.findall(r"^//:\s*Frames?\b", text or "", flags=re.MULTILINE | re.IGNORECASE))
-
-
-def _manifest_cast_state_index(text: str) -> tuple[set[str], dict[str, set[str]]]:
-    declared_cast: set[str] = set()
-    cast_states: dict[str, set[str]] = {}
-    current_main = ""
-    current_child = ""
-    current_cast_id = ""
-
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line.startswith("///"):
-            body = line[3:].strip().split("/:", 1)[0].strip()
-            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
-            current_main = "cast" if kind.startswith("cast") else kind
-            current_child = ""
-            current_cast_id = ""
-            continue
-        if line.startswith("//:"):
-            current_child = _manifest_gate_norm_key(line[3:].strip())
-            continue
-        if not line.startswith("/:"):
-            continue
-        key, _tags, value = _manifest_gate_field(line)
-        if key != "id" or not value:
-            continue
-        if current_main == "cast" and not current_child:
-            current_cast_id = _manifest_gate_entity_id(value, "cast")
-            declared_cast.add(current_cast_id)
-            cast_states.setdefault(current_cast_id, set()).add("base")
-        elif current_main == "cast" and current_child == "state" and current_cast_id:
-            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
-
-    return declared_cast, cast_states
-
-
-def _manifest_resolve_cast_reference(
-    raw: str,
-    declared_cast: set[str],
-    cast_states: dict[str, set[str]],
-) -> str:
-    token = _manifest_gate_norm_key(raw)
-    if not token:
-        return ""
-
-    canonical = _manifest_gate_entity_id(token, "cast")
-    if canonical in declared_cast:
-        return canonical
-
-    # Variant aliases are common in frame waves: the model writes
-    # `batman` as the cast id even though the skeleton declared
-    # cast_bruce_wayne with a `batman` state. Prefer the unique state owner
-    # over creating a duplicate cast_batman closure node.
-    state_matches = [
-        cast_id
-        for cast_id, states in cast_states.items()
-        if token in states and token != "base"
-    ]
-    if len(state_matches) == 1:
-        return state_matches[0]
-
-    return canonical
-
-
-def _manifest_rewrite_cast_field_line(
-    key: str,
-    tags: list[str],
-    value: str,
-    declared_cast: set[str],
-    cast_states: dict[str, set[str]],
-) -> str:
-    if key == "cast_present":
-        rewritten = [
-            _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
-            for tag in tags
-            if _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
-        ]
-        return "/:cast_present" + "".join(f"::{tag}" for tag in dict.fromkeys(rewritten))
-
-    if key == "dialogue":
-        if not tags:
-            return f"/:dialogue={value}" if value else "/:dialogue"
-        rewritten = list(tags)
-        rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
-        return "/:dialogue" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
-
-    if key != "cast_visible" or not tags:
-        return "/:" + key + "".join(f"::{tag}" for tag in tags) + (f"={value}" if value else "")
-
-    rewritten = list(tags)
-    rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
-    cast_id = rewritten[0]
-    states = cast_states.get(cast_id, {"base"})
-
-    # Required slots:
-    # cast_id, screen_position, depth, head_facing, body_facing, state_id.
-    if len(rewritten) == 1:
-        rewritten.extend(["center_frame", "midground", "toward_camera", "toward_camera", "base"])
-    elif len(rewritten) == 2:
-        rewritten.extend(["midground", "toward_camera", "toward_camera", "base"])
-    elif len(rewritten) == 3:
-        rewritten.extend(["toward_camera", "toward_camera", "base"])
-    elif len(rewritten) == 4:
-        rewritten.extend([rewritten[3] or "toward_camera", "base"])
-    elif len(rewritten) == 5:
-        last = _manifest_gate_norm_key(rewritten[4])
-        if last == "base" or last in states:
-            # Missing body_facing; mirror head_facing and keep the authored state.
-            rewritten.insert(4, rewritten[3] or "toward_camera")
-        else:
-            # Missing state; keep the authored body_facing and append base.
-            rewritten.append("base")
-
-    if len(rewritten) > 6:
-        extras = [tag.replace("_", " ") for tag in rewritten[6:] if tag.strip()]
-        if extras:
-            value = " ".join([*extras, value]).strip()
-        rewritten = rewritten[:6]
-
-    state_id = _manifest_gate_norm_key(rewritten[5])
-    if state_id not in states:
-        rewritten[5] = "base"
-    else:
-        rewritten[5] = state_id
-
-    return "/:cast_visible" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
-
-
-def _manifest_sanitize_contextual_fields(text: str) -> str:
-    """Normalize model drift that is deterministic to repair.
-
-    The hermetic skeleton can occasionally leak frame-only fields into beat
-    headers, and frame workers sometimes use source names or state aliases as
-    cast ids. Both shapes are recoverable from the skeleton ledger, so repair
-    them before the syntax gate instead of spending another full model wave.
-    """
-    declared_cast, cast_states = _manifest_cast_state_index(text)
-    frame_only_fields = {
-        "cast_visible",
-        "dialogue",
-        "location",
-        "props",
-        "background_visual_description",
-        "sfx_description",
-        "atmospheric_sound_description",
-        "shot_description",
-        "lighting",
-        "emotion",
-    }
-    out: list[str] = []
-    in_frame = False
-
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip()
-        if not line:
-            out.append(raw_line.rstrip())
-            continue
-        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
-            in_frame = True
-            out.append("//:Frames")
-            continue
-        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
-            in_frame = False
-            out.append(raw_line.rstrip())
-            continue
-        if not line.startswith("/:"):
-            out.append(raw_line.rstrip())
-            continue
-
-        key, tags, value = _manifest_gate_field(line)
-        if not in_frame and key in frame_only_fields:
-            continue
-        if key in {"cast_present", "cast_visible", "dialogue"}:
-            if key == "cast_visible" and not in_frame:
-                continue
-            out.append(
-                _manifest_rewrite_cast_field_line(
-                    key,
-                    tags,
-                    value,
-                    declared_cast,
-                    cast_states,
-                )
-            )
-            continue
-        out.append(raw_line.rstrip())
-
-    output = "\n".join(out).strip()
-    return _canonicalize_manifest_language(output + ("\n" if output else ""))
-
-
-def _manifest_stitch_frame_outputs(
-    skeleton_text: str,
-    beats: list[dict[str, Any]],
-    frame_outputs: dict[str, str],
-) -> str:
-    lines = (skeleton_text or "").splitlines()
-    frames_by_end: dict[int, list[str]] = {}
-    for beat in beats:
-        frame_text = _manifest_sanitize_frame_output(frame_outputs.get(str(beat["id"]), ""))
-        if frame_text.strip():
-            frames_by_end.setdefault(int(beat["end"]) - 1, []).append(frame_text.strip())
-
-    stitched: list[str] = []
-    for index, raw_line in enumerate(lines):
-        line = raw_line.strip()
-        if line.startswith("/:"):
-            key, _tags, _value = _manifest_gate_field(line)
-            if key == "source_anchor":
-                if index in frames_by_end:
-                    stitched.extend(frames_by_end[index])
-                continue
-        stitched.append(raw_line.rstrip())
-        if index in frames_by_end:
-            stitched.extend(frames_by_end[index])
-
-    output = "\n".join(stitched).strip()
-    return _canonicalize_manifest_language(output + ("\n" if output else ""))
-
-
-def _manifest_renumber_frames(text: str) -> str:
-    lines = (text or "").splitlines()
-    out: list[str] = []
-    frame_index = 0
-    awaiting_id = False
-
-    def _insert_frame_id() -> None:
-        nonlocal awaiting_id
-        if awaiting_id:
-            out.append(f"/:id=frame_{frame_index:03d}")
-            awaiting_id = False
-
-    for raw_line in lines:
-        line = raw_line.strip()
-        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
-            _insert_frame_id()
-            frame_index += 1
-            awaiting_id = True
-            out.append("//:Frames")
-            continue
-        if awaiting_id and line.startswith("/:"):
-            key, _tags, _value = _manifest_gate_field(line)
-            if key == "id":
-                out.append(f"/:id=frame_{frame_index:03d}")
-                awaiting_id = False
-                continue
-            _insert_frame_id()
-        out.append(raw_line.rstrip())
-    _insert_frame_id()
-    output = "\n".join(out).strip()
-    return _canonicalize_manifest_language(output + ("\n" if output else ""))
-
-
-def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
-    source_dir = project_dir / "source_files"
-    onboarding = _project_runtime_config.read_onboarding_config(project_dir)
-    sections: list[str] = []
-
-    onboarding_path = source_dir / "onboarding_config.json"
-    if onboarding_path.exists():
-        sections.append(
-            "## source_files/onboarding_config.json\n"
-            + json.dumps(onboarding, indent=2, ensure_ascii=False)
-        )
-
-    declared_sources = onboarding.get("sourceFiles") or []
-    ordered_names: list[str] = []
-    if isinstance(declared_sources, list):
-        ordered_names.extend(
-            str(item).replace("source_files/", "").strip()
-            for item in declared_sources
-            if str(item).strip()
-        )
-
-    if source_dir.exists():
-        for candidate in sorted(source_dir.iterdir()):
-            if candidate.is_file() and candidate.name not in ordered_names:
-                ordered_names.append(candidate.name)
-
-    excluded_names = {"onboarding_config.json"}
-    text_suffixes = {
-        ".txt",
-        ".md",
-        ".markdown",
-        ".csv",
-        ".json",
-        ".yaml",
-        ".yml",
-        ".rtf",
-    }
-    seen: set[str] = set()
-    for name in ordered_names:
-        if not name or name in excluded_names or name in seen:
-            continue
-        seen.add(name)
-        path = source_dir / name
-        if not path.exists() or not path.is_file():
-            continue
-        if path.suffix.lower() not in text_suffixes:
-            continue
-        if path.name.endswith(".cache.json"):
-            continue
-        try:
-            content = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if not content.strip():
-            continue
-        sections.append(f"## source_files/{path.name}\n{content}")
-
-    context_review = source_dir / "context_review.md"
-    if context_review.exists() and "context_review.md" not in seen:
-        try:
-            sections.append(f"## source_files/context_review.md\n{context_review.read_text(encoding='utf-8', errors='replace')}")
-        except OSError:
-            pass
-
-    return "\n\n---\n\n".join(sections).strip()
+# Manifest-language helpers live in pipeline.manifest_language. Keep local aliases
+# while the Phase 1 driver still resides in legacy_runner.py.
+_manifest_language.PROMPTS_DIR = PROMPTS_DIR
+_manifest_language.MANIFEST_DOC_REL = MANIFEST_DOC_REL
+_manifest_language.PHASE_1_MANIFEST_MODEL = PHASE_1_MANIFEST_MODEL
+_manifest_language.PHASE_1_MANIFEST_TEMPERATURE = PHASE_1_MANIFEST_TEMPERATURE
+_manifest_language.log = log
+_manifest_language.log_warn = log_warn
+_single_manifest_mode_enabled = _manifest_language._single_manifest_mode_enabled
+_manifest_doc_path = _manifest_language._manifest_doc_path
+_manifest_gate_norm_key = _manifest_language._manifest_gate_norm_key
+_manifest_canonical_key = _manifest_language._manifest_canonical_key
+_manifest_tolerant_marker_line = _manifest_language._manifest_tolerant_marker_line
+_canonicalize_manifest_language = _manifest_language._canonicalize_manifest_language
+_manifest_gate_entity_id = _manifest_language._manifest_gate_entity_id
+_manifest_gate_field = _manifest_language._manifest_gate_field
+_manifest_expand_mode_b_sections = _manifest_language._manifest_expand_mode_b_sections
+_manifest_contract_issues = _manifest_language._manifest_contract_issues
+_manifest_document_issues = _manifest_language._manifest_document_issues
+_manifest_issue_line_number = _manifest_language._manifest_issue_line_number
+_manifest_block_spans = _manifest_language._manifest_block_spans
+_manifest_cleanup_ledger_text = _manifest_language._manifest_cleanup_ledger_text
+_manifest_cleanup_agent_generate = _manifest_language._manifest_cleanup_agent_generate
+_manifest_validate_cleanup_block = _manifest_language._manifest_validate_cleanup_block
+_manifest_run_canonical_cleanup_wave = _manifest_language._manifest_run_canonical_cleanup_wave
+_manifest_repair_display_name = _manifest_language._manifest_repair_display_name
+_manifest_repair_context_snippets = _manifest_language._manifest_repair_context_snippets
+_manifest_repair_summary = _manifest_language._manifest_repair_summary
+_manifest_repair_closure = _manifest_language._manifest_repair_closure
+_manifest_doc_ready = _manifest_language._manifest_doc_ready
+_strip_manifest_response_fences = _manifest_language._strip_manifest_response_fences
+_manifest_strip_source_anchor_lines = _manifest_language._manifest_strip_source_anchor_lines
+_manifest_remove_frame_blocks = _manifest_language._manifest_remove_frame_blocks
+_manifest_extract_beat_blocks = _manifest_language._manifest_extract_beat_blocks
+_manifest_find_anchor_position = _manifest_language._manifest_find_anchor_position
+_manifest_source_slices_for_beats = _manifest_language._manifest_source_slices_for_beats
+_manifest_allocate_frame_targets = _manifest_language._manifest_allocate_frame_targets
+_manifest_sanitize_frame_output = _manifest_language._manifest_sanitize_frame_output
+_manifest_frame_block_count = _manifest_language._manifest_frame_block_count
+_manifest_cast_state_index = _manifest_language._manifest_cast_state_index
+_manifest_resolve_cast_reference = _manifest_language._manifest_resolve_cast_reference
+_manifest_rewrite_cast_field_line = _manifest_language._manifest_rewrite_cast_field_line
+_manifest_sanitize_contextual_fields = _manifest_language._manifest_sanitize_contextual_fields
+_manifest_stitch_frame_outputs = _manifest_language._manifest_stitch_frame_outputs
+_manifest_renumber_frames = _manifest_language._manifest_renumber_frames
+_read_manifest_agent_source_inputs = _manifest_language._read_manifest_agent_source_inputs
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
@@ -146298,6 +144479,1663 @@ class SyncXAIClient(_BaseXAIClient):
         )
 ```
 
+## `pipeline/manifest_language.py`
+
+```python
+"""Manifest-language normalization, contract gates, and repair helpers."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any
+
+from core.project_paths import default_projects_root
+from pipeline import project_runtime_config as _project_runtime_config
+from pipeline import reporting as _pipeline_reporting
+from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, is_multi_agent_model
+
+APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+PROMPTS_DIR = APP_DIR / "agent_prompts"
+PROJECT_DIR: Path | None = None
+MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
+
+PHASE_1_MANIFEST_MODEL = os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-4-1-fast")
+PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
+PHASE_1_MANIFEST_CLEANUP_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_ENABLED") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+PHASE_1_MANIFEST_CLEANUP_MODEL = os.getenv(
+    "MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL",
+    os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-4.20-multi-agent-0309"),
+)
+PHASE_1_MANIFEST_CLEANUP_WORKERS = max(
+    1, int(os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_WORKERS", "6"))
+)
+PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS = [REDACTED]
+    os.getenv("MORPHEUSWIRE_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS", "6000")
+)
+
+
+def log(message: str, *_args: Any) -> None:
+    return None
+
+
+def log_warn(message: str) -> None:
+    return None
+
+
+def _expand_includes(text: str, base_dir: Path) -> str:
+    return _pipeline_reporting.expand_includes(text, base_dir, warn_fn=log_warn)
+
+
+def _manifest_agent_generate(
+    *,
+    prompt: str,
+    system_prompt: str,
+    cache_key: str,
+    max_output_tokens: int,
+) -> tuple[str, str | None]:
+    """Call the configured Stage 1 manifest model without model coercion."""
+    client = SyncXAIClient()
+    if is_multi_agent_model(PHASE_1_MANIFEST_MODEL):
+        return client.generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=cache_key,
+            max_output_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+        )
+
+    return (
+        client.generate_text(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=PHASE_1_MANIFEST_MODEL,
+            cache_key=cache_key,
+            max_tokens=max_output_tokens,
+            temperature=PHASE_1_MANIFEST_TEMPERATURE,
+        ),
+        None,
+    )
+
+
+def _xai_generate_with_model(
+    *,
+    model: str,
+    prompt: str,
+    system_prompt: str,
+    cache_key: str,
+    max_output_tokens: int,
+    temperature: float,
+) -> str:
+    """Call a specific xAI model without letting task-hint aliasing change it."""
+    client = SyncXAIClient()
+    if is_multi_agent_model(model):
+        text, _response_id = client.generate_multi_agent(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            model=model,
+            cache_key=cache_key,
+            max_output_tokens=max_output_tokens,
+            temperature=temperature,
+        )
+        return text
+
+    return client.generate_text(
+        prompt=prompt,
+        system_prompt=system_prompt,
+        model=model,
+        cache_key=cache_key,
+        max_tokens=max_output_tokens,
+        temperature=temperature,
+    )
+
+def _dedupe_issues(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for item in items:
+        normalized = str(item).strip()
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        ordered.append(normalized)
+    return ordered
+
+def _single_manifest_mode_enabled() -> bool:
+    # The legacy outline/prose Stage 1 path has been retired. Stage 1 now
+    # always writes the single stitched manifest through the hermetic
+    # skeleton -> frame-wave pipeline.
+    return True
+
+
+def _manifest_doc_path(project_dir: Path) -> Path:
+    return project_dir / MANIFEST_DOC_REL
+
+
+_MANIFEST_CANONICAL_MAIN_NODES = {
+    "project": "Project",
+    "world": "World",
+    "visual": "VisualDirection",
+    "visualdirection": "VisualDirection",
+    "visual_direction": "VisualDirection",
+    "cast": "Cast",
+    "locations": "Locations",
+    "location": "Locations",
+    "props": "Props",
+    "prop": "Props",
+    "beats": "Beats",
+    "beat": "Beats",
+}
+
+
+_MANIFEST_CANONICAL_CHILD_NODES = {
+    "state": "State",
+    "states": "State",
+    "sub_location": "Sub_Locations",
+    "sub_locations": "Sub_Locations",
+    "sublocation": "Sub_Locations",
+    "sublocations": "Sub_Locations",
+    "principle": "Principles",
+    "principles": "Principles",
+    "frame": "Frames",
+    "frames": "Frames",
+}
+
+
+_MANIFEST_CANONICAL_FIELDS = {
+    "id": "id",
+    "project_id": "project_id",
+    "name": "name",
+    "title": "title",
+    "age": "age",
+    "gender": "gender",
+    "description": "description",
+    "world_description": "description",
+    "world_descriptions": "description",
+    "visuals": "visuals",
+    "culture": "culture",
+    "rules": "rules",
+    "capabilities": "capabilities",
+    "capabilites": "capabilities",
+    "head": "head",
+    "eyes": "eyes",
+    "hair": "hair",
+    "face": "face",
+    "skin": "skin",
+    "build": "build",
+    "stature": "stature",
+    "upperbody": "upperbody",
+    "upper_body": "upperbody",
+    "lowerbody": "lowerbody",
+    "lower_body": "lowerbody",
+    "clothing": "clothing",
+    "top": "top",
+    "bottom": "bottom",
+    "headwear": "headwear",
+    "head_ware": "headwear",
+    "footwear": "footwear",
+    "foot_ware": "footwear",
+    "accessory": "accessory",
+    "accessories": "accessory",
+    "condition": "condition",
+    "size": "size",
+    "structures": "structures",
+    "structure": "structure",
+    "appearance": "appearance",
+    "views": "views",
+    "directional_views": "views",
+    "use": "use",
+    "operation": "operation",
+    "time_of_day": "time_of_day",
+    "cast_present": "cast_present",
+    "primary_location": "primary_location",
+    "props_present": "props_present",
+    "cast_visible": "cast_visible",
+    "location": "location",
+    "props": "props",
+    "prop": "props",
+    "dialogue": "dialogue",
+    "dialog": "dialogue",
+    "background": "background_visual_description",
+    "background_visual": "background_visual_description",
+    "background_visual_description": "background_visual_description",
+    "sfx": "sfx_description",
+    "sfx_description": "sfx_description",
+    "atmosphere": "atmospheric_sound_description",
+    "atmospheric_sound": "atmospheric_sound_description",
+    "atmospheric_sound_description": "atmospheric_sound_description",
+    "shot": "shot_description",
+    "shot_description": "shot_description",
+    "lighting": "lighting",
+    "emotion": "emotion",
+    "ethnicity": "ethnicity",
+    "frame_budget": "frame_budget",
+    "output_size": "output_size",
+    "media_style": "media_style",
+    "style_prefix": "style_prefix",
+    "aspect_ratio": "aspect_ratio",
+    "dialogue_policy": "dialogue_policy",
+    "creative_freedom": "creative_freedom",
+    "source_anchor": "source_anchor",
+    "era": "era",
+}
+
+
+def _manifest_gate_norm_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", (value or "").strip().lower()).strip("_")
+
+
+def _manifest_canonical_key(value: str, mapping: dict[str, str]) -> str:
+    normalized = _manifest_gate_norm_key(value)
+    return mapping.get(normalized, normalized)
+
+
+def _manifest_tolerant_marker_line(stripped: str) -> str:
+    # Model drift: LLM sometimes emits /:beats instead of ///Beats after the first beat
+    if re.match(r"^/:beats?\b", stripped, flags=re.IGNORECASE):
+        return "///Beats"
+    if stripped.startswith("///:"):
+        # If the model wrote ///:beats, convert directly to ///Beats instead of /:beats
+        body = stripped[4:].strip()
+        if re.match(r"beats?\b", body, flags=re.IGNORECASE):
+            return "///Beats"
+        return "/:" + stripped[4:]
+    if stripped.startswith("|:") or stripped.startswith("#:"):
+        return "/:" + stripped[2:]
+    if stripped.startswith("//:") and "=" in stripped:
+        head = stripped[3 : stripped.index("=")].split("::", 1)[0].strip()
+        if head and head[0].islower() and _manifest_gate_norm_key(head) not in _MANIFEST_CANONICAL_CHILD_NODES:
+            return "/:" + stripped[3:]
+    return stripped
+
+
+def _canonicalize_manifest_language(text: str) -> str:
+    """Normalize manifest-language spelling before syntax gates parse it.
+
+    The parser remains case-tolerant, but the authored `manifest.md` should be
+    stable enough for humans, UI review, and model training. Main/embedded
+    nodes keep the user-facing Pascal_Snake form; fields are lower_snake_case.
+    """
+    lines: list[str] = []
+    for raw_line in (text or "").splitlines():
+        stripped = raw_line.lstrip()
+        indent = raw_line[: len(raw_line) - len(stripped)]
+        stripped = _manifest_tolerant_marker_line(stripped)
+
+        if stripped.startswith("///"):
+            body = stripped[3:].strip()
+            match = re.match(r"([A-Za-z][A-Za-z0-9_\-\s]*?)(\s+/:.*|:.*|\s.*|$)", body)
+            if match:
+                node = match.group(1).strip()
+                rest = match.group(2) or ""
+                canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node))
+                if canonical:
+                    lines.append(f"{indent}///{canonical}{rest.rstrip()}")
+                    continue
+
+        if stripped.startswith("//:"):
+            body = stripped[3:].strip()
+            match = re.match(r"([A-Za-z][A-Za-z0-9_\-\s]*?)(\s+/:.*|:.*|\s.*|$)", body)
+            if match:
+                node = match.group(1).strip()
+                rest = match.group(2) or ""
+                canonical = _MANIFEST_CANONICAL_CHILD_NODES.get(_manifest_gate_norm_key(node))
+                if canonical:
+                    lines.append(f"{indent}//:{canonical}{rest.rstrip()}")
+                    continue
+
+        if stripped.startswith("/:"):
+            body = stripped[2:].strip()
+            left, sep, value = body.partition("=")
+            if not sep and "::" not in left:
+                normalized_left = _manifest_gate_norm_key(left)
+                for open_field in (
+                    "appearance",
+                    "description",
+                    "structures",
+                    "structure",
+                    "size",
+                    "use",
+                    "operation",
+                    "emotion",
+                    "shot_description",
+                    "sfx_description",
+                    "atmospheric_sound_description",
+                    "background_visual_description",
+                ):
+                    if normalized_left.startswith(open_field + "_"):
+                        left = _manifest_canonical_key(open_field, _MANIFEST_CANONICAL_FIELDS)
+                        value = normalized_left.removeprefix(open_field + "_")
+                        sep = "="
+                        break
+            parts = [part.strip() for part in left.split("::")]
+            if parts and parts[0]:
+                field = _manifest_canonical_key(parts[0], _MANIFEST_CANONICAL_FIELDS)
+                left = "::".join([field, *parts[1:]])
+                lines.append(f"{indent}/:{left}{sep}{value}" if sep else f"{indent}/:{left}")
+                continue
+
+        lines.append(raw_line.rstrip())
+
+    output = _manifest_expand_mode_b_sections("\n".join(lines)).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_gate_entity_id(value: str, prefix: str) -> str:
+    normalized = _manifest_gate_norm_key(value)
+    if not normalized:
+        return ""
+    return normalized if normalized.startswith(prefix + "_") else f"{prefix}_{normalized}"
+
+
+def _manifest_gate_field(line: str) -> tuple[str, list[str], str]:
+    body = line.strip()[2:].strip() if line.strip().startswith("/:") else line.strip()
+    left, sep, value = body.partition("=")
+    parts = [part.strip() for part in left.split("::") if part.strip()]
+    key = _manifest_gate_norm_key(parts[0] if parts else "")
+    tags = parts[1:]
+    return key, tags, value.strip() if sep else ""
+
+
+def _manifest_expand_mode_b_sections(text: str) -> str:
+    """Expand one-header multi-entity Cast/Locations/Props emissions.
+
+    The hermetic prompt requires Mode-A (`///Cast` before every entity), but
+    Grok sometimes emits Mode-B: one section header followed by multiple
+    entity `/:id=` blocks. The research prototype tolerates that shape, so the
+    runtime normalizer expands it before gates and parser passes inspect ids.
+    """
+    out: list[str] = []
+    section_kind: str | None = None
+    in_child = False
+    child_name = ""
+    canonical_header_by_kind = {"cast": "Cast", "locations": "Locations", "props": "Props"}
+    prefix_by_kind = {"cast": "cast_", "locations": "loc_", "props": "prop_"}
+
+    for raw_line in (text or "").splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("///"):
+            body = stripped[3:].strip().split("/:", 1)[0].strip()
+            node_name = body.split()[0] if body else ""
+            canonical = _MANIFEST_CANONICAL_MAIN_NODES.get(_manifest_gate_norm_key(node_name))
+            section_kind = None
+            if canonical == "Cast":
+                section_kind = "cast"
+            elif canonical == "Locations":
+                section_kind = "locations"
+            elif canonical == "Props":
+                section_kind = "props"
+            in_child = False
+            child_name = ""
+            out.append(raw_line.rstrip())
+            continue
+
+        if stripped.startswith("//:"):
+            body = stripped[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+            child_name = _manifest_gate_norm_key(body)
+            in_child = True
+            out.append(raw_line.rstrip())
+            continue
+
+        if section_kind and stripped.startswith("/:"):
+            key, _tags, value = _manifest_gate_field(stripped)
+            if key == "id" and value:
+                prefix = prefix_by_kind.get(section_kind, "")
+                looks_like_new_entity = not in_child or (
+                    child_name == "state" and prefix and _manifest_gate_norm_key(value).startswith(prefix)
+                )
+                if looks_like_new_entity:
+                    previous = ""
+                    for candidate in reversed(out):
+                        if candidate.strip():
+                            previous = candidate.strip()
+                            break
+                    expected_header = "///" + canonical_header_by_kind[section_kind]
+                    if previous != expected_header:
+                        out.append(expected_header)
+                    in_child = False
+                    child_name = ""
+        out.append(raw_line.rstrip())
+
+    return "\n".join(out)
+
+
+def _manifest_contract_issues(text: str) -> list[str]:
+    """Strict manifest-language gate for Stage 1 single-document output.
+
+    The parser can sometimes recover from malformed manifest language by
+    auto-creating referenced nodes or inferring variants later. That recovery is
+    useful operationally, but Stage 1 training should reject those patterns so
+    the Manifest Agent learns the contract directly.
+    """
+    issues: list[str] = []
+    declared_cast: set[str] = set()
+    declared_locations: set[str] = set()
+    declared_props: set[str] = set()
+    cast_states: dict[str, set[str]] = {}
+    removed_manifest_fields = {
+        "entry",
+        "exit",
+        "cultural_grounding",
+        "material_palette",
+        "architecture_keywords",
+        "flora",
+        "time_of_day_variants",
+        "scene_staging",
+        "emotional_arc",
+        "tension_delta",
+        "prompt_metadata",
+        "storage_metadata",
+        "generated_media_paths",
+        "image_path",
+        "reference_image_path",
+        "media_path",
+        "status",
+    }
+
+    current_main = ""
+    current_child = ""
+    current_cast_id = ""
+    current_location_id = ""
+    current_prop_id = ""
+
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        if re.match(r"^/:\s*(?:Principles|State|States|Sub[_\s-]*Locations?)\b", line, flags=re.IGNORECASE):
+            issues.append(
+                f"line {line_no}: embedded node '{line}' uses /:; use //: for embedded nodes"
+            )
+
+        if line.startswith("///"):
+            body = line[3:].strip()
+            body = body.split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            if kind.startswith("cast"):
+                current_main = "cast"
+            elif kind.startswith("location"):
+                current_main = "location"
+            elif kind.startswith("prop"):
+                current_main = "prop"
+            else:
+                current_main = kind
+            current_child = ""
+            current_cast_id = ""
+            current_location_id = ""
+            current_prop_id = ""
+            continue
+
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip())
+            continue
+
+        if not line.startswith("/:"):
+            continue
+
+        key, _tags, value = _manifest_gate_field(line)
+        if key in removed_manifest_fields or key.startswith("directing"):
+            issues.append(f"line {line_no}: /:{key} is not part of the simplified manifest contract")
+        if key == "era" and current_main in {"cast", "location", "prop"}:
+            issues.append(f"line {line_no}: per-entity /:era is not part of the simplified manifest contract")
+        if key != "id" or not value:
+            continue
+        if current_main == "cast" and not current_child:
+            current_cast_id = _manifest_gate_entity_id(value, "cast")
+            declared_cast.add(current_cast_id)
+            cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child == "state" and current_cast_id:
+            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+        elif current_main == "location" and not current_child:
+            current_location_id = _manifest_gate_entity_id(value, "loc")
+            declared_locations.add(current_location_id)
+        elif current_main == "location" and current_child in {"sub_locations", "sub_location", "sublocations"}:
+            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+        elif current_main == "prop" and not current_child:
+            current_prop_id = _manifest_gate_entity_id(value, "prop")
+            declared_props.add(current_prop_id)
+
+    in_frame = False
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^(?:---)?Frame\b|^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            in_frame = True
+            continue
+        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
+            in_frame = False
+            continue
+        if not line.startswith("/:"):
+            continue
+
+        key, tags, _value = _manifest_gate_field(line)
+        if key == "cast_present" and not tags:
+            continue
+
+        if key in {"cast_present", "cast_visible", "dialogue"}:
+            if not tags:
+                issues.append(f"line {line_no}: /:{key} missing cast id tag")
+                continue
+            cast_id = _manifest_gate_entity_id(tags[0], "cast")
+            if tags[0] != cast_id:
+                issues.append(f"line {line_no}: /:{key} must use canonical cast id, got '{tags[0]}'")
+            if cast_id not in declared_cast:
+                issues.append(f"line {line_no}: /:{key} references undeclared cast '{cast_id}'")
+
+        if key == "cast_present":
+            for tag in tags:
+                cast_id = _manifest_gate_entity_id(tag, "cast")
+                if cast_id not in declared_cast:
+                    issues.append(f"line {line_no}: /:cast_present references undeclared cast '{cast_id}'")
+
+        if key == "cast_visible":
+            if len(tags) > 1 and _manifest_gate_norm_key(tags[1]).startswith("cast_"):
+                issues.append(
+                    f"line {line_no}: /:cast_visible groups multiple cast ids; write one /:cast_visible line per cast"
+                )
+            if len(tags) < 6:
+                issues.append(f"line {line_no}: /:cast_visible has {len(tags)} tag(s); expected 6 ordered tags")
+            else:
+                cast_id = _manifest_gate_entity_id(tags[0], "cast")
+                state_id = _manifest_gate_norm_key(tags[5])
+                if state_id and state_id != "base" and state_id not in cast_states.get(cast_id, set()):
+                    issues.append(
+                        f"line {line_no}: /:cast_visible uses undeclared state '{state_id}' for '{cast_id}'"
+                    )
+
+        if key in {"primary_location", "location"}:
+            if not tags:
+                issues.append(f"line {line_no}: /:{key} missing location id tag")
+                continue
+            location_id = _manifest_gate_entity_id(tags[0], "loc")
+            if len(tags) != 1:
+                chained_location_id = _manifest_gate_entity_id(tags[-1], "loc")
+                chain_is_declared = chained_location_id in declared_locations and all(
+                    _manifest_gate_entity_id(tag, "loc") in declared_locations for tag in tags[:-1]
+                )
+                if chain_is_declared:
+                    location_id = chained_location_id
+                else:
+                    issues.append(
+                        f"line {line_no}: /:{key} must use exactly one declared location id, got {len(tags)} tags"
+                    )
+            if location_id not in declared_locations:
+                issues.append(
+                    f"line {line_no}: /:{key} references undeclared location '{location_id}'"
+                )
+
+        if key == "props_present":
+            if in_frame:
+                issues.append(f"line {line_no}: /:props_present is beat-level only; use /:props inside frames")
+            for tag in tags:
+                prop_id = _manifest_gate_entity_id(tag, "prop")
+                if prop_id not in declared_props:
+                    issues.append(f"line {line_no}: /:props_present references undeclared prop '{prop_id}'")
+
+        if key in {"props", "prop"}:
+            if not tags:
+                continue
+            prop_id = _manifest_gate_entity_id(tags[0], "prop")
+            if prop_id not in declared_props:
+                issues.append(f"line {line_no}: /:props references undeclared prop '{prop_id}'")
+
+    return _dedupe_issues(issues)
+
+
+def _manifest_document_issues(project_dir: Path) -> list[str]:
+    path = _manifest_doc_path(project_dir)
+    issues: list[str] = []
+    if not path.exists():
+        return ["creative_output/manifest.md missing"]
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return [f"creative_output/manifest.md unreadable: {exc}"]
+
+    stripped = text.strip()
+    if len(stripped) < 1000:
+        issues.append(f"creative_output/manifest.md too small ({path.stat().st_size} bytes)")
+    if not re.search(r"^///\s*World\b|^///SETTING:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///World")
+    if not re.search(r"^///\s*Cast(?:\b|_)|^///CAST:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Cast nodes")
+    if not re.search(r"^///\s*Locations?(?:\b|_)|^///LOCATION:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Location nodes")
+    if not re.search(r"^///\s*Beats?\b|^--Beat\b|^///BEAT:|^///SCENE:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Beats sections")
+    if not re.search(r"^---Frame\b|^//:\s*Frames?\b|^///\s+", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing frame sections")
+    if "/:" not in text:
+        issues.append("creative_output/manifest.md missing /: field syntax")
+    expected_frame_budget = _project_runtime_config.project_frame_budget(project_dir)
+    authored_frame_count = len(
+        re.findall(r"^(?:---Frame\b|//:\s*Frames?\b)", text, flags=re.MULTILINE | re.IGNORECASE)
+    )
+    if expected_frame_budget is not None and authored_frame_count != expected_frame_budget:
+        issues.append(
+            "creative_output/manifest.md frame count "
+            f"{authored_frame_count} does not match frameBudget {expected_frame_budget}"
+        )
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if (
+            line.startswith(("///", "//:", "/:"))
+            or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE)
+            or re.match(r"^(?:---)?Frame\b", line, flags=re.IGNORECASE)
+            or line.startswith("```")
+        ):
+            continue
+        issues.append(
+            f"line {line_no}: non-manifest prose is not allowed; write a complete //:Frames block instead"
+        )
+    issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
+    return _dedupe_issues(issues)
+
+
+def _manifest_issue_line_number(issue: str) -> int | None:
+    match = re.match(r"line\s+(\d+)\s*:", str(issue or "").strip(), flags=re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return None
+
+
+def _manifest_block_spans(text: str) -> list[dict[str, Any]]:
+    """Return independently cleanable manifest blocks with 1-based line spans."""
+    lines = (text or "").splitlines()
+    if not lines:
+        return []
+
+    starts = [
+        index
+        for index, raw_line in enumerate(lines)
+        if raw_line.strip().startswith("///")
+    ]
+    if not starts:
+        return [{"index": 0, "start": 1, "end": len(lines), "text": "\n".join(lines)}]
+
+    blocks: list[dict[str, Any]] = []
+    if starts[0] > 0:
+        blocks.append(
+            {
+                "index": len(blocks),
+                "start": 1,
+                "end": starts[0],
+                "text": "\n".join(lines[: starts[0]]),
+            }
+        )
+
+    for offset, start in enumerate(starts):
+        end = starts[offset + 1] if offset + 1 < len(starts) else len(lines)
+        blocks.append(
+            {
+                "index": len(blocks),
+                "start": start + 1,
+                "end": end,
+                "text": "\n".join(lines[start:end]),
+            }
+        )
+
+    return blocks
+
+
+def _manifest_cleanup_ledger_text(text: str) -> str:
+    declared_cast, cast_states = _manifest_cast_state_index(text)
+    declared_locations: set[str] = set()
+    declared_props: set[str] = set()
+    current_main = ""
+    current_child = ""
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            if kind.startswith("location"):
+                current_main = "location"
+            elif kind.startswith("prop"):
+                current_main = "prop"
+            elif kind.startswith("cast"):
+                current_main = "cast"
+            else:
+                current_main = kind
+            current_child = ""
+            continue
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip().split("=", 1)[0])
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if current_main == "location":
+            declared_locations.add(_manifest_gate_entity_id(value, "loc"))
+        elif current_main == "prop":
+            declared_props.add(_manifest_gate_entity_id(value, "prop"))
+        elif current_main == "cast" and current_child == "state":
+            # Cast states are already captured by _manifest_cast_state_index.
+            continue
+
+    lines = ["Canonical ids already declared in the document:"]
+    if declared_cast:
+        lines.append("- Cast: " + ", ".join(sorted(declared_cast)))
+    if cast_states:
+        state_bits = [
+            f"{cast_id} states={','.join(sorted(states))}"
+            for cast_id, states in sorted(cast_states.items())
+        ]
+        lines.append("- Cast states: " + "; ".join(state_bits))
+    if declared_locations:
+        lines.append("- Locations: " + ", ".join(sorted(declared_locations)))
+    if declared_props:
+        lines.append("- Props: " + ", ".join(sorted(declared_props)))
+    if len(lines) == 1:
+        lines.append("- No ids could be read yet; preserve authored ids and canonicalize prefixes only.")
+    return "\n".join(lines)
+
+
+def _manifest_cleanup_agent_generate(
+    *,
+    block_text: str,
+    issues: list[str],
+    ledger_text: str,
+    attempt: str,
+    block_index: int,
+    system_prompt: str,
+) -> str:
+    prompt = (
+        "Repair only the manifest-language syntax and canonical casing in this block.\n"
+        "Do not add story content. Do not change the frame count.\n\n"
+        + ledger_text
+        + "\n\nISSUES REPORTED BY THE DETERMINISTIC GATE:\n"
+        + "\n".join(f"- {issue}" for issue in issues[:30])
+        + "\n\n---BEGIN MANIFEST BLOCK---\n"
+        + block_text.strip()
+        + "\n---END MANIFEST BLOCK---\n"
+        + "\nReturn only the corrected manifest block."
+    )
+    return _xai_generate_with_model(
+        model=PHASE_1_MANIFEST_CLEANUP_MODEL,
+        prompt=prompt,
+        system_prompt=system_prompt,
+        cache_key=build_prompt_cache_key(
+            "manifest-canonical-cleanup",
+            PROJECT_DIR.name if PROJECT_DIR else "project",
+            attempt,
+            str(block_index),
+            PHASE_1_MANIFEST_CLEANUP_MODEL,
+            hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
+            hashlib.sha256(block_text.encode("utf-8")).hexdigest(),
+            hashlib.sha256("\n".join(issues).encode("utf-8")).hexdigest(),
+        ),
+        max_output_tokens=PHASE_1_MANIFEST_CLEANUP_MAX_OUTPUT_TOKENS,
+        temperature=0.1,
+    )
+
+
+def _manifest_validate_cleanup_block(original: str, cleaned: str) -> tuple[bool, str]:
+    normalized = _canonicalize_manifest_language(_strip_manifest_response_fences(cleaned)).strip()
+    if not normalized:
+        return False, "empty_cleanup_output"
+    if original.strip().startswith("///") and not normalized.startswith("///"):
+        return False, "missing_main_node_header"
+    original_frames = _manifest_frame_block_count(original)
+    cleaned_frames = _manifest_frame_block_count(normalized)
+    if cleaned_frames != original_frames:
+        return False, f"frame_count_changed:{original_frames}->{cleaned_frames}"
+    return True, normalized + "\n"
+
+
+def _manifest_run_canonical_cleanup_wave(
+    project_dir: Path,
+    text: str,
+    issues: list[str],
+    *,
+    attempt: str,
+) -> tuple[str, dict[str, Any]]:
+    """Run issue-scoped cleanup agents over malformed manifest blocks.
+
+    This is not enrichment. The wave only rewrites blocks that the deterministic
+    syntax gate already flagged, and each cleaned block must preserve its local
+    frame count before being accepted.
+    """
+    global PROJECT_DIR
+    PROJECT_DIR = project_dir
+
+    if not PHASE_1_MANIFEST_CLEANUP_ENABLED or not issues:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    prompt_path = PROMPTS_DIR / "manifest_canonical_cleanup.md"
+    if not prompt_path.exists():
+        log_warn(f"Canonical cleanup prompt missing at {prompt_path}; skipping cleanup wave")
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    line_issues: dict[int, list[str]] = {}
+    for issue in issues:
+        line_no = _manifest_issue_line_number(issue)
+        if line_no is not None:
+            line_issues.setdefault(line_no, []).append(issue)
+    if not line_issues:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    blocks = _manifest_block_spans(text)
+    if not blocks:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    dirty: list[dict[str, Any]] = []
+    for block in blocks:
+        block_issues: list[str] = []
+        for line_no, issue_list in line_issues.items():
+            if int(block["start"]) <= line_no <= int(block["end"]):
+                block_issues.extend(issue_list)
+        if block_issues:
+            block = dict(block)
+            block["issues"] = _dedupe_issues(block_issues)
+            dirty.append(block)
+
+    if not dirty:
+        return text, {"changed": 0, "rejected": 0, "targeted": 0}
+
+    system_prompt = _expand_includes(
+        prompt_path.read_text(encoding="utf-8"),
+        prompt_path.parent,
+    )
+    ledger_text = _manifest_cleanup_ledger_text(text)
+    cleaned_blocks: dict[int, str] = {}
+    rejections: list[str] = []
+
+    log(
+        "Running canonical cleanup wave on "
+        f"{len(dirty)} manifest block(s) with {PHASE_1_MANIFEST_CLEANUP_MODEL}"
+    )
+    with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_CLEANUP_WORKERS, len(dirty))) as executor:
+        futures = {
+            executor.submit(
+                _manifest_cleanup_agent_generate,
+                block_text=str(block["text"]),
+                issues=list(block["issues"]),
+                ledger_text=ledger_text,
+                attempt=attempt,
+                block_index=int(block["index"]),
+                system_prompt=system_prompt,
+            ): block
+            for block in dirty
+        }
+        for future in as_completed(futures):
+            block = futures[future]
+            try:
+                raw_cleaned = future.result()
+            except Exception as exc:
+                rejections.append(
+                    f"block {block['index']}: cleanup agent failed ({type(exc).__name__}: {exc})"
+                )
+                continue
+            ok, cleaned_or_reason = _manifest_validate_cleanup_block(
+                str(block["text"]),
+                raw_cleaned,
+            )
+            if not ok:
+                rejections.append(f"block {block['index']}: {cleaned_or_reason}")
+                continue
+            if cleaned_or_reason.strip() != str(block["text"]).strip():
+                cleaned_blocks[int(block["index"])] = cleaned_or_reason.rstrip()
+
+    if not cleaned_blocks:
+        return text, {
+            "changed": 0,
+            "rejected": len(rejections),
+            "targeted": len(dirty),
+            "rejections": rejections,
+        }
+
+    output_blocks: list[str] = []
+    for block in blocks:
+        output_blocks.append(cleaned_blocks.get(int(block["index"]), str(block["text"]).rstrip()))
+    cleaned_text = _canonicalize_manifest_language("\n".join(output_blocks).strip() + "\n")
+    return cleaned_text, {
+        "changed": len(cleaned_blocks),
+        "rejected": len(rejections),
+        "targeted": len(dirty),
+        "rejections": rejections,
+    }
+
+
+def _manifest_repair_display_name(entity_id: str, prefix: str) -> str:
+    raw = _manifest_gate_norm_key(entity_id).removeprefix(prefix + "_")
+    return " ".join(part.capitalize() for part in raw.split("_") if part) or entity_id
+
+
+def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
+    """Collect nearby frame language for a referenced id before closure repair."""
+    snippets: list[str] = []
+    frame_blocks = re.split(r"(?=^//:\s*Frames?\b)", text or "", flags=re.MULTILINE | re.IGNORECASE)
+    contextual_fields = {
+        "cast_visible",
+        "dialogue",
+        "background_visual_description",
+        "shot_description",
+        "lighting",
+        "location",
+        "props",
+        "props_present",
+        "primary_location",
+    }
+    for block in frame_blocks:
+        if entity_id not in block:
+            continue
+        for raw_line in block.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("/:"):
+                continue
+            key, tags, value = _manifest_gate_field(line)
+            if key not in contextual_fields:
+                continue
+            if entity_id not in line and key not in {"background_visual_description", "shot_description", "lighting"}:
+                continue
+            label = key.replace("_", " ")
+            tag_text = " ".join(tag.replace("_", " ") for tag in tags if tag and tag != entity_id)
+            value_text = (value or "").replace("_", " ")
+            snippet = re.sub(r"\s+", " ", f"{label}: {tag_text} {value_text}").strip(" ;")
+            if snippet and snippet not in snippets:
+                snippets.append(snippet)
+            if len(snippets) >= 8:
+                return snippets
+    return snippets
+
+
+def _manifest_repair_summary(snippets: list[str], fallback: str) -> str:
+    if not snippets:
+        return fallback
+    summary = "; ".join(snippets[:3])
+    return summary[:500].rstrip(" ;") or fallback
+
+
+def _manifest_repair_closure(project_dir: Path, issues: list[str]) -> dict[str, int]:
+    """Add minimal declarations for referenced-but-undeclared manifest ids.
+
+    This is a last-mile graph closure repair, not a creative rewrite. It only
+    handles ids that are already referenced by valid beat/frame fields and that
+    the gate reports as undeclared.
+    """
+    missing_cast: set[str] = set()
+    missing_locations: set[str] = set()
+    missing_props: set[str] = set()
+    for issue in issues:
+        match = re.search(r"undeclared cast '([^']+)'", issue)
+        if match:
+            missing_cast.add(_manifest_gate_entity_id(match.group(1), "cast"))
+            continue
+        match = re.search(r"undeclared location '([^']+)'", issue)
+        if match:
+            missing_locations.add(_manifest_gate_entity_id(match.group(1), "loc"))
+            continue
+        match = re.search(r"undeclared prop '([^']+)'", issue)
+        if match:
+            missing_props.add(_manifest_gate_entity_id(match.group(1), "prop"))
+
+    manifest_path = _manifest_doc_path(project_dir)
+    if not manifest_path.exists() or not (missing_cast or missing_locations or missing_props):
+        return {"cast": 0, "locations": 0, "props": 0}
+
+    text = manifest_path.read_text(encoding="utf-8", errors="replace")
+    existing = set(re.findall(r"^/:id=([a-z0-9_]+)\s*$", text, flags=re.MULTILINE))
+    missing_cast.difference_update(existing)
+    missing_locations.difference_update(existing)
+    missing_props.difference_update(existing)
+    if not (missing_cast or missing_locations or missing_props):
+        return {"cast": 0, "locations": 0, "props": 0}
+
+    blocks: list[str] = []
+    for cast_id in sorted(missing_cast):
+        name = _manifest_repair_display_name(cast_id, "cast")
+        snippets = _manifest_repair_context_snippets(text, cast_id)
+        context = _manifest_repair_summary(
+            snippets,
+            f"{name} appears in the referenced frame action and must remain visually consistent with the source context.",
+        )
+        blocks.extend(
+            [
+                "///Cast",
+                f"/:id={cast_id}",
+                f"/:name={name}",
+                "/:age=source_implied",
+                "/:gender=source_implied",
+                f"/:description={context}",
+                f"/:head::eyes=source consistent eyes for {name} ::hair=source consistent hair for {name} ::face=face continuity drawn from referenced frame context",
+                f"/:build::stature=source consistent stature for {name} ::upperbody=role appropriate upper-body silhouette ::lowerbody=role appropriate lower-body stance",
+                "//:State",
+                "/:id=base",
+                f"/:description={name}'s base appearance follows the same referenced frame context: {context}",
+                "/:clothing::top=source consistent top ::bottom=source consistent bottom ::accessory=source consistent accessory ::condition=continuity consistent",
+                "",
+            ]
+        )
+
+    for loc_id in sorted(missing_locations):
+        name = _manifest_repair_display_name(loc_id, "loc")
+        snippets = _manifest_repair_context_snippets(text, loc_id)
+        context = _manifest_repair_summary(
+            snippets,
+            f"{name} is the declared environment for the referenced frame action.",
+        )
+        blocks.extend(
+            [
+                "///Locations",
+                f"/:id={loc_id}",
+                f"/:name={name}",
+                f"/:size=scale implied by frame action in {name}",
+                f"/:structures=visible structures inferred from referenced frame context: {context}",
+                f"/:appearance={context}",
+                f"/:views::north_facing=primary approach into {name} ::south_facing=deep view through {name} action space ::east_facing=active subject side of {name} ::west_facing=reaction side of {name}",
+                "",
+            ]
+        )
+
+    for prop_id in sorted(missing_props):
+        name = _manifest_repair_display_name(prop_id, "prop")
+        snippets = _manifest_repair_context_snippets(text, prop_id)
+        context = _manifest_repair_summary(
+            snippets,
+            f"{name} is visible or used in the referenced frame action.",
+        )
+        blocks.extend(
+            [
+                "///Props",
+                f"/:id={prop_id}",
+                f"/:name={name}",
+                f"/:appearance={context}",
+                f"/:use={name} participates in the referenced frame action: {context}",
+                "//:State",
+                "/:id=base",
+                f"/:appearance={name} in the visible state implied by frame context.",
+                f"/:use={name} follows the referenced frame action.",
+                "",
+            ]
+        )
+
+    insertion = "\n".join(blocks).strip() + "\n\n"
+    match = re.search(r"^///\s*Beats?\b", text, flags=re.MULTILINE | re.IGNORECASE)
+    if match:
+        repaired = text[: match.start()].rstrip() + "\n\n" + insertion + text[match.start():].lstrip()
+    else:
+        repaired = text.rstrip() + "\n\n" + insertion
+    manifest_path.write_text(_canonicalize_manifest_language(repaired), encoding="utf-8")
+    return {
+        "cast": len(missing_cast),
+        "locations": len(missing_locations),
+        "props": len(missing_props),
+    }
+
+
+def _manifest_doc_ready(project_dir: Path) -> bool:
+    return not _manifest_document_issues(project_dir)
+
+
+def _strip_manifest_response_fences(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    first_indices = [
+        idx
+        for token in ("///Project", "///World", "///SETTING:", "///Cast", "///CAST:", "///Beats", "//:Frames", "--Beat")
+        if (idx := text.find(token)) >= 0
+    ]
+    if first_indices:
+        text = text[min(first_indices):].strip()
+    return text + ("\n" if text and not text.endswith("\n") else "")
+
+
+def _manifest_strip_source_anchor_lines(text: str) -> str:
+    lines: list[str] = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                continue
+        lines.append(raw_line.rstrip())
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_remove_frame_blocks(text: str) -> str:
+    """Drop accidental frame blocks from the skeleton layer before stitching."""
+    lines: list[str] = []
+    skipping = False
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            skipping = True
+            continue
+        if skipping and line.startswith("///"):
+            skipping = False
+        elif skipping:
+            continue
+        lines.append(raw_line.rstrip())
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
+    """Extract hermetic skeleton beat spans for source slicing and stitching."""
+    lines = (skeleton_text or "").splitlines()
+    starts = [
+        index
+        for index, line in enumerate(lines)
+        if re.match(r"^///\s*Beats?\b", line.strip(), flags=re.IGNORECASE)
+        or re.match(r"^/:beats?\b", line.strip(), flags=re.IGNORECASE)
+    ]
+    beats: list[dict[str, Any]] = []
+    for order, start in enumerate(starts, start=1):
+        end = len(lines)
+        for candidate in starts:
+            if candidate > start:
+                end = candidate
+                break
+        block_lines = lines[start:end]
+        beat_id = ""
+        anchor = ""
+        for raw_line in block_lines:
+            line = raw_line.strip()
+            if not line.startswith("/:"):
+                continue
+            key, _tags, value = _manifest_gate_field(line)
+            if key == "id" and value and not beat_id:
+                beat_id = _manifest_gate_norm_key(value)
+            elif key == "source_anchor" and value and not anchor:
+                anchor = value.strip()
+        if not beat_id:
+            beat_id = f"scene_{order:02d}"
+        beats.append(
+            {
+                "id": beat_id,
+                "source_anchor": anchor,
+                "start": start,
+                "end": end,
+                "header_text": "\n".join(block_lines).strip(),
+            }
+        )
+    return beats
+
+
+def _manifest_find_anchor_position(source: str, anchor: str) -> int:
+    anchor = (anchor or "").strip()
+    if not source or not anchor:
+        return -1
+    exact = source.find(anchor)
+    if exact >= 0:
+        return exact
+    tokens = [re.escape(token) for token in anchor.split() if token.strip()]
+    if not tokens:
+        return -1
+    try:
+        match = re.search(r"\s+".join(tokens), source, flags=re.IGNORECASE)
+    except re.error:
+        return -1
+    return match.start() if match else -1
+
+
+def _manifest_source_slices_for_beats(
+    source_inputs: str,
+    beats: list[dict[str, Any]],
+    *,
+    pad: int = 1200,
+) -> dict[str, str]:
+    if not beats:
+        return {}
+    source = source_inputs or ""
+    fallback_span = max(1, len(source) // max(1, len(beats)))
+    starts: list[int] = []
+    for index, beat in enumerate(beats):
+        pos = _manifest_find_anchor_position(source, str(beat.get("source_anchor") or ""))
+        if pos < 0:
+            pos = min(len(source), index * fallback_span)
+        starts.append(pos)
+
+    slices: dict[str, str] = {}
+    for index, beat in enumerate(beats):
+        start = max(0, starts[index] - pad)
+        next_start = starts[index + 1] if index + 1 < len(starts) else len(source)
+        if next_start <= starts[index]:
+            next_start = min(len(source), starts[index] + fallback_span)
+        end = min(len(source), next_start + pad)
+        slices[str(beat["id"])] = source[start:end].strip()
+    return slices
+
+
+def _manifest_allocate_frame_targets(
+    beats: list[dict[str, Any]],
+    slices: dict[str, str],
+    frame_budget: int | None,
+) -> dict[str, int]:
+    if not beats:
+        return {}
+    if frame_budget is None:
+        targets: dict[str, int] = {}
+        for beat in beats:
+            length = len((slices.get(str(beat["id"])) or "").strip())
+            if length >= 7000:
+                target = 6
+            elif length >= 3500:
+                target = 5
+            elif length >= 1500:
+                target = 4
+            else:
+                target = 3
+            targets[str(beat["id"])] = target
+        return targets
+
+    total = max(0, int(frame_budget))
+    n = len(beats)
+    if total == 0:
+        return {str(beat["id"]): 0 for beat in beats}
+    if total < n:
+        selected: set[int] = set()
+        if total == 1:
+            selected.add(0)
+        else:
+            for k in range(total):
+                selected.add(round(k * (n - 1) / max(1, total - 1)))
+        targets = {str(beat["id"]): (1 if index in selected else 0) for index, beat in enumerate(beats)}
+        while sum(targets.values()) < total:
+            for beat in beats:
+                beat_id = str(beat["id"])
+                if targets[beat_id] == 0:
+                    targets[beat_id] = 1
+                    break
+        return targets
+
+    targets = {str(beat["id"]): 1 for beat in beats}
+    remaining = total - n
+    if remaining <= 0:
+        return targets
+
+    weights = [max(1, len((slices.get(str(beat["id"])) or "").strip())) for beat in beats]
+    weight_total = sum(weights) or len(weights)
+    raw_alloc = [(remaining * weight / weight_total) for weight in weights]
+    floors = [int(math.floor(value)) for value in raw_alloc]
+    for beat, add_count in zip(beats, floors):
+        targets[str(beat["id"])] += add_count
+    leftover = remaining - sum(floors)
+    remainders = sorted(
+        enumerate(raw_alloc),
+        key=lambda item: (item[1] - math.floor(item[1]), weights[item[0]]),
+        reverse=True,
+    )
+    for index, _value in remainders[:leftover]:
+        targets[str(beats[index]["id"])] += 1
+    return targets
+
+
+def _manifest_sanitize_frame_output(raw: str) -> str:
+    text = _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
+    lines: list[str] = []
+    in_frame = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            lines.append("//:Frames")
+            in_frame = True
+            continue
+        if line.startswith("///"):
+            continue
+        if line.startswith("/:") and in_frame:
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                continue
+            lines.append(line)
+    output = "\n".join(lines).strip()
+    return output + ("\n" if output else "")
+
+
+def _manifest_frame_block_count(text: str) -> int:
+    return len(re.findall(r"^//:\s*Frames?\b", text or "", flags=re.MULTILINE | re.IGNORECASE))
+
+
+def _manifest_cast_state_index(text: str) -> tuple[set[str], dict[str, set[str]]]:
+    declared_cast: set[str] = set()
+    cast_states: dict[str, set[str]] = {}
+    current_main = ""
+    current_child = ""
+    current_cast_id = ""
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("///"):
+            body = line[3:].strip().split("/:", 1)[0].strip()
+            kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+            current_main = "cast" if kind.startswith("cast") else kind
+            current_child = ""
+            current_cast_id = ""
+            continue
+        if line.startswith("//:"):
+            current_child = _manifest_gate_norm_key(line[3:].strip())
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if current_main == "cast" and not current_child:
+            current_cast_id = _manifest_gate_entity_id(value, "cast")
+            declared_cast.add(current_cast_id)
+            cast_states.setdefault(current_cast_id, set()).add("base")
+        elif current_main == "cast" and current_child == "state" and current_cast_id:
+            cast_states.setdefault(current_cast_id, set()).add(_manifest_gate_norm_key(value))
+
+    return declared_cast, cast_states
+
+
+def _manifest_resolve_cast_reference(
+    raw: str,
+    declared_cast: set[str],
+    cast_states: dict[str, set[str]],
+) -> str:
+    token = _manifest_gate_norm_key(raw)
+    if not token:
+        return ""
+
+    canonical = _manifest_gate_entity_id(token, "cast")
+    if canonical in declared_cast:
+        return canonical
+
+    # Variant aliases are common in frame waves: the model writes
+    # `batman` as the cast id even though the skeleton declared
+    # cast_bruce_wayne with a `batman` state. Prefer the unique state owner
+    # over creating a duplicate cast_batman closure node.
+    state_matches = [
+        cast_id
+        for cast_id, states in cast_states.items()
+        if token in states and token != "base"
+    ]
+    if len(state_matches) == 1:
+        return state_matches[0]
+
+    return canonical
+
+
+def _manifest_rewrite_cast_field_line(
+    key: str,
+    tags: list[str],
+    value: str,
+    declared_cast: set[str],
+    cast_states: dict[str, set[str]],
+) -> str:
+    if key == "cast_present":
+        rewritten = [
+            _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+            for tag in tags
+            if _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+        ]
+        return "/:cast_present" + "".join(f"::{tag}" for tag in dict.fromkeys(rewritten))
+
+    if key == "dialogue":
+        if not tags:
+            return f"/:dialogue={value}" if value else "/:dialogue"
+        rewritten = list(tags)
+        rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+        return "/:dialogue" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
+    if key != "cast_visible" or not tags:
+        return "/:" + key + "".join(f"::{tag}" for tag in tags) + (f"={value}" if value else "")
+
+    rewritten = list(tags)
+    rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+    cast_id = rewritten[0]
+    states = cast_states.get(cast_id, {"base"})
+
+    # Required slots:
+    # cast_id, screen_position, depth, head_facing, body_facing, state_id.
+    if len(rewritten) == 1:
+        rewritten.extend(["center_frame", "midground", "toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 2:
+        rewritten.extend(["midground", "toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 3:
+        rewritten.extend(["toward_camera", "toward_camera", "base"])
+    elif len(rewritten) == 4:
+        rewritten.extend([rewritten[3] or "toward_camera", "base"])
+    elif len(rewritten) == 5:
+        last = _manifest_gate_norm_key(rewritten[4])
+        if last == "base" or last in states:
+            # Missing body_facing; mirror head_facing and keep the authored state.
+            rewritten.insert(4, rewritten[3] or "toward_camera")
+        else:
+            # Missing state; keep the authored body_facing and append base.
+            rewritten.append("base")
+
+    if len(rewritten) > 6:
+        extras = [tag.replace("_", " ") for tag in rewritten[6:] if tag.strip()]
+        if extras:
+            value = " ".join([*extras, value]).strip()
+        rewritten = rewritten[:6]
+
+    state_id = _manifest_gate_norm_key(rewritten[5])
+    if state_id not in states:
+        rewritten[5] = "base"
+    else:
+        rewritten[5] = state_id
+
+    return "/:cast_visible" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
+
+def _manifest_sanitize_contextual_fields(text: str) -> str:
+    """Normalize model drift that is deterministic to repair.
+
+    The hermetic skeleton can occasionally leak frame-only fields into beat
+    headers, and frame workers sometimes use source names or state aliases as
+    cast ids. Both shapes are recoverable from the skeleton ledger, so repair
+    them before the syntax gate instead of spending another full model wave.
+    """
+    declared_cast, cast_states = _manifest_cast_state_index(text)
+    frame_only_fields = {
+        "cast_visible",
+        "dialogue",
+        "location",
+        "props",
+        "background_visual_description",
+        "sfx_description",
+        "atmospheric_sound_description",
+        "shot_description",
+        "lighting",
+        "emotion",
+    }
+    out: list[str] = []
+    in_frame = False
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            out.append(raw_line.rstrip())
+            continue
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            in_frame = True
+            out.append("//:Frames")
+            continue
+        if line.startswith("///") or re.match(r"^(?:--)?Beat\b", line, flags=re.IGNORECASE):
+            in_frame = False
+            out.append(raw_line.rstrip())
+            continue
+        if not line.startswith("/:"):
+            out.append(raw_line.rstrip())
+            continue
+
+        key, tags, value = _manifest_gate_field(line)
+        if not in_frame and key in frame_only_fields:
+            continue
+        if key in {"cast_present", "cast_visible", "dialogue"}:
+            if key == "cast_visible" and not in_frame:
+                continue
+            out.append(
+                _manifest_rewrite_cast_field_line(
+                    key,
+                    tags,
+                    value,
+                    declared_cast,
+                    cast_states,
+                )
+            )
+            continue
+        out.append(raw_line.rstrip())
+
+    output = "\n".join(out).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
+def _manifest_stitch_frame_outputs(
+    skeleton_text: str,
+    beats: list[dict[str, Any]],
+    frame_outputs: dict[str, str],
+) -> str:
+    lines = (skeleton_text or "").splitlines()
+    frames_by_end: dict[int, list[str]] = {}
+    for beat in beats:
+        frame_text = _manifest_sanitize_frame_output(frame_outputs.get(str(beat["id"]), ""))
+        if frame_text.strip():
+            frames_by_end.setdefault(int(beat["end"]) - 1, []).append(frame_text.strip())
+
+    stitched: list[str] = []
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "source_anchor":
+                if index in frames_by_end:
+                    stitched.extend(frames_by_end[index])
+                continue
+        stitched.append(raw_line.rstrip())
+        if index in frames_by_end:
+            stitched.extend(frames_by_end[index])
+
+    output = "\n".join(stitched).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
+def _manifest_renumber_frames(text: str) -> str:
+    lines = (text or "").splitlines()
+    out: list[str] = []
+    frame_index = 0
+    awaiting_id = False
+
+    def _insert_frame_id() -> None:
+        nonlocal awaiting_id
+        if awaiting_id:
+            out.append(f"/:id=frame_{frame_index:03d}")
+            awaiting_id = False
+
+    for raw_line in lines:
+        line = raw_line.strip()
+        if re.match(r"^//:\s*Frames?\b", line, flags=re.IGNORECASE):
+            _insert_frame_id()
+            frame_index += 1
+            awaiting_id = True
+            out.append("//:Frames")
+            continue
+        if awaiting_id and line.startswith("/:"):
+            key, _tags, _value = _manifest_gate_field(line)
+            if key == "id":
+                out.append(f"/:id=frame_{frame_index:03d}")
+                awaiting_id = False
+                continue
+            _insert_frame_id()
+        out.append(raw_line.rstrip())
+    _insert_frame_id()
+    output = "\n".join(out).strip()
+    return _canonicalize_manifest_language(output + ("\n" if output else ""))
+
+
+def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
+    source_dir = project_dir / "source_files"
+    onboarding = _project_runtime_config.read_onboarding_config(project_dir)
+    sections: list[str] = []
+
+    onboarding_path = source_dir / "onboarding_config.json"
+    if onboarding_path.exists():
+        sections.append(
+            "## source_files/onboarding_config.json\n"
+            + json.dumps(onboarding, indent=2, ensure_ascii=False)
+        )
+
+    declared_sources = onboarding.get("sourceFiles") or []
+    ordered_names: list[str] = []
+    if isinstance(declared_sources, list):
+        ordered_names.extend(
+            str(item).replace("source_files/", "").strip()
+            for item in declared_sources
+            if str(item).strip()
+        )
+
+    if source_dir.exists():
+        for candidate in sorted(source_dir.iterdir()):
+            if candidate.is_file() and candidate.name not in ordered_names:
+                ordered_names.append(candidate.name)
+
+    excluded_names = {"onboarding_config.json"}
+    text_suffixes = {
+        ".txt",
+        ".md",
+        ".markdown",
+        ".csv",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".rtf",
+    }
+    seen: set[str] = set()
+    for name in ordered_names:
+        if not name or name in excluded_names or name in seen:
+            continue
+        seen.add(name)
+        path = source_dir / name
+        if not path.exists() or not path.is_file():
+            continue
+        if path.suffix.lower() not in text_suffixes:
+            continue
+        if path.name.endswith(".cache.json"):
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not content.strip():
+            continue
+        sections.append(f"## source_files/{path.name}\n{content}")
+
+    context_review = source_dir / "context_review.md"
+    if context_review.exists() and "context_review.md" not in seen:
+        try:
+            sections.append(f"## source_files/context_review.md\n{context_review.read_text(encoding='utf-8', errors='replace')}")
+        except OSError:
+            pass
+
+    return "\n\n---\n\n".join(sections).strip()
+```
+
 ## `pipeline/orchestrator.py`
 
 ```python
@@ -153924,10 +153762,296 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from media.paths import frame_composed_dir
+from pipeline import project_runtime_config as _project_runtime_config
+from pipeline.cast_identity_quality import (
+    edit_distance_le_one as _cast_edit_distance_le_one,
+    is_allowed_numbered_cast_name as _cast_is_allowed_numbered_cast_name,
+    suspicious_cast_name_reasons as _cast_suspicious_cast_name_reasons,
+)
+
+
+def _log(*_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def _log_warn(*_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def quality_gate_phase_3(base: Path) -> list[str]:
+    """Validate Phase 2 outputs. Returns list of failure reasons."""
+    issues = []
+
+    # Manifest frame count
+    manifest = json.loads((base / "project_manifest.json").read_text())
+    output_size = _project_runtime_config.project_output_size(base, manifest)
+    frames = manifest.get("frames", [])
+    manifest_frames_by_id = {
+        frame.get("frameId"): frame for frame in frames if frame.get("frameId")
+    }
+    if len(frames) < 10:
+        issues.append(f"Only {len(frames)} frames in manifest — expected 10+ for this story size")
+
+    # Frame-budget overshoot soft warning. The CC's frame-allocation contract
+    # in agent_prompts/creative_coordinator.md is "approximately N", not an
+    # exact cap, and the Phase 3a parser counts the prose markers it actually
+    # finds. So a `frameBudget=10` skeleton can land 12-15 frames if the CC
+    # weighs the opening or close more heavily. That's normally fine, but a
+    # 50%+ overshoot is a strong signal the budget got ignored — costs the
+    # user 1.5×–2× on Phase 5 video generation. Surface as a quality-gate
+    # warning (logged, non-blocking) so operators can spot the drift in
+    # screenwire_pipeline_events without auto-failing legitimate runs.
+    requested_budget = _project_runtime_config.project_frame_budget(base, manifest)
+    if requested_budget and len(frames) > int(requested_budget * 1.5):
+        _log_warn(
+            f"Frame count {len(frames)} exceeds requested budget "
+            f"{requested_budget} by >50% — CC over-allocated; review the "
+            f"per-scene beat distribution in outline_skeleton.md"
+        )
+
+    # Check frame entity tags
+    missing_tags = 0
+    for f in frames:
+        if not f.get("castIds") and not f.get("locationId"):
+            missing_tags += 1
+    if missing_tags > 0 and missing_tags > len(frames) * 0.2:
+        issues.append(f"{missing_tags}/{len(frames)} frames missing castIds/locationId tags")
+
+    # Dialogue
+    dialogue_path = base / "dialogue.json"
+    if not dialogue_path.exists():
+        issues.append("dialogue.json missing")
+    else:
+        try:
+            dlg = json.loads(dialogue_path.read_text())
+            lines = dlg if isinstance(dlg, list) else dlg.get("lines", dlg.get("dialogue", []))
+            if len(lines) < 3:
+                issues.append(f"Only {len(lines)} dialogue line(s) — expected more")
+        except (json.JSONDecodeError, Exception) as e:
+            issues.append(f"dialogue.json parse error: {e}")
+
+    # Cast/location/prop profiles
+    cast_jsons = list((base / "cast").glob("*.json"))
+    protagonist_count = _project_runtime_config.count_protagonists(manifest, base)
+    min_cast_profiles = 1 if output_size == "short" and protagonist_count == 1 else 2
+    if min_cast_profiles != 2:
+        _log(
+            "Phase 2 gate adjusted for short single-protagonist project: "
+            f"min_cast_profiles={min_cast_profiles}"
+        )
+    if len(cast_jsons) < min_cast_profiles:
+        issues.append(
+            f"Only {len(cast_jsons)} cast profile(s) — expected at least {min_cast_profiles} "
+            f"for output size {output_size}"
+        )
+
+    loc_jsons = list((base / "locations").glob("*.json"))
+    if len(loc_jsons) < 1:
+        issues.append(f"No location profiles found")
+
+    # Graph-level cast integrity
+    graph_path = base / "graph" / "narrative_graph.json"
+    if not graph_path.exists():
+        issues.append("graph/narrative_graph.json missing")
+        return issues
+
+    try:
+        from pipeline.graph.store import GraphStore
+        from pipeline.graph.api import build_shot_packet, get_frame_cast_records
+        from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
+
+        def _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids) -> bool:
+            cast_id = str(dialogue_record.get("cast_id") or "").lower()
+            speaker = str(dialogue_record.get("speaker") or "").lower()
+            source_text = (getattr(frame, "source_text", "") or "").lower()
+            if any(
+                token in f"{cast_id} {speaker} {source_text}"
+                for token in ("voice over", "voiceover", "voice_over", "on phone", "phone")
+            ):
+                return False
+
+            first_line = source_text.splitlines()[0].strip() if source_text else ""
+            if "(" in first_line and ")" in first_line and visible_cast_ids:
+                alias = first_line.split("(", 1)[1].split(")", 1)[0].strip().lower()
+                for visible_cast_id in visible_cast_ids:
+                    cast_node = graph.cast.get(visible_cast_id)
+                    if cast_node is None:
+                        continue
+                    for raw in (
+                        getattr(cast_node, "display_name", None),
+                        getattr(cast_node, "name", None),
+                        getattr(cast_node, "source_name", None),
+                    ):
+                        normalized = re.sub(r"\s+", " ", (raw or "").strip()).lower()
+                        if normalized and alias == normalized:
+                            return False
+            return True
+
+        store = GraphStore(str(base))
+        graph = store.load()
+        dialogue_records = list(iter_frame_dialogue_records(graph))
+        dialogue_records_by_id_map = {
+            str(record.get("dialogue_id") or ""): record
+            for record in dialogue_records
+            if str(record.get("dialogue_id") or "")
+        }
+        skeleton_path = base / "creative_output" / "outline_skeleton.md"
+        if skeleton_path.exists():
+            skeleton_text = skeleton_path.read_text(encoding="utf-8")
+            authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
+            if authored_dialogue_tags and authored_dialogue_tags != len(dialogue_records):
+                issues.append(
+                    f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
+                    f"but graph has {len(dialogue_records)} dialogue record(s)"
+                )
+
+        primary_dialogue_frames = {
+            str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
+            for record in dialogue_records
+            if str(record.get("primary_visual_frame") or record.get("frame_id") or "").strip()
+        }
+        if len(dialogue_records) > len(primary_dialogue_frames):
+            issues.append(
+                f"Dialogue coverage mismatch: {len(dialogue_records)} dialogue record(s) but only "
+                f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
+            )
+
+        scene_cast_conflicts: list[str] = []
+        manifest_cast_conflicts: list[str] = []
+        missing_manifest_frames: list[str] = []
+        dialogue_presence_conflicts: list[str] = []
+
+        for frame_id in graph.frame_order:
+            frame = graph.frames.get(frame_id)
+            if not frame:
+                continue
+
+            raw_visible_cast_ids = sorted({
+                cs.cast_id
+                for cs in get_frame_cast_records(graph, frame_id)
+                if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
+            })
+            try:
+                visible_cast_ids = sorted(set(build_shot_packet(graph, frame_id).visible_cast_ids or raw_visible_cast_ids))
+            except Exception:
+                visible_cast_ids = raw_visible_cast_ids
+
+            beat = graph.beats.get(frame.beat_id)
+            beat_cast_ids = set(getattr(beat, "cast_present", []) or [])
+            extra_cast = [cast_id for cast_id in visible_cast_ids if cast_id not in beat_cast_ids]
+            if extra_cast:
+                scene_cast_conflicts.append(
+                    f"{frame_id} ({frame.beat_id}) has visible cast not in beat.cast_present: {', '.join(extra_cast)}"
+                )
+
+            manifest_frame = manifest_frames_by_id.get(frame_id)
+            if not manifest_frame:
+                missing_manifest_frames.append(frame_id)
+            else:
+                manifest_cast_ids = sorted(manifest_frame.get("castIds") or [])
+                if manifest_cast_ids != visible_cast_ids:
+                    manifest_cast_conflicts.append(
+                        f"{frame_id}: manifest.castIds={manifest_cast_ids} graph.visibleCast={visible_cast_ids}"
+                    )
+
+            if frame.dialogue_ids:
+                for dialogue_id in frame.dialogue_ids:
+                    dialogue_record = dialogue_records_by_id_map.get(dialogue_id)
+                    if not dialogue_record:
+                        continue
+                    speaker_cast_id = str(dialogue_record.get("cast_id") or "").strip()
+                    if (
+                        dialogue_record.get("primary_visual_frame") == frame_id
+                        and _dialogue_requires_visible_primary_speaker(frame, dialogue_record, visible_cast_ids)
+                        and speaker_cast_id not in visible_cast_ids
+                    ):
+                        dialogue_presence_conflicts.append(
+                            f"{frame_id}: primary dialogue speaker {speaker_cast_id} missing from visible cast"
+                        )
+
+        if missing_manifest_frames:
+            issues.append(
+                f"{len(missing_manifest_frames)} graph frames missing from manifest.frames[] "
+                f"(sample: {', '.join(missing_manifest_frames[:5])})"
+            )
+        if scene_cast_conflicts:
+            issues.append(
+                f"{len(scene_cast_conflicts)} frame(s) have visible cast outside scene.cast_present "
+                f"(sample: {'; '.join(scene_cast_conflicts[:3])})"
+            )
+        if manifest_cast_conflicts:
+            issues.append(
+                f"{len(manifest_cast_conflicts)} frame(s) have manifest castIds that do not match graph visible cast "
+                f"(sample: {'; '.join(manifest_cast_conflicts[:3])})"
+            )
+        if dialogue_presence_conflicts:
+            issues.append(
+                f"{len(dialogue_presence_conflicts)} primary dialogue frame(s) omit the speaker from visible cast "
+                f"(sample: {'; '.join(dialogue_presence_conflicts[:3])})"
+            )
+
+        total_graph_frames = max(len(graph.frame_order), 1)
+        dialogue_frames = sum(
+            1
+            for frame_id in graph.frame_order
+            if (
+                (frame := graph.frames.get(frame_id)) is not None
+                and (frame.is_dialogue or bool(frame.dialogue_ids))
+            )
+        )
+        dialogue_ratio = dialogue_frames / total_graph_frames
+        if total_graph_frames >= 2 and dialogue_ratio < 0.45:
+            issues.append(
+                f"Dialogue density too low: {dialogue_frames}/{total_graph_frames} frame(s) "
+                f"({dialogue_ratio:.0%}) carry dialogue or dialogue reaction coverage — target is at least 45%"
+            )
+
+        suspicious_cast_names: list[str] = []
+        seen_cast_tokens: dict[str, tuple[str, str]] = {}
+        near_duplicate_cast_names: list[str] = []
+        for cast_id, cast_node in sorted(graph.cast.items()):
+            display_name = getattr(cast_node, "display_name", None) or cast_node.name
+            reasons = _cast_suspicious_cast_name_reasons(display_name)
+            if reasons:
+                suspicious_cast_names.append(f"{cast_id} ({display_name}): {', '.join(reasons)}")
+            compact = re.sub(r"[^a-z0-9]+", "", display_name.lower())
+            if not compact:
+                continue
+            for seen_compact, (seen_cast_id, seen_display_name) in seen_cast_tokens.items():
+                if compact == seen_compact or _cast_edit_distance_le_one(compact, seen_compact):
+                    current_numbered = _cast_is_allowed_numbered_cast_name(display_name)
+                    seen_numbered = _cast_is_allowed_numbered_cast_name(seen_display_name)
+                    if current_numbered and seen_numbered:
+                        current_role = display_name.strip().lower().split()[0]
+                        seen_role = seen_display_name.strip().lower().split()[0]
+                        if current_role == seen_role:
+                            continue
+                    near_duplicate_cast_names.append(
+                        f"{seen_cast_id} and {cast_id} have near-duplicate display names"
+                    )
+                    break
+            seen_cast_tokens.setdefault(compact, (cast_id, display_name))
+
+        if suspicious_cast_names:
+            issues.append(
+                f"{len(suspicious_cast_names)} cast name(s) look unnormalized "
+                f"(sample: {'; '.join(suspicious_cast_names[:3])})"
+            )
+        if near_duplicate_cast_names:
+            issues.append(
+                f"{len(near_duplicate_cast_names)} near-duplicate cast name pair(s) detected "
+                f"(sample: {'; '.join(near_duplicate_cast_names[:3])})"
+            )
+
+    except Exception as e:
+        issues.append(f"graph cast integrity check failed: {e}")
+
+    return issues
 
 
 def quality_gate_phase_4(base: Path) -> list[str]:
@@ -172230,13 +172354,7 @@ def test_cast_composites_remain_taggable(tmp_path: Path) -> None:
 ```python
 from __future__ import annotations
 
-import re
-import sys
-from pathlib import Path
-
-# Import run_pipeline so we can test its internal manifest helpers
-sys.path.insert(0, str(Path(__file__).parent.parent))
-from pipeline import legacy_runner as rp  # noqa: E402
+from pipeline import manifest_language
 
 
 def test_tolerant_marker_line_converts_beats_drift() -> None:
@@ -172258,7 +172376,7 @@ def test_tolerant_marker_line_converts_beats_drift() -> None:
         ("//:Frames", "//:Frames"),
     ]
     for raw, expected in cases:
-        result = rp._manifest_tolerant_marker_line(raw)
+        result = manifest_language._manifest_tolerant_marker_line(raw)
         assert result == expected, f"Expected {expected!r} for {raw!r}, got {result!r}"
 
 
@@ -172277,7 +172395,7 @@ def test_extract_beat_blocks_finds_drift_markers() -> None:
         "/:id=scene_03\n"
         "/:title=Third\n"
     )
-    beats = rp._manifest_extract_beat_blocks(skeleton)
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
     assert len(beats) == 3, f"Expected 3 beats, got {len(beats)}"
     ids = [b["id"] for b in beats]
     assert ids == ["scene_01", "scene_02", "scene_03"]
@@ -172294,7 +172412,8 @@ from pipeline.graph.materializer import materialize_location_profiles, materiali
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
 from pipeline.graph.schema import ProjectNode
 from pipeline.graph.store import GraphStore
-from pipeline import legacy_runner as run_pipeline
+from pipeline import manifest_language
+from pipeline.quality_gates import quality_gate_phase_3
 import web.workspace_api as workspace_api
 
 
@@ -172539,9 +172658,9 @@ def test_manifest_language_applies_hermetic_tolerance_layers(tmp_path):
     ) + "\n"
     (creative_dir / "manifest.md").write_text(manifest_text, encoding="utf-8")
 
-    normalized = run_pipeline._canonicalize_manifest_language(manifest_text)
+    normalized = manifest_language._canonicalize_manifest_language(manifest_text)
     assert normalized.count("///Cast") == 2
-    assert run_pipeline._manifest_contract_issues(normalized) == []
+    assert manifest_language._manifest_contract_issues(normalized) == []
 
     graph = parse_cc_output(tmp_path, ProjectNode(project_id="fallback", title="Fallback"))
 
@@ -172565,10 +172684,10 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
             calls.append(("multi", kwargs))
             return "multi-output", "response_id"
 
-    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4-1-fast")
 
-    text, response_id = run_pipeline._manifest_agent_generate(
+    text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -172586,7 +172705,7 @@ def test_manifest_agent_generate_uses_chat_path_for_grok_fast(monkeypatch):
                 "model": "grok-4-1-fast",
                 "cache_key": "cache",
                 "max_tokens": 24000,
-                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+                "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
             },
         )
     ]
@@ -172604,10 +172723,10 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
             calls.append(("multi", kwargs))
             return "multi-output", "response_id"
 
-    monkeypatch.setattr(run_pipeline, "SyncXAIClient", FakeClient)
-    monkeypatch.setattr(run_pipeline, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
+    monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
+    monkeypatch.setattr(manifest_language, "PHASE_1_MANIFEST_MODEL", "grok-4.20-multi-agent-0309")
 
-    text, response_id = run_pipeline._manifest_agent_generate(
+    text, response_id = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -172625,7 +172744,7 @@ def test_manifest_agent_generate_preserves_multi_agent_token_budget(monkeypatch)
                 "model": "grok-4.20-multi-agent-0309",
                 "cache_key": "cache",
                 "max_output_tokens": 8000,
-                "temperature": run_pipeline.PHASE_1_MANIFEST_TEMPERATURE,
+                "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
             },
         )
     ]
@@ -172676,7 +172795,7 @@ def test_manifest_contract_gate_rejects_grouped_cast_and_missing_state():
         ]
     )
 
-    issues = run_pipeline._manifest_contract_issues(text)
+    issues = manifest_language._manifest_contract_issues(text)
 
     assert any("references undeclared cast 'cast_missing'" in issue for issue in issues)
     assert any("groups multiple cast ids" in issue for issue in issues)
@@ -172718,7 +172837,7 @@ def test_manifest_contract_gate_rejects_undeclared_location_references():
         ]
     )
 
-    issues = run_pipeline._manifest_contract_issues(text)
+    issues = manifest_language._manifest_contract_issues(text)
 
     assert any("references undeclared location 'loc_warehouse'" in issue for issue in issues)
 
@@ -172764,7 +172883,7 @@ def test_manifest_contract_gate_rejects_removed_manifest_fields():
         ]
     )
 
-    issues = run_pipeline._manifest_contract_issues(text)
+    issues = manifest_language._manifest_contract_issues(text)
 
     assert any("per-entity /:era is not part" in issue for issue in issues)
     assert any("/:entry is not part of the simplified manifest contract" in issue for issue in issues)
@@ -172828,7 +172947,7 @@ def test_manifest_contract_gate_accepts_closed_language():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_manifest_contract_gate_allows_castless_beats():
@@ -172864,7 +172983,7 @@ def test_manifest_contract_gate_allows_castless_beats():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
@@ -172891,7 +173010,7 @@ def test_phase3_quality_gate_treats_frame_budget_drift_as_warning(tmp_path):
         encoding="utf-8",
     )
 
-    issues = run_pipeline.quality_gate_phase_3(tmp_path)
+    issues = quality_gate_phase_3(tmp_path)
 
     assert not any("exceeds requested budget" in issue for issue in issues)
 
@@ -172923,7 +173042,7 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
         ]
     )
 
-    canonical = run_pipeline._canonicalize_manifest_language(text)
+    canonical = manifest_language._canonicalize_manifest_language(text)
 
     assert "///World" in canonical
     assert "//:Principles" in canonical
@@ -172977,9 +173096,9 @@ def test_manifest_cleanup_wave_targets_only_flagged_blocks(monkeypatch, tmp_path
         calls.append(kwargs)
         return kwargs["block_text"].replace("::Mei::", "::cast_mei::")
 
-    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+    monkeypatch.setattr(manifest_language, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
 
-    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+    cleaned, stats = manifest_language._manifest_run_canonical_cleanup_wave(
         tmp_path,
         manifest,
         issues,
@@ -173009,9 +173128,9 @@ def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path
     def fake_cleanup_generate(**_kwargs):
         return manifest + "\n//:Frames\n/:id=frame_002\n/:shot_description=extra frame\n"
 
-    monkeypatch.setattr(run_pipeline, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
+    monkeypatch.setattr(manifest_language, "_manifest_cleanup_agent_generate", fake_cleanup_generate)
 
-    cleaned, stats = run_pipeline._manifest_run_canonical_cleanup_wave(
+    cleaned, stats = manifest_language._manifest_run_canonical_cleanup_wave(
         tmp_path,
         manifest,
         issues,
@@ -173252,7 +173371,7 @@ def test_manifest_closure_repair_uses_neighboring_context(tmp_path):
         encoding="utf-8",
     )
 
-    run_pipeline._manifest_repair_closure(
+    manifest_language._manifest_repair_closure(
         tmp_path,
         [
             "line 8: /:cast_present references undeclared cast 'cast_interviewer'",
@@ -173320,10 +173439,10 @@ def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
             "/:source_anchor=Sarah stops at the fountain and studies the crowd around the escalator",
         ]
     )
-    beats = run_pipeline._manifest_extract_beat_blocks(skeleton)
+    beats = manifest_language._manifest_extract_beat_blocks(skeleton)
     assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
 
-    stitched = run_pipeline._manifest_stitch_frame_outputs(
+    stitched = manifest_language._manifest_stitch_frame_outputs(
         skeleton,
         beats,
         {
@@ -173359,12 +173478,12 @@ def test_hermetic_manifest_stitch_strips_anchors_and_renumbers_frames():
             ),
         },
     )
-    final = run_pipeline._manifest_strip_source_anchor_lines(
-        run_pipeline._manifest_renumber_frames(stitched)
+    final = manifest_language._manifest_strip_source_anchor_lines(
+        manifest_language._manifest_renumber_frames(stitched)
     )
 
     assert "/:source_anchor" not in final
-    assert run_pipeline._manifest_frame_block_count(final) == 3
+    assert manifest_language._manifest_frame_block_count(final) == 3
     assert "/:id=frame_001" in final
     assert "/:id=frame_002" in final
     assert "/:id=frame_003" in final
@@ -173420,14 +173539,14 @@ def test_manifest_sanitizer_removes_beat_frame_fields_and_repairs_alias_cast_ref
         ]
     )
 
-    sanitized = run_pipeline._manifest_sanitize_contextual_fields(text)
+    sanitized = manifest_language._manifest_sanitize_contextual_fields(text)
 
     assert "/:cast_visible::batman::rachel::gordon::symbol::bad::leak" not in sanitized
     assert "/:cast_present::cast_bruce_wayne::cast_rachel" in sanitized
     assert "/:cast_visible::cast_bruce_wayne::center::foreground::towards_rachel::cape_draped::batman=steps from shadow" in sanitized
     assert "/:cast_visible::cast_rachel::left::midground::towards_batman::towards_batman::base=raises a taser" in sanitized
     assert "/:dialogue::cast_bruce_wayne::low=Leverage." in sanitized
-    assert run_pipeline._manifest_contract_issues(sanitized) == []
+    assert manifest_language._manifest_contract_issues(sanitized) == []
 
 
 def test_manifest_contract_gate_allows_empty_frame_props():
@@ -173463,7 +173582,7 @@ def test_manifest_contract_gate_allows_empty_frame_props():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
@@ -173505,7 +173624,7 @@ def test_manifest_contract_gate_allows_declared_location_chain_to_sublocation():
         ]
     )
 
-    assert run_pipeline._manifest_contract_issues(text) == []
+    assert manifest_language._manifest_contract_issues(text) == []
 
 
 def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):

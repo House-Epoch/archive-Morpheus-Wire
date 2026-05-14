@@ -302,6 +302,7 @@
   - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
   - Drained Phase 4 asset-validation module-level wrappers; Phase 4/5 now inject `pipeline.phase4_asset_validation` directly, and media canonicalization tests target the extracted module.
   - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
+  - Extracted manifest-language normalization, contract gates, cleanup, repair, and stitching helpers to `pipeline.manifest_language`; manifest tests now target the extracted module, and Phase 3 quality-gate logic lives in `pipeline.quality_gates`.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules

@@ -118,6 +118,7 @@ graph TD
     pipeline_llm_morpheus_agent["pipeline.llm.morpheus_agent"]
     pipeline_llm_project_tools["pipeline.llm.project_tools"]
     pipeline_llm_xai_client["pipeline.llm.xai_client"]
+    pipeline_manifest_language["pipeline.manifest_language"]
     pipeline_orchestrator["pipeline.orchestrator"]
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
     pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
@@ -583,11 +584,9 @@ graph TD
     pipeline_legacy_runner --> pipeline_cast_identity_quality
     pipeline_legacy_runner --> pipeline_frame_continuity
     pipeline_legacy_runner --> pipeline_graph
-    pipeline_legacy_runner --> pipeline_graph_api
     pipeline_legacy_runner --> pipeline_graph_bible_builder
     pipeline_legacy_runner --> pipeline_graph_coordinator
     pipeline_legacy_runner --> pipeline_graph_entity_enricher
-    pipeline_legacy_runner --> pipeline_graph_frame_dialogue
     pipeline_legacy_runner --> pipeline_graph_guiding_agents
     pipeline_legacy_runner --> pipeline_graph_parser
     pipeline_legacy_runner --> pipeline_graph_phase2_node_rep
@@ -604,6 +603,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_graph_validators_continuity
     pipeline_legacy_runner --> pipeline_graph_video_bundle_planner
     pipeline_legacy_runner --> pipeline_llm_xai_client
+    pipeline_legacy_runner --> pipeline_manifest_language
     pipeline_legacy_runner --> pipeline_orchestrator
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
     pipeline_legacy_runner --> pipeline_phase2_graph_healer
@@ -655,6 +655,11 @@ graph TD
     pipeline_llm_project_tools --> web_workspace_api
     pipeline_llm_xai_client --> core_circuit_breaker
     pipeline_llm_xai_client --> core_usage_tracking
+    pipeline_manifest_language --> core_project_paths
+    pipeline_manifest_language --> pipeline
+    pipeline_manifest_language --> pipeline_llm_xai_client
+    pipeline_manifest_language --> pipeline_project_runtime_config
+    pipeline_manifest_language --> pipeline_reporting
     pipeline_phase2_graph_healer --> pipeline
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
     pipeline_phase2_rep_layer --> pipeline_graph_entity_rep
@@ -694,8 +699,13 @@ graph TD
     pipeline_project_runtime_config --> core_screenwire_contracts
     pipeline_project_template_scripts_concatenate_project_snapshot --> pipeline_project_report
     pipeline_quality_gates --> media_paths
+    pipeline_quality_gates --> pipeline
+    pipeline_quality_gates --> pipeline_cast_identity_quality
+    pipeline_quality_gates --> pipeline_graph_api
+    pipeline_quality_gates --> pipeline_graph_frame_dialogue
     pipeline_quality_gates --> pipeline_graph_store
     pipeline_quality_gates --> pipeline_graph_validators_prompt_pair
+    pipeline_quality_gates --> pipeline_project_runtime_config
     scripts_audit_harness --> core_project_paths
     scripts_audit_harness --> pipeline_graph_guiding_agents
     scripts_audit_harness --> pipeline_phase2_round_snapshot
@@ -774,7 +784,7 @@ graph TD
     tests_test_gateway_sidecar_launch --> web_gateway_app
     tests_test_image_tagger_paths --> media_image_tagger
     tests_test_manifest_beat_drift --> pipeline
-    tests_test_manifest_beat_drift --> pipeline_legacy_runner
+    tests_test_manifest_beat_drift --> pipeline_manifest_language
     tests_test_manifest_language_parser --> pipeline
     tests_test_manifest_language_parser --> pipeline_cast_identity_quality
     tests_test_manifest_language_parser --> pipeline_graph_materializer
@@ -782,7 +792,8 @@ graph TD
     tests_test_manifest_language_parser --> pipeline_graph_prompt_assembler
     tests_test_manifest_language_parser --> pipeline_graph_schema
     tests_test_manifest_language_parser --> pipeline_graph_store
-    tests_test_manifest_language_parser --> pipeline_legacy_runner
+    tests_test_manifest_language_parser --> pipeline_manifest_language
+    tests_test_manifest_language_parser --> pipeline_quality_gates
     tests_test_manifest_language_parser --> web_workspace_api
     tests_test_manifest_shim_units --> pipeline_graph_parser
     tests_test_manifest_v3_validation --> pipeline_graph_manifest_parser_v3
