@@ -16,6 +16,7 @@ from web.sidecar_internal_generation import (
     batch_generate_location_grid,
     batch_generate_video,
     edit_image,
+    fresh_generation,
     generate_frame,
     generate_image,
     generate_location_grid,
@@ -770,6 +771,74 @@ async def test_edit_image_rejects_missing_source(tmp_path: Path) -> None:
 
     assert exc_info.value.status_code == 400
     assert "Source image not found" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_fresh_generation_uploads_references_uses_fallback_and_augments_result(tmp_path: Path) -> None:
+    reference = tmp_path / "refs" / "style.png"
+    reference.parent.mkdir(parents=True)
+    reference.write_bytes(b"reference")
+    upload_calls: list[Path] = []
+    fallback_calls: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    result = await fresh_generation(
+        SimpleNamespace(
+            prompt="fresh prompt",
+            size="square",
+            output_path="assets/hero.png",
+            seed=None,
+            output_format="webp",
+            image_search=False,
+            google_search=True,
+            reference_images=["refs/style.png", "refs/missing.png"],
+            run_id="run_1",
+            phase="phase_5",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            fallback_calls=fallback_calls,
+            fallback_result={"success": True, "path": "out", "model": "nano-banana-2"},
+            log_calls=log_calls,
+        ),
+    )
+
+    assert upload_calls == [reference]
+    assert fallback_calls == [
+        {
+            "pred_input": {
+                "prompt": "fresh prompt",
+                "aspect_ratio": "1:1",
+                "resolution": "1K",
+                "output_format": "png",
+                "google_search": True,
+                "image_input": ["data://style.png"],
+            },
+            "headers": {
+                "Authorization": "Bearer rep-token",
+                "Content-Type": "application/json",
+                "Prefer": "wait",
+            },
+            "output": tmp_path / "assets/hero.png",
+            "prompt": "fresh prompt",
+            "reference_images": ["refs/style.png", "refs/missing.png"],
+            "aspect_ratio": "1:1",
+            "t0": 12.5,
+        }
+    ]
+    assert result == {
+        "success": True,
+        "path": "out",
+        "model": "nano-banana-2",
+        "reference_count": 2,
+        "grounding": ["google_search"],
+    }
+    assert [args for args, _kwargs in log_calls] == [
+        ("FreshGen", "Attached reference: style.png"),
+        ("FreshGen", "WARNING: Reference image not found: refs/missing.png"),
+        ("FreshGen", "Generated \u2192 hero.png (grounding: google_search)"),
+    ]
 
 
 @pytest.mark.asyncio

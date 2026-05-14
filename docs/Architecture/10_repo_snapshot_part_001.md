@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:58:57.487963+00:00`
+- Generated at: `2026-05-14T20:01:03.142120+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13492107`
+- Total bytes scanned: `13494381`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188826,6 +188826,7 @@ from web.sidecar_internal_generation import (
     batch_generate_location_grid,
     batch_generate_video,
     edit_image,
+    fresh_generation,
     generate_frame,
     generate_image,
     generate_location_grid,
@@ -189580,6 +189581,74 @@ async def test_edit_image_rejects_missing_source(tmp_path: Path) -> None:
 
     assert exc_info.value.status_code == 400
     assert "Source image not found" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_fresh_generation_uploads_references_uses_fallback_and_augments_result(tmp_path: Path) -> None:
+    reference = tmp_path / "refs" / "style.png"
+    reference.parent.mkdir(parents=True)
+    reference.write_bytes(b"reference")
+    upload_calls: list[Path] = []
+    fallback_calls: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    result = await fresh_generation(
+        SimpleNamespace(
+            prompt="fresh prompt",
+            size="square",
+            output_path="assets/hero.png",
+            seed=None,
+            output_format="webp",
+            image_search=False,
+            google_search=True,
+            reference_images=["refs/style.png", "refs/missing.png"],
+            run_id="run_1",
+            phase="phase_5",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            upload_calls=upload_calls,
+            fallback_calls=fallback_calls,
+            fallback_result={"success": True, "path": "out", "model": "nano-banana-2"},
+            log_calls=log_calls,
+        ),
+    )
+
+    assert upload_calls == [reference]
+    assert fallback_calls == [
+        {
+            "pred_input": {
+                "prompt": "fresh prompt",
+                "aspect_ratio": "1:1",
+                "resolution": "1K",
+                "output_format": "png",
+                "google_search": True,
+                "image_input": ["data://style.png"],
+            },
+            "headers": {
+                "Authorization": "Bearer rep-token",
+                "Content-Type": "application/json",
+                "Prefer": "wait",
+            },
+            "output": tmp_path / "assets/hero.png",
+            "prompt": "fresh prompt",
+            "reference_images": ["refs/style.png", "refs/missing.png"],
+            "aspect_ratio": "1:1",
+            "t0": 12.5,
+        }
+    ]
+    assert result == {
+        "success": True,
+        "path": "out",
+        "model": "nano-banana-2",
+        "reference_count": 2,
+        "grounding": ["google_search"],
+    }
+    assert [args for args, _kwargs in log_calls] == [
+        ("FreshGen", "Attached reference: style.png"),
+        ("FreshGen", "WARNING: Reference image not found: refs/missing.png"),
+        ("FreshGen", "Generated \u2192 hero.png (grounding: google_search)"),
+    ]
 
 
 @pytest.mark.asyncio
@@ -211211,74 +211280,10 @@ async def edit_image(req: EditImageRequest):
 # ---------------------------------------------------------------------------
 
 async def fresh_generation(req: FreshGenerationRequest):
-    """Generate a new image with fallback chain: nano-banana-2 → nano-banana-pro → nano-banana.
-
-    Higher quality than p-image for hero assets. Optionally accepts reference
-    images for style/subject guidance.
-    """
-    import time as _time
-    _t0 = _time.monotonic()
-
-    output = _resolve_output(req.output_path)
-
-    aspect_map = {
-        "landscape_16_9": "16:9", "landscape_4_3": "4:3", "landscape_3_2": "3:2",
-        "portrait_9_16": "9:16", "portrait_3_4": "3:4", "portrait_2_3": "2:3",
-        "square": "1:1", "square_hd": "1:1",
-    }
-    aspect_ratio = aspect_map.get(req.size, "16:9")
-
-    pred_input: dict[str, Any] = {
-        "prompt": req.prompt,
-        "aspect_ratio": aspect_ratio,
-        "resolution": "1K",
-        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
-    }
-    if req.seed is not None:
-        pred_input["seed"] = req.seed
-    if req.image_search:
-        pred_input["image_search"] = True
-    if req.google_search:
-        pred_input["google_search"] = True
-
-    # Attach reference images if provided
-    if req.reference_images:
-        image_input = []
-        for ref in req.reference_images:
-            ref_path = Path(ref)
-            if not ref_path.is_absolute():
-                ref_path = PROJECT_DIR / ref_path
-            if ref_path.exists():
-                data_uri = await _upload_to_replicate(ref_path)
-                image_input.append(data_uri)
-                log("FreshGen", f"Attached reference: {ref_path.name}")
-            else:
-                log("FreshGen", f"WARNING: Reference image not found: {ref}")
-        if image_input:
-            pred_input["image_input"] = image_input
-
-    headers = {
-        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
-        "Content-Type": "application/json",
-        "Prefer": "wait",
-    }
-
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-        result = await _generate_with_fallback(
-            pred_input, headers, output, req.prompt,
-            req.reference_images, aspect_ratio, _t0,
-        )
-
-    grounding = []
-    if req.image_search:
-        grounding.append("image_search")
-    if req.google_search:
-        grounding.append("google_search")
-
-    log("FreshGen", f"Generated → {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""))
-    result["reference_count"] = len(req.reference_images)
-    result["grounding"] = grounding
-    return result
+    return await _sidecar_internal_generation.fresh_generation(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -213448,6 +213453,73 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
         + (f" (grounding: {','.join(grounding)})" if grounding else ""),
     )
     result["source"] = str(input_path)
+    result["grounding"] = grounding
+    return result
+
+
+async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    t0 = deps.monotonic()
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    reference_images = list(req.reference_images or [])
+    aspect_ratio = _aspect_ratio_for_size(req.size)
+
+    pred_input: dict[str, Any] = {
+        "prompt": req.prompt,
+        "aspect_ratio": aspect_ratio,
+        "resolution": "1K",
+        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
+    }
+    if req.seed is not None:
+        pred_input["seed"] = req.seed
+    if req.image_search:
+        pred_input["image_search"] = True
+    if req.google_search:
+        pred_input["google_search"] = True
+
+    if reference_images:
+        image_input = []
+        for ref in reference_images:
+            ref_path = Path(ref)
+            if not ref_path.is_absolute():
+                ref_path = project_dir / ref_path
+            if ref_path.exists():
+                data_uri = await deps.upload_to_replicate(ref_path)
+                image_input.append(data_uri)
+                deps.log("FreshGen", f"Attached reference: {ref_path.name}")
+            else:
+                deps.log("FreshGen", f"WARNING: Reference image not found: {ref}")
+        if image_input:
+            pred_input["image_input"] = image_input
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await deps.generate_with_fallback(
+            pred_input,
+            headers,
+            output,
+            req.prompt,
+            reference_images,
+            aspect_ratio,
+            t0,
+        )
+
+    grounding = []
+    if req.image_search:
+        grounding.append("image_search")
+    if req.google_search:
+        grounding.append("google_search")
+
+    deps.log(
+        "FreshGen",
+        f"Generated \u2192 {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""),
+    )
+    result["reference_count"] = len(reference_images)
     result["grounding"] = grounding
     return result
 

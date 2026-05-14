@@ -359,6 +359,73 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
     return result
 
 
+async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    t0 = deps.monotonic()
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    reference_images = list(req.reference_images or [])
+    aspect_ratio = _aspect_ratio_for_size(req.size)
+
+    pred_input: dict[str, Any] = {
+        "prompt": req.prompt,
+        "aspect_ratio": aspect_ratio,
+        "resolution": "1K",
+        "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
+    }
+    if req.seed is not None:
+        pred_input["seed"] = req.seed
+    if req.image_search:
+        pred_input["image_search"] = True
+    if req.google_search:
+        pred_input["google_search"] = True
+
+    if reference_images:
+        image_input = []
+        for ref in reference_images:
+            ref_path = Path(ref)
+            if not ref_path.is_absolute():
+                ref_path = project_dir / ref_path
+            if ref_path.exists():
+                data_uri = await deps.upload_to_replicate(ref_path)
+                image_input.append(data_uri)
+                deps.log("FreshGen", f"Attached reference: {ref_path.name}")
+            else:
+                deps.log("FreshGen", f"WARNING: Reference image not found: {ref}")
+        if image_input:
+            pred_input["image_input"] = image_input
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await deps.generate_with_fallback(
+            pred_input,
+            headers,
+            output,
+            req.prompt,
+            reference_images,
+            aspect_ratio,
+            t0,
+        )
+
+    grounding = []
+    if req.image_search:
+        grounding.append("image_search")
+    if req.google_search:
+        grounding.append("google_search")
+
+    deps.log(
+        "FreshGen",
+        f"Generated \u2192 {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""),
+    )
+    result["reference_count"] = len(reference_images)
+    result["grounding"] = grounding
+    return result
+
+
 async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
     project_dir = deps.project_dir()
     output = deps.resolve_output(req.output_path)
