@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from web.auth_middleware import SupabaseAuthTransientError
+from web.routes.gateway_auth import GatewayAuthDependencies, register_gateway_auth_routes
+
+
+def _client_for(
+    *,
+    enabled: bool = True,
+    grants: list[dict[str, Any]] | None = None,
+    expired_trial: dict[str, Any] | None = None,
+    select_rows: list[list[dict[str, Any]]] | None = None,
+    write_rows: list[list[dict[str, Any]]] | None = None,
+    fetch_user: dict[str, Any] | Exception | None = None,
+    viewer: dict[str, Any] | None = None,
+    has_account: bool = True,
+    super_admin_emails: set[str] | None = None,
+    calls: dict[str, Any] | None = None,
+) -> TestClient:
+    app = FastAPI()
+    calls = calls if calls is not None else {}
+    calls.setdefault("selects", [])
+    calls.setdefault("writes", [])
+    calls.setdefault("account_lookups", [])
+    calls.setdefault("logs", [])
+    select_rows = select_rows if select_rows is not None else []
+    write_rows = write_rows if write_rows is not None else []
+
+    async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        calls["selects"].append((table, params))
+        return select_rows.pop(0) if select_rows else []
+
+    async def supabase_rest_write(method: str, table: str, **kwargs: Any) -> list[dict[str, Any]]:
+        calls["writes"].append((method, table, kwargs))
+        return write_rows.pop(0) if write_rows else []
+
+    async def supabase_admin_has_user(email: str) -> bool:
+        calls["account_lookups"].append(email)
+        return has_account
+
+    async def fetch_access_grants(_email: str) -> list[dict[str, Any]]:
+        return grants or []
+
+    async def fetch_latest_expired_trial_grant(_email: str) -> dict[str, Any] | None:
+        return expired_trial
+
+    async def fetch_supabase_user(_token: str | None) -> dict[str, Any] | None:
+        if isinstance(fetch_user, Exception):
+            raise fetch_user
+        return fetch_user if isinstance(fetch_user, dict) else None
+
+    async def resolve_viewer_from_email(_email: str) -> dict[str, Any]:
+        return viewer or {"allowed": True}
+
+    deps = GatewayAuthDependencies(
+        auth_enabled=lambda: enabled,
+        supabase_url="https://supabase.test",
+        supabase_anon_key="anon-key",
+        support_email="support@example.com",
+        super_admin_emails=super_admin_emails or set(),
+        normalize_email=lambda email: (email or "").strip().lower(),
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        supabase_admin_has_user=supabase_admin_has_user,
+        fetch_access_grants=fetch_access_grants,
+        fetch_latest_expired_trial_grant=fetch_latest_expired_trial_grant,
+        is_grant_active=lambda _grant: True,
+        parse_datetime=lambda _value: None,
+        now_utc=lambda: datetime(2026, 5, 14, tzinfo=timezone.utc),
+        build_locked_viewer=lambda *args, **kwargs: {"allowed": False, **kwargs},
+        bearer_token_from_request=lambda request: request.headers.get("authorization", "").replace("Bearer ", "") or None,
+        fetch_supabase_user=fetch_supabase_user,
+        resolve_viewer_from_email=resolve_viewer_from_email,
+        gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+    )
+    register_gateway_auth_routes(app, lambda: deps)
+    return TestClient(app)
+
+
+def test_auth_config_route_returns_public_supabase_config() -> None:
+    client = _client_for()
+
+    response = client.get("/auth/config")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "authEnabled": True,
+        "supabaseUrl": "https://supabase.test",
+        "supabaseAnonKey": "anon-key",
+        "supportEmail": "support@example.com",
+    }
+
+
+def test_auth_lookup_route_uses_grants_and_alias_path() -> None:
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        grants=[{"role": "admin", "expires_at": "2026-05-15T00:00:00+00:00"}],
+        calls=calls,
+    )
+
+    response = client.get("/api/auth/email-status", params={"email": " User@Example.com "})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "email": "user@example.com",
+        "hasGrant": True,
+        "hasAccount": True,
+        "role": "admin",
+        "grantExpiresAt": "2026-05-15T00:00:00+00:00",
+        "recommendedFlow": "credentials",
+    }
+    assert calls["account_lookups"] == ["user@example.com"]
+
+
+def test_trial_invite_redeem_updates_token_and_reports_account_status() -> None:
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        select_rows=[
+            [{"id": "invite-a", "access_grant_id": "grant-a", "email": "user@example.com"}],
+            [{"id": "grant-a", "role": "trial", "expires_at": "2026-05-15T00:00:00+00:00"}],
+        ],
+        write_rows=[[{"id": "invite-a"}]],
+        has_account=False,
+        calls=calls,
+    )
+
+    response = client.post(
+        "/auth/trial-invite/redeem",
+        json={"email": "User@Example.com", "token": "token-a"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["hasAccount"] is False
+    assert response.json()["grantExpiresAt"] == "2026-05-15T00:00:00+00:00"
+    assert calls["selects"][0][0] == "trial_invite_tokens"
+    assert calls["selects"][1] == (
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "id": "eq.grant-a",
+            "email": "eq.user@example.com",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    assert calls["writes"][0][0:2] == ("PATCH", "trial_invite_tokens")
+    assert calls["account_lookups"] == ["user@example.com"]
+
+
+def test_auth_bootstrap_returns_authenticated_viewer() -> None:
+    client = _client_for(fetch_user={"email": "user@example.com"}, viewer={"allowed": True, "role": "admin"})
+
+    response = client.get("/auth/bootstrap", headers={"authorization": "Bearer token-a"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "authenticated": True,
+        "viewer": {"allowed": True, "role": "admin"},
+        "supportEmail": "support@example.com",
+    }
+
+
+def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
+    client = _client_for(fetch_user=SupabaseAuthTransientError("timeout"))
+
+    response = client.get("/auth/bootstrap", headers={"authorization": "Bearer token-a"})
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "2"

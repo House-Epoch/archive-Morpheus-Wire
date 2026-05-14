@@ -6,3 +6,11 @@ import web_gateway
 
 def test_web_gateway_entrypoint_reexports_fastapi_app() -> None:
     assert web.gateway.app is web_gateway.app
+
+
+def test_web_gateway_registers_split_auth_routes() -> None:
+    paths = {getattr(route, "path", "") for route in web_gateway.app.routes}
+
+    assert "/auth/config" in paths
+    assert "/auth/bootstrap" in paths
+    assert "/auth/trial-invite/redeem" in paths

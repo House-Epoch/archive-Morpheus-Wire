@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T00:08:11.685135+00:00`
+- Generated at: `2026-05-14T00:13:44.203918+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `761`
-- Text files embedded: `727`
+- Included files: `763`
+- Text files embedded: `729`
 - Binary files summarized: `34`
-- Total bytes scanned: `12821560`
+- Total bytes scanned: `12832908`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6890,6 +6890,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `web/gateway.py` is the canonical gateway module entrypoint.
   - [x] `web/routes/gateway_health.py` owns gateway health/version/metrics routes.
   - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching; `web_gateway.py` keeps compatibility wrappers.
+  - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes; `web_gateway.py` keeps compatibility wrappers.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
@@ -197020,6 +197021,187 @@ def test_supabase_admin_has_user_matches_exact_email() -> None:
     assert client.calls[0]["params"] == {"page": "1", "per_page": "1000"}
 ```
 
+## `tests/test_gateway_auth_routes.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from web.auth_middleware import SupabaseAuthTransientError
+from web.routes.gateway_auth import GatewayAuthDependencies, register_gateway_auth_routes
+
+
+def _client_for(
+    *,
+    enabled: bool = True,
+    grants: list[dict[str, Any]] | None = None,
+    expired_trial: dict[str, Any] | None = None,
+    select_rows: list[list[dict[str, Any]]] | None = None,
+    write_rows: list[list[dict[str, Any]]] | None = None,
+    fetch_user: dict[str, Any] | Exception | None = None,
+    viewer: dict[str, Any] | None = None,
+    has_account: bool = True,
+    super_admin_emails: set[str] | None = None,
+    calls: dict[str, Any] | None = None,
+) -> TestClient:
+    app = FastAPI()
+    calls = calls if calls is not None else {}
+    calls.setdefault("selects", [])
+    calls.setdefault("writes", [])
+    calls.setdefault("account_lookups", [])
+    calls.setdefault("logs", [])
+    select_rows = select_rows if select_rows is not None else []
+    write_rows = write_rows if write_rows is not None else []
+
+    async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        calls["selects"].append((table, params))
+        return select_rows.pop(0) if select_rows else []
+
+    async def supabase_rest_write(method: str, table: str, **kwargs: Any) -> list[dict[str, Any]]:
+        calls["writes"].append((method, table, kwargs))
+        return write_rows.pop(0) if write_rows else []
+
+    async def supabase_admin_has_user(email: str) -> bool:
+        calls["account_lookups"].append(email)
+        return has_account
+
+    async def fetch_access_grants(_email: str) -> list[dict[str, Any]]:
+        return grants or []
+
+    async def fetch_latest_expired_trial_grant(_email: str) -> dict[str, Any] | None:
+        return expired_trial
+
+    async def fetch_supabase_user(_token: str | None) -> dict[str, Any] | None:
+        if isinstance(fetch_user, Exception):
+            raise fetch_user
+        return fetch_user if isinstance(fetch_user, dict) else None
+
+    async def resolve_viewer_from_email(_email: str) -> dict[str, Any]:
+        return viewer or {"allowed": True}
+
+    deps = GatewayAuthDependencies(
+        auth_enabled=lambda: enabled,
+        supabase_url="https://supabase.test",
+        supabase_anon_key="anon-key",
+        support_email="support@example.com",
+        super_admin_emails=super_admin_emails or set(),
+        normalize_email=lambda email: (email or "").strip().lower(),
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        supabase_admin_has_user=supabase_admin_has_user,
+        fetch_access_grants=fetch_access_grants,
+        fetch_latest_expired_trial_grant=fetch_latest_expired_trial_grant,
+        is_grant_active=lambda _grant: True,
+        parse_datetime=lambda _value: None,
+        now_utc=lambda: datetime(2026, 5, 14, tzinfo=timezone.utc),
+        build_locked_viewer=lambda *args, **kwargs: {"allowed": False, **kwargs},
+        bearer_token_from_request=lambda request: request.headers.get("authorization", "").replace("Bearer ", "") or None,
+        fetch_supabase_user=fetch_supabase_user,
+        resolve_viewer_from_email=resolve_viewer_from_email,
+        gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+    )
+    register_gateway_auth_routes(app, lambda: deps)
+    return TestClient(app)
+
+
+def test_auth_config_route_returns_public_supabase_config() -> None:
+    client = _client_for()
+
+    response = client.get("/auth/config")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "authEnabled": True,
+        "supabaseUrl": "https://supabase.test",
+        "supabaseAnonKey": "anon-key",
+        "supportEmail": "support@example.com",
+    }
+
+
+def test_auth_lookup_route_uses_grants_and_alias_path() -> None:
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        grants=[{"role": "admin", "expires_at": "2026-05-15T00:00:00+00:00"}],
+        calls=calls,
+    )
+
+    response = client.get("/api/auth/email-status", params={"email": " User@Example.com "})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "email": "user@example.com",
+        "hasGrant": True,
+        "hasAccount": True,
+        "role": "admin",
+        "grantExpiresAt": "2026-05-15T00:00:00+00:00",
+        "recommendedFlow": "credentials",
+    }
+    assert calls["account_lookups"] == ["user@example.com"]
+
+
+def test_trial_invite_redeem_updates_token_and_reports_account_status() -> None:
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        select_rows=[
+            [{"id": "invite-a", "access_grant_id": "grant-a", "email": "user@example.com"}],
+            [{"id": "grant-a", "role": "trial", "expires_at": "2026-05-15T00:00:00+00:00"}],
+        ],
+        write_rows=[[{"id": "invite-a"}]],
+        has_account=False,
+        calls=calls,
+    )
+
+    response = client.post(
+        "/auth/trial-invite/redeem",
+        json={"email": "User@Example.com", "token": "token-a"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["hasAccount"] is False
+    assert response.json()["grantExpiresAt"] == "2026-05-15T00:00:00+00:00"
+    assert calls["selects"][0][0] == "trial_invite_tokens"
+    assert calls["selects"][1] == (
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "id": "eq.grant-a",
+            "email": "eq.user@example.com",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    assert calls["writes"][0][0:2] == ("PATCH", "trial_invite_tokens")
+    assert calls["account_lookups"] == ["user@example.com"]
+
+
+def test_auth_bootstrap_returns_authenticated_viewer() -> None:
+    client = _client_for(fetch_user={"email": "user@example.com"}, viewer={"allowed": True, "role": "admin"})
+
+    response = client.get("/auth/bootstrap", headers={"authorization": "Bearer token-a"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "authenticated": True,
+        "viewer": {"allowed": True, "role": "admin"},
+        "supportEmail": "support@example.com",
+    }
+
+
+def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
+    client = _client_for(fetch_user=SupabaseAuthTransientError("timeout"))
+
+    response = client.get("/auth/bootstrap", headers={"authorization": "Bearer token-a"})
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "2"
+```
+
 ## `tests/test_gateway_entrypoint.py`
 
 ```python
@@ -197031,6 +197213,14 @@ import web_gateway
 
 def test_web_gateway_entrypoint_reexports_fastapi_app() -> None:
     assert web.gateway.app is web_gateway.app
+
+
+def test_web_gateway_registers_split_auth_routes() -> None:
+    paths = {getattr(route, "path", "") for route in web_gateway.app.routes}
+
+    assert "/auth/config" in paths
+    assert "/auth/bootstrap" in paths
+    assert "/auth/trial-invite/redeem" in paths
 ```
 
 ## `tests/test_gateway_health_routes.py`
@@ -216707,6 +216897,291 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
     return router
 ```
 
+## `web/routes/gateway_auth.py`
+
+```python
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator
+
+from web.auth_middleware import SupabaseAuthTransientError
+
+
+_EMAIL_MAX_LEN = 320
+_TEXT_MAX_LEN = 2000
+_SHORT_TEXT_MAX_LEN = 500
+
+
+class AuthTelemetryEvent(BaseModel):
+    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
+    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
+    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
+    errorCode: str | None = Field(default=None, max_length=100)
+    status: int | None = Field(default=None, ge=100, le=599)
+    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
+    context: dict[str, Any] | None = None
+
+
+class TrialInviteRedeemRequest(BaseModel):
+    email: str = Field(max_length=_EMAIL_MAX_LEN)
+    token: str = Field(max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if "@" not in normalized or "." not in normalized.split("@")[-1]:
+            raise ValueError("Invalid email address")
+        return normalized
+
+
+@dataclass(frozen=True)
+class GatewayAuthDependencies:
+    auth_enabled: Callable[[], bool]
+    supabase_url: str
+    supabase_anon_key: str
+    support_email: str
+    super_admin_emails: set[str]
+    normalize_email: Callable[[str | None], str]
+    supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]]
+    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
+    supabase_admin_has_user: Callable[[str], Awaitable[bool]]
+    fetch_access_grants: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    fetch_latest_expired_trial_grant: Callable[[str], Awaitable[dict[str, Any] | None]]
+    is_grant_active: Callable[[dict[str, Any]], bool]
+    parse_datetime: Callable[[Any], datetime | None]
+    now_utc: Callable[[], datetime]
+    build_locked_viewer: Callable[..., dict[str, Any]]
+    bearer_token_from_request: Callable[[Request], str | None]
+    fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
+    resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
+    gateway_log: Callable[..., None]
+
+
+auth_client_logger = logging.getLogger("auth.client")
+if not auth_client_logger.handlers:
+    auth_client_logger.setLevel(logging.INFO)
+    _handler = logging.StreamHandler(sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    auth_client_logger.addHandler(_handler)
+    auth_client_logger.propagate = False
+
+
+async def auth_telemetry(
+    payload: AuthTelemetryEvent,
+    request: Request,
+    *,
+    deps: GatewayAuthDependencies,
+) -> dict[str, Any]:
+    masked_email: str | None = None
+    if payload.email:
+        normalized = payload.email.strip().lower()
+        if "@" in normalized:
+            local, _, domain = normalized.partition("@")
+            masked_email = f"{local[:2]}***@{domain}"
+        else:
+            masked_email = "***"
+
+    log_record = {
+        "event": payload.event,
+        "email": masked_email,
+        "errorCode": payload.errorCode,
+        "errorMessage": (payload.errorMessage or "")[:500],
+        "status": payload.status,
+        "path": payload.path,
+        "context": payload.context,
+        "ip": request.client.host if request.client else None,
+        "ua": request.headers.get("user-agent", "")[:200],
+    }
+    auth_client_logger.info("auth_client_event %s", json.dumps(log_record, default=str))
+    return {"ok": True}
+
+
+async def auth_config(*, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    return {
+        "authEnabled": deps.auth_enabled(),
+        "supabaseUrl": deps.supabase_url,
+        "supabaseAnonKey": deps.supabase_anon_key,
+        "supportEmail": deps.support_email,
+    }
+
+
+async def redeem_trial_invite(
+    payload: TrialInviteRedeemRequest,
+    *,
+    deps: GatewayAuthDependencies,
+) -> dict[str, Any]:
+    normalized = deps.normalize_email(payload.email)
+    token = str(payload.token or "").strip()
+    if not normalized or not token:
+        raise HTTPException(status_code=400, detail="Email and invite token are required.")
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    invites = await deps.supabase_rest_select(
+        "trial_invite_tokens",
+        {
+            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
+            "token_hash": f"eq.{token_hash}",
+            "limit": "1",
+        },
+    )
+    if not invites:
+        deps.gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
+        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
+
+    invite = invites[0]
+    if deps.normalize_email(str(invite.get("email") or "")) != normalized:
+        deps.gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
+        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
+
+    if invite.get("redeemed_at"):
+        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
+
+    invite_expires_at = deps.parse_datetime(invite.get("expires_at"))
+    if invite_expires_at and invite_expires_at <= deps.now_utc():
+        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
+
+    grant_id = str(invite.get("access_grant_id") or "")
+    grants = await deps.supabase_rest_select(
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "id": f"eq.{grant_id}",
+            "email": f"eq.{normalized}",
+            "role": "eq.trial",
+            "revoked_at": "is.null",
+            "limit": "1",
+        },
+    )
+    if not grants or not deps.is_grant_active(grants[0]):
+        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
+
+    grant = grants[0]
+    redeemed_at = deps.now_utc().isoformat()
+    redeemed_rows = await deps.supabase_rest_write(
+        "PATCH",
+        "trial_invite_tokens",
+        body={
+            "redeemed_at": redeemed_at,
+            "redeemed_by_email": normalized,
+        },
+        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
+    )
+    if not redeemed_rows:
+        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
+
+    has_account = await deps.supabase_admin_has_user(normalized)
+    deps.gateway_log(
+        logging.INFO,
+        "trial_invite_redeemed",
+        email=normalized,
+        grant_id=grant.get("id"),
+        invite_id=invite.get("id"),
+    )
+    return {
+        "ok": True,
+        "email": normalized,
+        "role": "trial",
+        "grantExpiresAt": grant.get("expires_at"),
+        "hasAccount": has_account,
+    }
+
+
+async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    normalized = deps.normalize_email(email)
+    if not normalized:
+        raise HTTPException(status_code=400, detail="Email is required.")
+
+    grants = await deps.fetch_access_grants(normalized)
+    strongest_grant = grants[0] if grants else None
+    has_grant = bool(strongest_grant or normalized in deps.super_admin_emails)
+    expired_trial = None if has_grant else await deps.fetch_latest_expired_trial_grant(normalized)
+    has_account = await deps.supabase_admin_has_user(normalized) if has_grant else False
+    return {
+        "email": normalized,
+        "hasGrant": has_grant,
+        "hasAccount": has_account,
+        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in deps.super_admin_emails else None)),
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
+        "recommendedFlow": "credentials" if has_grant else "invite_only",
+    }
+
+
+async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    if not deps.auth_enabled():
+        return {
+            "authenticated": False,
+            "viewer": deps.build_locked_viewer(locked_reason="auth_misconfigured"),
+            "supportEmail": deps.support_email,
+        }
+
+    token = deps.bearer_token_from_request(request)
+    try:
+        user = await deps.fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        deps.gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication backend temporarily unavailable. Please retry.",
+            headers={"Retry-After": "2"},
+        ) from exc
+    if not user or not user.get("email"):
+        return {
+            "authenticated": False,
+            "viewer": deps.build_locked_viewer(),
+            "supportEmail": deps.support_email,
+        }
+
+    viewer = await deps.resolve_viewer_from_email(str(user["email"]))
+    return {
+        "authenticated": True,
+        "viewer": viewer,
+        "supportEmail": deps.support_email,
+    }
+
+
+def register_gateway_auth_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayAuthDependencies],
+) -> None:
+    @app.post("/auth/telemetry")
+    async def auth_telemetry_route(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
+        return await auth_telemetry(payload, request, deps=deps_factory())
+
+    @app.get("/auth/config")
+    async def auth_config_route() -> dict[str, Any]:
+        return await auth_config(deps=deps_factory())
+
+    @app.post("/auth/trial-invite/redeem")
+    async def redeem_trial_invite_route(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
+        return await redeem_trial_invite(payload, deps=deps_factory())
+
+    @app.get("/auth/lookup")
+    async def auth_lookup_route(email: str) -> dict[str, Any]:
+        return await auth_lookup(email, deps=deps_factory())
+
+    @app.get("/api/auth/email-status")
+    async def api_auth_email_status_alias_route(email: str) -> dict[str, Any]:
+        return await auth_lookup(email, deps=deps_factory())
+
+    @app.get("/api/auth/lookup")
+    async def api_auth_lookup_alias_route(email: str) -> dict[str, Any]:
+        return await auth_lookup(email, deps=deps_factory())
+
+    @app.get("/auth/bootstrap")
+    async def auth_bootstrap_route(request: Request) -> dict[str, Any]:
+        return await auth_bootstrap(request, deps=deps_factory())
+```
+
 ## `web/routes/gateway_health.py`
 
 ```python
@@ -218888,7 +219363,6 @@ def register_runtime_ws_routes(
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -218938,7 +219412,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from graph.api import (
     bind_correlation_id,
@@ -218968,6 +219442,7 @@ from workspace_api import (
 from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
+from web.routes import gateway_auth as _gateway_auth
 from web.routes import gateway_health as _gateway_health
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
@@ -221236,42 +221711,32 @@ async def shutdown_event() -> None:
         http_client = None
 
 
-auth_client_logger = logging.getLogger("auth.client")
-if not auth_client_logger.handlers:
-    auth_client_logger.setLevel(logging.INFO)
-    _handler = logging.StreamHandler(sys.stdout)
-    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-    auth_client_logger.addHandler(_handler)
-    auth_client_logger.propagate = False
+AuthTelemetryEvent = _gateway_auth.AuthTelemetryEvent
+TrialInviteRedeemRequest = _gateway_auth.TrialInviteRedeemRequest
 
 
-_EMAIL_MAX_LEN = 320
-_NAME_MAX_LEN = 200
-_TEXT_MAX_LEN = 2000
-_SHORT_TEXT_MAX_LEN = 500
-
-
-class AuthTelemetryEvent(BaseModel):
-    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
-    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
-    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
-    errorCode: str | None = Field(default=None, max_length=100)
-    status: int | None = Field(default=None, ge=100, le=599)
-    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
-    context: dict[str, Any] | None = None
-
-
-class TrialInviteRedeemRequest(BaseModel):
-    email: str = Field(max_length=_EMAIL_MAX_LEN)
-    token: str = Field(max_length=200)
-
-    @field_validator("email")
-    @classmethod
-    def _validate_email(cls, v: str) -> str:
-        v = v.strip().lower()
-        if "@" not in v or "." not in v.split("@")[-1]:
-            raise ValueError("Invalid email address")
-        return v
+def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
+    return _gateway_auth.GatewayAuthDependencies(
+        auth_enabled=auth_enabled,
+        supabase_url=SUPABASE_URL,
+        supabase_anon_key=SUPABASE_ANON_KEY,
+        support_email=SUPPORT_EMAIL,
+        super_admin_emails=SUPER_ADMIN_EMAILS,
+        normalize_email=normalize_email,
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        supabase_admin_has_user=supabase_admin_has_user,
+        fetch_access_grants=fetch_access_grants,
+        fetch_latest_expired_trial_grant=fetch_latest_expired_trial_grant,
+        is_grant_active=is_grant_active,
+        parse_datetime=parse_datetime,
+        now_utc=now_utc,
+        build_locked_viewer=build_locked_viewer,
+        bearer_token_from_request=bearer_token_from_request,
+        fetch_supabase_user=fetch_supabase_user,
+        resolve_viewer_from_email=resolve_viewer_from_email,
+        gateway_log=gateway_log,
+    )
 
 
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
@@ -221294,44 +221759,15 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
+_gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
 
 
-@app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
-    # Client-side auth failures get surfaced to Railway logs for debugging.
-    # Emails are masked to the local-part prefix so logs stay privacy-safe.
-    masked_email: str | None = None
-    if payload.email:
-        normalized = payload.email.strip().lower()
-        if "@" in normalized:
-            local, _, domain = normalized.partition("@")
-            masked_email = f"{local[:2]}***@{domain}"
-        else:
-            masked_email = "***"
-
-    log_record = {
-        "event": payload.event,
-        "email": masked_email,
-        "errorCode": payload.errorCode,
-        "errorMessage": (payload.errorMessage or "")[:500],
-        "status": payload.status,
-        "path": payload.path,
-        "context": payload.context,
-        "ip": request.client.host if request.client else None,
-        "ua": request.headers.get("user-agent", "")[:200],
-    }
-    auth_client_logger.info("auth_client_event %s", json.dumps(log_record, default=str))
-    return {"ok": True}
+    return await _gateway_auth.auth_telemetry(payload, request, deps=_gateway_auth_dependencies())
 
 
-@app.get("/auth/config")
 async def auth_config() -> dict[str, Any]:
-    return {
-        "authEnabled": auth_enabled(),
-        "supabaseUrl": SUPABASE_URL,
-        "supabaseAnonKey": SUPABASE_ANON_KEY,
-        "supportEmail": SUPPORT_EMAIL,
-    }
+    return await _gateway_auth.auth_config(deps=_gateway_auth_dependencies())
 
 
 def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
@@ -221418,106 +221854,12 @@ async def app_version() -> dict[str, str]:
     return _gateway_health.version_payload(_gateway_health_dependencies())
 
 
-@app.post("/auth/trial-invite/redeem")
 async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
-    normalized = normalize_email(payload.email)
-    token = str(payload.token or "").strip()
-    if not normalized or not token:
-        raise HTTPException(status_code=400, detail="Email and invite token are required.")
-
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    invites = await supabase_rest_select(
-        "trial_invite_tokens",
-        {
-            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
-            "token_hash": f"eq.{token_hash}",
-            "limit": "1",
-        },
-    )
-    if not invites:
-        gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    invite = invites[0]
-    if normalize_email(str(invite.get("email") or "")) != normalized:
-        gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    if invite.get("redeemed_at"):
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    invite_expires_at = parse_datetime(invite.get("expires_at"))
-    if invite_expires_at and invite_expires_at <= now_utc():
-        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
-
-    grant_id = str(invite.get("access_grant_id") or "")
-    grants = await supabase_rest_select(
-        "access_grants",
-        {
-            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
-            "id": f"eq.{grant_id}",
-            "email": f"eq.{normalized}",
-            "role": "eq.trial",
-            "revoked_at": "is.null",
-            "limit": "1",
-        },
-    )
-    if not grants or not is_grant_active(grants[0]):
-        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
-
-    grant = grants[0]
-    redeemed_at = datetime.now(timezone.utc).isoformat()
-    redeemed_rows = await supabase_rest_write(
-        "PATCH",
-        "trial_invite_tokens",
-        body={
-            "redeemed_at": redeemed_at,
-            "redeemed_by_email": normalized,
-        },
-        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
-    )
-    if not redeemed_rows:
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    has_account = await supabase_admin_has_user(normalized)
-    gateway_log(
-        logging.INFO,
-        "trial_invite_redeemed",
-        email=normalized,
-        grant_id=grant.get("id"),
-        invite_id=invite.get("id"),
-    )
-    return {
-        "ok": True,
-        "email": normalized,
-        "role": "trial",
-        "grantExpiresAt": grant.get("expires_at"),
-        "hasAccount": has_account,
-    }
+    return await _gateway_auth.redeem_trial_invite(payload, deps=_gateway_auth_dependencies())
 
 
-@app.get("/auth/lookup")
 async def auth_lookup(email: str) -> dict[str, Any]:
-    normalized = normalize_email(email)
-    if not normalized:
-        raise HTTPException(status_code=400, detail="Email is required.")
-
-    grants = await fetch_access_grants(normalized)
-    strongest_grant = grants[0] if grants else None
-    has_grant = bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS)
-    expired_trial = None if has_grant else await fetch_latest_expired_trial_grant(normalized)
-    # Run the account check only when the email is actually whitelisted —
-    # no reason to spend an admin-API call for unknown emails that will
-    # be routed to the invitation page regardless.
-    has_account = await supabase_admin_has_user(normalized) if has_grant else False
-    return {
-        "email": normalized,
-        "hasGrant": has_grant,
-        "hasAccount": has_account,
-        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None)),
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
-        "recommendedFlow": "credentials" if has_grant else "invite_only",
-    }
+    return await _gateway_auth.auth_lookup(email, deps=_gateway_auth_dependencies())
 
 
 # Backwards-compat aliases for stale frontend bundles. Older builds called
@@ -221525,54 +221867,16 @@ async def auth_lookup(email: str) -> dict[str, Any]:
 # loaded against the prior bundle silently 200s with the SPA HTML body and
 # the email input shows a JSON-parse error. Both aliases proxy straight to
 # auth_lookup so the response shape is identical.
-@app.get("/api/auth/email-status")
 async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
     return await auth_lookup(email)
 
 
-@app.get("/api/auth/lookup")
 async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
     return await auth_lookup(email)
 
 
-@app.get("/auth/bootstrap")
 async def auth_bootstrap(request: Request) -> dict[str, Any]:
-    if not auth_enabled():
-        return {
-            "authenticated": False,
-            "viewer": build_locked_viewer(locked_reason="auth_misconfigured"),
-            "supportEmail": SUPPORT_EMAIL,
-        }
-
-    token = bearer_token_from_request(request)
-    try:
-        user = await fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        # Match the /bridge/* contract: surface Supabase GoTrue blips
-        # as 503 Retry-After so the client retries once with the same
-        # session instead of interpreting it as a fresh signed-out
-        # state. Without this branch, the bootstrap endpoint would 500
-        # during a Supabase outage and bounce the user back to the
-        # access portal.
-        gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication backend temporarily unavailable. Please retry.",
-            headers={"Retry-After": "2"},
-        ) from exc
-    if not user or not user.get("email"):
-        return {
-            "authenticated": False,
-            "viewer": build_locked_viewer(),
-            "supportEmail": SUPPORT_EMAIL,
-        }
-
-    viewer = await resolve_viewer_from_email(str(user["email"]))
-    return {
-        "authenticated": True,
-        "viewer": viewer,
-        "supportEmail": SUPPORT_EMAIL,
-    }
+    return await _gateway_auth.auth_bootstrap(request, deps=_gateway_auth_dependencies())
 
 
 def _health_base_payload() -> dict[str, Any]:

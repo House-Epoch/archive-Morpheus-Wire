@@ -202,6 +202,7 @@ graph TD
     tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
     tests_test_gateway_auth_middleware["tests.test_gateway_auth_middleware"]
+    tests_test_gateway_auth_routes["tests.test_gateway_auth_routes"]
     tests_test_gateway_entrypoint["tests.test_gateway_entrypoint"]
     tests_test_gateway_health_routes["tests.test_gateway_health_routes"]
     tests_test_gateway_proxy_split["tests.test_gateway_proxy_split"]
@@ -325,6 +326,7 @@ graph TD
     web_routes_current_project["web.routes.current_project"]
     web_routes_entities["web.routes.entities"]
     web_routes_frame_review["web.routes.frame_review"]
+    web_routes_gateway_auth["web.routes.gateway_auth"]
     web_routes_gateway_health["web.routes.gateway_health"]
     web_routes_graph["web.routes.graph"]
     web_routes_health["web.routes.health"]
@@ -775,6 +777,8 @@ graph TD
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
     tests_test_gateway_auth_middleware --> web_auth_middleware
+    tests_test_gateway_auth_routes --> web_auth_middleware
+    tests_test_gateway_auth_routes --> web_routes_gateway_auth
     tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_health_routes --> web_routes_gateway_health
@@ -970,6 +974,7 @@ graph TD
     web_routes_concept --> pipeline_graph_prompt_assembler
     web_routes_concept --> screenwire_contracts
     web_routes_entities --> image_tagger
+    web_routes_gateway_auth --> web_auth_middleware
     web_routes_gateway_health --> core_gateway_metrics
     web_routes_gateway_health --> observability_pii_redactor
     web_routes_gateway_health --> team_console_api
@@ -1002,6 +1007,7 @@ graph TD
     web_gateway --> web_auth_middleware
     web_gateway --> web_proxy
     web_gateway --> web_routes
+    web_gateway --> web_routes_gateway_auth
     web_gateway --> web_routes_gateway_health
     web_gateway --> web_ws
     web_gateway --> workspace_api

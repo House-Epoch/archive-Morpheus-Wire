@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -51,7 +50,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from graph.api import (
     bind_correlation_id,
@@ -81,6 +80,7 @@ from workspace_api import (
 from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
+from web.routes import gateway_auth as _gateway_auth
 from web.routes import gateway_health as _gateway_health
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
@@ -2349,42 +2349,32 @@ async def shutdown_event() -> None:
         http_client = None
 
 
-auth_client_logger = logging.getLogger("auth.client")
-if not auth_client_logger.handlers:
-    auth_client_logger.setLevel(logging.INFO)
-    _handler = logging.StreamHandler(sys.stdout)
-    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-    auth_client_logger.addHandler(_handler)
-    auth_client_logger.propagate = False
+AuthTelemetryEvent = _gateway_auth.AuthTelemetryEvent
+TrialInviteRedeemRequest = _gateway_auth.TrialInviteRedeemRequest
 
 
-_EMAIL_MAX_LEN = 320
-_NAME_MAX_LEN = 200
-_TEXT_MAX_LEN = 2000
-_SHORT_TEXT_MAX_LEN = 500
-
-
-class AuthTelemetryEvent(BaseModel):
-    event: str = Field(max_length=_SHORT_TEXT_MAX_LEN)
-    email: str | None = Field(default=None, max_length=_EMAIL_MAX_LEN)
-    errorMessage: str | None = Field(default=None, max_length=_TEXT_MAX_LEN)
-    errorCode: str | None = Field(default=None, max_length=100)
-    status: int | None = Field(default=None, ge=100, le=599)
-    path: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX_LEN)
-    context: dict[str, Any] | None = None
-
-
-class TrialInviteRedeemRequest(BaseModel):
-    email: str = Field(max_length=_EMAIL_MAX_LEN)
-    token: str = Field(max_length=200)
-
-    @field_validator("email")
-    @classmethod
-    def _validate_email(cls, v: str) -> str:
-        v = v.strip().lower()
-        if "@" not in v or "." not in v.split("@")[-1]:
-            raise ValueError("Invalid email address")
-        return v
+def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
+    return _gateway_auth.GatewayAuthDependencies(
+        auth_enabled=auth_enabled,
+        supabase_url=SUPABASE_URL,
+        supabase_anon_key=SUPABASE_ANON_KEY,
+        support_email=SUPPORT_EMAIL,
+        super_admin_emails=SUPER_ADMIN_EMAILS,
+        normalize_email=normalize_email,
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        supabase_admin_has_user=supabase_admin_has_user,
+        fetch_access_grants=fetch_access_grants,
+        fetch_latest_expired_trial_grant=fetch_latest_expired_trial_grant,
+        is_grant_active=is_grant_active,
+        parse_datetime=parse_datetime,
+        now_utc=now_utc,
+        build_locked_viewer=build_locked_viewer,
+        bearer_token_from_request=bearer_token_from_request,
+        fetch_supabase_user=fetch_supabase_user,
+        resolve_viewer_from_email=resolve_viewer_from_email,
+        gateway_log=gateway_log,
+    )
 
 
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
@@ -2407,44 +2397,15 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
+_gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
 
 
-@app.post("/auth/telemetry")
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
-    # Client-side auth failures get surfaced to Railway logs for debugging.
-    # Emails are masked to the local-part prefix so logs stay privacy-safe.
-    masked_email: str | None = None
-    if payload.email:
-        normalized = payload.email.strip().lower()
-        if "@" in normalized:
-            local, _, domain = normalized.partition("@")
-            masked_email = f"{local[:2]}***@{domain}"
-        else:
-            masked_email = "***"
-
-    log_record = {
-        "event": payload.event,
-        "email": masked_email,
-        "errorCode": payload.errorCode,
-        "errorMessage": (payload.errorMessage or "")[:500],
-        "status": payload.status,
-        "path": payload.path,
-        "context": payload.context,
-        "ip": request.client.host if request.client else None,
-        "ua": request.headers.get("user-agent", "")[:200],
-    }
-    auth_client_logger.info("auth_client_event %s", json.dumps(log_record, default=str))
-    return {"ok": True}
+    return await _gateway_auth.auth_telemetry(payload, request, deps=_gateway_auth_dependencies())
 
 
-@app.get("/auth/config")
 async def auth_config() -> dict[str, Any]:
-    return {
-        "authEnabled": auth_enabled(),
-        "supabaseUrl": SUPABASE_URL,
-        "supabaseAnonKey": SUPABASE_ANON_KEY,
-        "supportEmail": SUPPORT_EMAIL,
-    }
+    return await _gateway_auth.auth_config(deps=_gateway_auth_dependencies())
 
 
 def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
@@ -2531,106 +2492,12 @@ async def app_version() -> dict[str, str]:
     return _gateway_health.version_payload(_gateway_health_dependencies())
 
 
-@app.post("/auth/trial-invite/redeem")
 async def redeem_trial_invite(payload: TrialInviteRedeemRequest) -> dict[str, Any]:
-    normalized = normalize_email(payload.email)
-    token = str(payload.token or "").strip()
-    if not normalized or not token:
-        raise HTTPException(status_code=400, detail="Email and invite token are required.")
-
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    invites = await supabase_rest_select(
-        "trial_invite_tokens",
-        {
-            "select": "id,access_grant_id,email,expires_at,redeemed_at,created_at",
-            "token_hash": f"eq.{token_hash}",
-            "limit": "1",
-        },
-    )
-    if not invites:
-        gateway_log(logging.WARNING, "trial_invite_redeem_missing", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    invite = invites[0]
-    if normalize_email(str(invite.get("email") or "")) != normalized:
-        gateway_log(logging.WARNING, "trial_invite_redeem_email_mismatch", email=normalized)
-        raise HTTPException(status_code=404, detail="Trial invite link is invalid.")
-
-    if invite.get("redeemed_at"):
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    invite_expires_at = parse_datetime(invite.get("expires_at"))
-    if invite_expires_at and invite_expires_at <= now_utc():
-        raise HTTPException(status_code=410, detail="Trial invite link has expired.")
-
-    grant_id = str(invite.get("access_grant_id") or "")
-    grants = await supabase_rest_select(
-        "access_grants",
-        {
-            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
-            "id": f"eq.{grant_id}",
-            "email": f"eq.{normalized}",
-            "role": "eq.trial",
-            "revoked_at": "is.null",
-            "limit": "1",
-        },
-    )
-    if not grants or not is_grant_active(grants[0]):
-        raise HTTPException(status_code=410, detail="Trial access is no longer active.")
-
-    grant = grants[0]
-    redeemed_at = datetime.now(timezone.utc).isoformat()
-    redeemed_rows = await supabase_rest_write(
-        "PATCH",
-        "trial_invite_tokens",
-        body={
-            "redeemed_at": redeemed_at,
-            "redeemed_by_email": normalized,
-        },
-        params={"id": f"eq.{invite.get('id')}", "redeemed_at": "is.null"},
-    )
-    if not redeemed_rows:
-        raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
-
-    has_account = await supabase_admin_has_user(normalized)
-    gateway_log(
-        logging.INFO,
-        "trial_invite_redeemed",
-        email=normalized,
-        grant_id=grant.get("id"),
-        invite_id=invite.get("id"),
-    )
-    return {
-        "ok": True,
-        "email": normalized,
-        "role": "trial",
-        "grantExpiresAt": grant.get("expires_at"),
-        "hasAccount": has_account,
-    }
+    return await _gateway_auth.redeem_trial_invite(payload, deps=_gateway_auth_dependencies())
 
 
-@app.get("/auth/lookup")
 async def auth_lookup(email: str) -> dict[str, Any]:
-    normalized = normalize_email(email)
-    if not normalized:
-        raise HTTPException(status_code=400, detail="Email is required.")
-
-    grants = await fetch_access_grants(normalized)
-    strongest_grant = grants[0] if grants else None
-    has_grant = bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS)
-    expired_trial = None if has_grant else await fetch_latest_expired_trial_grant(normalized)
-    # Run the account check only when the email is actually whitelisted —
-    # no reason to spend an admin-API call for unknown emails that will
-    # be routed to the invitation page regardless.
-    has_account = await supabase_admin_has_user(normalized) if has_grant else False
-    return {
-        "email": normalized,
-        "hasGrant": has_grant,
-        "hasAccount": has_account,
-        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None)),
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
-        "recommendedFlow": "credentials" if has_grant else "invite_only",
-    }
+    return await _gateway_auth.auth_lookup(email, deps=_gateway_auth_dependencies())
 
 
 # Backwards-compat aliases for stale frontend bundles. Older builds called
@@ -2638,54 +2505,16 @@ async def auth_lookup(email: str) -> dict[str, Any]:
 # loaded against the prior bundle silently 200s with the SPA HTML body and
 # the email input shows a JSON-parse error. Both aliases proxy straight to
 # auth_lookup so the response shape is identical.
-@app.get("/api/auth/email-status")
 async def api_auth_email_status_alias(email: str) -> dict[str, Any]:
     return await auth_lookup(email)
 
 
-@app.get("/api/auth/lookup")
 async def api_auth_lookup_alias(email: str) -> dict[str, Any]:
     return await auth_lookup(email)
 
 
-@app.get("/auth/bootstrap")
 async def auth_bootstrap(request: Request) -> dict[str, Any]:
-    if not auth_enabled():
-        return {
-            "authenticated": False,
-            "viewer": build_locked_viewer(locked_reason="auth_misconfigured"),
-            "supportEmail": SUPPORT_EMAIL,
-        }
-
-    token = bearer_token_from_request(request)
-    try:
-        user = await fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        # Match the /bridge/* contract: surface Supabase GoTrue blips
-        # as 503 Retry-After so the client retries once with the same
-        # session instead of interpreting it as a fresh signed-out
-        # state. Without this branch, the bootstrap endpoint would 500
-        # during a Supabase outage and bounce the user back to the
-        # access portal.
-        gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication backend temporarily unavailable. Please retry.",
-            headers={"Retry-After": "2"},
-        ) from exc
-    if not user or not user.get("email"):
-        return {
-            "authenticated": False,
-            "viewer": build_locked_viewer(),
-            "supportEmail": SUPPORT_EMAIL,
-        }
-
-    viewer = await resolve_viewer_from_email(str(user["email"]))
-    return {
-        "authenticated": True,
-        "viewer": viewer,
-        "supportEmail": SUPPORT_EMAIL,
-    }
+    return await _gateway_auth.auth_bootstrap(request, deps=_gateway_auth_dependencies())
 
 
 def _health_base_payload() -> dict[str, Any]:
