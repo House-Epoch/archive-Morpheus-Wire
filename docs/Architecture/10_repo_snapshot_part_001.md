@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T00:21:32.056904+00:00`
+- Generated at: `2026-05-14T00:23:31.862401+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `769`
-- Text files embedded: `735`
+- Included files: `771`
+- Text files embedded: `737`
 - Binary files summarized: `34`
-- Total bytes scanned: `12845975`
+- Total bytes scanned: `12848567`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6894,6 +6894,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
   - [x] `web/routes/gateway_bridge_state.py` owns `/bridge/backend-state` and `/bridge/return-to-projects`.
   - [x] `web/routes/gateway_bridge_leases.py` owns `/bridge/projects/{project_id}/lease/claim`.
+  - [x] `web/routes/gateway_bridge_jobs.py` owns `/bridge/projects/{project_id}/cancel-jobs`.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
@@ -197205,6 +197206,67 @@ def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
     assert response.headers["retry-after"] == "2"
 ```
 
+## `tests/test_gateway_bridge_job_routes.py`
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from web.routes.gateway_bridge_jobs import (
+    GatewayBridgeJobDependencies,
+    register_gateway_bridge_job_routes,
+)
+
+
+def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> None:
+    app = FastAPI()
+    calls: dict[str, Any] = {"resolved": [], "writes": []}
+
+    async def require_authenticated_user(_request: Request) -> dict[str, Any]:
+        return {"id": "user-a"}
+
+    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> None:
+        calls["resolved"].append((owner_user_id, project_id))
+
+    async def supabase_rest_write(method: str, table: str, **kwargs: Any) -> list[dict[str, Any]]:
+        calls["writes"].append((method, table, kwargs))
+        return [{"job_key": "job-a"}, {"id": "job-b"}]
+
+    deps = GatewayBridgeJobDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        supabase_rest_write=supabase_rest_write,
+    )
+    register_gateway_bridge_job_routes(app, lambda: deps)
+
+    response = TestClient(app).post("/bridge/projects/project-a/cancel-jobs")
+
+    assert response.status_code == 200
+    assert response.json() == {"cancelled": ["job-a", "job-b"], "count": 2}
+    assert calls["resolved"] == [("user-a", "project-a")]
+    assert calls["writes"] == [
+        (
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            {
+                "params": {
+                    "project_id": "eq.project-a",
+                    "status": "in.(queued,running)",
+                },
+                "body": {
+                    "status": "cancel_requested",
+                    "cancel_requested": True,
+                    "message": "Cancellation requested from bridge fallback",
+                },
+            },
+        )
+    ]
+```
+
 ## `tests/test_gateway_bridge_lease_routes.py`
 
 ```python
@@ -197414,6 +197476,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/bridge/backend-state" in paths
     assert "/bridge/return-to-projects" in paths
     assert "/bridge/projects/{project_id}/lease/claim" in paths
+    assert "/bridge/projects/{project_id}/cancel-jobs" in paths
 ```
 
 ## `tests/test_gateway_health_routes.py`
@@ -217471,6 +217534,60 @@ def register_gateway_auth_routes(
         return await auth_bootstrap(request, deps=deps_factory())
 ```
 
+## `web/routes/gateway_bridge_jobs.py`
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, Request
+
+
+@dataclass(frozen=True)
+class GatewayBridgeJobDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
+    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
+
+
+async def bridge_cancel_project_jobs(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeJobDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    rows = await deps.supabase_rest_write(
+        "PATCH",
+        "screenwire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": "in.(queued,running)",
+        },
+        body={
+            "status": "cancel_requested",
+            "cancel_requested": True,
+            "message": "Cancellation requested from bridge fallback",
+        },
+    )
+    cancelled_ids = [str(row.get("job_key") or row.get("id") or "") for row in rows]
+    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
+
+
+def register_gateway_bridge_job_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeJobDependencies],
+) -> None:
+    @app.post("/bridge/projects/{project_id}/cancel-jobs")
+    async def bridge_cancel_project_jobs_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_cancel_project_jobs(project_id, request, deps=deps_factory())
+```
+
 ## `web/routes/gateway_bridge_leases.py`
 
 ```python
@@ -219992,6 +220109,7 @@ from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.routes import gateway_auth as _gateway_auth
+from web.routes import gateway_bridge_jobs as _gateway_bridge_jobs
 from web.routes import gateway_bridge_leases as _gateway_bridge_leases
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
@@ -222320,6 +222438,14 @@ def _gateway_bridge_lease_dependencies() -> _gateway_bridge_leases.GatewayBridge
     )
 
 
+def _gateway_bridge_job_dependencies() -> _gateway_bridge_jobs.GatewayBridgeJobDependencies:
+    return _gateway_bridge_jobs.GatewayBridgeJobDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        supabase_rest_write=supabase_rest_write,
+    )
+
+
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
@@ -222344,6 +222470,7 @@ _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
 _gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)
+_gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -223513,50 +223640,15 @@ async def bridge_claim_write_lease(project_id: str, request: Request) -> dict[st
     )
 
 
-@app.post("/bridge/projects/{project_id}/cancel-jobs")
 async def bridge_cancel_project_jobs(
     project_id: str,
     request: Request,
 ) -> dict[str, Any]:
-    """Fallback cancel path when the per-project runtime sidecar is 5xx/502.
-
-    The primary Stop button posts to /runtime/{project_id}/api/projects/{project_id}/workers/cancel,
-    which routes through the live sidecar. If the sidecar is wedged (e.g. a
-    stuck ProjectBackend process, a Railway restart in progress, or an
-    earlier 502 that poisoned the proxy) that cancel click silently fails —
-    the Supabase job row stays in status=running forever, the Stop button
-    keeps showing, and the user has no out.
-
-    This endpoint lives on the web gateway itself (not on the runtime) so
-    it's reachable even when the sidecar is dead. It sets
-    cancel_requested=true + status=cancel_requested on every queued/running
-    row for the project the caller owns. The queue worker's poll loop picks
-    that up, kills the pipeline subprocess, and marks the row error.
-    """
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-
-    # Verify ownership via user_projects the same way bridge_delete_project
-    # does; a 404 here means the project isn't ours OR doesn't exist, in
-    # which case there's nothing to cancel.
-    await resolve_authorized_project_dir(owner_user_id, project_id)
-
-    cancellable_statuses = "in.(queued,running)"
-    rows = await supabase_rest_write(
-        "PATCH",
-        "screenwire_pipeline_jobs",
-        params={
-            "project_id": f"eq.{project_id}",
-            "status": cancellable_statuses,
-        },
-        body={
-            "status": "cancel_requested",
-            "cancel_requested": True,
-            "message": "Cancellation requested from bridge fallback",
-        },
+    return await _gateway_bridge_jobs.bridge_cancel_project_jobs(
+        project_id,
+        request,
+        deps=_gateway_bridge_job_dependencies(),
     )
-    cancelled_ids = [str(row.get("job_key") or row.get("id") or "") for row in rows]
-    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
 
 
 @app.post("/bridge/projects/cleanup-orphans")

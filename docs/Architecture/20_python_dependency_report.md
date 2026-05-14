@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T00:21:32.094569+00:00`
+- Generated at: `2026-05-14T00:23:31.900308+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `354`
-- Internal dependency edges: `688`
+- Python modules indexed: `356`
+- Internal dependency edges: `690`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -15,24 +15,24 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `pipeline.legacy_runner` -> `64` internal imports
 - `server` -> `44` internal imports
-- `web_gateway` -> `35` internal imports
+- `web_gateway` -> `36` internal imports
+- `workers.supabase_pipeline_worker` -> `12` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `workers.supabase_pipeline_worker` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `team_console_api` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `5` internal imports
-- `graph.schema` -> `5` internal imports
+- `workspace_api` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `tests.test_rep_video_prompt` -> `5` internal imports
+- `tests.test_validators_unit` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
@@ -42,28 +42,28 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `media_paths` <- `22` internal dependents
 - `pipeline` <- `20` internal dependents
 - `graph.api` <- `19` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `workspace_api` <- `14` internal dependents
 - `pipeline.legacy_runner` <- `13` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `9` internal dependents
-- `graph.field_provenance` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `pipeline.handlers.models` <- `7` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
-- `video_prompt_projection` <- `7` internal dependents
-- `core.telemetry` <- `7` internal dependents
+- `server` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `291` time(s)
-- `typing` referenced `203` time(s)
+- `__future__` referenced `293` time(s)
+- `typing` referenced `205` time(s)
 - `pathlib` referenced `201` time(s)
 - `json` referenced `109` time(s)
-- `dataclasses` referenced `88` time(s)
+- `dataclasses` referenced `89` time(s)
 - `os` referenced `77` time(s)
 - `logging` referenced `75` time(s)
 - `asyncio` referenced `69` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `113` time(s)
+- `fastapi` referenced `116` time(s)
 - `httpx` referenced `25` time(s)
 - `PIL` referenced `22` time(s)
 - `pydantic` referenced `20` time(s)
@@ -330,6 +330,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_frame_prompt_cast_contract` -> `tests/test_frame_prompt_cast_contract.py`
 - `tests.test_gateway_auth_middleware` -> `tests/test_gateway_auth_middleware.py`
 - `tests.test_gateway_auth_routes` -> `tests/test_gateway_auth_routes.py`
+- `tests.test_gateway_bridge_job_routes` -> `tests/test_gateway_bridge_job_routes.py`
 - `tests.test_gateway_bridge_lease_routes` -> `tests/test_gateway_bridge_lease_routes.py`
 - `tests.test_gateway_bridge_state_routes` -> `tests/test_gateway_bridge_state_routes.py`
 - `tests.test_gateway_entrypoint` -> `tests/test_gateway_entrypoint.py`
@@ -457,6 +458,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.entities` -> `web/routes/entities.py`
 - `web.routes.frame_review` -> `web/routes/frame_review.py`
 - `web.routes.gateway_auth` -> `web/routes/gateway_auth.py`
+- `web.routes.gateway_bridge_jobs` -> `web/routes/gateway_bridge_jobs.py`
 - `web.routes.gateway_bridge_leases` -> `web/routes/gateway_bridge_leases.py`
 - `web.routes.gateway_bridge_state` -> `web/routes/gateway_bridge_state.py`
 - `web.routes.gateway_health` -> `web/routes/gateway_health.py`
@@ -915,6 +917,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_auth_middleware` -> `web.auth_middleware`
 - `tests.test_gateway_auth_routes` -> `web.auth_middleware`
 - `tests.test_gateway_auth_routes` -> `web.routes.gateway_auth`
+- `tests.test_gateway_bridge_job_routes` -> `web.routes.gateway_bridge_jobs`
 - `tests.test_gateway_bridge_lease_routes` -> `web.routes.gateway_bridge_leases`
 - `tests.test_gateway_bridge_state_routes` -> `web.routes.gateway_bridge_state`
 - `tests.test_gateway_entrypoint` -> `web.gateway`
@@ -1147,6 +1150,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `web.proxy`
 - `web_gateway` -> `web.routes`
 - `web_gateway` -> `web.routes.gateway_auth`
+- `web_gateway` -> `web.routes.gateway_bridge_jobs`
 - `web_gateway` -> `web.routes.gateway_bridge_leases`
 - `web_gateway` -> `web.routes.gateway_bridge_state`
 - `web_gateway` -> `web.routes.gateway_health`

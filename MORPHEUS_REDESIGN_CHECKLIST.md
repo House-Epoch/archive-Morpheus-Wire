@@ -306,6 +306,7 @@
   - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
   - [x] `web/routes/gateway_bridge_state.py` owns `/bridge/backend-state` and `/bridge/return-to-projects`.
   - [x] `web/routes/gateway_bridge_leases.py` owns `/bridge/projects/{project_id}/lease/claim`.
+  - [x] `web/routes/gateway_bridge_jobs.py` owns `/bridge/projects/{project_id}/cancel-jobs`.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
