@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T08:50:36.703740+00:00`
+- Generated at: `2026-05-14T08:52:34.076114+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `445`
 - Internal dependency edges: `953`
@@ -18,11 +18,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `19` internal imports
-- `web.workspace_snapshot` -> `14` internal imports
 - `tests.test_team_console_split` -> `14` internal imports
+- `web.workspace_snapshot` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
@@ -32,7 +32,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `web.workspace_phase_status` -> `6` internal imports
+- `web.admin_console.trials` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -43,19 +43,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.store` <- `23` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
 - `pipeline` <- `18` internal dependents
-- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web.workspace_state` <- `17` internal dependents
-- `pipeline.graph.prompt_assembler` <- `14` internal dependents
+- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web` <- `14` internal dependents
+- `pipeline.graph.prompt_assembler` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `web.gateway_app` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
+- `web.gateway_app` <- `11` internal dependents
 - `persistence.runtime` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 
 ## Standard Library Modules
 

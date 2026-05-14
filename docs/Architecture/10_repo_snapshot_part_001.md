@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T08:50:36.683085+00:00`
+- Generated at: `2026-05-14T08:52:34.055766+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `815`
 - Text files embedded: `785`
 - Binary files summarized: `30`
-- Total bytes scanned: `13323398`
+- Total bytes scanned: `13326481`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -75724,41 +75724,13 @@ for proj_dir in "$PROJECTS_ROOT"/*/; do
     [[ ! -f "$manifest" ]] && continue
 
     resume_info="$(python3 - <<PY
-import json
 from pathlib import Path
-from pipeline import legacy_runner as run_pipeline
+import json
+
+from pipeline.phase_reuse import project_resume_summary
 
 project_dir = Path(r"$proj_dir").resolve()
-manifest_path = project_dir / "project_manifest.json"
-run_pipeline.PROJECT_DIR = project_dir
-run_pipeline.MANIFEST_PATH = manifest_path
-
-manifest = json.loads(manifest_path.read_text())
-project_name = manifest.get("projectName", project_dir.name)
-phases = manifest.get("phases", {})
-next_phase = 7
-reason = "complete"
-issue = ""
-
-for i in range(7):
-    status = phases.get(f"phase_{i}", {}).get("status")
-    if status != "complete":
-        next_phase = i
-        reason = status or "not_started"
-        break
-    reusable, issues = run_pipeline._phase_reuse_status(i, project_dir)
-    if not reusable:
-        next_phase = i
-        reason = "heal"
-        issue = issues[0] if issues else ""
-        break
-
-print(json.dumps({
-    "project_name": project_name,
-    "next_phase": next_phase,
-    "reason": reason,
-    "issue": issue,
-}))
+print(json.dumps(project_resume_summary(project_dir, phase_limit=7)))
 PY
 )"
 
@@ -150736,6 +150708,43 @@ def detect_resume_phase(
     return 8
 
 
+def project_resume_summary(
+    project_dir: Path,
+    *,
+    phase_limit: int = 7,
+    phase_reuse_status_fn: Callable[[int, Path], tuple[bool, list[str]]] | None = None,
+) -> dict[str, int | str]:
+    """Return launcher-facing resume/heal status for a project directory."""
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    project_name = str(manifest.get("projectName") or project_dir.name)
+    phases = manifest.get("phases", {}) if isinstance(manifest, dict) else {}
+    reuse_status = phase_reuse_status_fn or phase_reuse_status
+
+    next_phase = phase_limit
+    reason = "complete"
+    issue = ""
+    for phase_index in range(phase_limit):
+        status = phases.get(f"phase_{phase_index}", {}).get("status")
+        if status != "complete":
+            next_phase = phase_index
+            reason = status or "not_started"
+            break
+        reusable, issues = reuse_status(phase_index, project_dir)
+        if not reusable:
+            next_phase = phase_index
+            reason = "heal"
+            issue = issues[0] if issues else ""
+            break
+
+    return {
+        "project_name": project_name,
+        "next_phase": next_phase,
+        "reason": reason,
+        "issue": issue,
+    }
+
+
 def normalized_onboarding_signature(project_dir: Path) -> dict:
     config = _project_runtime_config.read_onboarding_config(project_dir)
     normalized = {
@@ -185230,7 +185239,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline.phase_reuse import detect_resume_phase, verify_prerequisites
+from pipeline.phase_reuse import detect_resume_phase, project_resume_summary, verify_prerequisites
 
 
 def _fail(message: str) -> None:
@@ -185253,6 +185262,94 @@ def _verify_prerequisites(
         log_warn=lambda _message: None,
         log_ok=lambda _message: None,
     )
+
+
+def test_project_resume_summary_reports_first_incomplete_phase(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "projectName": "Resume Summary",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "ready"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = project_resume_summary(
+        tmp_path,
+        phase_reuse_status_fn=lambda phase, project_dir: (True, []),
+    )
+
+    assert summary == {
+        "project_name": "Resume Summary",
+        "next_phase": 2,
+        "reason": "ready",
+        "issue": "",
+    }
+
+
+def test_project_resume_summary_reports_heal_issue_for_non_reusable_phase(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "projectName": "Heal Summary",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def reuse_status(phase: int, project_dir: Path) -> tuple[bool, list[str]]:
+        if phase == 1:
+            return False, ["creative output stale"]
+        return True, []
+
+    summary = project_resume_summary(tmp_path, phase_reuse_status_fn=reuse_status)
+
+    assert summary == {
+        "project_name": "Heal Summary",
+        "next_phase": 1,
+        "reason": "heal",
+        "issue": "creative output stale",
+    }
+
+
+def test_project_resume_summary_reports_complete_when_all_phases_reusable(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "project_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "projectName": "Complete Summary",
+                "phases": {
+                    f"phase_{phase}": {"status": "complete"}
+                    for phase in range(7)
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = project_resume_summary(
+        tmp_path,
+        phase_reuse_status_fn=lambda phase, project_dir: (True, []),
+    )
+
+    assert summary == {
+        "project_name": "Complete Summary",
+        "next_phase": 7,
+        "reason": "complete",
+        "issue": "",
+    }
 
 
 def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(

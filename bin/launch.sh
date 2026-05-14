@@ -51,41 +51,13 @@ for proj_dir in "$PROJECTS_ROOT"/*/; do
     [[ ! -f "$manifest" ]] && continue
 
     resume_info="$(python3 - <<PY
-import json
 from pathlib import Path
-from pipeline import legacy_runner as run_pipeline
+import json
+
+from pipeline.phase_reuse import project_resume_summary
 
 project_dir = Path(r"$proj_dir").resolve()
-manifest_path = project_dir / "project_manifest.json"
-run_pipeline.PROJECT_DIR = project_dir
-run_pipeline.MANIFEST_PATH = manifest_path
-
-manifest = json.loads(manifest_path.read_text())
-project_name = manifest.get("projectName", project_dir.name)
-phases = manifest.get("phases", {})
-next_phase = 7
-reason = "complete"
-issue = ""
-
-for i in range(7):
-    status = phases.get(f"phase_{i}", {}).get("status")
-    if status != "complete":
-        next_phase = i
-        reason = status or "not_started"
-        break
-    reusable, issues = run_pipeline._phase_reuse_status(i, project_dir)
-    if not reusable:
-        next_phase = i
-        reason = "heal"
-        issue = issues[0] if issues else ""
-        break
-
-print(json.dumps({
-    "project_name": project_name,
-    "next_phase": next_phase,
-    "reason": reason,
-    "issue": issue,
-}))
+print(json.dumps(project_resume_summary(project_dir, phase_limit=7)))
 PY
 )"
 

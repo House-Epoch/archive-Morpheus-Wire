@@ -233,6 +233,43 @@ def detect_resume_phase(
     return 8
 
 
+def project_resume_summary(
+    project_dir: Path,
+    *,
+    phase_limit: int = 7,
+    phase_reuse_status_fn: Callable[[int, Path], tuple[bool, list[str]]] | None = None,
+) -> dict[str, int | str]:
+    """Return launcher-facing resume/heal status for a project directory."""
+    manifest_path = project_dir / "project_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    project_name = str(manifest.get("projectName") or project_dir.name)
+    phases = manifest.get("phases", {}) if isinstance(manifest, dict) else {}
+    reuse_status = phase_reuse_status_fn or phase_reuse_status
+
+    next_phase = phase_limit
+    reason = "complete"
+    issue = ""
+    for phase_index in range(phase_limit):
+        status = phases.get(f"phase_{phase_index}", {}).get("status")
+        if status != "complete":
+            next_phase = phase_index
+            reason = status or "not_started"
+            break
+        reusable, issues = reuse_status(phase_index, project_dir)
+        if not reusable:
+            next_phase = phase_index
+            reason = "heal"
+            issue = issues[0] if issues else ""
+            break
+
+    return {
+        "project_name": project_name,
+        "next_phase": next_phase,
+        "reason": reason,
+        "issue": issue,
+    }
+
+
 def normalized_onboarding_signature(project_dir: Path) -> dict:
     config = _project_runtime_config.read_onboarding_config(project_dir)
     normalized = {
