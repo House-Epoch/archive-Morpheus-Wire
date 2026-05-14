@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+import json
+
+from web import workspace_api, workspace_entities
+
+
+def _touch(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"media")
+
+
+def _write_graph(project_dir, graph):
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+
+def test_workspace_api_reexports_entity_helpers_for_compatibility():
+    helper_names = [
+        "_build_cast_state_variants",
+        "_build_cast_variant_entities",
+        "_build_entities",
+        "_completed_reference_entity_count",
+        "_entity_story_summary",
+        "_expected_reference_entity_count",
+        "_graph_entity_records",
+    ]
+
+    for helper_name in helper_names:
+        assert getattr(workspace_api, helper_name) is getattr(workspace_entities, helper_name)
+
+
+def test_graph_entity_records_and_story_summary():
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "role": "Lead investigator.",
+                "personality": "Careful, precise.",
+            }
+        }
+    }
+
+    assert workspace_entities._graph_entity_records(graph, "cast", "castId") == [
+        {
+            "castId": "cast_nova",
+            "role": "Lead investigator.",
+            "personality": "Careful, precise.",
+        }
+    ]
+    assert workspace_entities._entity_story_summary("cast", graph["cast"]["cast_nova"]) == (
+        "Lead investigator. Careful, precise."
+    )
+    assert workspace_entities._entity_story_summary("prop", {"story_summary": "Already summarized."}) == (
+        "Already summarized."
+    )
+
+
+def test_reference_entity_counts_accept_local_and_storage_media(tmp_path):
+    _touch(tmp_path / "cast/composites/cast_nova_ref.png")
+    manifest = {
+        "cast": [{"castId": "cast_nova", "compositePath": "cast/composites/cast_nova_ref.png"}],
+        "locations": [{"locationId": "loc_rooftop", "primaryImagePath": "locations/primary/loc_rooftop.png"}],
+        "props": [{"propId": "prop_signal", "imagePath": "props/generated/prop_signal.png"}],
+    }
+    graph = {
+        "cast": {"cast_nova": {}},
+        "locations": {"loc_rooftop": {"storage_object_path": "storage/locations/loc_rooftop.png"}},
+        "props": {"prop_signal": {}},
+    }
+
+    assert workspace_entities._expected_reference_entity_count(tmp_path, manifest, graph) == 3
+    assert workspace_entities._completed_reference_entity_count(tmp_path, manifest, graph) == 2
+
+
+def test_cast_variant_builders_surface_ready_pending_and_skipped_states(tmp_path):
+    graph_item = {
+        "composite_path": "cast/composites/cast_nova_ref.png",
+        "state_variants": {
+            "base": {},
+            "wet": {"description": "Rain-soaked coat.", "media_path": "cast/variants/cast_nova_wet.png"},
+            "formal": {"description": "Black suit."},
+        },
+    }
+
+    variants = workspace_entities._build_cast_state_variants(tmp_path, "cast_nova", graph_item)
+    assert [item["tag"] for item in variants] == ["formal", "wet"]
+    assert {item["tag"]: item["status"] for item in variants} == {"formal": "pending", "wet": "ready"}
+    assert variants[1]["imageUrl"] == f"/api/projects/{tmp_path.name}/file/cast/variants/cast_nova_wet.png"
+
+    rows = workspace_entities._build_cast_variant_entities(tmp_path, "cast_nova", "Nova", graph_item)
+    assert [item["id"] for item in rows] == ["cast_nova:formal", "cast_nova:wet"]
+    assert rows[0]["name"] == "Nova (formal)"
+    assert rows[0]["status"] == "pending"
+    assert rows[1]["status"] == "ready"
+
+    skipped = workspace_entities._build_cast_state_variants(
+        tmp_path,
+        "cast_nova",
+        {"state_variants": {"formal": {"description": "Black suit."}}},
+    )
+    assert skipped[0]["status"] == "skipped"
+
+
+def test_build_entities_merges_manifest_and_graph_records(tmp_path):
+    _touch(tmp_path / "cast/composites/cast_nova_ref.png")
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "display_name": "Nova Vale",
+                "description": "Graph description",
+                "story_summary": "Graph story summary.",
+                "composite_path": "cast/composites/cast_nova_ref.png",
+                "state_variants": {
+                    "wet": {"description": "Rain-soaked coat.", "media_path": "cast/variants/cast_nova_wet.png"}
+                },
+            }
+        },
+        "locations": {
+            "loc_rooftop": {
+                "name": "Rooftop",
+                "storage_object_path": "storage/locations/loc_rooftop.png",
+            }
+        },
+        "props": {
+            "prop_signal": {
+                "name": "Signal Pager",
+                "image_path": "props/generated/prop_signal.png",
+                "storage_object_path": "storage/props/prop_signal.png",
+            }
+        },
+    }
+    _write_graph(tmp_path, graph)
+    manifest = {
+        "cast": [{"castId": "cast_nova", "name": "Manifest Nova", "compositePath": "cast/composites/cast_nova_ref.png"}],
+        "locations": [
+            {"locationId": "loc_rooftop", "name": "Manifest Rooftop", "primaryImagePath": "locations/primary/loc_rooftop.png"}
+        ],
+        "props": [],
+    }
+
+    entities = workspace_entities._build_entities(tmp_path, manifest)
+    by_id = {item["id"]: item for item in entities}
+
+    assert by_id["cast_nova"]["name"] == "Nova Vale"
+    assert by_id["cast_nova"]["status"] == "complete"
+    assert by_id["cast_nova"]["storySummary"] == "Graph story summary."
+    assert by_id["cast_nova:wet"]["type"] == "cast_variant"
+    assert by_id["cast_nova:wet"]["status"] == "ready"
+    assert by_id["loc_rooftop"]["name"] == "Rooftop"
+    assert by_id["loc_rooftop"]["status"] == "complete"
+    assert by_id["prop_signal"]["type"] == "prop"
+    assert by_id["prop_signal"]["status"] == "complete"

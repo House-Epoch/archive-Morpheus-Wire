@@ -329,6 +329,7 @@ graph TD
     tests_test_workspace_concept["tests.test_workspace_concept"]
     tests_test_workspace_context_review["tests.test_workspace_context_review"]
     tests_test_workspace_cover["tests.test_workspace_cover"]
+    tests_test_workspace_entities["tests.test_workspace_entities"]
     tests_test_workspace_frame_context["tests.test_workspace_frame_context"]
     tests_test_workspace_frame_dialogue["tests.test_workspace_frame_dialogue"]
     tests_test_workspace_graph["tests.test_workspace_graph"]
@@ -395,6 +396,7 @@ graph TD
     web_workspace_context_review["web.workspace_context_review"]
     web_workspace_cover["web.workspace_cover"]
     web_workspace_dialogue["web.workspace_dialogue"]
+    web_workspace_entities["web.workspace_entities"]
     web_workspace_frame_context["web.workspace_frame_context"]
     web_workspace_graph["web.workspace_graph"]
     web_workspace_media["web.workspace_media"]
@@ -1025,6 +1027,9 @@ graph TD
     tests_test_workspace_context_review --> web_workspace_context_review
     tests_test_workspace_cover --> web_workspace_api
     tests_test_workspace_cover --> web_workspace_cover
+    tests_test_workspace_entities --> web
+    tests_test_workspace_entities --> web_workspace_api
+    tests_test_workspace_entities --> web_workspace_entities
     tests_test_workspace_frame_context --> web_workspace_api
     tests_test_workspace_frame_context --> web_workspace_frame_context
     tests_test_workspace_frame_dialogue --> web_workspace_api
@@ -1160,6 +1165,7 @@ graph TD
     web_workspace_api --> web_workspace_context_review
     web_workspace_api --> web_workspace_cover
     web_workspace_api --> web_workspace_dialogue
+    web_workspace_api --> web_workspace_entities
     web_workspace_api --> web_workspace_frame_context
     web_workspace_api --> web_workspace_graph
     web_workspace_api --> web_workspace_media
@@ -1177,6 +1183,10 @@ graph TD
     web_workspace_cover --> web_workspace_state
     web_workspace_dialogue --> web_workspace_state
     web_workspace_dialogue --> web_workspace_utils
+    web_workspace_entities --> web_workspace_assets
+    web_workspace_entities --> web_workspace_media
+    web_workspace_entities --> web_workspace_state
+    web_workspace_entities --> web_workspace_utils
     web_workspace_frame_context --> web_workspace_dialogue
     web_workspace_frame_context --> web_workspace_graph
     web_workspace_graph --> persistence_runtime

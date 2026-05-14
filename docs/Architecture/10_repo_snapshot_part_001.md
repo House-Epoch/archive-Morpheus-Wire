@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:37:32.174319+00:00`
+- Generated at: `2026-05-14T06:43:15.509164+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `775`
-- Text files embedded: `745`
+- Included files: `777`
+- Text files embedded: `747`
 - Binary files summarized: `30`
-- Total bytes scanned: `13253298`
+- Total bytes scanned: `13256010`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190488,6 +190488,164 @@ def test_workspace_api_reexports_workspace_cover_helpers() -> None:
     assert workspace_api._project_cover_rel is workspace_cover._project_cover_rel
 ```
 
+## `tests/test_workspace_entities.py`
+
+```python
+from __future__ import annotations
+
+import json
+
+from web import workspace_api, workspace_entities
+
+
+def _touch(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"media")
+
+
+def _write_graph(project_dir, graph):
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+
+def test_workspace_api_reexports_entity_helpers_for_compatibility():
+    helper_names = [
+        "_build_cast_state_variants",
+        "_build_cast_variant_entities",
+        "_build_entities",
+        "_completed_reference_entity_count",
+        "_entity_story_summary",
+        "_expected_reference_entity_count",
+        "_graph_entity_records",
+    ]
+
+    for helper_name in helper_names:
+        assert getattr(workspace_api, helper_name) is getattr(workspace_entities, helper_name)
+
+
+def test_graph_entity_records_and_story_summary():
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "role": "Lead investigator.",
+                "personality": "Careful, precise.",
+            }
+        }
+    }
+
+    assert workspace_entities._graph_entity_records(graph, "cast", "castId") == [
+        {
+            "castId": "cast_nova",
+            "role": "Lead investigator.",
+            "personality": "Careful, precise.",
+        }
+    ]
+    assert workspace_entities._entity_story_summary("cast", graph["cast"]["cast_nova"]) == (
+        "Lead investigator. Careful, precise."
+    )
+    assert workspace_entities._entity_story_summary("prop", {"story_summary": "Already summarized."}) == (
+        "Already summarized."
+    )
+
+
+def test_reference_entity_counts_accept_local_and_storage_media(tmp_path):
+    _touch(tmp_path / "cast/composites/cast_nova_ref.png")
+    manifest = {
+        "cast": [{"castId": "cast_nova", "compositePath": "cast/composites/cast_nova_ref.png"}],
+        "locations": [{"locationId": "loc_rooftop", "primaryImagePath": "locations/primary/loc_rooftop.png"}],
+        "props": [{"propId": "prop_signal", "imagePath": "props/generated/prop_signal.png"}],
+    }
+    graph = {
+        "cast": {"cast_nova": {}},
+        "locations": {"loc_rooftop": {"storage_object_path": "storage/locations/loc_rooftop.png"}},
+        "props": {"prop_signal": {}},
+    }
+
+    assert workspace_entities._expected_reference_entity_count(tmp_path, manifest, graph) == 3
+    assert workspace_entities._completed_reference_entity_count(tmp_path, manifest, graph) == 2
+
+
+def test_cast_variant_builders_surface_ready_pending_and_skipped_states(tmp_path):
+    graph_item = {
+        "composite_path": "cast/composites/cast_nova_ref.png",
+        "state_variants": {
+            "base": {},
+            "wet": {"description": "Rain-soaked coat.", "media_path": "cast/variants/cast_nova_wet.png"},
+            "formal": {"description": "Black suit."},
+        },
+    }
+
+    variants = workspace_entities._build_cast_state_variants(tmp_path, "cast_nova", graph_item)
+    assert [item["tag"] for item in variants] == ["formal", "wet"]
+    assert {item["tag"]: item["status"] for item in variants} == {"formal": "pending", "wet": "ready"}
+    assert variants[1]["imageUrl"] == f"/api/projects/{tmp_path.name}/file/cast/variants/cast_nova_wet.png"
+
+    rows = workspace_entities._build_cast_variant_entities(tmp_path, "cast_nova", "Nova", graph_item)
+    assert [item["id"] for item in rows] == ["cast_nova:formal", "cast_nova:wet"]
+    assert rows[0]["name"] == "Nova (formal)"
+    assert rows[0]["status"] == "pending"
+    assert rows[1]["status"] == "ready"
+
+    skipped = workspace_entities._build_cast_state_variants(
+        tmp_path,
+        "cast_nova",
+        {"state_variants": {"formal": {"description": "Black suit."}}},
+    )
+    assert skipped[0]["status"] == "skipped"
+
+
+def test_build_entities_merges_manifest_and_graph_records(tmp_path):
+    _touch(tmp_path / "cast/composites/cast_nova_ref.png")
+    graph = {
+        "cast": {
+            "cast_nova": {
+                "display_name": "Nova Vale",
+                "description": "Graph description",
+                "story_summary": "Graph story summary.",
+                "composite_path": "cast/composites/cast_nova_ref.png",
+                "state_variants": {
+                    "wet": {"description": "Rain-soaked coat.", "media_path": "cast/variants/cast_nova_wet.png"}
+                },
+            }
+        },
+        "locations": {
+            "loc_rooftop": {
+                "name": "Rooftop",
+                "storage_object_path": "storage/locations/loc_rooftop.png",
+            }
+        },
+        "props": {
+            "prop_signal": {
+                "name": "Signal Pager",
+                "image_path": "props/generated/prop_signal.png",
+                "storage_object_path": "storage/props/prop_signal.png",
+            }
+        },
+    }
+    _write_graph(tmp_path, graph)
+    manifest = {
+        "cast": [{"castId": "cast_nova", "name": "Manifest Nova", "compositePath": "cast/composites/cast_nova_ref.png"}],
+        "locations": [
+            {"locationId": "loc_rooftop", "name": "Manifest Rooftop", "primaryImagePath": "locations/primary/loc_rooftop.png"}
+        ],
+        "props": [],
+    }
+
+    entities = workspace_entities._build_entities(tmp_path, manifest)
+    by_id = {item["id"]: item for item in entities}
+
+    assert by_id["cast_nova"]["name"] == "Nova Vale"
+    assert by_id["cast_nova"]["status"] == "complete"
+    assert by_id["cast_nova"]["storySummary"] == "Graph story summary."
+    assert by_id["cast_nova:wet"]["type"] == "cast_variant"
+    assert by_id["cast_nova:wet"]["status"] == "ready"
+    assert by_id["loc_rooftop"]["name"] == "Rooftop"
+    assert by_id["loc_rooftop"]["status"] == "complete"
+    assert by_id["prop_signal"]["type"] == "prop"
+    assert by_id["prop_signal"]["status"] == "complete"
+```
+
 ## `tests/test_workspace_frame_context.py`
 
 ```python
@@ -213277,6 +213435,15 @@ from web.workspace_context_review import (
     _context_review_field,
     write_context_review_from_graph,
 )
+from web.workspace_entities import (
+    _build_cast_state_variants,
+    _build_cast_variant_entities,
+    _build_entities,
+    _completed_reference_entity_count,
+    _entity_story_summary,
+    _expected_reference_entity_count,
+    _graph_entity_records,
+)
 from web.workspace_frame_context import build_frame_context
 from web.workspace_concept import _build_creative_concept
 from web.workspace_media import (
@@ -215691,502 +215858,6 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     }
 
 
-def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: str) -> list[dict[str, Any]]:
-    registry = _graph_registry(graph, registry_name)
-    return [
-        {id_field: entity_id, **item}
-        for entity_id, item in registry.items()
-    ]
-
-
-def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest_item: dict[str, Any] | None = None) -> str:
-    summary = str(graph_item.get("story_summary") or "").strip()
-    if summary:
-        return _sentence_limited_summary(summary)
-
-    manifest_item = manifest_item or {}
-    if entity_type == "cast":
-        return _sentence_limited_summary(
-            graph_item.get("arc_summary"),
-            graph_item.get("role"),
-            graph_item.get("personality"),
-        )
-    if entity_type == "location":
-        return _sentence_limited_summary(
-            graph_item.get("description"),
-            graph_item.get("appearance"),
-            graph_item.get("structures"),
-            manifest_item.get("name"),
-        )
-    return _sentence_limited_summary(
-        graph_item.get("story_summary"),
-        graph_item.get("description"),
-        graph_item.get("appearance"),
-        graph_item.get("use"),
-        manifest_item.get("name"),
-    )
-
-
-def _expected_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
-    cast_items = list(manifest.get("cast") or []) or _graph_entity_records(graph, "cast", "castId")
-    location_items = list(manifest.get("locations") or []) or _graph_entity_records(graph, "locations", "locationId")
-    prop_items = list(manifest.get("props") or []) or _graph_entity_records(graph, "props", "propId")
-    return sum(
-        1
-        for item in [*cast_items, *location_items, *prop_items]
-        if isinstance(item, dict)
-    )
-
-
-def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
-    # A cold web pod intentionally hydrates scaffold metadata without bulk
-    # media downloads. Count the same deploy-signable entity image paths that
-    # _build_entities exposes to the UI, and do not treat declared-only
-    # manifest paths as remotely available without Storage backing.
-
-    def _graph_storage_lookup(registry: str) -> dict[str, str]:
-        out: dict[str, str] = {}
-        records = _graph_registry(graph, registry) if registry in {"cast", "locations", "props"} else {}
-        if isinstance(records, dict):
-            for entity_id, record in records.items():
-                path = ""
-                if isinstance(record, dict):
-                    path = str(record.get("storage_object_path") or "").strip()
-                if path:
-                    out[str(entity_id)] = path
-        return out
-
-    storage_by_cast = _graph_storage_lookup("cast")
-    storage_by_location = _graph_storage_lookup("locations")
-    storage_by_prop = _graph_storage_lookup("props")
-
-    def _count(
-        items: list[dict[str, Any]],
-        entity_type: str,
-        id_key: str,
-        path_key: str,
-        storage_lookup: dict[str, str],
-    ) -> int:
-        completed = 0
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            entity_id = str(item.get(id_key) or "").strip()
-            if not entity_id:
-                continue
-            declared = str(item.get(path_key) or "").strip()
-            storage_object_path = storage_lookup.get(entity_id)
-            rel_path = _resolve_entity_image_rel(
-                project_dir,
-                entity_type,
-                entity_id,
-                declared,
-                storage_object_path=storage_object_path,
-            )
-            if rel_path:
-                if _asset_available(project_dir, rel_path, storage_object_path):
-                    completed += 1
-        return completed
-
-    cast_items = list(manifest.get("cast") or []) or _graph_entity_records(graph, "cast", "castId")
-    location_items = list(manifest.get("locations") or []) or _graph_entity_records(graph, "locations", "locationId")
-    prop_items = list(manifest.get("props") or []) or _graph_entity_records(graph, "props", "propId")
-    return (
-        _count(cast_items, "cast", "castId", "compositePath", storage_by_cast)
-        + _count(location_items, "location", "locationId", "primaryImagePath", storage_by_location)
-        + _count(prop_items, "prop", "propId", "imagePath", storage_by_prop)
-    )
-
-
-def _build_cast_variant_entities(
-    project_dir: Path,
-    cast_id: str,
-    base_name: str,
-    graph_item: dict[str, Any],
-) -> list[dict[str, Any]]:
-    """Emit one top-level entity row per non-base cast state_variant.
-
-    The studio's entity panel renders ONE card per row in the entities
-    list. Previously cast variants were nested inside the parent cast
-    row's `stateVariants` array, so a cast member with a `drenched`
-    variant rendered as a single card with a thumbnail strip. Users
-    expected each clothing/condition state to be its own card (one
-    Replicate render = one card). This builder produces those
-    additional cards as siblings of the base cast row, with
-    `type="cast_variant"`, `parentId` pointing back at the base, and
-    a `tag` field naming the state. The base cast row stays unchanged
-    (still carries `stateVariants` for any UI code that wants the
-    nested view), so consumers can pick whichever shape fits.
-    """
-    state_variants = graph_item.get("state_variants") or {}
-    if not isinstance(state_variants, dict):
-        return []
-    base_composite_path = (
-        graph_item.get("composite_path")
-        or graph_item.get("storage_object_path")
-        or ""
-    )
-    # Same trust-the-graph rationale as _build_cast_state_variants —
-    # variant rows carry media_path after a successful upload.
-    base_available = bool((base_composite_path or "").strip())
-    rows: list[dict[str, Any]] = []
-    for tag, raw in sorted(state_variants.items()):
-        tag_clean = str(tag or "").strip()
-        if not tag_clean or tag_clean == "base":
-            continue
-        if not isinstance(raw, dict):
-            continue
-        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
-        if variant_image_path:
-            status = "ready"
-        elif not base_available:
-            status = "skipped"
-        else:
-            status = "pending"
-        # Pretty-tag the display name. e.g. "Lyra (drenched)" or
-        # "Lyra (formal_dress)". Operators can spot which variant a
-        # card represents at a glance.
-        pretty_tag = tag_clean.replace("_", " ")
-        display_name = f"{base_name} ({pretty_tag})" if base_name else f"{cast_id} ({pretty_tag})"
-        image_url = (
-            _project_file_url(project_dir, variant_image_path)
-            if variant_image_path
-            else None
-        )
-        rows.append(
-            {
-                "id": f"{cast_id}:{tag_clean}",
-                "type": "cast_variant",
-                "parentId": cast_id,
-                "tag": tag_clean,
-                "name": display_name,
-                "description": str(raw.get("description") or "").strip()
-                or f"State variant of {base_name or cast_id}: {pretty_tag}",
-                "storySummary": str(raw.get("description") or "").strip(),
-                "imageUrl": image_url,
-                "status": status,
-                "triggerFrame": raw.get("trigger_frame") or None,
-                # Keep the parent's bible group reachable for any UI
-                # code that wants to render the variant card with the
-                # same clothing/wardrobe summary as the base.
-                "metadata": {
-                    "parent_cast_id": cast_id,
-                    "parent_name": base_name,
-                    "state_tag": tag_clean,
-                    "derived_from": raw.get("derived_from") or "base",
-                    "media_path": variant_image_path,
-                    "image_path": variant_image_path,
-                    # `storage_object_path` removed — when the
-                    # trust-graph readiness fix dropped variant_storage
-                    # local lookup, this metadata key was left dangling
-                    # at NameError. Variants no longer carry a separate
-                    # storage path; media_path IS the canonical
-                    # reference (graph-resolved). Surface raw value if
-                    # the row has one, fall back to None.
-                    "storage_object_path": raw.get("storage_object_path"),
-                },
-            }
-        )
-    return rows
-
-
-def _build_cast_state_variants(
-    project_dir: Path,
-    cast_id: str,
-    graph_item: dict[str, Any],
-) -> list[dict[str, Any]]:
-    """Build the per-variant payload the frontend renders as placeholder
-    cards next to a cast member.
-
-    Without this, the frontend has no awareness that variants exist —
-    when generation fails or hasn't run yet the user just sees a missing
-    image and assumes the whole entity broke. Surfacing the variant's
-    `tag`, `status`, and (if generated) `imageUrl` lets the UI render
-    deterministic placeholder cards before generation, "ready" cards
-    after, and a clear "skipped" badge when the base composite never
-    landed (skips emitted by `pipeline/agent/skills/graph_generate_assets` carry the
-    same semantic).
-
-    Status mapping:
-      * `ready`   — variant image exists locally OR has a storage path
-      * `pending` — variant declared, base composite is available, but
-        no variant image yet (generation queued or in flight)
-      * `skipped` — variant declared but the cast base composite is
-        missing too. The variant generator's `_build_cast_variant_work_items`
-        skips this case at runtime; surfacing it here makes the
-        "why nothing rendered" answer obvious in the UI.
-    """
-    state_variants = graph_item.get("state_variants") or {}
-    if not isinstance(state_variants, dict):
-        return []
-    base_composite_path = (
-        graph_item.get("composite_path")
-        or graph_item.get("storage_object_path")
-        or ""
-    )
-    # Trust graph paths as authoritative. The cast variant generator only
-    # writes `media_path` (and the base `composite_path`) AFTER a
-    # successful Replicate response + Supabase Storage upload — see
-    # `mark_cast_variant_asset` in graph/runtime_state.py and the post-
-    # generation `mark_cast_variant_asset` calls in pipeline/agent/skills/graph_generate_assets.
-    # The only place a stale path can leak in is a local disk wipe between
-    # runs, which never happens in production. Previously this branch
-    # called `_asset_available` which checked local-disk-OR-storage_object
-    # path; the per-variant graph rows don't carry storage_object_path
-    # AND the gateway has no local disk copy, so every successful
-    # variant came back as `status: pending` and the Studio per-state
-    # cards rendered as placeholders forever.
-    base_available = bool((base_composite_path or "").strip())
-    variants: list[dict[str, Any]] = []
-    for tag, raw in sorted(state_variants.items()):
-        tag_clean = str(tag or "").strip()
-        if not tag_clean or tag_clean == "base":
-            continue
-        if not isinstance(raw, dict):
-            continue
-        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
-        if variant_image_path:
-            status = "ready"
-        elif not base_available:
-            # No base composite path AT ALL means Phase 4 cast
-            # generation never ran or the graph row hasn't been
-            # back-filled yet. Variants can't generate without it.
-            status = "skipped"
-        else:
-            status = "pending"
-        variants.append(
-            {
-                "tag": tag_clean,
-                "description": (str(raw.get("description") or "").strip() or None),
-                "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
-                "mediaPath": variant_image_path,
-                "status": status,
-                "triggerFrame": raw.get("trigger_frame") or None,
-            }
-        )
-    return variants
-
-
-def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    graph = _graph_data(project_dir)
-    entities: list[dict[str, Any]] = []
-
-    graph_cast = _graph_registry(graph, "cast")
-    seen_ids: set[tuple[str, str]] = set()
-
-    for item in manifest.get("cast") or []:
-        cast_id = item.get("castId")
-        if not cast_id:
-            continue
-        graph_item = graph_cast.get(cast_id, {})
-        ready_rel_path = _resolve_entity_image_rel(
-            project_dir,
-            "cast",
-            cast_id,
-            item.get("compositePath"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        display_rel_path = _resolve_entity_image_display_rel(
-            project_dir,
-            "cast",
-            cast_id,
-            item.get("compositePath"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
-        entities.append(
-            {
-                "id": cast_id,
-                "type": "cast",
-                "name": cast_display_name,
-                "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
-                "storySummary": _entity_story_summary("cast", graph_item, item),
-                "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
-                "metadata": graph_item,
-            }
-        )
-        # Emit one sibling entity row per non-base state_tag so each
-        # rendered Replicate variant becomes its own card in the UI.
-        entities.extend(
-            _build_cast_variant_entities(
-                project_dir, cast_id, cast_display_name, graph_item
-            )
-        )
-        seen_ids.add(("cast", cast_id))
-
-    for cast_id, graph_item in graph_cast.items():
-        if ("cast", cast_id) in seen_ids:
-            continue
-        ready_rel_path = _resolve_entity_image_rel(
-            project_dir,
-            "cast",
-            cast_id,
-            graph_item.get("composite_path"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        display_rel_path = _resolve_entity_image_display_rel(
-            project_dir,
-            "cast",
-            cast_id,
-            graph_item.get("composite_path"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or cast_id
-        entities.append(
-            {
-                "id": cast_id,
-                "type": "cast",
-                "name": cast_display_name,
-                "description": graph_item.get("description") or graph_item.get("personality") or "",
-                "storySummary": _entity_story_summary("cast", graph_item),
-                "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
-                "metadata": graph_item,
-            }
-        )
-        # Sibling cast_variant rows — see graph-only-loop equivalent above.
-        entities.extend(
-            _build_cast_variant_entities(
-                project_dir, cast_id, cast_display_name, graph_item
-            )
-        )
-        seen_ids.add(("cast", cast_id))
-
-    graph_locations = _graph_registry(graph, "locations")
-    for item in manifest.get("locations") or []:
-        location_id = item.get("locationId")
-        if not location_id:
-            continue
-        graph_item = graph_locations.get(location_id, {})
-        ready_rel_path = _resolve_entity_image_rel(
-            project_dir,
-            "location",
-            location_id,
-            item.get("primaryImagePath"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        display_rel_path = _resolve_entity_image_display_rel(
-            project_dir,
-            "location",
-            location_id,
-            item.get("primaryImagePath"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        entities.append(
-            {
-                "id": location_id,
-                "type": "location",
-                "name": graph_item.get("name") or item.get("name") or location_id,
-                "description": graph_item.get("description") or graph_item.get("appearance") or item.get("description") or "",
-                "storySummary": _entity_story_summary("location", graph_item, item),
-                "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "metadata": graph_item,
-            }
-        )
-        seen_ids.add(("location", location_id))
-
-    for location_id, graph_item in graph_locations.items():
-        if ("location", location_id) in seen_ids:
-            continue
-        ready_rel_path = _resolve_entity_image_rel(
-            project_dir,
-            "location",
-            location_id,
-            graph_item.get("primary_image_path"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        display_rel_path = _resolve_entity_image_display_rel(
-            project_dir,
-            "location",
-            location_id,
-            graph_item.get("primary_image_path"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        entities.append(
-            {
-                "id": location_id,
-                "type": "location",
-                "name": graph_item.get("name") or location_id,
-                "description": graph_item.get("description") or graph_item.get("appearance") or "",
-                "storySummary": _entity_story_summary("location", graph_item),
-                "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "metadata": graph_item,
-            }
-        )
-        seen_ids.add(("location", location_id))
-
-    graph_props = _graph_registry(graph, "props")
-    for item in manifest.get("props") or []:
-        prop_id = item.get("propId")
-        if not prop_id:
-            continue
-        graph_item = graph_props.get(prop_id, {})
-        ready_rel_path = _resolve_entity_image_rel(
-            project_dir,
-            "prop",
-            prop_id,
-            item.get("imagePath"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        display_rel_path = _resolve_entity_image_display_rel(
-            project_dir,
-            "prop",
-            prop_id,
-            item.get("imagePath"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        entities.append(
-            {
-                "id": prop_id,
-                "type": "prop",
-                "name": graph_item.get("name") or item.get("name") or prop_id,
-                "description": graph_item.get("description") or graph_item.get("appearance") or item.get("description") or "",
-                "storySummary": _entity_story_summary("prop", graph_item, item),
-                "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "metadata": graph_item,
-            }
-        )
-        seen_ids.add(("prop", prop_id))
-
-    for prop_id, graph_item in graph_props.items():
-        if ("prop", prop_id) in seen_ids:
-            continue
-        ready_rel_path = _resolve_entity_image_rel(
-            project_dir,
-            "prop",
-            prop_id,
-            graph_item.get("image_path"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        display_rel_path = _resolve_entity_image_display_rel(
-            project_dir,
-            "prop",
-            prop_id,
-            graph_item.get("image_path"),
-            storage_object_path=graph_item.get("storage_object_path"),
-        )
-        entities.append(
-            {
-                "id": prop_id,
-                "type": "prop",
-                "name": graph_item.get("name") or prop_id,
-                "description": graph_item.get("description") or graph_item.get("appearance") or "",
-                "storySummary": _entity_story_summary("prop", graph_item),
-                "imageUrl": _project_file_url(project_dir, display_rel_path),
-                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "metadata": graph_item,
-            }
-        )
-
-    return entities
-
-
 def _prompt_path(project_dir: Path, frame_id: str, kind: str) -> Path:
     return project_dir / ("video" if kind == "video" else "frames") / "prompts" / f"{frame_id}_{kind}.json"
 
@@ -217342,6 +217013,460 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
         )
 
     return blocks
+```
+
+## `web/workspace_entities.py`
+
+```python
+"""Workspace entity snapshot builders and reference completion counters."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_media import (
+    _asset_available,
+    _resolve_entity_image_display_rel,
+    _resolve_entity_image_rel,
+)
+from web.workspace_state import load_json
+from web.workspace_utils import _graph_registry, _sentence_limited_summary
+
+
+def _load_graph_data(project_dir: Path) -> dict[str, Any]:
+    return load_json(project_dir / "graph" / "narrative_graph.json", {})
+
+
+def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: str) -> list[dict[str, Any]]:
+    registry = _graph_registry(graph, registry_name)
+    return [
+        {id_field: entity_id, **item}
+        for entity_id, item in registry.items()
+    ]
+
+
+def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest_item: dict[str, Any] | None = None) -> str:
+    summary = str(graph_item.get("story_summary") or "").strip()
+    if summary:
+        return _sentence_limited_summary(summary)
+
+    manifest_item = manifest_item or {}
+    if entity_type == "cast":
+        return _sentence_limited_summary(
+            graph_item.get("arc_summary"),
+            graph_item.get("role"),
+            graph_item.get("personality"),
+        )
+    if entity_type == "location":
+        return _sentence_limited_summary(
+            graph_item.get("description"),
+            graph_item.get("appearance"),
+            graph_item.get("structures"),
+            manifest_item.get("name"),
+        )
+    return _sentence_limited_summary(
+        graph_item.get("story_summary"),
+        graph_item.get("description"),
+        graph_item.get("appearance"),
+        graph_item.get("use"),
+        manifest_item.get("name"),
+    )
+
+
+def _expected_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
+    cast_items = list(manifest.get("cast") or []) or _graph_entity_records(graph, "cast", "castId")
+    location_items = list(manifest.get("locations") or []) or _graph_entity_records(graph, "locations", "locationId")
+    prop_items = list(manifest.get("props") or []) or _graph_entity_records(graph, "props", "propId")
+    return sum(
+        1
+        for item in [*cast_items, *location_items, *prop_items]
+        if isinstance(item, dict)
+    )
+
+
+def _completed_reference_entity_count(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any]) -> int:
+    # A cold web pod intentionally hydrates scaffold metadata without bulk
+    # media downloads. Count the same deploy-signable entity image paths that
+    # _build_entities exposes to the UI, and do not treat declared-only
+    # manifest paths as remotely available without Storage backing.
+
+    def _graph_storage_lookup(registry: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        records = _graph_registry(graph, registry) if registry in {"cast", "locations", "props"} else {}
+        if isinstance(records, dict):
+            for entity_id, record in records.items():
+                path = ""
+                if isinstance(record, dict):
+                    path = str(record.get("storage_object_path") or "").strip()
+                if path:
+                    out[str(entity_id)] = path
+        return out
+
+    storage_by_cast = _graph_storage_lookup("cast")
+    storage_by_location = _graph_storage_lookup("locations")
+    storage_by_prop = _graph_storage_lookup("props")
+
+    def _count(
+        items: list[dict[str, Any]],
+        entity_type: str,
+        id_key: str,
+        path_key: str,
+        storage_lookup: dict[str, str],
+    ) -> int:
+        completed = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            entity_id = str(item.get(id_key) or "").strip()
+            if not entity_id:
+                continue
+            declared = str(item.get(path_key) or "").strip()
+            storage_object_path = storage_lookup.get(entity_id)
+            rel_path = _resolve_entity_image_rel(
+                project_dir,
+                entity_type,
+                entity_id,
+                declared,
+                storage_object_path=storage_object_path,
+            )
+            if rel_path:
+                if _asset_available(project_dir, rel_path, storage_object_path):
+                    completed += 1
+        return completed
+
+    cast_items = list(manifest.get("cast") or []) or _graph_entity_records(graph, "cast", "castId")
+    location_items = list(manifest.get("locations") or []) or _graph_entity_records(graph, "locations", "locationId")
+    prop_items = list(manifest.get("props") or []) or _graph_entity_records(graph, "props", "propId")
+    return (
+        _count(cast_items, "cast", "castId", "compositePath", storage_by_cast)
+        + _count(location_items, "location", "locationId", "primaryImagePath", storage_by_location)
+        + _count(prop_items, "prop", "propId", "imagePath", storage_by_prop)
+    )
+
+
+def _build_cast_variant_entities(
+    project_dir: Path,
+    cast_id: str,
+    base_name: str,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Emit one top-level entity row per non-base cast state_variant."""
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_composite_path = (
+        graph_item.get("composite_path")
+        or graph_item.get("storage_object_path")
+        or ""
+    )
+    base_available = bool((base_composite_path or "").strip())
+    rows: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
+        tag_clean = str(tag or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        if not isinstance(raw, dict):
+            continue
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        if variant_image_path:
+            status = "ready"
+        elif not base_available:
+            status = "skipped"
+        else:
+            status = "pending"
+        pretty_tag = tag_clean.replace("_", " ")
+        display_name = f"{base_name} ({pretty_tag})" if base_name else f"{cast_id} ({pretty_tag})"
+        image_url = (
+            _project_file_url(project_dir, variant_image_path)
+            if variant_image_path
+            else None
+        )
+        rows.append(
+            {
+                "id": f"{cast_id}:{tag_clean}",
+                "type": "cast_variant",
+                "parentId": cast_id,
+                "tag": tag_clean,
+                "name": display_name,
+                "description": str(raw.get("description") or "").strip()
+                or f"State variant of {base_name or cast_id}: {pretty_tag}",
+                "storySummary": str(raw.get("description") or "").strip(),
+                "imageUrl": image_url,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+                "metadata": {
+                    "parent_cast_id": cast_id,
+                    "parent_name": base_name,
+                    "state_tag": tag_clean,
+                    "derived_from": raw.get("derived_from") or "base",
+                    "media_path": variant_image_path,
+                    "image_path": variant_image_path,
+                    "storage_object_path": raw.get("storage_object_path"),
+                },
+            }
+        )
+    return rows
+
+
+def _build_cast_state_variants(
+    project_dir: Path,
+    cast_id: str,
+    graph_item: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Build the per-variant payload the frontend renders as placeholder cards."""
+    state_variants = graph_item.get("state_variants") or {}
+    if not isinstance(state_variants, dict):
+        return []
+    base_composite_path = (
+        graph_item.get("composite_path")
+        or graph_item.get("storage_object_path")
+        or ""
+    )
+    base_available = bool((base_composite_path or "").strip())
+    variants: list[dict[str, Any]] = []
+    for tag, raw in sorted(state_variants.items()):
+        tag_clean = str(tag or "").strip()
+        if not tag_clean or tag_clean == "base":
+            continue
+        if not isinstance(raw, dict):
+            continue
+        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        if variant_image_path:
+            status = "ready"
+        elif not base_available:
+            status = "skipped"
+        else:
+            status = "pending"
+        variants.append(
+            {
+                "tag": tag_clean,
+                "description": (str(raw.get("description") or "").strip() or None),
+                "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
+                "mediaPath": variant_image_path,
+                "status": status,
+                "triggerFrame": raw.get("trigger_frame") or None,
+            }
+        )
+    return variants
+
+
+def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    graph = _load_graph_data(project_dir)
+    entities: list[dict[str, Any]] = []
+
+    graph_cast = _graph_registry(graph, "cast")
+    seen_ids: set[tuple[str, str]] = set()
+
+    for item in manifest.get("cast") or []:
+        cast_id = item.get("castId")
+        if not cast_id:
+            continue
+        graph_item = graph_cast.get(cast_id, {})
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "cast",
+            cast_id,
+            item.get("compositePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "cast",
+            cast_id,
+            item.get("compositePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
+        entities.append(
+            {
+                "id": cast_id,
+                "type": "cast",
+                "name": cast_display_name,
+                "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
+                "storySummary": _entity_story_summary("cast", graph_item, item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
+                "metadata": graph_item,
+            }
+        )
+        entities.extend(
+            _build_cast_variant_entities(
+                project_dir, cast_id, cast_display_name, graph_item
+            )
+        )
+        seen_ids.add(("cast", cast_id))
+
+    for cast_id, graph_item in graph_cast.items():
+        if ("cast", cast_id) in seen_ids:
+            continue
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "cast",
+            cast_id,
+            graph_item.get("composite_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "cast",
+            cast_id,
+            graph_item.get("composite_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        cast_display_name = graph_item.get("display_name") or graph_item.get("name") or cast_id
+        entities.append(
+            {
+                "id": cast_id,
+                "type": "cast",
+                "name": cast_display_name,
+                "description": graph_item.get("description") or graph_item.get("personality") or "",
+                "storySummary": _entity_story_summary("cast", graph_item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
+                "metadata": graph_item,
+            }
+        )
+        entities.extend(
+            _build_cast_variant_entities(
+                project_dir, cast_id, cast_display_name, graph_item
+            )
+        )
+        seen_ids.add(("cast", cast_id))
+
+    graph_locations = _graph_registry(graph, "locations")
+    for item in manifest.get("locations") or []:
+        location_id = item.get("locationId")
+        if not location_id:
+            continue
+        graph_item = graph_locations.get(location_id, {})
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "location",
+            location_id,
+            item.get("primaryImagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "location",
+            location_id,
+            item.get("primaryImagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        entities.append(
+            {
+                "id": location_id,
+                "type": "location",
+                "name": graph_item.get("name") or item.get("name") or location_id,
+                "description": graph_item.get("description") or graph_item.get("appearance") or item.get("description") or "",
+                "storySummary": _entity_story_summary("location", graph_item, item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "metadata": graph_item,
+            }
+        )
+        seen_ids.add(("location", location_id))
+
+    for location_id, graph_item in graph_locations.items():
+        if ("location", location_id) in seen_ids:
+            continue
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "location",
+            location_id,
+            graph_item.get("primary_image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "location",
+            location_id,
+            graph_item.get("primary_image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        entities.append(
+            {
+                "id": location_id,
+                "type": "location",
+                "name": graph_item.get("name") or location_id,
+                "description": graph_item.get("description") or graph_item.get("appearance") or "",
+                "storySummary": _entity_story_summary("location", graph_item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "metadata": graph_item,
+            }
+        )
+        seen_ids.add(("location", location_id))
+
+    graph_props = _graph_registry(graph, "props")
+    for item in manifest.get("props") or []:
+        prop_id = item.get("propId")
+        if not prop_id:
+            continue
+        graph_item = graph_props.get(prop_id, {})
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "prop",
+            prop_id,
+            item.get("imagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "prop",
+            prop_id,
+            item.get("imagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        entities.append(
+            {
+                "id": prop_id,
+                "type": "prop",
+                "name": graph_item.get("name") or item.get("name") or prop_id,
+                "description": graph_item.get("description") or graph_item.get("appearance") or item.get("description") or "",
+                "storySummary": _entity_story_summary("prop", graph_item, item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "metadata": graph_item,
+            }
+        )
+        seen_ids.add(("prop", prop_id))
+
+    for prop_id, graph_item in graph_props.items():
+        if ("prop", prop_id) in seen_ids:
+            continue
+        ready_rel_path = _resolve_entity_image_rel(
+            project_dir,
+            "prop",
+            prop_id,
+            graph_item.get("image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        display_rel_path = _resolve_entity_image_display_rel(
+            project_dir,
+            "prop",
+            prop_id,
+            graph_item.get("image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
+        )
+        entities.append(
+            {
+                "id": prop_id,
+                "type": "prop",
+                "name": graph_item.get("name") or prop_id,
+                "description": graph_item.get("description") or graph_item.get("appearance") or "",
+                "storySummary": _entity_story_summary("prop", graph_item),
+                "imageUrl": _project_file_url(project_dir, display_rel_path),
+                "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "metadata": graph_item,
+            }
+        )
+
+    return entities
 ```
 
 ## `web/workspace_frame_context.py`
