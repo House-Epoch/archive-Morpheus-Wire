@@ -3,12 +3,33 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline import legacy_runner as run_pipeline
+from pipeline.phase_reuse import verify_prerequisites
+
+
+def _fail(message: str) -> None:
+    raise AssertionError(message)
+
+
+def _verify_prerequisites(
+    target_phase: int,
+    *,
+    project_dir: Path,
+    manifest_path: Path,
+    phase_reuse_status_fn,
+) -> None:
+    verify_prerequisites(
+        target_phase,
+        project_dir=project_dir,
+        manifest_path=manifest_path,
+        phase_reuse_status_fn=phase_reuse_status_fn,
+        fail_fn=_fail,
+        log_warn=lambda _message: None,
+        log_ok=lambda _message: None,
+    )
 
 
 def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
     manifest_path = tmp_path / "project_manifest.json"
     manifest_path.write_text(
@@ -31,11 +52,12 @@ def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
-    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", lambda phase, project_dir: (True, []))
-
-    run_pipeline.verify_prerequisites(5)
+    _verify_prerequisites(
+        5,
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        phase_reuse_status_fn=lambda phase, project_dir: (True, []),
+    )
 
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(5):
@@ -46,7 +68,6 @@ def test_phase_5_prerequisites_heal_ready_status_from_reusable_artifacts(
 
 def test_phase_5_prerequisites_heal_from_downstream_reference_artifacts(
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
     manifest_path = tmp_path / "project_manifest.json"
     manifest_path.write_text(
@@ -65,15 +86,15 @@ def test_phase_5_prerequisites_heal_from_downstream_reference_artifacts(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
-
     def reuse_status(phase: int, project_dir: Path) -> tuple[bool, list[str]]:
         return (phase == 4, [] if phase == 4 else [f"phase_{phase} missing legacy marker"])
 
-    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", reuse_status)
-
-    run_pipeline.verify_prerequisites(5)
+    _verify_prerequisites(
+        5,
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        phase_reuse_status_fn=reuse_status,
+    )
 
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(5):
@@ -82,7 +103,6 @@ def test_phase_5_prerequisites_heal_from_downstream_reference_artifacts(
 
 def test_phase_4_prerequisites_heal_ready_status_from_graph_artifacts(
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
     manifest_path = tmp_path / "project_manifest.json"
     manifest_path.write_text(
@@ -101,15 +121,15 @@ def test_phase_4_prerequisites_heal_ready_status_from_graph_artifacts(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
-
     def reuse_status(phase: int, project_dir: Path) -> tuple[bool, list[str]]:
         return (phase in {0, 1, 3}, [] if phase in {0, 1, 3} else [f"phase_{phase} stale"])
 
-    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", reuse_status)
-
-    run_pipeline.verify_prerequisites(4)
+    _verify_prerequisites(
+        4,
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        phase_reuse_status_fn=reuse_status,
+    )
 
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(4):
@@ -118,7 +138,6 @@ def test_phase_4_prerequisites_heal_ready_status_from_graph_artifacts(
 
 def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
     manifest_path = tmp_path / "project_manifest.json"
     manifest_path.write_text(
@@ -136,11 +155,12 @@ def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
-    monkeypatch.setattr(run_pipeline, "_phase_reuse_status", lambda phase, project_dir: (True, []))
-
-    run_pipeline.verify_prerequisites(3)
+    _verify_prerequisites(
+        3,
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        phase_reuse_status_fn=lambda phase, project_dir: (True, []),
+    )
 
     healed = json.loads(manifest_path.read_text(encoding="utf-8"))
     for phase in range(3):
@@ -149,7 +169,6 @@ def test_phase_3_prerequisites_heal_manifest_checkpoint_status(
 
 def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
     manifest_path = tmp_path / "project_manifest.json"
     manifest_path.write_text(
@@ -168,12 +187,9 @@ def test_phase_4_prerequisites_trust_completed_phase_3_without_density_regate(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", manifest_path)
-    monkeypatch.setattr(
-        run_pipeline,
-        "_phase_reuse_status",
-        lambda phase, project_dir: (False, ["Dialogue density too low"]),
+    _verify_prerequisites(
+        4,
+        project_dir=tmp_path,
+        manifest_path=manifest_path,
+        phase_reuse_status_fn=lambda phase, project_dir: (False, ["Dialogue density too low"]),
     )
-
-    run_pipeline.verify_prerequisites(4)

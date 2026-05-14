@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from pipeline import legacy_runner as run_pipeline
+from pipeline.phase_reuse import phase_2_reuse_issues
 
 
 def _valid_manifest_text() -> str:
@@ -114,7 +114,7 @@ def _write_resume_project(base: Path, *, downstream_current: bool, include_manif
 def test_phase2_reuse_ignores_retired_legacy_staleness_when_manifest_is_valid(tmp_path):
     _write_resume_project(tmp_path, downstream_current=True)
 
-    issues = run_pipeline._phase_2_reuse_issues(tmp_path)
+    issues = phase_2_reuse_issues(tmp_path)
 
     assert "creative_output.md is stale relative to scene drafts" not in issues
     assert issues == []
@@ -123,6 +123,6 @@ def test_phase2_reuse_ignores_retired_legacy_staleness_when_manifest_is_valid(tm
 def test_phase2_reuse_requires_manifest_even_when_legacy_outputs_exist(tmp_path):
     _write_resume_project(tmp_path, downstream_current=False, include_manifest=False)
 
-    issues = run_pipeline._phase_2_reuse_issues(tmp_path)
+    issues = phase_2_reuse_issues(tmp_path)
 
     assert issues == ["creative_output/manifest.md missing"]

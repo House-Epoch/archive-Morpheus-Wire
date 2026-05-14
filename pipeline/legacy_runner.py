@@ -19,7 +19,6 @@ import math
 import os
 import re
 import signal
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -86,6 +85,7 @@ from pipeline import phase2_graph_healer as _phase2_graph_healer
 from pipeline import phase2_rep_layer as _phase2_rep_layer
 from pipeline import phase2_round_snapshot as _phase2_round_snapshot
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
+from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
@@ -1772,156 +1772,28 @@ def detect_resume_phase() -> int:
 
 
 def verify_prerequisites(target_phase: int) -> None:
-    """When running a single phase via --phase N, verify phases 0..N-1 are complete."""
-    if target_phase == 0:
-        return  # No prerequisites for phase 0
-
-    manifest = read_manifest()
-    phases = manifest.get("phases", {})
-    healed_phases: list[int] = []
-
-    for i in range(target_phase):
-        phase_key = f"phase_{i}"
-        phase_data = phases.get(phase_key, {})
-        status = phase_data.get("status", "not_found")
-        if status != "complete":
-            # Phase 5+ can be launched from a fresh worker process after
-            # Phase 4 artifacts were durably produced but the cloud manifest
-            # snapshot regressed to "ready"/"pending". Heal from artifacts
-            # instead of bouncing the user back to earlier phases.
-            if target_phase >= 5 and status in {"ready", "pending"}:
-                phase_data["status"] = "complete"
-                phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
-                for stale_key in (
-                    "invalidatedAt",
-                    "invalidationReason",
-                    "invalidationSource",
-                    "blockedReason",
-                    "blockedAt",
-                    "blockedDetails",
-                ):
-                    phase_data.pop(stale_key, None)
-                phases[phase_key] = phase_data
-                healed_phases.append(i)
-                log_warn(
-                    f"Prerequisite phase_{i} manifest status was stale '{status}' "
-                    f"during phase_{target_phase}; healing status to complete and "
-                    "deferring to phase artifact gates."
-                )
-                continue
-            if target_phase in {3, 4}:
-                reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-                downstream_reusable_phase: int | None = None
-                if not reusable:
-                    for later_phase in range(target_phase - 1, i, -1):
-                        later_reusable, _later_issues = _phase_reuse_status(
-                            later_phase,
-                            PROJECT_DIR,
-                        )
-                        if later_reusable:
-                            downstream_reusable_phase = later_phase
-                            break
-                if reusable or downstream_reusable_phase is not None:
-                    phase_data["status"] = "complete"
-                    phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
-                    for stale_key in (
-                        "invalidatedAt",
-                        "invalidationReason",
-                        "invalidationSource",
-                        "blockedReason",
-                        "blockedAt",
-                        "blockedDetails",
-                    ):
-                        phase_data.pop(stale_key, None)
-                    phases[phase_key] = phase_data
-                    healed_phases.append(i)
-                    if reusable:
-                        log_warn(
-                            f"Prerequisite phase_{i} manifest status was '{status}', "
-                            "but artifacts are reusable; healing status to complete."
-                        )
-                    else:
-                        log_warn(
-                            f"Prerequisite phase_{i} manifest status was '{status}', "
-                            f"but phase_{downstream_reusable_phase} artifacts are reusable; "
-                            "healing status to complete."
-                        )
-                    continue
-                log_warn(
-                    f"Prerequisite phase_{i} manifest status was '{status}' "
-                    "and artifacts were not reusable: "
-                    + "; ".join(issues[:3])
-                )
-            if target_phase >= 5:
-                reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-                downstream_reusable_phase: int | None = None
-                if not reusable:
-                    for later_phase in range(target_phase - 1, i, -1):
-                        later_reusable, _later_issues = _phase_reuse_status(
-                            later_phase,
-                            PROJECT_DIR,
-                        )
-                        if later_reusable:
-                            downstream_reusable_phase = later_phase
-                            break
-                if reusable or downstream_reusable_phase is not None:
-                    phase_data["status"] = "complete"
-                    phase_data.setdefault("completedAt", datetime.now(timezone.utc).isoformat())
-                    for stale_key in (
-                        "invalidatedAt",
-                        "invalidationReason",
-                        "invalidationSource",
-                        "blockedReason",
-                        "blockedAt",
-                        "blockedDetails",
-                    ):
-                        phase_data.pop(stale_key, None)
-                    phases[phase_key] = phase_data
-                    healed_phases.append(i)
-                    if reusable:
-                        log_warn(
-                            f"Prerequisite phase_{i} manifest status was '{status}', "
-                            "but artifacts are reusable; healing status to complete."
-                        )
-                    else:
-                        log_warn(
-                            f"Prerequisite phase_{i} manifest status was '{status}', "
-                            f"but phase_{downstream_reusable_phase} artifacts are reusable; "
-                            "healing status to complete."
-                        )
-                    continue
-            fail(f"Prerequisite not met: phase_{i} status is '{status}' "
-                 f"(expected 'complete'). Run earlier phases first or use "
-                 f"full pipeline mode.")
-        if target_phase >= 3:
-            continue
-        reusable, issues = _phase_reuse_status(i, PROJECT_DIR)
-        if not reusable:
-            fail(
-                f"Prerequisite artifacts for phase_{i} are incomplete: "
-                + "; ".join(issues[:5])
-                + ". Rerun that phase or use --resume."
-            )
-
-    if healed_phases:
-        manifest["phases"] = phases
-        manifest["version"] = manifest.get("version", 1) + 1
-        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
-        write_manifest(manifest)
+    def schedule_sync(project_dir: Path, reason: str) -> None:
         try:
             from persistence.runtime import schedule_manifest_sync
-            schedule_manifest_sync(
-                PROJECT_DIR,
-                reason=f"phase_{target_phase}_prerequisite_heal",
-            )
-        except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Manifest sync on prerequisite heal failed: %s", _exc, exc_info=True)
-        log_ok(
-            "Healed prerequisite manifest status from artifacts for "
-            + ", ".join(f"phase_{i}" for i in healed_phases)
-        )
 
-    log_ok(f"All prerequisites for phase {target_phase} verified (phases 0-{target_phase - 1} complete)")
+            schedule_manifest_sync(project_dir, reason=reason)
+        except Exception as exc:
+            _PIPELINE_LOGGER.debug(
+                "Manifest sync on prerequisite heal failed: %s",
+                exc,
+                exc_info=True,
+            )
+
+    return _phase_reuse.verify_prerequisites(
+        target_phase,
+        project_dir=PROJECT_DIR,
+        manifest_path=MANIFEST_PATH,
+        phase_reuse_status_fn=_phase_reuse_status,
+        fail_fn=fail,
+        log_warn=log_warn,
+        log_ok=log_ok,
+        schedule_manifest_sync=schedule_sync,
+    )
 
 
 def _dedupe_issues(items: list[str]) -> list[str]:
@@ -1936,257 +1808,30 @@ def _dedupe_issues(items: list[str]) -> list[str]:
     return ordered
 
 
-def _phase_1_reuse_issues(project_dir: Path) -> list[str]:
-    if _single_manifest_mode_enabled():
-        return _dedupe_issues(_manifest_document_issues(project_dir))
-
-    state = _scan_phase_1_state(project_dir)
-    issues: list[str] = []
-    if not state["skeleton_exists"]:
-        issues.append("outline_skeleton.md missing")
-    if not state["expected_scene_numbers"]:
-        issues.append("no scene numbers detected from outline_skeleton.md")
-    issues.extend(quality_gate_phase_1(project_dir))
-    return _dedupe_issues(issues)
-
-
-def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
-    if _single_manifest_mode_enabled():
-        return _dedupe_issues(_manifest_document_issues(project_dir))
-
-    state = _scan_phase_1_state(project_dir)
-    issues: list[str] = []
-    if not state["skeleton_exists"]:
-        issues.append("outline_skeleton.md missing")
-    if not state["expected_scene_numbers"]:
-        issues.append("no scene numbers detected from outline_skeleton.md")
-    if state["missing_scene_numbers"]:
-        issues.append(
-            "missing scene drafts: "
-            + ", ".join(f"{scene_num:02d}" for scene_num in state["missing_scene_numbers"][:8])
-        )
-    if not state["creative_output_exists"]:
-        issues.append("creative_output.md missing")
-    if state["creative_output_stale"] and not _phase_3_outputs_cover_scene_drafts(project_dir, state):
-        issues.append("creative_output.md is stale relative to scene drafts")
-    issues.extend(quality_gate_phase_2(project_dir))
-    try:
-        from pipeline.graph.prose_schema_counterwave import collect_phase2_schema_counter_signals, counter_signals_to_issues
-
-        issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(project_dir)))
-    except Exception as exc:
-        issues.append(f"Phase 2 graph-rule counterwave scan failed: {type(exc).__name__}: {exc}")
-    return _dedupe_issues(issues)
-
-
-def _phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | None = None) -> bool:
-    """Return true when downstream graph/prompt outputs already reflect scene drafts.
-
-    Phase 2 can intentionally rewrite a scene draft as part of its last
-    in-phase repair pass, then immediately build Phase 3 graph/prompt
-    artifacts from that repaired draft. In that healthy state,
-    creative_output.md may be older than the repaired draft even though
-    downstream outputs are current. A later Phase 4 resume should not
-    restart Phase 2 just because the concatenated prose file is older.
-    """
-    state = phase_1_state or _scan_phase_1_state(project_dir)
-    scene_paths = [
-        Path(path)
-        for path in (state.get("scene_draft_paths") or {}).values()
-        if path
-    ]
-    existing_scene_paths = [path for path in scene_paths if path.exists()]
-    if not existing_scene_paths:
-        return False
-
-    latest_scene_mtime = max(path.stat().st_mtime for path in existing_scene_paths)
-    required_outputs = [
-        project_dir / "graph" / "narrative_graph.json",
-        project_dir / "logs" / "pipeline" / "dialogue_confirmation_report.json",
-    ]
-    image_prompts = list((project_dir / "frames" / "prompts").glob("*_image.json"))
-    video_prompts = list((project_dir / "video" / "prompts").glob("*_video.json"))
-    if not image_prompts or not video_prompts:
-        return False
-
-    outputs = [*required_outputs, *image_prompts, *video_prompts]
-    return all(path.exists() and path.stat().st_mtime >= latest_scene_mtime for path in outputs)
-
-
-def _phase_3_reuse_issues(project_dir: Path) -> list[str]:
-    issues = list(quality_gate_phase_3(project_dir))
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    image_prompts = list((project_dir / "frames" / "prompts").glob("*_image.json"))
-    video_prompts = list((project_dir / "video" / "prompts").glob("*_video.json"))
-    if not graph_path.exists():
-        issues.append("graph/narrative_graph.json missing")
-    if not image_prompts:
-        issues.append("frames/prompts missing assembled image prompts")
-    if not video_prompts:
-        issues.append("video/prompts missing assembled video prompts")
-    dialogue_report = project_dir / "logs" / "pipeline" / "dialogue_confirmation_report.json"
-    if not dialogue_report.exists():
-        issues.append("logs/pipeline/dialogue_confirmation_report.json missing")
-    return _dedupe_issues(issues)
-
-
-def _phase_4_reuse_issues(project_dir: Path) -> list[str]:
-    return _dedupe_issues(list(quality_gate_phase_4(project_dir)))
-
-
-def _phase_5_reuse_issues(project_dir: Path) -> list[str]:
-    return _dedupe_issues(list(quality_gate_phase_5(project_dir)))
-
-
-def _phase_6_reuse_issues(project_dir: Path) -> list[str]:
-    return _dedupe_issues(list(_quality_gates.quality_gate_phase_6(project_dir)))
+_phase_1_reuse_issues = _phase_reuse.phase_1_reuse_issues
+_phase_2_reuse_issues = _phase_reuse.phase_2_reuse_issues
+_phase_3_outputs_cover_scene_drafts = _phase_reuse.phase_3_outputs_cover_scene_drafts
+_phase_3_reuse_issues = _phase_reuse.phase_3_reuse_issues
+_phase_4_reuse_issues = _phase_reuse.phase_4_reuse_issues
+_phase_5_reuse_issues = _phase_reuse.phase_5_reuse_issues
+_phase_6_reuse_issues = _phase_reuse.phase_6_reuse_issues
 
 
 def _phase_reuse_status(phase_num: int, project_dir: Path) -> tuple[bool, list[str]]:
-    # Operator override — comma list of phase numbers whose reuse-
-    # check is forced to "reusable=True". Used during audit runs
-    # when the manifest is force-advanced past a phase and the
-    # operator has manually verified the artifacts are good
-    # enough to skip re-derivation. Logs a warning so the bypass
-    # is visible.
-    _force_reuse = (os.getenv("MORPHEUSWIRE_FORCE_PHASE_REUSE", "") or "").strip()
-    if _force_reuse:
-        try:
-            forced_set = {int(x.strip()) for x in _force_reuse.split(",") if x.strip()}
-        except ValueError:
-            forced_set = set()
-        if phase_num in forced_set:
-            log_warn(
-                f"phase_{phase_num}_reuse_forced: MORPHEUSWIRE_FORCE_PHASE_REUSE "
-                f"includes {phase_num}; skipping reuse-validation check"
-            )
-            return (True, [])
-    if phase_num == 1:
-        issues = _phase_1_reuse_issues(project_dir)
-        return (not issues, issues)
-    if phase_num == 2:
-        issues = _phase_2_reuse_issues(project_dir)
-        return (not issues, issues)
-    if phase_num == 3:
-        issues = _phase_3_reuse_issues(project_dir)
-        return (not issues, issues)
-    if phase_num == 4:
-        issues = _phase_4_reuse_issues(project_dir)
-        return (not issues, issues)
-    if phase_num == 5:
-        issues = _phase_5_reuse_issues(project_dir)
-        return (not issues, issues)
-    if phase_num == 6:
-        issues = _phase_6_reuse_issues(project_dir)
-        return (not issues, issues)
-    return (True, [])
+    return _phase_reuse.phase_reuse_status(
+        phase_num,
+        project_dir,
+        log_warn=log_warn,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Phase 1 helpers
 # ---------------------------------------------------------------------------
 
-_SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
-
-
-def _phase_checkpoint_path(phase_num: int) -> Path:
-    PIPELINE_LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    return PIPELINE_LOGS_DIR / f"phase_{phase_num}_checkpoint.json"
-
-
-def _write_phase_checkpoint(phase_num: int, payload: dict) -> None:
-    path = _phase_checkpoint_path(phase_num)
-    data = dict(payload)
-    data["phase"] = phase_num
-    data["timestamp"] = datetime.now(timezone.utc).isoformat()
-    tmp_path = path.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp_path, path)
-
-    # Integrity: push the checkpoint to Supabase Storage immediately after
-    # the atomic swap so a worker crash between this write and the next
-    # periodic sync_project_tree (~30 s) doesn't lose resumable state.
-    # Fire-and-forget; no-op if persistence isn't configured.
-    try:
-        from persistence.runtime import schedule_checkpoint_sync
-        project_dir = path.parent.parent.parent
-        schedule_checkpoint_sync(project_dir, phase_number=phase_num)
-    except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Checkpoint sync failed: %s", _exc, exc_info=True)
-
-
-def _detect_scene_numbers_from_skeleton(skeleton_path: Path) -> list[int]:
-    if not skeleton_path.exists():
-        return []
-
-    text = skeleton_path.read_text(encoding="utf-8")
-    header_matches = {
-        int(match)
-        for match in re.findall(r"^\s*(?:#+\s*)?(?:SCENE|Scene)\s+(\d+)\b", text, re.MULTILINE)
-    }
-    if header_matches:
-        return sorted(header_matches)
-
-    tag_count = len(re.findall(r"^///(?:BEAT|SCENE):\s*", text, re.MULTILINE))
-    return list(range(1, tag_count + 1))
-
-
-def _detect_existing_scene_drafts(scenes_dir: Path, *, min_bytes: int = 200) -> dict[int, Path]:
-    drafts: dict[int, Path] = {}
-    if not scenes_dir.exists():
-        return drafts
-
-    for path in sorted(scenes_dir.glob("scene_*_draft.md")):
-        match = _SCENE_DRAFT_RE.fullmatch(path.name)
-        if not match:
-            continue
-        if path.stat().st_size < min_bytes:
-            continue
-        drafts[int(match.group(1))] = path
-    return drafts
-
-
-def _scan_phase_1_state(project_dir: Path) -> dict:
-    creative_dir = project_dir / "creative_output"
-    skeleton_path = creative_dir / "outline_skeleton.md"
-    scenes_dir = creative_dir / "scenes"
-    creative_output_path = creative_dir / "creative_output.md"
-    skeleton_exists = skeleton_path.exists() and skeleton_path.stat().st_size > 0
-
-    scene_numbers = _detect_scene_numbers_from_skeleton(skeleton_path) if skeleton_exists else []
-    existing_drafts = _detect_existing_scene_drafts(scenes_dir)
-    completed_scene_numbers = (
-        [num for num in scene_numbers if num in existing_drafts]
-        if scene_numbers
-        else sorted(existing_drafts)
-    )
-    missing_scene_numbers = [num for num in scene_numbers if num not in existing_drafts]
-
-    creative_output_exists = creative_output_path.exists() and creative_output_path.stat().st_size > 1000
-    creative_output_stale = False
-    if creative_output_exists and existing_drafts:
-        creative_output_mtime = creative_output_path.stat().st_mtime
-        creative_output_stale = any(
-            path.stat().st_mtime > creative_output_mtime
-            for path in existing_drafts.values()
-        )
-
-    return {
-        "skeleton_exists": skeleton_exists,
-        "skeleton_path": str(skeleton_path),
-        "expected_scene_numbers": scene_numbers,
-        "expected_scene_count": len(scene_numbers),
-        "completed_scene_numbers": completed_scene_numbers,
-        "completed_scene_count": len(completed_scene_numbers),
-        "missing_scene_numbers": missing_scene_numbers,
-        "missing_scene_count": len(missing_scene_numbers),
-        "scene_draft_paths": {
-            num: str(path) for num, path in sorted(existing_drafts.items())
-        },
-        "creative_output_exists": creative_output_exists,
-        "creative_output_path": str(creative_output_path),
-        "creative_output_stale": creative_output_stale,
-    }
+_detect_scene_numbers_from_skeleton = _phase_reuse.detect_scene_numbers_from_skeleton
+_detect_existing_scene_drafts = _phase_reuse.detect_existing_scene_drafts
+_scan_phase_1_state = _phase_reuse.scan_phase_1_state
 
 
 def _phase_1_min_scene_count(project_dir: Path) -> int:
@@ -4067,64 +3712,17 @@ def _schema_rep_round_budget(
     return schema_rep_round_budget(max_rounds_raw, min_rounds_raw, warn=log_warn)
 
 
-def _normalized_onboarding_signature(project_dir: Path) -> dict:
-    config = _project_runtime_config.read_onboarding_config(project_dir)
-    normalized = {
-        key: value
-        for key, value in config.items()
-        if key not in {"projectName", "projectId", "sourceFiles"}
-    }
+_phase_reuse.PROJECTS_DIR = PROJECTS_DIR
+_normalized_onboarding_signature = _phase_reuse.normalized_onboarding_signature
+_find_phase_1_reuse_candidate = lambda project_dir: _phase_reuse.find_phase_1_reuse_candidate(
+    project_dir,
+    projects_dir=PROJECTS_DIR,
+)
+_restore_phase_1_from_matching_project = lambda project_dir: _phase_reuse.restore_phase_1_from_matching_project(
+    project_dir,
+    projects_dir=PROJECTS_DIR,
+)
 
-    source_digests: list[dict[str, str]] = []
-    for rel_path in config.get("sourceFiles", []):
-        abs_path = project_dir / rel_path
-        if not abs_path.exists() or not abs_path.is_file():
-            continue
-        digest = hashlib.sha256(abs_path.read_bytes()).hexdigest()
-        source_digests.append(
-            {
-                "name": abs_path.name,
-                "sha256": digest,
-                "size": str(abs_path.stat().st_size),
-            }
-        )
-
-    normalized["sourceDigests"] = source_digests
-    return normalized
-
-
-def _find_phase_1_reuse_candidate(project_dir: Path) -> Path | None:
-    target_sig = _normalized_onboarding_signature(project_dir)
-    creative_dir = project_dir / "creative_output"
-
-    for candidate in sorted(PROJECTS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-        if candidate == project_dir or not candidate.is_dir():
-            continue
-        candidate_creative = candidate / "creative_output"
-        candidate_state = _scan_phase_1_state(candidate)
-        if not candidate_state["skeleton_exists"] or not candidate_state["creative_output_exists"]:
-            continue
-        if candidate_creative == creative_dir:
-            continue
-        try:
-            candidate_sig = _normalized_onboarding_signature(candidate)
-        except Exception:
-            continue
-        if candidate_sig == target_sig:
-            return candidate
-    return None
-
-
-def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
-    candidate = _find_phase_1_reuse_candidate(project_dir)
-    if candidate is None:
-        return None
-
-    source_dir = candidate / "creative_output"
-    target_dir = project_dir / "creative_output"
-    target_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source_dir, target_dir, dirs_exist_ok=True)
-    return candidate
 
 
 # Manifest-language helpers live in pipeline.manifest_language. Keep local aliases
