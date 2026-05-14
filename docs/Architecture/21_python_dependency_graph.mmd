@@ -203,6 +203,7 @@ graph TD
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
     tests_test_gateway_auth_middleware["tests.test_gateway_auth_middleware"]
     tests_test_gateway_auth_routes["tests.test_gateway_auth_routes"]
+    tests_test_gateway_bridge_lease_routes["tests.test_gateway_bridge_lease_routes"]
     tests_test_gateway_bridge_state_routes["tests.test_gateway_bridge_state_routes"]
     tests_test_gateway_entrypoint["tests.test_gateway_entrypoint"]
     tests_test_gateway_health_routes["tests.test_gateway_health_routes"]
@@ -329,6 +330,7 @@ graph TD
     web_routes_entities["web.routes.entities"]
     web_routes_frame_review["web.routes.frame_review"]
     web_routes_gateway_auth["web.routes.gateway_auth"]
+    web_routes_gateway_bridge_leases["web.routes.gateway_bridge_leases"]
     web_routes_gateway_bridge_state["web.routes.gateway_bridge_state"]
     web_routes_gateway_health["web.routes.gateway_health"]
     web_routes_gateway_public["web.routes.gateway_public"]
@@ -783,6 +785,7 @@ graph TD
     tests_test_gateway_auth_middleware --> web_auth_middleware
     tests_test_gateway_auth_routes --> web_auth_middleware
     tests_test_gateway_auth_routes --> web_routes_gateway_auth
+    tests_test_gateway_bridge_lease_routes --> web_routes_gateway_bridge_leases
     tests_test_gateway_bridge_state_routes --> web_routes_gateway_bridge_state
     tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_entrypoint --> web_gateway
@@ -1014,6 +1017,7 @@ graph TD
     web_gateway --> web_proxy
     web_gateway --> web_routes
     web_gateway --> web_routes_gateway_auth
+    web_gateway --> web_routes_gateway_bridge_leases
     web_gateway --> web_routes_gateway_bridge_state
     web_gateway --> web_routes_gateway_health
     web_gateway --> web_routes_gateway_public

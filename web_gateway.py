@@ -81,6 +81,7 @@ from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.routes import gateway_auth as _gateway_auth
+from web.routes import gateway_bridge_leases as _gateway_bridge_leases
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
@@ -2396,6 +2397,18 @@ def _gateway_bridge_state_dependencies() -> _gateway_bridge_state.GatewayBridgeS
     )
 
 
+def _gateway_bridge_lease_dependencies() -> _gateway_bridge_leases.GatewayBridgeLeaseDependencies:
+    return _gateway_bridge_leases.GatewayBridgeLeaseDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        session_id_from_request=session_id_from_request,
+        implicit_session_id=_implicit_session_id,
+        upsert_write_lease=_upsert_write_lease,
+        write_lease_payload=_write_lease_payload,
+        gateway_log=gateway_log,
+    )
+
+
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
@@ -2419,6 +2432,7 @@ _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencie
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
+_gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -3580,31 +3594,12 @@ async def bridge_delete_project(project_id: str, request: Request) -> dict[str, 
     }
 
 
-@app.post("/bridge/projects/{project_id}/lease/claim")
 async def bridge_claim_write_lease(project_id: str, request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    await resolve_authorized_project_dir(owner_user_id, project_id)
-    session_id = session_id_from_request(request) or _implicit_session_id(owner_user_id)
-    lease = _upsert_write_lease(
+    return await _gateway_bridge_leases.bridge_claim_write_lease(
         project_id,
-        owner_user_id,
-        owner_email,
-        session_id,
-        force=True,
-        claim_if_missing=True,
-        renew=True,
+        request,
+        deps=_gateway_bridge_lease_dependencies(),
     )
-    gateway_log(
-        logging.INFO,
-        "writer_lease_claimed",
-        project_id=project_id,
-        owner_user_id=owner_user_id,
-        owner_email=owner_email,
-        session_id=session_id,
-    )
-    return {"lease": _write_lease_payload(project_id, owner_user_id, session_id), "ok": lease is not None}
 
 
 @app.post("/bridge/projects/{project_id}/cancel-jobs")

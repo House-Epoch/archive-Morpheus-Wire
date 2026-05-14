@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T00:19:29.949045+00:00`
+- Generated at: `2026-05-14T00:21:32.056904+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `767`
-- Text files embedded: `733`
+- Included files: `769`
+- Text files embedded: `735`
 - Binary files summarized: `34`
-- Total bytes scanned: `12841451`
+- Total bytes scanned: `12845975`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6893,6 +6893,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes; `web_gateway.py` keeps compatibility wrappers.
   - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
   - [x] `web/routes/gateway_bridge_state.py` owns `/bridge/backend-state` and `/bridge/return-to-projects`.
+  - [x] `web/routes/gateway_bridge_leases.py` owns `/bridge/projects/{project_id}/lease/claim`.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
@@ -197204,6 +197205,75 @@ def test_auth_bootstrap_surfaces_transient_auth_as_retryable_503() -> None:
     assert response.headers["retry-after"] == "2"
 ```
 
+## `tests/test_gateway_bridge_lease_routes.py`
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from web.routes.gateway_bridge_leases import (
+    GatewayBridgeLeaseDependencies,
+    register_gateway_bridge_lease_routes,
+)
+
+
+def test_claim_write_lease_forces_claim_and_returns_payload() -> None:
+    app = FastAPI()
+    calls: dict[str, Any] = {"resolved": [], "upserts": [], "logs": []}
+
+    async def require_authenticated_user(_request: Request) -> dict[str, Any]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> None:
+        calls["resolved"].append((owner_user_id, project_id))
+
+    def upsert_write_lease(*args: Any, **kwargs: Any) -> object:
+        calls["upserts"].append((args, kwargs))
+        return object()
+
+    deps = GatewayBridgeLeaseDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        session_id_from_request=lambda request: request.headers.get("x-screenwire-session-id", ""),
+        implicit_session_id=lambda user_id: f"user:{user_id}",
+        upsert_write_lease=upsert_write_lease,
+        write_lease_payload=lambda project_id, user_id, session_id: {
+            "projectId": project_id,
+            "holderUserId": user_id,
+            "holderSessionId": session_id,
+        },
+        gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+    )
+    register_gateway_bridge_lease_routes(app, lambda: deps)
+
+    response = TestClient(app).post(
+        "/bridge/projects/project-a/lease/claim",
+        headers={"x-screenwire-session-id": "session-a"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "lease": {
+            "projectId": "project-a",
+            "holderUserId": "user-a",
+            "holderSessionId": "session-a",
+        },
+        "ok": True,
+    }
+    assert calls["resolved"] == [("user-a", "project-a")]
+    assert calls["upserts"] == [
+        (
+            ("project-a", "user-a", "user@example.com", "session-a"),
+            {"force": True, "claim_if_missing": True, "renew": True},
+        )
+    ]
+    assert calls["logs"][0][0][1] == "writer_lease_claimed"
+```
+
 ## `tests/test_gateway_bridge_state_routes.py`
 
 ```python
@@ -197343,6 +197413,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/api/news-more/posts" in paths
     assert "/bridge/backend-state" in paths
     assert "/bridge/return-to-projects" in paths
+    assert "/bridge/projects/{project_id}/lease/claim" in paths
 ```
 
 ## `tests/test_gateway_health_routes.py`
@@ -217400,6 +217471,72 @@ def register_gateway_auth_routes(
         return await auth_bootstrap(request, deps=deps_factory())
 ```
 
+## `web/routes/gateway_bridge_leases.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, Request
+
+
+@dataclass(frozen=True)
+class GatewayBridgeLeaseDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Any]]
+    session_id_from_request: Callable[[Request], str]
+    implicit_session_id: Callable[[str], str]
+    upsert_write_lease: Callable[..., Any]
+    write_lease_payload: Callable[[str, str, str], dict[str, Any] | None]
+    gateway_log: Callable[..., None]
+
+
+async def bridge_claim_write_lease(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeLeaseDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    session_id = deps.session_id_from_request(request) or deps.implicit_session_id(owner_user_id)
+    lease = deps.upsert_write_lease(
+        project_id,
+        owner_user_id,
+        owner_email,
+        session_id,
+        force=True,
+        claim_if_missing=True,
+        renew=True,
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "writer_lease_claimed",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        owner_email=owner_email,
+        session_id=session_id,
+    )
+    return {
+        "lease": deps.write_lease_payload(project_id, owner_user_id, session_id),
+        "ok": lease is not None,
+    }
+
+
+def register_gateway_bridge_lease_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeLeaseDependencies],
+) -> None:
+    @app.post("/bridge/projects/{project_id}/lease/claim")
+    async def bridge_claim_write_lease_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_claim_write_lease(project_id, request, deps=deps_factory())
+```
+
 ## `web/routes/gateway_bridge_state.py`
 
 ```python
@@ -219855,6 +219992,7 @@ from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.routes import gateway_auth as _gateway_auth
+from web.routes import gateway_bridge_leases as _gateway_bridge_leases
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
@@ -222170,6 +222308,18 @@ def _gateway_bridge_state_dependencies() -> _gateway_bridge_state.GatewayBridgeS
     )
 
 
+def _gateway_bridge_lease_dependencies() -> _gateway_bridge_leases.GatewayBridgeLeaseDependencies:
+    return _gateway_bridge_leases.GatewayBridgeLeaseDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        session_id_from_request=session_id_from_request,
+        implicit_session_id=_implicit_session_id,
+        upsert_write_lease=_upsert_write_lease,
+        write_lease_payload=_write_lease_payload,
+        gateway_log=gateway_log,
+    )
+
+
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
@@ -222193,6 +222343,7 @@ _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencie
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
+_gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -223354,31 +223505,12 @@ async def bridge_delete_project(project_id: str, request: Request) -> dict[str, 
     }
 
 
-@app.post("/bridge/projects/{project_id}/lease/claim")
 async def bridge_claim_write_lease(project_id: str, request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    await resolve_authorized_project_dir(owner_user_id, project_id)
-    session_id = session_id_from_request(request) or _implicit_session_id(owner_user_id)
-    lease = _upsert_write_lease(
+    return await _gateway_bridge_leases.bridge_claim_write_lease(
         project_id,
-        owner_user_id,
-        owner_email,
-        session_id,
-        force=True,
-        claim_if_missing=True,
-        renew=True,
+        request,
+        deps=_gateway_bridge_lease_dependencies(),
     )
-    gateway_log(
-        logging.INFO,
-        "writer_lease_claimed",
-        project_id=project_id,
-        owner_user_id=owner_user_id,
-        owner_email=owner_email,
-        session_id=session_id,
-    )
-    return {"lease": _write_lease_payload(project_id, owner_user_id, session_id), "ok": lease is not None}
 
 
 @app.post("/bridge/projects/{project_id}/cancel-jobs")
