@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:14:59.966163+00:00`
+- Generated at: `2026-05-14T06:16:22.221799+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `761`
-- Text files embedded: `731`
+- Included files: `763`
+- Text files embedded: `733`
 - Binary files summarized: `30`
-- Total bytes scanned: `13234048`
+- Total bytes scanned: `13235238`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190277,6 +190277,41 @@ def test_upload_paths_normalize_extensions(tmp_path: Path) -> None:
     )
 ```
 
+## `tests/test_workspace_chat.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import web.workspace_api as workspace_api
+import web.workspace_chat as workspace_chat
+
+
+def test_build_chat_history_loads_list_payload(tmp_path: Path) -> None:
+    history_path = tmp_path / "logs" / "ui_chat_history.json"
+    history_path.parent.mkdir()
+    history_path.write_text(
+        json.dumps([{"role": "user", "content": "Hello"}]),
+        encoding="utf-8",
+    )
+
+    assert workspace_chat._build_chat_history(tmp_path) == [{"role": "user", "content": "Hello"}]
+
+
+def test_build_chat_history_rejects_non_list_payload(tmp_path: Path) -> None:
+    history_path = tmp_path / "logs" / "ui_chat_history.json"
+    history_path.parent.mkdir()
+    history_path.write_text(json.dumps({"role": "user"}), encoding="utf-8")
+
+    assert workspace_chat._build_chat_history(tmp_path) == []
+
+
+def test_workspace_api_reexports_workspace_chat_helper() -> None:
+    assert workspace_api._build_chat_history is workspace_chat._build_chat_history
+```
+
 ## `tests/test_workspace_frame_dialogue.py`
 
 ```python
@@ -212809,6 +212844,7 @@ from web.workspace_dialogue import (
     _frame_dialogue_records_from_graph,
     _graph_dialogue_lines,
 )
+from web.workspace_chat import _build_chat_history
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -216576,11 +216612,6 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
     return storyboard
 
 
-def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
-    history = load_json(project_dir / "logs" / "ui_chat_history.json", [])
-    return history if isinstance(history, list) else []
-
-
 def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
     """Legacy schema-lift endpoint compatibility.
 
@@ -216801,6 +216832,22 @@ def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) ->
     ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
     ext = ext or ".png"
     return project_dir / frame_image_path(frame_id, ext)
+```
+
+## `web/workspace_chat.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_state import load_json
+
+
+def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
+    history = load_json(project_dir / "logs" / "ui_chat_history.json", [])
+    return history if isinstance(history, list) else []
 ```
 
 ## `web/workspace_dialogue.py`

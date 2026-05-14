@@ -71,6 +71,7 @@ from web.workspace_dialogue import (
     _frame_dialogue_records_from_graph,
     _graph_dialogue_lines,
 )
+from web.workspace_chat import _build_chat_history
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -3836,11 +3837,6 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
             }
         )
     return storyboard
-
-
-def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
-    history = load_json(project_dir / "logs" / "ui_chat_history.json", [])
-    return history if isinstance(history, list) else []
 
 
 def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:

@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T06:14:59.986671+00:00`
+- Generated at: `2026-05-14T06:16:22.241810+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `391`
-- Internal dependency edges: `765`
+- Python modules indexed: `393`
+- Internal dependency edges: `769`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -17,22 +17,22 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `50` internal imports
 - `web.gateway_app` -> `40` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
-- `tests.test_manifest_language_parser` -> `10` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
+- `tests.test_manifest_language_parser` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
+- `web.workspace_api` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `web.workspace_api` -> `7` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
 - `web.team_console_api` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `web.workspace_graph` -> `6` internal imports
 - `pipeline.project_cover` -> `6` internal imports
+- `pipeline.graph.video_bundle_planner` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -41,28 +41,28 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence` <- `25` internal dependents
 - `pipeline.graph.store` <- `22` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
+- `web.workspace_api` <- `17` internal dependents
 - `pipeline.llm.xai_client` <- `17` internal dependents
 - `pipeline` <- `16` internal dependents
-- `web.workspace_api` <- `16` internal dependents
-- `core.project_paths` <- `13` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
+- `core.project_paths` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
-- `pipeline.project_runtime_config` <- `8` internal dependents
 - `core.telemetry` <- `8` internal dependents
+- `pipeline.project_runtime_config` <- `8` internal dependents
 - `web.sidecar_app` <- `7` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
+- `pipeline.video_prompt_projection` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `330` time(s)
-- `pathlib` referenced `231` time(s)
-- `typing` referenced `225` time(s)
-- `json` referenced `119` time(s)
+- `__future__` referenced `332` time(s)
+- `pathlib` referenced `233` time(s)
+- `typing` referenced `226` time(s)
+- `json` referenced `120` time(s)
 - `dataclasses` referenced `98` time(s)
 - `os` referenced `88` time(s)
 - `logging` referenced `82` time(s)
@@ -451,6 +451,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_worker_claim_hardening` -> `tests/test_worker_claim_hardening.py`
 - `tests.test_worker_pipeline_command` -> `tests/test_worker_pipeline_command.py`
 - `tests.test_workspace_assets` -> `tests/test_workspace_assets.py`
+- `tests.test_workspace_chat` -> `tests/test_workspace_chat.py`
 - `tests.test_workspace_frame_dialogue` -> `tests/test_workspace_frame_dialogue.py`
 - `tests.test_workspace_graph` -> `tests/test_workspace_graph.py`
 - `tests.test_workspace_sources` -> `tests/test_workspace_sources.py`
@@ -509,6 +510,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.team_console_api` -> `web/team_console_api.py`
 - `web.workspace_api` -> `web/workspace_api.py`
 - `web.workspace_assets` -> `web/workspace_assets.py`
+- `web.workspace_chat` -> `web/workspace_chat.py`
 - `web.workspace_dialogue` -> `web/workspace_dialogue.py`
 - `web.workspace_graph` -> `web/workspace_graph.py`
 - `web.workspace_sources` -> `web/workspace_sources.py`
@@ -1132,6 +1134,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_worker_claim_hardening` -> `workers.supabase_pipeline_worker`
 - `tests.test_worker_pipeline_command` -> `workers.supabase_pipeline_worker`
 - `tests.test_workspace_assets` -> `web.workspace_assets`
+- `tests.test_workspace_chat` -> `web.workspace_api`
+- `tests.test_workspace_chat` -> `web.workspace_chat`
 - `tests.test_workspace_frame_dialogue` -> `web.workspace_api`
 - `tests.test_workspace_frame_dialogue` -> `web.workspace_dialogue`
 - `tests.test_workspace_graph` -> `web.workspace_api`
@@ -1255,12 +1259,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.team_console_api` -> `web.gateway_app`
 - `web.workspace_api` -> `media.paths`
 - `web.workspace_api` -> `web.workspace_assets`
+- `web.workspace_api` -> `web.workspace_chat`
 - `web.workspace_api` -> `web.workspace_dialogue`
 - `web.workspace_api` -> `web.workspace_graph`
 - `web.workspace_api` -> `web.workspace_sources`
 - `web.workspace_api` -> `web.workspace_state`
 - `web.workspace_api` -> `web.workspace_utils`
 - `web.workspace_assets` -> `media.paths`
+- `web.workspace_chat` -> `web.workspace_state`
 - `web.workspace_dialogue` -> `web.workspace_state`
 - `web.workspace_dialogue` -> `web.workspace_utils`
 - `web.workspace_graph` -> `persistence.runtime`
