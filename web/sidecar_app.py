@@ -195,6 +195,7 @@ from web.sidecar_project_context import (
     sanitize_project_id as _context_sanitize_project_id,
     set_project_context as _context_set_project_context,
 )
+from web.sidecar_chat_state import SidecarChatState
 
 from pipeline.handlers import (
     get_handler,
@@ -1485,91 +1486,53 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     return _workspace_snapshot(project_id, workers=workers)
 
 
+_chat_state: SidecarChatState | None = None
+
+
+def _require_chat_state() -> SidecarChatState:
+    if _chat_state is None:
+        raise RuntimeError("Sidecar chat state is not configured")
+    return _chat_state
+
+
 def _chat_history_path() -> Path:
-    """Legacy single-conversation history path. Kept only for migration."""
-    path = PROJECT_DIR / "logs" / "ui_chat_history.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return _require_chat_state().chat_history_path()
 
 
-# Multi-conversation storage. The agent-chat surface used to keep one
-# flat list per project (logs/ui_chat_history.json). Operators reported
-# losing context when leaving and returning, plus no way to fork a new
-# topic without nuking the old. New layout:
-#
-#   logs/morpheus_conversations/
-#     index.json                  # [{id, title, created_at, updated_at,
-#                                 #   message_count, preview}, ...]
-#     <conversation_id>.json      # the per-conversation message list
-#
-# On first read after the migration ships, the legacy single-history
-# file is folded into one conversation labeled "Initial conversation"
-# so no message is lost.
 def _conversations_dir() -> Path:
-    path = PROJECT_DIR / "logs" / "morpheus_conversations"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return _require_chat_state().conversations_dir()
 
 
 def _conversations_index_path() -> Path:
-    return _conversations_dir() / "index.json"
+    return _require_chat_state().conversations_index_path()
 
 
 def _conversation_path(conversation_id: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9_-]", "", conversation_id or "")
-    if not safe:
-        raise ValueError(f"invalid conversation_id: {conversation_id!r}")
-    return _conversations_dir() / f"{safe}.json"
+    return _require_chat_state().conversation_path(conversation_id)
 
 
 def _new_conversation_id() -> str:
-    return f"conv_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    return _require_chat_state().new_conversation_id()
 
 
 def _load_conversations_index() -> list[dict[str, Any]]:
-    data = load_json(_conversations_index_path(), [])
-    return data if isinstance(data, list) else []
+    return _require_chat_state().load_conversations_index()
 
 
 def _save_conversations_index(index: list[dict[str, Any]]) -> None:
-    path = _conversations_index_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    _require_chat_state().save_conversations_index(index)
 
 
 def _load_conversation_history(conversation_id: str) -> list[dict[str, Any]]:
-    data = load_json(_conversation_path(conversation_id), [])
-    return data if isinstance(data, list) else []
+    return _require_chat_state().load_conversation_history(conversation_id)
 
 
 def _save_conversation_history(conversation_id: str, history: list[dict[str, Any]]) -> None:
-    path = _conversation_path(conversation_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
-    # Sync to Supabase Storage so the conversation survives sidecar
-    # restarts and is queryable from any pod (including the team
-    # console + audit tooling). Best-effort: if persistence isn't
-    # configured or upload fails, the local write still landed and
-    # the next chat read from this sidecar serves correctly.
-    try:
-        rel = path.relative_to(PROJECT_DIR).as_posix()
-        # Fire-and-forget — pre-existing pattern in /api/projects/{id}/concept
-        # for other text-document syncs. The sync coroutine guards
-        # internally against a missing persistence layer.
-        asyncio.create_task(_sync_project_asset_if_needed(PROJECT_DIR, rel))
-    except Exception as exc:
-        logging.getLogger("ChatPersistence").debug(
-            "conversation_sync_dispatch_failed: %s", exc,
-        )
+    _require_chat_state().save_conversation_history(conversation_id, history)
 
 
 def _conversation_preview(history: list[dict[str, Any]]) -> str:
-    for message in history:
-        if message.get("role") == "user":
-            content = str(message.get("content") or "").strip()
-            if content:
-                return content[:120]
-    return ""
+    return _require_chat_state().conversation_preview(history)
 
 
 def _touch_conversation_in_index(
@@ -1579,134 +1542,36 @@ def _touch_conversation_in_index(
     preview: str | None = None,
     message_count: int | None = None,
 ) -> dict[str, Any]:
-    index = _load_conversations_index()
-    now = datetime.now(timezone.utc).isoformat()
-    for entry in index:
-        if entry.get("id") == conversation_id:
-            entry["updated_at"] = now
-            if title is not None:
-                entry["title"] = title
-            if preview is not None:
-                entry["preview"] = preview
-            if message_count is not None:
-                entry["message_count"] = int(message_count)
-            _save_conversations_index(index)
-            return entry
-    # Not in index → seed a new entry.
-    entry = {
-        "id": conversation_id,
-        "title": title or "New conversation",
-        "created_at": now,
-        "updated_at": now,
-        "message_count": int(message_count or 0),
-        "preview": preview or "",
-    }
-    index.append(entry)
-    _save_conversations_index(index)
-    return entry
-
-
-def _ensure_default_conversation() -> str:
-    """Return the id of an existing conversation, creating/migrating one if none.
-
-    Two seed paths:
-      1. Legacy ui_chat_history.json present, no conversations folder yet
-         → migrate that flat history into a single "Initial conversation".
-      2. Nothing present → create an empty "New conversation" so the UI
-         always has a current conversation to write into.
-    """
-    index = _load_conversations_index()
-    if index:
-        # Sort by updated_at descending so the most-recent is the default.
-        index_sorted = sorted(
-            index,
-            key=lambda entry: entry.get("updated_at") or "",
-            reverse=True,
-        )
-        return str(index_sorted[0].get("id"))
-
-    legacy_path = _chat_history_path()
-    legacy_history: list[dict[str, Any]] = []
-    if legacy_path.exists():
-        legacy_data = load_json(legacy_path, [])
-        if isinstance(legacy_data, list) and legacy_data:
-            legacy_history = legacy_data
-
-    conversation_id = _new_conversation_id()
-    if legacy_history:
-        _save_conversation_history(conversation_id, legacy_history)
-        _touch_conversation_in_index(
-            conversation_id,
-            title="Initial conversation",
-            preview=_conversation_preview(legacy_history),
-            message_count=len(legacy_history),
-        )
-    else:
-        _save_conversation_history(conversation_id, [])
-        _touch_conversation_in_index(
-            conversation_id,
-            title="New conversation",
-            preview="",
-            message_count=0,
-        )
-    return conversation_id
-
-
-def _resolve_conversation_id(conversation_id: str | None) -> str:
-    """Map an optional caller-provided conversation_id to a real one.
-
-    A null id seeds the default (which may be the legacy migration). An
-    id that doesn't exist on disk also falls back to the default — this
-    keeps the UI from getting stuck on a stale id from localStorage.
-    """
-    if conversation_id:
-        try:
-            if _conversation_path(conversation_id).exists():
-                return conversation_id
-        except ValueError:
-            pass
-    return _ensure_default_conversation()
-
-
-def _load_chat_history(conversation_id: str | None = None) -> list[dict[str, Any]]:
-    """Return the message list for the given (or default) conversation."""
-    conv_id = _resolve_conversation_id(conversation_id)
-    return _load_conversation_history(conv_id)
-
-
-def _save_chat_history(history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
-    conv_id = _resolve_conversation_id(conversation_id)
-    _save_conversation_history(conv_id, history)
-    _touch_conversation_in_index(
-        conv_id,
-        preview=_conversation_preview(history),
-        message_count=len(history),
+    return _require_chat_state().touch_conversation_in_index(
+        conversation_id,
+        title=title,
+        preview=preview,
+        message_count=message_count,
     )
 
 
+def _ensure_default_conversation() -> str:
+    return _require_chat_state().ensure_default_conversation()
+
+
+def _resolve_conversation_id(conversation_id: str | None) -> str:
+    return _require_chat_state().resolve_conversation_id(conversation_id)
+
+
+def _load_chat_history(conversation_id: str | None = None) -> list[dict[str, Any]]:
+    return _require_chat_state().load_chat_history(conversation_id)
+
+
+def _save_chat_history(history: list[dict[str, Any]], conversation_id: str | None = None) -> None:
+    _require_chat_state().save_chat_history(history, conversation_id)
+
+
 def _chat_focus_path() -> Path:
-    path = PROJECT_DIR / "logs" / "ui_chat_focus.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    return _require_chat_state().chat_focus_path()
 
 
 def _save_chat_focus(focus: dict[str, Any] | None) -> None:
-    target = _chat_focus_path()
-    # Atomic write: temp file + os.replace, mirroring `graph/store.py::save`
-    # and `workspace_api.save_workspace_state`. A crash mid-write would leave
-    # an empty / partially-written ui_chat_focus.json — and the loader treats
-    # that as "no focus", silently losing the user's selection on next read.
-    fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), suffix=".tmp", prefix=f"{target.name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps({"focus": focus}, indent=2) + "\n")
-        os.replace(tmp_path, str(target))
-    except Exception:
-        try:
-            Path(tmp_path).unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+    _require_chat_state().save_chat_focus(focus)
 
 
 def _workspace_state() -> dict[str, Any]:
@@ -2079,6 +1944,13 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
             asset_path=normalized,
         )
     return None
+
+
+_chat_state = SidecarChatState(
+    project_dir=_current_project_dir,
+    load_json=load_json,
+    sync_project_asset_if_needed=_sync_project_asset_if_needed,
+)
 
 
 _MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
