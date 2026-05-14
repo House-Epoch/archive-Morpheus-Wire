@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T07:03:10.828629+00:00`
+- Generated at: `2026-05-14T07:06:07.255131+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `413`
-- Internal dependency edges: `829`
+- Python modules indexed: `415`
+- Internal dependency edges: `839`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -16,7 +16,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `69` internal imports
 - `web.sidecar_app` -> `50` internal imports
 - `web.gateway_app` -> `40` internal imports
-- `web.workspace_api` -> `18` internal imports
+- `web.workspace_api` -> `19` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
@@ -26,18 +26,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
+- `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
+- `web.workspace_phase_status` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `pipeline.graph.video_bundle_planner` -> `6` internal imports
-- `pipeline.project_cover` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
 - `pipeline.graph.schema` <- `29` internal dependents
-- `web.workspace_api` <- `27` internal dependents
+- `web.workspace_api` <- `28` internal dependents
 - `media.paths` <- `26` internal dependents
 - `persistence` <- `25` internal dependents
 - `pipeline.graph.store` <- `22` internal dependents
@@ -46,28 +46,28 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline` <- `16` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.project_paths` <- `13` internal dependents
-- `web.workspace_state` <- `12` internal dependents
+- `web.workspace_state` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
-- `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `core.screenwire_contracts` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
-- `web.workspace_utils` <- `8` internal dependents
-- `pipeline.project_runtime_config` <- `8` internal dependents
-- `web` <- `8` internal dependents
+- `web.workspace_utils` <- `9` internal dependents
+- `web` <- `9` internal dependents
+- `core.telemetry` <- `8` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `352` time(s)
-- `pathlib` referenced `248` time(s)
-- `typing` referenced `236` time(s)
+- `__future__` referenced `354` time(s)
+- `pathlib` referenced `249` time(s)
+- `typing` referenced `237` time(s)
 - `json` referenced `125` time(s)
 - `dataclasses` referenced `98` time(s)
 - `os` referenced `88` time(s)
 - `logging` referenced `82` time(s)
-- `re` referenced `73` time(s)
-- `datetime` referenced `72` time(s)
+- `datetime` referenced `74` time(s)
+- `re` referenced `74` time(s)
 - `asyncio` referenced `71` time(s)
 - `sys` referenced `52` time(s)
 - `collections` referenced `45` time(s)
@@ -462,6 +462,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_graph_data` -> `tests/test_workspace_graph_data.py`
 - `tests.test_workspace_media` -> `tests/test_workspace_media.py`
 - `tests.test_workspace_outline` -> `tests/test_workspace_outline.py`
+- `tests.test_workspace_phase_status` -> `tests/test_workspace_phase_status.py`
 - `tests.test_workspace_schema` -> `tests/test_workspace_schema.py`
 - `tests.test_workspace_sources` -> `tests/test_workspace_sources.py`
 - `tests.test_workspace_state` -> `tests/test_workspace_state.py`
@@ -531,6 +532,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_graph_data` -> `web/workspace_graph_data.py`
 - `web.workspace_media` -> `web/workspace_media.py`
 - `web.workspace_outline` -> `web/workspace_outline.py`
+- `web.workspace_phase_status` -> `web/workspace_phase_status.py`
 - `web.workspace_schema` -> `web/workspace_schema.py`
 - `web.workspace_sources` -> `web/workspace_sources.py`
 - `web.workspace_state` -> `web/workspace_state.py`
@@ -1180,6 +1182,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_workspace_outline` -> `web`
 - `tests.test_workspace_outline` -> `web.workspace_api`
 - `tests.test_workspace_outline` -> `web.workspace_outline`
+- `tests.test_workspace_phase_status` -> `web`
+- `tests.test_workspace_phase_status` -> `web.workspace_api`
+- `tests.test_workspace_phase_status` -> `web.workspace_phase_status`
 - `tests.test_workspace_schema` -> `web.workspace_api`
 - `tests.test_workspace_schema` -> `web.workspace_schema`
 - `tests.test_workspace_sources` -> `web.workspace_api`
@@ -1315,6 +1320,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_api` -> `web.workspace_graph_data`
 - `web.workspace_api` -> `web.workspace_media`
 - `web.workspace_api` -> `web.workspace_outline`
+- `web.workspace_api` -> `web.workspace_phase_status`
 - `web.workspace_api` -> `web.workspace_schema`
 - `web.workspace_api` -> `web.workspace_sources`
 - `web.workspace_api` -> `web.workspace_state`
@@ -1350,6 +1356,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.workspace_outline` -> `web.workspace_graph_data`
 - `web.workspace_outline` -> `web.workspace_state`
 - `web.workspace_outline` -> `web.workspace_utils`
+- `web.workspace_phase_status` -> `web.workspace_entities`
+- `web.workspace_phase_status` -> `web.workspace_graph_data`
+- `web.workspace_phase_status` -> `web.workspace_media`
+- `web.workspace_phase_status` -> `web.workspace_state`
+- `web.workspace_phase_status` -> `web.workspace_timeline`
+- `web.workspace_phase_status` -> `web.workspace_utils`
 - `web.workspace_sources` -> `web.workspace_state`
 - `web.workspace_state` -> `media.paths`
 - `web.workspace_timeline` -> `web.workspace_assets`
