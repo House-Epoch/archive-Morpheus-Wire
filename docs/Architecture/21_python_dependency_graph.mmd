@@ -349,6 +349,7 @@ graph TD
     web_routes_gateway_bridge_state["web.routes.gateway_bridge_state"]
     web_routes_gateway_health["web.routes.gateway_health"]
     web_routes_gateway_public["web.routes.gateway_public"]
+    web_routes_gateway_static["web.routes.gateway_static"]
     web_routes_graph["web.routes.graph"]
     web_routes_health["web.routes.health"]
     web_routes_images["web.routes.images"]
@@ -1018,6 +1019,7 @@ graph TD
     web_gateway_app --> web_routes_gateway_bridge_state
     web_gateway_app --> web_routes_gateway_health
     web_gateway_app --> web_routes_gateway_public
+    web_gateway_app --> web_routes_gateway_static
     web_gateway_app --> web_security_headers
     web_gateway_app --> web_team_console_api
     web_gateway_app --> web_workspace_api

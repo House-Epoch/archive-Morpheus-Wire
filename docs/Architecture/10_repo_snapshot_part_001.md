@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:16:44.215697+00:00`
+- Generated at: `2026-05-14T05:18:46.660056+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `741`
-- Text files embedded: `711`
+- Included files: `742`
+- Text files embedded: `712`
 - Binary files summarized: `30`
-- Total bytes scanned: `13204064`
+- Total bytes scanned: `13205172`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -172079,6 +172079,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/bridge/projects/{project_id}/cancel-jobs" in paths
     assert "/bridge/projects/{project_id}/cover" in paths
     assert "/bridge/projects/{project_id}/media/signed-url" in paths
+    assert "/{full_path:path}" in paths
 ```
 
 ## `tests/test_gateway_health_routes.py`
@@ -190602,7 +190603,7 @@ from alpha_gating.routes import access as _alpha_access_routes
 from alpha_gating.routes import feedback as _alpha_feedback_routes
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pipeline.graph.api import (
@@ -190643,6 +190644,7 @@ from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
+from web.routes import gateway_static as _gateway_static
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from core.alerts are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -193977,28 +193979,17 @@ def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
     )
 
 
+def _gateway_static_dependencies() -> _gateway_static.GatewayStaticDependencies:
+    return _gateway_static.GatewayStaticDependencies(frontend_dist=FRONTEND_DIST)
+
+
 _gateway_proxy.register_runtime_proxy_routes(app, _runtime_proxy_context)
 _gateway_ws.register_runtime_ws_routes(app, _runtime_ws_context)
+_gateway_static.register_gateway_static_routes(app, _gateway_static_dependencies)
 
 
-@app.get("/{full_path:path}")
 async def frontend(full_path: str) -> Response:
-    if not FRONTEND_DIST.exists():
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
-        )
-
-    relative_path = full_path or "index.html"
-    target = (FRONTEND_DIST / relative_path).resolve()
-    if str(target).startswith(str(FRONTEND_DIST.resolve())) and target.exists() and target.is_file():
-        return FileResponse(target)
-
-    index_path = FRONTEND_DIST / "index.html"
-    if index_path.exists():
-        return FileResponse(index_path)
-
-    raise HTTPException(status_code=404, detail="Frontend entrypoint not found.")
+    return await _gateway_static.frontend(full_path, deps=_gateway_static_dependencies())
 
 
 if __name__ == "__main__":
@@ -197159,6 +197150,56 @@ def register_gateway_public_routes(
     @app.get("/api/news-more/posts")
     async def public_news_more_posts_route(limit: int = 20) -> dict[str, Any]:
         return await public_news_more_posts(limit, deps=deps_factory())
+```
+
+## `web/routes/gateway_static.py`
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+
+@dataclass(frozen=True)
+class GatewayStaticDependencies:
+    frontend_dist: Path
+
+
+async def frontend(
+    full_path: str,
+    *,
+    deps: GatewayStaticDependencies,
+) -> Response:
+    if not deps.frontend_dist.exists():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
+        )
+
+    relative_path = full_path or "index.html"
+    target = (deps.frontend_dist / relative_path).resolve()
+    if str(target).startswith(str(deps.frontend_dist.resolve())) and target.exists() and target.is_file():
+        return FileResponse(target)
+
+    index_path = deps.frontend_dist / "index.html"
+    if index_path.exists():
+        return FileResponse(index_path)
+
+    raise HTTPException(status_code=404, detail="Frontend entrypoint not found.")
+
+
+def register_gateway_static_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayStaticDependencies],
+) -> None:
+    @app.get("/{full_path:path}")
+    async def frontend_route(full_path: str) -> Response:
+        return await frontend(full_path, deps=deps_factory())
 ```
 
 ## `web/routes/graph.py`

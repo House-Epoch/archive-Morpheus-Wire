@@ -47,7 +47,7 @@ from alpha_gating.routes import access as _alpha_access_routes
 from alpha_gating.routes import feedback as _alpha_feedback_routes
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pipeline.graph.api import (
@@ -88,6 +88,7 @@ from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
+from web.routes import gateway_static as _gateway_static
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from core.alerts are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -3422,28 +3423,17 @@ def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
     )
 
 
+def _gateway_static_dependencies() -> _gateway_static.GatewayStaticDependencies:
+    return _gateway_static.GatewayStaticDependencies(frontend_dist=FRONTEND_DIST)
+
+
 _gateway_proxy.register_runtime_proxy_routes(app, _runtime_proxy_context)
 _gateway_ws.register_runtime_ws_routes(app, _runtime_ws_context)
+_gateway_static.register_gateway_static_routes(app, _gateway_static_dependencies)
 
 
-@app.get("/{full_path:path}")
 async def frontend(full_path: str) -> Response:
-    if not FRONTEND_DIST.exists():
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
-        )
-
-    relative_path = full_path or "index.html"
-    target = (FRONTEND_DIST / relative_path).resolve()
-    if str(target).startswith(str(FRONTEND_DIST.resolve())) and target.exists() and target.is_file():
-        return FileResponse(target)
-
-    index_path = FRONTEND_DIST / "index.html"
-    if index_path.exists():
-        return FileResponse(index_path)
-
-    raise HTTPException(status_code=404, detail="Frontend entrypoint not found.")
+    return await _gateway_static.frontend(full_path, deps=_gateway_static_dependencies())
 
 
 if __name__ == "__main__":
