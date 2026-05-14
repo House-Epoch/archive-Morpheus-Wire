@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from web.sidecar_internal_generation import (
     InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    batch_generate_frame,
     batch_generate_image,
     batch_generate_location_grid,
     generate_location_grid,
@@ -398,6 +399,104 @@ async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_p
             {
                 "success": False,
                 "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_frame_resolves_references_and_publishes_results(tmp_path: Path) -> None:
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    success_path = tmp_path / "tmp/f_001.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    image_path=success_path,
+                    model_used="nano-banana-2",
+                    downshifted=False,
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    image_path=None,
+                    model_used="nano-banana-2",
+                    downshifted=False,
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_frame(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="frames/composed/f_001_gen.png",
+                    frame_id=None,
+                    prompt="frame prompt",
+                    prompt_sheet_nodes_text="nodes",
+                    reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+                    seed=1,
+                    output_format="gif",
+                    run_id="run_1",
+                    phase="phase_5",
+                ),
+                SimpleNamespace(
+                    output_path="frames/composed/f_002_gen.png",
+                    frame_id="custom_frame",
+                    prompt="frame prompt",
+                    prompt_sheet_nodes_text="nodes",
+                    reference_images=[],
+                    seed=2,
+                    output_format="jpg",
+                    run_id="run_1",
+                    phase="phase_5",
+                ),
+            ],
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="frame",
+            publish_batch_calls=publish_batch_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert [item.frame_id for item in handler.batch_inputs] == ["f_001", "custom_frame"]
+    assert handler.batch_inputs[0].reference_images == [ref_path]
+    assert [item.output_format for item in handler.batch_inputs] == ["png", "jpg"]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "frames/composed/f_001_gen.png")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "frames/composed/f_001_gen.png",
+            "handler": "frame",
+            "asset_id": "f_001",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "frames/composed/f_001_gen.png"),
+                "model": "nano-banana-2",
+                "downshifted": False,
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "frames/composed/f_002_gen.png"),
                 "error": "blocked",
                 "error_detail": {"error": "blocked"},
             },

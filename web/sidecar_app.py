@@ -3977,58 +3977,10 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
 
 
 async def batch_generate_frame(req: BatchGenerateFrameRequest):
-    """Batch frame generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "frame", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
+    return await _sidecar_internal_generation.batch_generate_frame(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        def _resolve_batch_ref(ref: str) -> Path | None:
-            p = Path(ref)
-            if not p.is_absolute():
-                p = PROJECT_DIR / p
-            return p if p.exists() else None
-
-        inputs = []
-        for item in req.items:
-            output = _resolve_output(item.output_path)
-            frame_id = item.frame_id or frame_id_from_frame_image_path(output)
-
-            ref_paths: list[Path] = [p for ref in item.reference_images if (p := _resolve_batch_ref(ref))]
-            inputs.append(FrameInput(
-                frame_id=frame_id,
-                prompt=item.prompt,
-                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                output_dir=_current_project_dir(),
-                seed=item.seed,
-                output_format=item.output_format if item.output_format in ("jpg", "png") else "png",
-                run_id=item.run_id,
-                phase=item.phase,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.image_path,
-                output,
-                handler="frame",
-                asset_id=item.frame_id or frame_id_from_frame_image_path(output),
-            ):
-                entry["model"] = result.model_used
-                entry["downshifted"] = getattr(result, "downshifted", False)
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
 
 
 async def batch_generate_video(req: BatchGenerateVideoRequest):

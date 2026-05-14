@@ -11,8 +11,8 @@ from typing import Any
 from fastapi import HTTPException
 
 from core.telemetry import activate_run_context
-from media.paths import cast_id_from_composite_path
-from pipeline.handlers import CastImageInput, LocationGridInput, get_handler
+from media.paths import cast_id_from_composite_path, frame_id_from_frame_image_path
+from pipeline.handlers import CastImageInput, FrameInput, LocationGridInput, get_handler
 
 
 @dataclass(frozen=True)
@@ -278,6 +278,70 @@ async def batch_generate_image(
             ):
                 entry["model"] = result.model_used
                 entry["upscaled"] = getattr(result, "upscaled", False)
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_frame(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    handler = deps.handler_factory(
+        "frame",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        def resolve_batch_ref(ref: str) -> Path | None:
+            path = Path(ref)
+            if not path.is_absolute():
+                path = project_dir / path
+            return path if path.exists() else None
+
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            frame_id = item.frame_id or frame_id_from_frame_image_path(output)
+            ref_paths: list[Path] = [
+                path
+                for ref in item.reference_images
+                if (path := resolve_batch_ref(ref))
+            ]
+            inputs.append(FrameInput(
+                frame_id=frame_id,
+                prompt=item.prompt,
+                prompt_sheet_nodes_text=item.prompt_sheet_nodes_text,
+                reference_images=ref_paths,
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+                output_format=item.output_format if item.output_format in ("jpg", "png") else "png",
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="frame",
+                asset_id=item.frame_id or frame_id_from_frame_image_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["downshifted"] = getattr(result, "downshifted", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
