@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+
+from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
+
+
+@dataclass(frozen=True)
+class GatewayBridgeMediaDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
+    get_assets_persistence: Callable[[Any], Any]
+    media_mirror: Any
+    current_correlation_id: Callable[[], str | None]
+    gateway_log: Callable[..., None]
+
+
+async def bridge_media_signed_url(
+    project_id: str,
+    request: Request,
+    *,
+    kind: str,
+    filename: str,
+    ttl: int = 3600,
+    width: int | None = None,
+    height: int | None = None,
+    resize: str | None = None,
+    quality: int | None = None,
+    format: str | None = None,
+    deps: GatewayBridgeMediaDependencies,
+) -> dict[str, Any]:
+    """Issue a Supabase Storage signed URL for one media object in this project."""
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    kind_norm = (kind or "").strip().lower()
+    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
+    safe_filename = Path(filename).name
+    if not safe_filename:
+        raise HTTPException(status_code=400, detail="Filename is required.")
+
+    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
+    transform_kwargs: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "resize": resize,
+        "quality": quality,
+        "output_format": format,
+    }
+
+    # DB-first branch: cast / locations / props / frames / covers / clips / exports
+    # are stored in screenwire_project_assets + project-assets bucket, not user-media.
+    # 'misc' has no indexed project-asset kind and falls through to user-media.
+    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
+    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
+    if indexed_asset_kind and indexed_candidates:
+        persistence = deps.get_assets_persistence(None)
+        if persistence is not None:
+            row = None
+            for candidate in indexed_candidates:
+                try:
+                    row = await persistence.get_asset_by_rel_path(project_id, candidate)
+                except Exception as exc:
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "media_signed_url_db_lookup_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        candidate=candidate,
+                        error=str(exc)[:300],
+                    )
+                    row = None
+                if row:
+                    break
+            if row and row.get("storage_bucket") and row.get("storage_object_path"):
+                try:
+                    signed = await persistence.create_signed_url(
+                        row["storage_bucket"],
+                        row["storage_object_path"],
+                        expires_in=ttl_seconds,
+                        response_content_type=str(row.get("content_type") or "") or None,
+                    )
+                    return {
+                        "url": signed,
+                        "signedUrl": signed,
+                        "object_key": row["storage_object_path"],
+                        "objectKey": row["storage_object_path"],
+                        "bucket": row["storage_bucket"],
+                        "ttlSeconds": ttl_seconds,
+                    }
+                except Exception as exc:
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "media_signed_url_db_sign_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        filename=safe_filename,
+                        logical_path=row.get("logical_path"),
+                        error=str(exc)[:500],
+                    )
+                    # fall through to 404 — these kinds don't live in user-media
+            deps.gateway_log(
+                logging.WARNING,
+                "media_signed_url_db_not_found",
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                candidates=indexed_candidates,
+            )
+            raise HTTPException(status_code=404, detail="Media asset not found.")
+
+    object_key = deps.media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
+    local_path = deps.media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
+    try:
+        result = await deps.media_mirror.create_signed_url(
+            object_key,
+            ttl_seconds=ttl_seconds,
+            **transform_kwargs,
+        )
+    except deps.media_mirror.MediaMirrorUnavailable:
+        raise HTTPException(status_code=503, detail="Media storage is not configured.")
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code if exc.response is not None else None
+        if not (
+            status_code in {400, 404}
+            and local_path is not None
+            and local_path.exists()
+            and local_path.is_file()
+        ):
+            if local_path is not None and not local_path.exists():
+                deps.gateway_log(
+                    logging.WARNING,
+                    "media_signed_url_missing",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    kind=kind_norm,
+                    filename=safe_filename,
+                    storage_status=status_code,
+                )
+                raise HTTPException(status_code=404, detail="Media asset not found.")
+            cid = deps.current_correlation_id()
+            deps.gateway_log(
+                logging.ERROR,
+                "media_signed_url_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=status_code,
+                error=str(exc)[:500],
+                correlation_id=cid,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
+        try:
+            await deps.media_mirror.upload_media_file(
+                owner_user_id,
+                project_id,
+                kind_norm,
+                local_path,
+                filename=safe_filename,
+            )
+            result = await deps.media_mirror.create_signed_url(
+                object_key,
+                ttl_seconds=ttl_seconds,
+                **transform_kwargs,
+            )
+            deps.gateway_log(
+                logging.INFO,
+                "media_signed_url_backfilled",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+            )
+        except deps.media_mirror.MediaMirrorUnavailable:
+            raise HTTPException(status_code=503, detail="Media storage is not configured.")
+        except httpx.HTTPStatusError as retry_exc:
+            cid = deps.current_correlation_id()
+            deps.gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
+                error=str(retry_exc)[:500],
+                correlation_id=cid,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Storage sign failed.",
+                headers={"x-correlation-id": cid},
+            )
+        except Exception as backfill_exc:
+            cid = deps.current_correlation_id()
+            deps.gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                error_type=type(backfill_exc).__name__,
+                error=str(backfill_exc)[:500],
+                correlation_id=cid,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Storage backfill failed.",
+                headers={"x-correlation-id": cid},
+            )
+    return result
+
+
+def register_gateway_bridge_media_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeMediaDependencies],
+) -> None:
+    @app.get("/bridge/projects/{project_id}/media/signed-url")
+    async def bridge_media_signed_url_route(
+        project_id: str,
+        request: Request,
+        kind: str,
+        filename: str,
+        ttl: int = 3600,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        format: str | None = None,
+    ) -> dict[str, Any]:
+        return await bridge_media_signed_url(
+            project_id,
+            request,
+            kind=kind,
+            filename=filename,
+            ttl=ttl,
+            width=width,
+            height=height,
+            resize=resize,
+            quality=quality,
+            format=format,
+            deps=deps_factory(),
+        )

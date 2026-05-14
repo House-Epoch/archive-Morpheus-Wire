@@ -45,7 +45,6 @@ from access.tiers import (
 )
 from alpha_gating.routes import access as _alpha_access_routes
 from alpha_gating.routes import feedback as _alpha_feedback_routes
-from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -84,6 +83,7 @@ from web import ws as _gateway_ws
 from web.routes import gateway_auth as _gateway_auth
 from web.routes import gateway_bridge_jobs as _gateway_bridge_jobs
 from web.routes import gateway_bridge_leases as _gateway_bridge_leases
+from web.routes import gateway_bridge_media as _gateway_bridge_media
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
@@ -2419,6 +2419,17 @@ def _gateway_bridge_job_dependencies() -> _gateway_bridge_jobs.GatewayBridgeJobD
     )
 
 
+def _gateway_bridge_media_dependencies() -> _gateway_bridge_media.GatewayBridgeMediaDependencies:
+    return _gateway_bridge_media.GatewayBridgeMediaDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        get_assets_persistence=get_assets_persistence,
+        media_mirror=media_mirror,
+        current_correlation_id=current_correlation_id,
+        gateway_log=gateway_log,
+    )
+
+
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
@@ -2444,6 +2455,7 @@ _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
 _gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)
 _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job_dependencies)
+_gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -2982,10 +2994,10 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
     }
 
 
-@app.get("/bridge/projects/{project_id}/media/signed-url")
 async def bridge_media_signed_url(
     project_id: str,
     request: Request,
+    *,
     kind: str,
     filename: str,
     ttl: int = 3600,
@@ -2995,206 +3007,19 @@ async def bridge_media_signed_url(
     quality: int | None = None,
     format: str | None = None,
 ) -> dict[str, Any]:
-    """Issue a Supabase Storage signed URL for one media object in this
-    project. The browser calls this on demand (and on expiry) instead of going
-    through the Railway proxy for every <img> / <video>.
-
-    When width/height/resize/quality/format are supplied, the URL is signed
-    against Supabase's image transformation endpoint so the browser pulls a
-    resized image straight from the CDN. That keeps thumbnail-heavy panels
-    (cast strip, frame grid) snappy without us proxying bytes through Railway.
-
-    Ownership is enforced two ways: we look up the project in public.user_projects
-    scoped to the caller, and the object key begins with the caller's user id so
-    Storage RLS would reject cross-user reads even if the row check were bypassed.
-    """
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-
-    kind_norm = (kind or "").strip().lower()
-    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
-    safe_filename = Path(filename).name
-    if not safe_filename:
-        raise HTTPException(status_code=400, detail="Filename is required.")
-
-    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
-    transform_kwargs: dict[str, Any] = {
-        "width": width,
-        "height": height,
-        "resize": resize,
-        "quality": quality,
-        "output_format": format,
-    }
-
-    # DB-first branch: cast / locations / props / frames / covers / clips / exports
-    # are stored in screenwire_project_assets + project-assets bucket, not user-media.
-    # 'misc' has no indexed project-asset kind and falls through to user-media.
-    indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
-    indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
-    if indexed_asset_kind and indexed_candidates:
-        persistence = get_assets_persistence(None)
-        if persistence is not None:
-            row = None
-            for candidate in indexed_candidates:
-                try:
-                    row = await persistence.get_asset_by_rel_path(project_id, candidate)
-                except Exception as exc:
-                    gateway_log(
-                        logging.WARNING,
-                        "media_signed_url_db_lookup_failed",
-                        project_id=project_id,
-                        kind=kind_norm,
-                        candidate=candidate,
-                        error=str(exc)[:300],
-                    )
-                    row = None
-                if row:
-                    break
-            if row and row.get("storage_bucket") and row.get("storage_object_path"):
-                try:
-                    signed = await persistence.create_signed_url(
-                        row["storage_bucket"],
-                        row["storage_object_path"],
-                        expires_in=ttl_seconds,
-                        response_content_type=str(row.get("content_type") or "") or None,
-                    )
-                    return {
-                        "url": signed,
-                        "signedUrl": signed,
-                        "object_key": row["storage_object_path"],
-                        "objectKey": row["storage_object_path"],
-                        "bucket": row["storage_bucket"],
-                        "ttlSeconds": ttl_seconds,
-                    }
-                except Exception as exc:
-                    gateway_log(
-                        logging.WARNING,
-                        "media_signed_url_db_sign_failed",
-                        project_id=project_id,
-                        kind=kind_norm,
-                        filename=safe_filename,
-                        logical_path=row.get("logical_path"),
-                        error=str(exc)[:500],
-                    )
-                    # fall through to 404 — these kinds don't live in user-media
-            gateway_log(
-                logging.WARNING,
-                "media_signed_url_db_not_found",
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                candidates=indexed_candidates,
-            )
-            raise HTTPException(status_code=404, detail="Media asset not found.")
-
-    object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
-    local_path = media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
-    try:
-        result = await media_mirror.create_signed_url(
-            object_key,
-            ttl_seconds=ttl_seconds,
-            **transform_kwargs,
-        )
-    except media_mirror.MediaMirrorUnavailable:
-        raise HTTPException(status_code=503, detail="Media storage is not configured.")
-    except httpx.HTTPStatusError as exc:
-        status_code = exc.response.status_code if exc.response is not None else None
-        if not (
-            status_code in {400, 404}
-            and local_path is not None
-            and local_path.exists()
-            and local_path.is_file()
-        ):
-            if local_path is not None and not local_path.exists():
-                gateway_log(
-                    logging.WARNING,
-                    "media_signed_url_missing",
-                    owner_user_id=owner_user_id,
-                    project_id=project_id,
-                    kind=kind_norm,
-                    filename=safe_filename,
-                    storage_status=status_code,
-                )
-                raise HTTPException(status_code=404, detail="Media asset not found.")
-            cid = current_correlation_id()
-            gateway_log(
-                logging.ERROR,
-                "media_signed_url_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=status_code,
-                error=str(exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        try:
-            await media_mirror.upload_media_file(
-                owner_user_id,
-                project_id,
-                kind_norm,
-                local_path,
-                filename=safe_filename,
-            )
-            result = await media_mirror.create_signed_url(
-                object_key,
-                ttl_seconds=ttl_seconds,
-                **transform_kwargs,
-            )
-            gateway_log(
-                logging.INFO,
-                "media_signed_url_backfilled",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-            )
-        except media_mirror.MediaMirrorUnavailable:
-            raise HTTPException(status_code=503, detail="Media storage is not configured.")
-        except httpx.HTTPStatusError as retry_exc:
-            cid = current_correlation_id()
-            gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
-                error=str(retry_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage sign failed.",
-                headers={"x-correlation-id": cid},
-            )
-        except Exception as backfill_exc:
-            cid = current_correlation_id()
-            gateway_log(
-                logging.ERROR,
-                "media_signed_url_backfill_failed",
-                owner_user_id=owner_user_id,
-                project_id=project_id,
-                kind=kind_norm,
-                filename=safe_filename,
-                error_type=type(backfill_exc).__name__,
-                error=str(backfill_exc)[:500],
-                correlation_id=cid,
-            )
-            raise HTTPException(
-                status_code=502,
-                detail="Storage backfill failed.",
-                headers={"x-correlation-id": cid},
-            )
-    return result
+    return await _gateway_bridge_media.bridge_media_signed_url(
+        project_id,
+        request,
+        kind=kind,
+        filename=filename,
+        ttl=ttl,
+        width=width,
+        height=height,
+        resize=resize,
+        quality=quality,
+        format=format,
+        deps=_gateway_bridge_media_dependencies(),
+    )
 
 
 async def _cancel_and_drain_project_jobs(
