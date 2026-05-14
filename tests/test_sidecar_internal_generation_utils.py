@@ -14,6 +14,7 @@ from web.sidecar_internal_generation import (
     batch_generate_frame,
     batch_generate_image,
     batch_generate_location_grid,
+    batch_generate_video,
     generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
@@ -198,6 +199,7 @@ def _location_deps(
         publish_handler_output=publish,
         publish_batch_handler_output=publish_batch,
         batch_response=batch_response,
+        normalize_video_request_duration=lambda value: int(value or 0),
         emit_event=emit,
         handler_factory=handler_factory,
     )
@@ -399,6 +401,113 @@ async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_p
             {
                 "success": False,
                 "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_video_resolves_media_and_publishes_results(tmp_path: Path) -> None:
+    image_path = tmp_path / "frames/composed/f_001_gen.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"frame")
+    image_path_2 = tmp_path / "frames/composed/f_002_gen.png"
+    image_path_2.write_bytes(b"frame")
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    success_path = tmp_path / "tmp/f_001.mp4"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    video_path=success_path,
+                    model_used="grok-imagine-r2v",
+                    duration=5,
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    video_path=None,
+                    model_used="grok-imagine-r2v",
+                    duration=0,
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_video(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="video/clips/f_001_clip.mp4",
+                    frame_id=None,
+                    image_path="frames/composed/f_001_gen.png",
+                    reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+                    duration=5.4,
+                    dialogue_text="hello",
+                    prompt="motion",
+                    prompt_sheet_video_text="video nodes",
+                    run_id="run_1",
+                    phase="phase_6",
+                ),
+                SimpleNamespace(
+                    output_path="video/clips/f_002_clip.mp4",
+                    frame_id="custom_frame",
+                    image_path="frames/composed/f_002_gen.png",
+                    reference_images=[],
+                    duration=3,
+                    dialogue_text=None,
+                    prompt="motion",
+                    prompt_sheet_video_text="video nodes",
+                    run_id="run_1",
+                    phase="phase_6",
+                ),
+            ],
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="video_clip",
+            publish_batch_calls=publish_batch_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert [item.frame_id for item in handler.batch_inputs] == ["f_001", "custom_frame"]
+    assert handler.batch_inputs[0].frame_image_path == image_path
+    assert handler.batch_inputs[0].reference_images == [ref_path]
+    assert [item.dialogue_text for item in handler.batch_inputs] == ["hello", ""]
+    assert [item.suggested_duration for item in handler.batch_inputs] == [5, 3]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "video/clips/f_001_clip.mp4")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "video/clips/f_001_clip.mp4",
+            "handler": "video_clip",
+            "asset_id": "f_001",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "video/clips/f_001_clip.mp4"),
+                "model": "grok-imagine-r2v",
+                "duration": 5,
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "video/clips/f_002_clip.mp4"),
                 "error": "blocked",
                 "error_detail": {"error": "blocked"},
             },

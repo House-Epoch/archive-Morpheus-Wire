@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:45:33.101662+00:00`
+- Generated at: `2026-05-14T19:47:32.648357+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13474510`
+- Total bytes scanned: `13479077`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188824,6 +188824,7 @@ from web.sidecar_internal_generation import (
     batch_generate_frame,
     batch_generate_image,
     batch_generate_location_grid,
+    batch_generate_video,
     generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
@@ -189008,6 +189009,7 @@ def _location_deps(
         publish_handler_output=publish,
         publish_batch_handler_output=publish_batch,
         batch_response=batch_response,
+        normalize_video_request_duration=lambda value: int(value or 0),
         emit_event=emit,
         handler_factory=handler_factory,
     )
@@ -189209,6 +189211,113 @@ async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_p
             {
                 "success": False,
                 "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_video_resolves_media_and_publishes_results(tmp_path: Path) -> None:
+    image_path = tmp_path / "frames/composed/f_001_gen.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"frame")
+    image_path_2 = tmp_path / "frames/composed/f_002_gen.png"
+    image_path_2.write_bytes(b"frame")
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    success_path = tmp_path / "tmp/f_001.mp4"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    video_path=success_path,
+                    model_used="grok-imagine-r2v",
+                    duration=5,
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    video_path=None,
+                    model_used="grok-imagine-r2v",
+                    duration=0,
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_video(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="video/clips/f_001_clip.mp4",
+                    frame_id=None,
+                    image_path="frames/composed/f_001_gen.png",
+                    reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+                    duration=5.4,
+                    dialogue_text="hello",
+                    prompt="motion",
+                    prompt_sheet_video_text="video nodes",
+                    run_id="run_1",
+                    phase="phase_6",
+                ),
+                SimpleNamespace(
+                    output_path="video/clips/f_002_clip.mp4",
+                    frame_id="custom_frame",
+                    image_path="frames/composed/f_002_gen.png",
+                    reference_images=[],
+                    duration=3,
+                    dialogue_text=None,
+                    prompt="motion",
+                    prompt_sheet_video_text="video nodes",
+                    run_id="run_1",
+                    phase="phase_6",
+                ),
+            ],
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="video_clip",
+            publish_batch_calls=publish_batch_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert [item.frame_id for item in handler.batch_inputs] == ["f_001", "custom_frame"]
+    assert handler.batch_inputs[0].frame_image_path == image_path
+    assert handler.batch_inputs[0].reference_images == [ref_path]
+    assert [item.dialogue_text for item in handler.batch_inputs] == ["hello", ""]
+    assert [item.suggested_duration for item in handler.batch_inputs] == [5, 3]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "video/clips/f_001_clip.mp4")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "video/clips/f_001_clip.mp4",
+            "handler": "video_clip",
+            "asset_id": "f_001",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "video/clips/f_001_clip.mp4"),
+                "model": "grok-imagine-r2v",
+                "duration": 5,
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "video/clips/f_002_clip.mp4"),
                 "error": "blocked",
                 "error_detail": {"error": "blocked"},
             },
@@ -208195,6 +208304,7 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         publish_handler_output=_publish_handler_output,
         publish_batch_handler_output=_publish_batch_handler_output,
         batch_response=_batch_response,
+        normalize_video_request_duration=_normalize_video_request_duration,
         emit_event=emit_event,
     )
 
@@ -211334,64 +211444,10 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
 
 
 async def batch_generate_video(req: BatchGenerateVideoRequest):
-    """Batch video clip generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "video_clip", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
+    return await _sidecar_internal_generation.batch_generate_video(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        inputs = []
-        for item in req.items:
-            output = _resolve_output(item.output_path)
-            frame_id = item.frame_id or frame_id_from_frame_video_path(output)
-            frame_image: Path | None = None
-            if item.image_path:
-                frame_image = Path(item.image_path)
-                if not frame_image.is_absolute():
-                    frame_image = PROJECT_DIR / frame_image
-            ref_paths: list[Path] = []
-            for ref in item.reference_images:
-                p = Path(ref)
-                if not p.is_absolute():
-                    p = PROJECT_DIR / p
-                if p.exists():
-                    ref_paths.append(p)
-            duration = _normalize_video_request_duration(item.duration)
-            inputs.append(VideoClipInput(
-                frame_id=frame_id,
-                dialogue_text=item.dialogue_text or "",
-                motion_prompt=item.prompt,
-                frame_image_path=frame_image,
-                reference_images=ref_paths,
-                prompt_sheet_video_text=item.prompt_sheet_video_text,
-                suggested_duration=duration,
-                output_dir=_current_project_dir(),
-                run_id=item.run_id,
-                phase=item.phase,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.video_path,
-                output,
-                handler="video_clip",
-                asset_id=item.frame_id or frame_id_from_frame_video_path(output),
-            ):
-                entry["model"] = result.model_used
-                entry["duration"] = getattr(result, "duration", 0)
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
 
 
 async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
@@ -212899,8 +212955,12 @@ from typing import Any
 from fastapi import HTTPException
 
 from core.telemetry import activate_run_context
-from media.paths import cast_id_from_composite_path, frame_id_from_frame_image_path
-from pipeline.handlers import CastImageInput, FrameInput, LocationGridInput, get_handler
+from media.paths import (
+    cast_id_from_composite_path,
+    frame_id_from_frame_image_path,
+    frame_id_from_frame_video_path,
+)
+from pipeline.handlers import CastImageInput, FrameInput, LocationGridInput, VideoClipInput, get_handler
 
 
 @dataclass(frozen=True)
@@ -212924,6 +212984,7 @@ class InternalGenerationHandlerDependencies:
     publish_handler_output: Callable[..., Path]
     publish_batch_handler_output: Callable[..., bool]
     batch_response: Callable[[list[dict[str, Any]]], dict[str, Any]]
+    normalize_video_request_duration: Callable[[float | int | None], int]
     emit_event: Callable[..., Any]
     handler_factory: Callable[..., Any] = get_handler
 
@@ -213230,6 +213291,73 @@ async def batch_generate_frame(
             ):
                 entry["model"] = result.model_used
                 entry["downshifted"] = getattr(result, "downshifted", False)
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_video(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    handler = deps.handler_factory(
+        "video_clip",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            frame_id = item.frame_id or frame_id_from_frame_video_path(output)
+            frame_image: Path | None = None
+            if item.image_path:
+                frame_image = Path(item.image_path)
+                if not frame_image.is_absolute():
+                    frame_image = project_dir / frame_image
+            ref_paths: list[Path] = []
+            for ref in item.reference_images:
+                path = Path(ref)
+                if not path.is_absolute():
+                    path = project_dir / path
+                if path.exists():
+                    ref_paths.append(path)
+            duration = deps.normalize_video_request_duration(item.duration)
+            inputs.append(VideoClipInput(
+                frame_id=frame_id,
+                dialogue_text=item.dialogue_text or "",
+                motion_prompt=item.prompt,
+                frame_image_path=frame_image,
+                reference_images=ref_paths,
+                prompt_sheet_video_text=item.prompt_sheet_video_text,
+                suggested_duration=duration,
+                output_dir=deps.current_project_dir(),
+                run_id=item.run_id,
+                phase=item.phase,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.video_path,
+                output,
+                handler="video_clip",
+                asset_id=item.frame_id or frame_id_from_frame_video_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["duration"] = getattr(result, "duration", 0)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail

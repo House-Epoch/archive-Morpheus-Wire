@@ -845,6 +845,7 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         publish_handler_output=_publish_handler_output,
         publish_batch_handler_output=_publish_batch_handler_output,
         batch_response=_batch_response,
+        normalize_video_request_duration=_normalize_video_request_duration,
         emit_event=emit_event,
     )
 
@@ -3984,64 +3985,10 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
 
 
 async def batch_generate_video(req: BatchGenerateVideoRequest):
-    """Batch video clip generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "video_clip", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
+    return await _sidecar_internal_generation.batch_generate_video(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        inputs = []
-        for item in req.items:
-            output = _resolve_output(item.output_path)
-            frame_id = item.frame_id or frame_id_from_frame_video_path(output)
-            frame_image: Path | None = None
-            if item.image_path:
-                frame_image = Path(item.image_path)
-                if not frame_image.is_absolute():
-                    frame_image = PROJECT_DIR / frame_image
-            ref_paths: list[Path] = []
-            for ref in item.reference_images:
-                p = Path(ref)
-                if not p.is_absolute():
-                    p = PROJECT_DIR / p
-                if p.exists():
-                    ref_paths.append(p)
-            duration = _normalize_video_request_duration(item.duration)
-            inputs.append(VideoClipInput(
-                frame_id=frame_id,
-                dialogue_text=item.dialogue_text or "",
-                motion_prompt=item.prompt,
-                frame_image_path=frame_image,
-                reference_images=ref_paths,
-                prompt_sheet_video_text=item.prompt_sheet_video_text,
-                suggested_duration=duration,
-                output_dir=_current_project_dir(),
-                run_id=item.run_id,
-                phase=item.phase,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.video_path,
-                output,
-                handler="video_clip",
-                asset_id=item.frame_id or frame_id_from_frame_video_path(output),
-            ):
-                entry["model"] = result.model_used
-                entry["duration"] = getattr(result, "duration", 0)
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
 
 
 async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
