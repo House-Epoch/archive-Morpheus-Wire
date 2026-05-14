@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:18:46.660056+00:00`
+- Generated at: `2026-05-14T05:24:34.259489+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `742`
 - Text files embedded: `712`
 - Binary files summarized: `30`
-- Total bytes scanned: `13205172`
+- Total bytes scanned: `13207910`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -171882,7 +171882,76 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
 from web.routes import gateway_bridge_projects
+
+
+class _MediaMirror:
+    def is_available(self) -> bool:
+        return False
+
+
+def _deps(
+    tmp_path: Path,
+    calls: dict[str, Any],
+    *,
+    require_authenticated_user=None,
+    resolve_authorized_project_dir=None,
+    get_projects_persistence=None,
+    supabase_rest_write=None,
+    supabase_rest_select=None,
+    runtime_stop_project=None,
+    delete_user_project_row=None,
+) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
+    async def default_require_authenticated_user(_request):
+        return {"id": "owner_1", "email": "owner@example.com"}
+
+    async def default_resolve_authorized_project_dir(owner_user_id: str, project_id: str):
+        calls.setdefault("resolved", []).append((owner_user_id, project_id))
+        return tmp_path / owner_user_id / project_id
+
+    async def noop_async(*_args, **_kwargs):
+        return None
+
+    async def default_supabase_rest_write(*args, **kwargs):
+        calls.setdefault("writes", []).append((args, kwargs))
+        return []
+
+    async def default_supabase_rest_select(*args, **kwargs):
+        calls.setdefault("selects", []).append((args, kwargs))
+        return []
+
+    async def default_runtime_stop_project(project_id: str):
+        calls.setdefault("runtime_stops", []).append(project_id)
+
+    async def default_delete_user_project_row(owner_user_id: str, project_id: str):
+        calls.setdefault("deleted_user_rows", []).append((owner_user_id, project_id))
+
+    return gateway_bridge_projects.GatewayBridgeProjectDependencies(
+        require_authenticated_user=require_authenticated_user or default_require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
+        fetch_user_projects_rows=lambda _owner_user_id: None,
+        user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
+        hydrate_project_assets_for_replica=noop_async,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {},
+        touch_user_project_row=noop_async,
+        current_gate_for_status=lambda _status: None,
+        get_projects_persistence=get_projects_persistence or (lambda _client: None),
+        http_client=object(),
+        auth_enabled=lambda: True,
+        supabase_rest_write=supabase_rest_write or default_supabase_rest_write,
+        supabase_rest_select=supabase_rest_select or default_supabase_rest_select,
+        runtime_stop_project=runtime_stop_project or default_runtime_stop_project,
+        media_mirror=_MediaMirror(),
+        get_http_client=lambda: object(),
+        supabase_url="https://example.supabase.co",
+        supabase_service_role_key="service-role",
+        delete_user_project_row=delete_user_project_row or default_delete_user_project_row,
+        normalize_email=lambda value: str(value or "").strip().lower(),
+        super_admin_emails={"admin@example.com"},
+        gateway_log=lambda *_args, **_kwargs: None,
+    )
 
 
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
@@ -171901,21 +171970,15 @@ def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
         return {"id": "owner_1"}
 
     async def resolve_authorized_project_dir(owner_user_id: str, project_id: str):
-        calls["resolved"] = (owner_user_id, project_id)
+        calls["resolved"] = [(owner_user_id, project_id)]
         return tmp_path / owner_user_id / project_id
 
-    deps = gateway_bridge_projects.GatewayBridgeProjectDependencies(
+    deps = _deps(
+        tmp_path,
+        calls,
         require_authenticated_user=require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir,
-        fetch_user_projects_rows=lambda _owner_user_id: None,
-        user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
-        hydrate_project_assets_for_replica=lambda *_args, **_kwargs: None,
-        build_project_summary_scoped=lambda *_args, **_kwargs: {},
-        touch_user_project_row=lambda *_args, **_kwargs: None,
-        current_gate_for_status=lambda _status: None,
         get_projects_persistence=lambda _client: Persistence(),
-        http_client=object(),
-        gateway_log=lambda *_args, **_kwargs: None,
     )
 
     result = asyncio.run(
@@ -171928,10 +171991,39 @@ def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
 
     assert result == {"updated": "project_1", "patch": {"name": "Renamed Project"}}
     assert calls == {
-        "resolved": ("owner_1", "project_1"),
+        "resolved": [("owner_1", "project_1")],
         "project_id": "project_1",
         "patch": {"name": "Renamed Project"},
     }
+
+
+def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str):
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_delete_project(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["deleted"] == "project_1"
+    assert result["jobs_cancelled"] == {"flagged": 0, "drained": True, "elapsed_ms": 0}
+    assert result["backend_stopped"] is True
+    assert result["local_dir_removed"] is False
+    assert result["user_projects_deleted"] is True
+    assert calls["runtime_stops"] == ["project_1"]
+    assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
 ```
 
 ## `tests/test_gateway_bridge_state_routes.py`
@@ -172079,6 +172171,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/bridge/projects/{project_id}/cancel-jobs" in paths
     assert "/bridge/projects/{project_id}/cover" in paths
     assert "/bridge/projects/{project_id}/media/signed-url" in paths
+    assert "/bridge/projects/cleanup-orphans" in paths
     assert "/{full_path:path}" in paths
 ```
 
@@ -193002,6 +193095,17 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         current_gate_for_status=current_gate_for_status,
         get_projects_persistence=get_projects_persistence,
         http_client=http_client,
+        auth_enabled=auth_enabled,
+        supabase_rest_write=supabase_rest_write,
+        supabase_rest_select=supabase_rest_select,
+        runtime_stop_project=runtime_manager.stop_project,
+        media_mirror=media_mirror,
+        get_http_client=get_http_client,
+        supabase_url=SUPABASE_URL,
+        supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,
+        delete_user_project_row=delete_user_project_row,
+        normalize_email=normalize_email,
+        super_admin_emails=SUPER_ADMIN_EMAILS,
         gateway_log=gateway_log,
     )
 
@@ -193484,122 +193588,16 @@ async def bridge_media_signed_url(
     )
 
 
+
 async def _cancel_and_drain_project_jobs(
     project_id: str,
     timeout_seconds: float = 15.0,
 ) -> dict[str, Any]:
-    """Set cancel_requested on all queued/running jobs and wait for them to exit.
-
-    The worker's poll loop checks cancel_requested every ~2 seconds and
-    SIGTERM's the subprocess when it sees the flag. We PATCH the rows,
-    then poll until no 'running' rows remain (or the timeout fires).
-
-    Returns a report with the number of jobs flagged, whether drain
-    succeeded, and how long it took.
-    """
-    if not auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
-
-    # Queued rows have no worker subprocess attached, so they transition
-    # straight to the terminal "cancel_requested" status. Running rows
-    # must keep status="running" — the worker's poll loop observes the
-    # cancel_requested flag, SIGTERMs the subprocess, and flips the row
-    # to "error". If we also flip status on running rows, the drain loop
-    # below has nothing to wait on and would return drained=True even
-    # while the subprocess is still holding file handles to the project
-    # directory we're about to rmtree.
-    #
-    # Best-effort: the PATCHes and the drain poll must not abort the
-    # deletion flow on transient Supabase errors, so any exception
-    # (HTTPException from supabase_rest_*, transport-level httpx errors,
-    # etc.) is swallowed.
-    try:
-        queued_rows = await supabase_rest_write(
-            "PATCH",
-            "screenwire_pipeline_jobs",
-            params={
-                "project_id": f"eq.{project_id}",
-                "status": "eq.queued",
-            },
-            body={
-                "status": "cancel_requested",
-                "cancel_requested": True,
-                "message": "Cancellation requested before project deletion",
-            },
-        )
-    except Exception as exc:
-        gateway_log(
-            logging.WARNING,
-            "cancel_and_drain_patch_queued_failed",
-            project_id=project_id,
-            error=str(exc)[:200],
-        )
-        queued_rows = []
-
-    try:
-        running_rows = await supabase_rest_write(
-            "PATCH",
-            "screenwire_pipeline_jobs",
-            params={
-                "project_id": f"eq.{project_id}",
-                "status": "eq.running",
-            },
-            body={
-                "cancel_requested": True,
-                "message": "Cancellation requested before project deletion",
-            },
-        )
-    except Exception as exc:
-        gateway_log(
-            logging.WARNING,
-            "cancel_and_drain_patch_running_failed",
-            project_id=project_id,
-            error=str(exc)[:200],
-        )
-        running_rows = []
-
-    queued_flagged = len(queued_rows) if isinstance(queued_rows, list) else 0
-    running_flagged = len(running_rows) if isinstance(running_rows, list) else 0
-    flagged = queued_flagged + running_flagged
-    if running_flagged == 0:
-        # No running workers to wait for — queued rows are already terminal.
-        return {"flagged": flagged, "drained": True, "elapsed_ms": 0}
-
-    start = time.monotonic()
-    drained = False
-    while time.monotonic() - start < timeout_seconds:
-        try:
-            running = await supabase_rest_select(
-                "screenwire_pipeline_jobs",
-                params={
-                    "project_id": f"eq.{project_id}",
-                    "status": "eq.running",
-                    "select": "job_key",
-                },
-            )
-        except Exception as exc:  # noqa: bare-except-ok
-            # Transient select failure — retry, don't falsely claim drained.
-            # Log at DEBUG so operators can trace retry cadence without
-            # changing the retry-then-fail behaviour the outer loop relies on.
-            gateway_log(
-                logging.DEBUG,
-                "cancel_and_drain_select_transient",
-                project_id=project_id,
-                error_type=type(exc).__name__,
-                error=str(exc)[:200],
-            )
-            running = None
-        if running == []:
-            drained = True
-            break
-        await asyncio.sleep(1.0)
-
-    elapsed_ms = int((time.monotonic() - start) * 1000)
-    return {
-        "flagged": flagged,
-        "drained": drained,
-        "elapsed_ms": elapsed_ms,
-    }
+    return await _gateway_bridge_projects.cancel_and_drain_project_jobs(
+        project_id,
+        timeout_seconds=timeout_seconds,
+        deps=_gateway_bridge_project_dependencies(),
+    )
 
 
 async def _cascade_delete_project_state(
@@ -193607,224 +193605,12 @@ async def _cascade_delete_project_state(
     project_id: str,
     project_dir: Path | None,
 ) -> dict[str, Any]:
-    """Wipe every trace of a project across the storage surfaces it touches.
-
-    Before this existed, `bridge_delete_project` only deleted the
-    `user_projects` row. That cleared the directory listing but left
-    orphans in `screenwire_projects`, `screenwire_project_assets`,
-    `screenwire_project_graph_snapshots`, `screenwire_pipeline_jobs`,
-    `screenwire_pipeline_events`, both Storage buckets, and the Railway
-    volume. Operators could see they "disappeared" from the UI but the
-    backend accumulated dead state. This helper cascades cleanly.
-
-    Returns a report dict with counts per surface so the response is
-    self-describing.
-    """
-    result: dict[str, Any] = {
-        "project_id": project_id,
-        "owner_user_id": owner_user_id,
-        "rows_cleared": {},
-        "storage_objects_cleared": {},
-        "local_dir_removed": False,
-        "jobs_cancelled": {},
-        "backend_stopped": False,
-    }
-
-    # 0. Cancel any queued/running pipeline jobs so the worker doesn't
-    #    keep burning compute against a project we're about to erase.
-    result["jobs_cancelled"] = await _cancel_and_drain_project_jobs(project_id)
-
-    # 0b. Stop the runtime backend if it's active locally.  The sidecar
-    #     holds open file handles and in-memory workspace state; killing
-    #     it before we rm -rf the directory prevents file-busy errors
-    #     and gives the backend a chance to flush any pending writes.
-    try:
-        await runtime_manager.stop_project(project_id)
-        result["backend_stopped"] = True
-    except Exception as exc:
-        gateway_log(
-            logging.WARNING,
-            "delete_project_backend_stop_failed",
-            project_id=project_id,
-            error=str(exc)[:200],
-        )
-
-    # 1. Kill the Railway /data volume copy first so the worker stops
-    #    hitting it mid-cascade.
-    if project_dir is not None and project_dir.exists() and project_dir.is_dir():
-        import shutil
-
-        shutil.rmtree(project_dir, ignore_errors=True)
-        result["local_dir_removed"] = True
-
-    # 2. Storage — list + bulk-delete everything under owner/project_id in
-    #    both buckets. user-media uses owner-prefixed keys; project-assets
-    #    uses the legacy project-id-prefixed layout. Try both.
-    if media_mirror.is_available():
-        client = get_http_client()
-        for bucket in ("user-media", "project-assets"):
-            for prefix in (
-                f"{owner_user_id}/{project_id}/",
-                f"{project_id}/",
-            ):
-                keys: list[str] = []
-                offset = 0
-                try:
-                    while True:
-                        resp = await client.post(
-                            f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
-                            headers={
-                                "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-                                "Content-Type": "application/json",
-                            },
-                            json={"prefix": prefix, "limit": 1000, "offset": offset},
-                            timeout=30.0,
-                        )
-                        if resp.status_code >= 400:
-                            break
-                        page = resp.json() or []
-                        if not isinstance(page, list) or not page:
-                            break
-                        keys.extend(
-                            f"{prefix}{item['name']}"
-                            for item in page
-                            if isinstance(item, dict) and item.get("name") and item.get("id") is not None
-                        )
-                        # Recurse into subfolders (id is None for folders).
-                        subfolders = [
-                            item["name"]
-                            for item in page
-                            if isinstance(item, dict) and item.get("id") is None and item.get("name")
-                        ]
-                        for sub in subfolders:
-                            sub_offset = 0
-                            while True:
-                                sub_resp = await client.post(
-                                    f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
-                                    headers={
-                                        "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                                        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-                                        "Content-Type": "application/json",
-                                    },
-                                    json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
-                                    timeout=30.0,
-                                )
-                                if sub_resp.status_code >= 400:
-                                    break
-                                sub_page = sub_resp.json() or []
-                                if not isinstance(sub_page, list) or not sub_page:
-                                    break
-                                keys.extend(
-                                    f"{prefix}{sub}/{item['name']}"
-                                    for item in sub_page
-                                    if isinstance(item, dict) and item.get("name") and item.get("id") is not None
-                                )
-                                if len(sub_page) < 1000:
-                                    break
-                                sub_offset += 1000
-                        if len(page) < 1000:
-                            break
-                        offset += 1000
-                except Exception as exc:
-                    gateway_log(
-                        logging.WARNING,
-                        "delete_project_storage_list_failed",
-                        owner_user_id=owner_user_id,
-                        project_id=project_id,
-                        bucket=bucket,
-                        prefix=prefix,
-                        error=str(exc)[:300],
-                    )
-                    continue
-
-                if not keys:
-                    continue
-
-                # Batch delete — Supabase's DELETE /object/{bucket} accepts
-                # a prefixes list in the JSON body.
-                deleted = 0
-                for chunk_start in range(0, len(keys), 200):
-                    chunk = keys[chunk_start : chunk_start + 200]
-                    try:
-                        del_resp = await client.request(
-                            "DELETE",
-                            f"{SUPABASE_URL}/storage/v1/object/{bucket}",
-                            headers={
-                                "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-                                "Content-Type": "application/json",
-                            },
-                            json={"prefixes": chunk},
-                            timeout=30.0,
-                        )
-                        if del_resp.status_code < 400:
-                            deleted += len(chunk)
-                    except Exception as exc:
-                        gateway_log(
-                            logging.WARNING,
-                            "delete_project_storage_chunk_failed",
-                            owner_user_id=owner_user_id,
-                            project_id=project_id,
-                            bucket=bucket,
-                            chunk_size=len(chunk),
-                            error=str(exc)[:300],
-                        )
-                result["storage_objects_cleared"].setdefault(bucket, 0)
-                result["storage_objects_cleared"][bucket] += deleted
-
-    # 3. Supabase SQL rows — every table that references the project_id.
-    #    Order matters if FKs existed, but these tables aren't FK-linked,
-    #    so ordering is forgiving. Delete in a stable order anyway.
-    tables_to_clear = [
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_projects", "id"),
-    ]
-    for table, key_col in tables_to_clear:
-        try:
-            rows = await supabase_rest_write(
-                "DELETE",
-                table,
-                params={f"{key_col}": f"eq.{project_id}"},
-                prefer="return=representation",
-            )
-            result["rows_cleared"][table] = len(rows) if isinstance(rows, list) else 0
-        except HTTPException as exc:
-            if exc.status_code == 404:
-                result["rows_cleared"][table] = 0
-            else:
-                gateway_log(
-                    logging.WARNING,
-                    "delete_project_table_failed",
-                    owner_user_id=owner_user_id,
-                    project_id=project_id,
-                    table=table,
-                    error=str(exc.detail)[:300],
-                )
-                result["rows_cleared"][table] = None
-
-    # 4. Finally the user_projects row itself so the UI list updates last
-    #    (after related state is already gone, the UI never displays a
-    #    partially-deleted project).
-    await delete_user_project_row(owner_user_id, project_id)
-    result["user_projects_deleted"] = True
-
-    gateway_log(
-        logging.INFO,
-        "project_deleted",
-        owner_user_id=owner_user_id,
-        project_id=project_id,
-        rows_cleared=result["rows_cleared"],
-        storage_objects_cleared=result["storage_objects_cleared"],
+    return await _gateway_bridge_projects.cascade_delete_project_state(
+        owner_user_id,
+        project_id,
+        project_dir,
+        deps=_gateway_bridge_project_dependencies(),
     )
-    return result
-
 
 
 async def bridge_update_project(project_id: str, request: Request) -> dict[str, Any]:
@@ -193834,24 +193620,13 @@ async def bridge_update_project(project_id: str, request: Request) -> dict[str, 
         deps=_gateway_bridge_project_dependencies(),
     )
 
-@app.delete("/bridge/projects/{project_id}")
+
 async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    # Resolve-authorized will also verify ownership via user_projects; if
-    # the row has already been deleted we still want to run the cascade to
-    # clean up orphan state, so we fall back to a None project_dir.
-    try:
-        project_dir: Path | None = await resolve_authorized_project_dir(owner_user_id, project_id)
-    except HTTPException as exc:
-        if exc.status_code == 404:
-            project_dir = None
-        else:
-            raise
-    return {
-        "deleted": project_id,
-        **await _cascade_delete_project_state(owner_user_id, project_id, project_dir),
-    }
+    return await _gateway_bridge_projects.bridge_delete_project(
+        project_id,
+        request,
+        deps=_gateway_bridge_project_dependencies(),
+    )
 
 
 async def bridge_claim_write_lease(project_id: str, request: Request) -> dict[str, Any]:
@@ -193873,56 +193648,11 @@ async def bridge_cancel_project_jobs(
     )
 
 
-@app.post("/bridge/projects/cleanup-orphans")
 async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
-    """Super-admin-only sweep: delete database/storage rows whose project_id
-    has no matching user_projects row. Fixes historic residue from before
-    the cascade delete was wired up.
-    """
-    user = await require_authenticated_user(request)
-    email = normalize_email(str(user.get("email") or ""))
-    if email not in SUPER_ADMIN_EMAILS:
-        raise HTTPException(status_code=403, detail="Super-admin only.")
-
-    live_rows = await supabase_rest_select(
-        "user_projects",
-        {"select": "id"},
+    return await _gateway_bridge_projects.bridge_cleanup_orphan_projects(
+        request,
+        deps=_gateway_bridge_project_dependencies(),
     )
-    live_ids = {row["id"] for row in live_rows if row.get("id")}
-
-    orphan_ids: set[str] = set()
-    for table, key_col in [
-        ("screenwire_projects", "id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
-    ]:
-        try:
-            rows = await supabase_rest_select(
-                table,
-                {"select": key_col, "limit": "5000"},
-            )
-        except HTTPException:
-            continue
-        for row in rows:
-            pid = row.get(key_col)
-            if pid and pid not in live_ids:
-                orphan_ids.add(pid)
-
-    report: list[dict[str, Any]] = []
-    for pid in sorted(orphan_ids):
-        cleared = await _cascade_delete_project_state(
-            owner_user_id="",
-            project_id=pid,
-            project_dir=None,
-        )
-        report.append(cleared)
-    return {"orphan_count": len(orphan_ids), "cleared": report}
-
 
 
 async def _ensure_bridge_project_cover(
@@ -196564,6 +196294,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -196583,6 +196315,17 @@ class GatewayBridgeProjectDependencies:
     current_gate_for_status: Callable[[str], str | None]
     get_projects_persistence: Callable[[Any], Any]
     http_client: Any
+    auth_enabled: Callable[[], bool]
+    supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
+    supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]]
+    runtime_stop_project: Callable[[str], Awaitable[None]]
+    media_mirror: Any
+    get_http_client: Callable[[], Any]
+    supabase_url: str
+    supabase_service_role_key: str
+    delete_user_project_row: Callable[[str, str], Awaitable[None]]
+    normalize_email: Callable[[str | None], str]
+    super_admin_emails: set[str]
     gateway_log: Callable[..., None]
 
 
@@ -196766,6 +196509,366 @@ async def bridge_update_project(
     return {"updated": project_id, "patch": patch}
 
 
+async def cancel_and_drain_project_jobs(
+    project_id: str,
+    *,
+    timeout_seconds: float = 15.0,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Set cancel_requested on queued/running jobs and wait for running jobs to exit."""
+    if not deps.auth_enabled():
+        raise HTTPException(status_code=503, detail="auth_not_configured")
+
+    try:
+        queued_rows = await deps.supabase_rest_write(
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            params={
+                "project_id": f"eq.{project_id}",
+                "status": "eq.queued",
+            },
+            body={
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "message": "Cancellation requested before project deletion",
+            },
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "cancel_and_drain_patch_queued_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+        queued_rows = []
+
+    try:
+        running_rows = await deps.supabase_rest_write(
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            params={
+                "project_id": f"eq.{project_id}",
+                "status": "eq.running",
+            },
+            body={
+                "cancel_requested": True,
+                "message": "Cancellation requested before project deletion",
+            },
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "cancel_and_drain_patch_running_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+        running_rows = []
+
+    queued_flagged = len(queued_rows) if isinstance(queued_rows, list) else 0
+    running_flagged = len(running_rows) if isinstance(running_rows, list) else 0
+    flagged = queued_flagged + running_flagged
+    if running_flagged == 0:
+        return {"flagged": flagged, "drained": True, "elapsed_ms": 0}
+
+    start = time.monotonic()
+    drained = False
+    while time.monotonic() - start < timeout_seconds:
+        try:
+            running = await deps.supabase_rest_select(
+                "screenwire_pipeline_jobs",
+                params={
+                    "project_id": f"eq.{project_id}",
+                    "status": "eq.running",
+                    "select": "job_key",
+                },
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.DEBUG,
+                "cancel_and_drain_select_transient",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            running = None
+        if running == []:
+            drained = True
+            break
+        await asyncio.sleep(1.0)
+
+    elapsed_ms = int((time.monotonic() - start) * 1000)
+    return {
+        "flagged": flagged,
+        "drained": drained,
+        "elapsed_ms": elapsed_ms,
+    }
+
+
+async def cascade_delete_project_state(
+    owner_user_id: str,
+    project_id: str,
+    project_dir: Path | None,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Wipe project state across jobs, storage, local disk, and SQL rows."""
+    result: dict[str, Any] = {
+        "project_id": project_id,
+        "owner_user_id": owner_user_id,
+        "rows_cleared": {},
+        "storage_objects_cleared": {},
+        "local_dir_removed": False,
+        "jobs_cancelled": {},
+        "backend_stopped": False,
+    }
+
+    result["jobs_cancelled"] = await cancel_and_drain_project_jobs(project_id, deps=deps)
+
+    try:
+        await deps.runtime_stop_project(project_id)
+        result["backend_stopped"] = True
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "delete_project_backend_stop_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+
+    if project_dir is not None and project_dir.exists() and project_dir.is_dir():
+        shutil.rmtree(project_dir, ignore_errors=True)
+        result["local_dir_removed"] = True
+
+    if deps.media_mirror.is_available():
+        client = deps.get_http_client()
+        for bucket in ("user-media", "project-assets"):
+            for prefix in (
+                f"{owner_user_id}/{project_id}/",
+                f"{project_id}/",
+            ):
+                keys: list[str] = []
+                offset = 0
+                try:
+                    while True:
+                        resp = await client.post(
+                            f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
+                            headers={
+                                "apikey": deps.supabase_service_role_key,
+                                "Authorization": f"Bearer {deps.supabase_service_role_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json={"prefix": prefix, "limit": 1000, "offset": offset},
+                            timeout=30.0,
+                        )
+                        if resp.status_code >= 400:
+                            break
+                        page = resp.json() or []
+                        if not isinstance(page, list) or not page:
+                            break
+                        keys.extend(
+                            f"{prefix}{item['name']}"
+                            for item in page
+                            if isinstance(item, dict) and item.get("name") and item.get("id") is not None
+                        )
+                        subfolders = [
+                            item["name"]
+                            for item in page
+                            if isinstance(item, dict) and item.get("id") is None and item.get("name")
+                        ]
+                        for sub in subfolders:
+                            sub_offset = 0
+                            while True:
+                                sub_resp = await client.post(
+                                    f"{deps.supabase_url}/storage/v1/object/list/{bucket}",
+                                    headers={
+                                        "apikey": deps.supabase_service_role_key,
+                                        "Authorization": f"Bearer {deps.supabase_service_role_key}",
+                                        "Content-Type": "application/json",
+                                    },
+                                    json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
+                                    timeout=30.0,
+                                )
+                                if sub_resp.status_code >= 400:
+                                    break
+                                sub_page = sub_resp.json() or []
+                                if not isinstance(sub_page, list) or not sub_page:
+                                    break
+                                keys.extend(
+                                    f"{prefix}{sub}/{item['name']}"
+                                    for item in sub_page
+                                    if isinstance(item, dict) and item.get("name") and item.get("id") is not None
+                                )
+                                if len(sub_page) < 1000:
+                                    break
+                                sub_offset += 1000
+                        if len(page) < 1000:
+                            break
+                        offset += 1000
+                except Exception as exc:
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "delete_project_storage_list_failed",
+                        owner_user_id=owner_user_id,
+                        project_id=project_id,
+                        bucket=bucket,
+                        prefix=prefix,
+                        error=str(exc)[:300],
+                    )
+                    continue
+
+                if not keys:
+                    continue
+
+                deleted = 0
+                for chunk_start in range(0, len(keys), 200):
+                    chunk = keys[chunk_start : chunk_start + 200]
+                    try:
+                        del_resp = await client.request(
+                            "DELETE",
+                            f"{deps.supabase_url}/storage/v1/object/{bucket}",
+                            headers={
+                                "apikey": deps.supabase_service_role_key,
+                                "Authorization": f"Bearer {deps.supabase_service_role_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json={"prefixes": chunk},
+                            timeout=30.0,
+                        )
+                        if del_resp.status_code < 400:
+                            deleted += len(chunk)
+                    except Exception as exc:
+                        deps.gateway_log(
+                            logging.WARNING,
+                            "delete_project_storage_chunk_failed",
+                            owner_user_id=owner_user_id,
+                            project_id=project_id,
+                            bucket=bucket,
+                            chunk_size=len(chunk),
+                            error=str(exc)[:300],
+                        )
+                result["storage_objects_cleared"].setdefault(bucket, 0)
+                result["storage_objects_cleared"][bucket] += deleted
+
+    tables_to_clear = [
+        ("screenwire_pipeline_events", "project_id"),
+        ("screenwire_pipeline_jobs", "project_id"),
+        ("screenwire_project_graph_ops", "project_id"),
+        ("screenwire_project_graph_snapshots", "project_id"),
+        ("screenwire_project_exports", "project_id"),
+        ("screenwire_project_memberships", "project_id"),
+        ("screenwire_project_assets", "project_id"),
+        ("screenwire_projects", "id"),
+    ]
+    for table, key_col in tables_to_clear:
+        try:
+            rows = await deps.supabase_rest_write(
+                "DELETE",
+                table,
+                params={f"{key_col}": f"eq.{project_id}"},
+                prefer="return=representation",
+            )
+            result["rows_cleared"][table] = len(rows) if isinstance(rows, list) else 0
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                result["rows_cleared"][table] = 0
+            else:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "delete_project_table_failed",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    table=table,
+                    error=str(exc.detail)[:300],
+                )
+                result["rows_cleared"][table] = None
+
+    await deps.delete_user_project_row(owner_user_id, project_id)
+    result["user_projects_deleted"] = True
+
+    deps.gateway_log(
+        logging.INFO,
+        "project_deleted",
+        owner_user_id=owner_user_id,
+        project_id=project_id,
+        rows_cleared=result["rows_cleared"],
+        storage_objects_cleared=result["storage_objects_cleared"],
+    )
+    return result
+
+
+async def bridge_delete_project(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    try:
+        project_dir: Path | None = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            project_dir = None
+        else:
+            raise
+    return {
+        "deleted": project_id,
+        **await cascade_delete_project_state(owner_user_id, project_id, project_dir, deps=deps),
+    }
+
+
+async def bridge_cleanup_orphan_projects(
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Super-admin-only sweep for rows whose project_id has no user_projects row."""
+    user = await deps.require_authenticated_user(request)
+    email = deps.normalize_email(str(user.get("email") or ""))
+    if email not in deps.super_admin_emails:
+        raise HTTPException(status_code=403, detail="Super-admin only.")
+
+    live_rows = await deps.supabase_rest_select(
+        "user_projects",
+        {"select": "id"},
+    )
+    live_ids = {row["id"] for row in live_rows if row.get("id")}
+
+    orphan_ids: set[str] = set()
+    for table, key_col in [
+        ("screenwire_projects", "id"),
+        ("screenwire_project_assets", "project_id"),
+        ("screenwire_project_graph_snapshots", "project_id"),
+        ("screenwire_project_graph_ops", "project_id"),
+        ("screenwire_pipeline_jobs", "project_id"),
+        ("screenwire_pipeline_events", "project_id"),
+        ("screenwire_project_exports", "project_id"),
+        ("screenwire_project_memberships", "project_id"),
+    ]:
+        try:
+            rows = await deps.supabase_rest_select(
+                table,
+                {"select": key_col, "limit": "5000"},
+            )
+        except HTTPException:
+            continue
+        for row in rows:
+            pid = row.get(key_col)
+            if pid and pid not in live_ids:
+                orphan_ids.add(pid)
+
+    report: list[dict[str, Any]] = []
+    for pid in sorted(orphan_ids):
+        cleared = await cascade_delete_project_state(
+            owner_user_id="",
+            project_id=pid,
+            project_dir=None,
+            deps=deps,
+        )
+        report.append(cleared)
+    return {"orphan_count": len(orphan_ids), "cleared": report}
+
+
 def register_gateway_bridge_project_routes(
     app: FastAPI,
     deps_factory: Callable[[], GatewayBridgeProjectDependencies],
@@ -196786,6 +196889,14 @@ def register_gateway_bridge_project_routes(
     @app.patch("/bridge/projects/{project_id}")
     async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
         return await bridge_update_project(project_id, request, deps=deps_factory())
+
+    @app.delete("/bridge/projects/{project_id}")
+    async def bridge_delete_project_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_delete_project(project_id, request, deps=deps_factory())
+
+    @app.post("/bridge/projects/cleanup-orphans")
+    async def bridge_cleanup_orphan_projects_route(request: Request) -> dict[str, Any]:
+        return await bridge_cleanup_orphan_projects(request, deps=deps_factory())
 ```
 
 ## `web/routes/gateway_bridge_state.py`

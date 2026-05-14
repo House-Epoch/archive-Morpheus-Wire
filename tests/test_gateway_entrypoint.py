@@ -23,4 +23,5 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/bridge/projects/{project_id}/cancel-jobs" in paths
     assert "/bridge/projects/{project_id}/cover" in paths
     assert "/bridge/projects/{project_id}/media/signed-url" in paths
+    assert "/bridge/projects/cleanup-orphans" in paths
     assert "/{full_path:path}" in paths
