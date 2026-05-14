@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T00:13:44.203918+00:00`
+- Generated at: `2026-05-14T00:16:05.403184+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `763`
-- Text files embedded: `729`
+- Included files: `765`
+- Text files embedded: `731`
 - Binary files summarized: `34`
-- Total bytes scanned: `12832908`
+- Total bytes scanned: `12837083`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -6891,6 +6891,7 @@ CMD ["/app/bin/start-service.sh"]
   - [x] `web/routes/gateway_health.py` owns gateway health/version/metrics routes.
   - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching; `web_gateway.py` keeps compatibility wrappers.
   - [x] `web/routes/gateway_auth.py` owns `/auth/*` and stale `/api/auth/*` alias routes; `web_gateway.py` keeps compatibility wrappers.
+  - [x] `web/routes/gateway_public.py` owns the public `/api/news-more/posts` route.
   - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
@@ -197221,6 +197222,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/auth/config" in paths
     assert "/auth/bootstrap" in paths
     assert "/auth/trial-invite/redeem" in paths
+    assert "/api/news-more/posts" in paths
 ```
 
 ## `tests/test_gateway_health_routes.py`
@@ -197389,6 +197391,102 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
             "kwargs": {"claim_if_missing": True, "renew": True},
         }
     ]
+```
+
+## `tests/test_gateway_public_routes.py`
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from web.routes.gateway_public import GatewayPublicDependencies, register_gateway_public_routes
+
+
+def _client_for(
+    *,
+    rows: list[dict[str, Any]] | None = None,
+    fail_status: int | None = None,
+    calls: dict[str, Any] | None = None,
+) -> TestClient:
+    app = FastAPI()
+    calls = calls if calls is not None else {"selects": [], "logs": []}
+
+    async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        calls["selects"].append((table, params))
+        if fail_status is not None:
+            raise HTTPException(status_code=fail_status, detail="not migrated")
+        return rows or []
+
+    deps = GatewayPublicDependencies(
+        supabase_rest_select=supabase_rest_select,
+        gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+    )
+    register_gateway_public_routes(app, lambda: deps)
+    return TestClient(app)
+
+
+def test_public_news_more_posts_serializes_published_rows() -> None:
+    calls: dict[str, Any] = {"selects": [], "logs": []}
+    client = _client_for(
+        rows=[
+            {
+                "id": "post-a",
+                "title": "Launch",
+                "summary": "Shipped",
+                "featured": 1,
+                "sort_order": "3",
+            }
+        ],
+        calls=calls,
+    )
+
+    response = client.get("/api/news-more/posts", params={"limit": 500})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "posts": [
+            {
+                "id": "post-a",
+                "title": "Launch",
+                "eyebrow": "Update",
+                "summary": "Shipped",
+                "body_html": "",
+                "code_block": "",
+                "code_language": "html",
+                "featured": True,
+                "sort_order": 3,
+                "published_at": None,
+                "created_at": None,
+                "updated_at": None,
+            }
+        ]
+    }
+    assert calls["selects"] == [
+        (
+            "news_more_posts",
+            {
+                "select": "id,title,eyebrow,summary,body_html,code_block,code_language,featured,sort_order,published_at,created_at,updated_at",
+                "status": "eq.published",
+                "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+                "limit": "100",
+            },
+        )
+    ]
+
+
+def test_public_news_more_posts_falls_back_when_table_unavailable() -> None:
+    calls: dict[str, Any] = {"selects": [], "logs": []}
+    client = _client_for(fail_status=503, calls=calls)
+
+    response = client.get("/api/news-more/posts")
+
+    assert response.status_code == 200
+    assert response.json() == {"posts": []}
+    assert calls["logs"][0][0][1] == "news_more_posts_unavailable"
 ```
 
 ## `tests/test_gateway_sidecar_launch.py`
@@ -217352,6 +217450,79 @@ def register_gateway_health_routes(
         return ops_metrics_response()
 ```
 
+## `web/routes/gateway_public.py`
+
+```python
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, HTTPException
+
+
+@dataclass(frozen=True)
+class GatewayPublicDependencies:
+    supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]]
+    gateway_log: Callable[..., None]
+
+
+def serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row.get("id"),
+        "title": row.get("title") or "",
+        "eyebrow": row.get("eyebrow") or "Update",
+        "summary": row.get("summary") or "",
+        "body_html": row.get("body_html") or "",
+        "code_block": row.get("code_block") or "",
+        "code_language": row.get("code_language") or "html",
+        "featured": bool(row.get("featured")),
+        "sort_order": int(row.get("sort_order") or 100),
+        "published_at": row.get("published_at"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+async def public_news_more_posts(
+    limit: int = 20,
+    *,
+    deps: GatewayPublicDependencies,
+) -> dict[str, Any]:
+    try:
+        rows = await deps.supabase_rest_select(
+            "news_more_posts",
+            {
+                "select": (
+                    "id,title,eyebrow,summary,body_html,code_block,code_language,"
+                    "featured,sort_order,published_at,created_at,updated_at"
+                ),
+                "status": "eq.published",
+                "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
+                "limit": str(max(1, min(int(limit or 20), 100))),
+            },
+        )
+    except HTTPException as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "news_more_posts_unavailable",
+            status_code=exc.status_code,
+            detail=str(exc.detail)[:200],
+        )
+        return {"posts": []}
+    return {"posts": [serialize_public_news_more_post(row) for row in rows]}
+
+
+def register_gateway_public_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayPublicDependencies],
+) -> None:
+    @app.get("/api/news-more/posts")
+    async def public_news_more_posts_route(limit: int = 20) -> dict[str, Any]:
+        return await public_news_more_posts(limit, deps=deps_factory())
+```
+
 ## `web/routes/graph.py`
 
 ```python
@@ -219444,6 +219615,7 @@ from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.routes import gateway_auth as _gateway_auth
 from web.routes import gateway_health as _gateway_health
+from web.routes import gateway_public as _gateway_public
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
 # from core.alerts are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
@@ -221739,6 +221911,13 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
     )
 
 
+def _gateway_public_dependencies() -> _gateway_public.GatewayPublicDependencies:
+    return _gateway_public.GatewayPublicDependencies(
+        supabase_rest_select=supabase_rest_select,
+        gateway_log=gateway_log,
+    )
+
+
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
@@ -221760,6 +221939,7 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
+_gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -221771,51 +221951,11 @@ async def auth_config() -> dict[str, Any]:
 
 
 def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": row.get("id"),
-        "title": row.get("title") or "",
-        "eyebrow": row.get("eyebrow") or "Update",
-        "summary": row.get("summary") or "",
-        "body_html": row.get("body_html") or "",
-        "code_block": row.get("code_block") or "",
-        "code_language": row.get("code_language") or "html",
-        "featured": bool(row.get("featured")),
-        "sort_order": int(row.get("sort_order") or 100),
-        "published_at": row.get("published_at"),
-        "created_at": row.get("created_at"),
-        "updated_at": row.get("updated_at"),
-    }
+    return _gateway_public.serialize_public_news_more_post(row)
 
 
-@app.get("/api/news-more/posts")
 async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
-    """Published News & More posts for the studio-facing page.
-
-    If the migration has not reached an environment yet, the page falls back
-    to its built-in starter posts instead of failing the whole app shell.
-    """
-    try:
-        rows = await supabase_rest_select(
-            "news_more_posts",
-            {
-                "select": (
-                    "id,title,eyebrow,summary,body_html,code_block,code_language,"
-                    "featured,sort_order,published_at,created_at,updated_at"
-                ),
-                "status": "eq.published",
-                "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
-                "limit": str(max(1, min(int(limit or 20), 100))),
-            },
-        )
-    except HTTPException as exc:
-        gateway_log(
-            logging.WARNING,
-            "news_more_posts_unavailable",
-            status_code=exc.status_code,
-            detail=str(exc.detail)[:200],
-        )
-        return {"posts": []}
-    return {"posts": [_serialize_public_news_more_post(row) for row in rows]}
+    return await _gateway_public.public_news_more_posts(limit, deps=_gateway_public_dependencies())
 
 
 # CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets

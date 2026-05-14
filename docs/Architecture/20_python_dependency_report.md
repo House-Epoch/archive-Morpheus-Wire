@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T00:13:44.241212+00:00`
+- Generated at: `2026-05-14T00:16:05.440033+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `348`
-- Internal dependency edges: `682`
+- Python modules indexed: `350`
+- Internal dependency edges: `684`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `21`
 
@@ -15,57 +15,57 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 - `pipeline.legacy_runner` -> `64` internal imports
 - `server` -> `44` internal imports
-- `web_gateway` -> `32` internal imports
+- `web_gateway` -> `33` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `workers.supabase_pipeline_worker` -> `12` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `graph.api` -> `7` internal imports
 - `graph.video_bundle_planner` -> `6` internal imports
-- `workspace_api` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `workspace_api` -> `6` internal imports
 - `team_console_api` -> `6` internal imports
-- `tests.test_frame_owned_dialogue` -> `5` internal imports
-- `tests.test_project_cover_generation` -> `5` internal imports
+- `graph.reference_collector` -> `5` internal imports
+- `tests.test_media_content_types` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `graph.store` <- `22` internal dependents
 - `media_paths` <- `22` internal dependents
+- `graph.store` <- `22` internal dependents
 - `pipeline` <- `20` internal dependents
 - `graph.api` <- `19` internal dependents
 - `workspace_api` <- `14` internal dependents
-- `pipeline.llm.xai_client` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `14` internal dependents
+- `pipeline.llm.xai_client` <- `14` internal dependents
 - `pipeline.legacy_runner` <- `13` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
+- `graph.frame_dialogue` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `graph.frame_dialogue` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `screenwire_contracts` <- `9` internal dependents
-- `persistence.pipeline_jobs` <- `7` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
-- `server` <- `7` internal dependents
 - `video_prompt_projection` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `core.telemetry` <- `7` internal dependents
+- `pipeline.handlers.models` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `285` time(s)
+- `__future__` referenced `287` time(s)
 - `pathlib` referenced `201` time(s)
-- `typing` referenced `197` time(s)
+- `typing` referenced `199` time(s)
 - `json` referenced `109` time(s)
-- `dataclasses` referenced `85` time(s)
+- `dataclasses` referenced `86` time(s)
 - `os` referenced `77` time(s)
-- `logging` referenced `72` time(s)
+- `logging` referenced `73` time(s)
 - `asyncio` referenced `69` time(s)
 - `datetime` referenced `65` time(s)
 - `re` referenced `61` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `104` time(s)
+- `fastapi` referenced `107` time(s)
 - `httpx` referenced `25` time(s)
 - `PIL` referenced `22` time(s)
 - `pydantic` referenced `20` time(s)
@@ -333,6 +333,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_entrypoint` -> `tests/test_gateway_entrypoint.py`
 - `tests.test_gateway_health_routes` -> `tests/test_gateway_health_routes.py`
 - `tests.test_gateway_proxy_split` -> `tests/test_gateway_proxy_split.py`
+- `tests.test_gateway_public_routes` -> `tests/test_gateway_public_routes.py`
 - `tests.test_gateway_sidecar_launch` -> `tests/test_gateway_sidecar_launch.py`
 - `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
 - `tests.test_image_tagger_paths` -> `tests/test_image_tagger_paths.py`
@@ -455,6 +456,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.routes.frame_review` -> `web/routes/frame_review.py`
 - `web.routes.gateway_auth` -> `web/routes/gateway_auth.py`
 - `web.routes.gateway_health` -> `web/routes/gateway_health.py`
+- `web.routes.gateway_public` -> `web/routes/gateway_public.py`
 - `web.routes.graph` -> `web/routes/graph.py`
 - `web.routes.health` -> `web/routes/health.py`
 - `web.routes.images` -> `web/routes/images.py`
@@ -913,6 +915,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_gateway_entrypoint` -> `web_gateway`
 - `tests.test_gateway_health_routes` -> `web.routes.gateway_health`
 - `tests.test_gateway_proxy_split` -> `web.proxy`
+- `tests.test_gateway_public_routes` -> `web.routes.gateway_public`
 - `tests.test_gateway_sidecar_launch` -> `web_gateway`
 - `tests.test_image_tagger_paths` -> `image_tagger`
 - `tests.test_manifest_beat_drift` -> `pipeline`
@@ -1139,6 +1142,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web_gateway` -> `web.routes`
 - `web_gateway` -> `web.routes.gateway_auth`
 - `web_gateway` -> `web.routes.gateway_health`
+- `web_gateway` -> `web.routes.gateway_public`
 - `web_gateway` -> `web.ws`
 - `web_gateway` -> `workspace_api`
 - `workers.supabase_pipeline_worker` -> `core.circuit_breaker`
