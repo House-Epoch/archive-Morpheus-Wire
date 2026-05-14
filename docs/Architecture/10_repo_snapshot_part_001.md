@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:10:39.702121+00:00`
+- Generated at: `2026-05-14T07:12:50.234964+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `789`
-- Text files embedded: `759`
+- Included files: `791`
+- Text files embedded: `761`
 - Binary files summarized: `30`
-- Total bytes scanned: `13279322`
+- Total bytes scanned: `13281952`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -191391,6 +191391,34 @@ def test_workspace_api_reexports_schema_helpers() -> None:
     assert workspace_api.refresh_schema is workspace_schema.refresh_schema
 ```
 
+## `tests/test_workspace_snapshot.py`
+
+```python
+from __future__ import annotations
+
+from web import workspace_api, workspace_snapshot
+
+
+def test_workspace_api_reexports_snapshot_helpers_for_compatibility():
+    assert workspace_api._build_workspace_snapshot_uncached is workspace_snapshot._build_workspace_snapshot_uncached
+    assert workspace_api.build_workspace_snapshot is workspace_snapshot.build_workspace_snapshot
+
+
+def test_workspace_snapshot_failure_payload_is_stable(monkeypatch, tmp_path):
+    def fail_load_json(*_args, **_kwargs):
+        raise RuntimeError("load failed")
+
+    monkeypatch.setattr(workspace_snapshot, "load_json", fail_load_json)
+
+    snapshot = workspace_snapshot._build_workspace_snapshot_uncached("project_a", tmp_path)
+
+    assert snapshot["_incomplete"] is True
+    assert snapshot["project"] == {"id": "project_a", "title": "", "status": "initializing"}
+    assert snapshot["pipelineBlocked"] is None
+    assert snapshot["schemaUpdate"] == {"stale": False}
+    assert snapshot["reports"]["finalExport"] is None
+```
+
 ## `tests/test_workspace_sources.py`
 
 ```python
@@ -214106,6 +214134,10 @@ from web.workspace_project_summary import (
     _build_project_summary,
     _project_selection_description,
 )
+from web.workspace_snapshot import (
+    _build_workspace_snapshot_uncached,
+    build_workspace_snapshot,
+)
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -214125,155 +214157,6 @@ from web.workspace_graph import (
     save_graph,
 )
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
-
-
-def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
-    try:
-        manifest = load_json(project_dir / "project_manifest.json", {})
-        onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-        completion_state = phase_completion_state(project_dir, manifest)
-        graph_for_artifacts = _graph_data(project_dir)
-        artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
-        project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
-        creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
-        skeleton_plan = _build_skeleton_plan(project_dir)
-        entities = _build_entities(project_dir, manifest)
-        timeline_frames = _build_timeline_frames(project_dir, manifest)
-        dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
-        storyboard_frames = _build_storyboard_frames(project_dir, manifest)
-        creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
-        report_path = project_dir / "reports" / "project_report.md"
-        video_projection = project_dir / "reports" / "video_prompt_projection.md"
-        final_export = _resolve_existing_rel_path(
-            project_dir,
-            [
-                "video/export/*_final.mp4",
-                "video/export/*_final.mov",
-                "video/export/*_final.webm",
-                "video/export/*.mp4",
-                "video/export/*.mov",
-                "video/export/*.webm",
-            ],
-            _manifest_export_path(manifest),
-        )
-        cover_summary = project_dir / "reports" / "project_cover_summary.md"
-        cover_meta = project_dir / "reports" / "project_cover_meta.json"
-        manifest_cover = _manifest_project_cover(manifest)
-        cover_known = _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state)
-        cover_image_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
-        cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
-        cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
-        ui_phase_report = ui_phase_report_path(project_dir)
-        workspace_state = load_workspace_state(project_dir)
-
-        return {
-            "project": project,
-            "creativeConcept": creative_concept,
-            "skeletonPlan": skeleton_plan,
-            "scriptText": creative_output,
-            "entities": entities,
-            "storyboardFrames": storyboard_frames,
-            "timelineFrames": timeline_frames,
-            "dialogueBlocks": dialogue_blocks,
-            "workers": [],
-            "messages": _build_chat_history(project_dir),
-            "workflow": workspace_state,
-            # Surface manifest.phase_N.status='blocked' as a top-level field so
-            # the UI can render an actionable "Phase X blocked: <reason>" banner
-            # instead of parking on a stale RENDERING pill. Centralised in
-            # derive_pipeline_blocked so the gateway, sidecar, and any future
-            # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
-            "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
-            # AUDIT-2 follow-up: surface stale-schema notification so the
-            # Morpheus chat / studio can render an "Update" callout. Empty
-            # when the project is fully on-spec; carries counts + summary
-            # text when fields exist in the outline but aren't lifted onto
-            # the structured graph nodes.
-            "schemaUpdate": detect_schema_staleness(project_dir),
-            "reports": {
-                "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
-                "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
-                "finalExport": _project_file_url(project_dir, final_export),
-                "projectCover": _project_file_url(project_dir, cover_image_rel) if cover_known else None,
-                "projectCoverSummary": _project_file_url(project_dir, cover_summary_rel) if cover_known or cover_summary.exists() else None,
-                "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
-                "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
-                "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
-            },
-        }
-    except Exception:
-        logger.exception(
-            "workspace_snapshot_failed project_id=%s dir=%s",
-            project_id,
-            project_dir,
-        )
-        return {
-            "project": {"id": project_id, "title": "", "status": "initializing"},
-            "creativeConcept": None,
-            "skeletonPlan": None,
-            "scriptText": None,
-            "entities": {"cast": [], "locations": [], "props": []},
-            "storyboardFrames": [],
-            "timelineFrames": [],
-            "dialogueBlocks": [],
-            "workers": [],
-            "messages": [],
-            "workflow": None,
-            "pipelineBlocked": None,
-            "schemaUpdate": {"stale": False},
-            "reports": {
-                "projectReport": None,
-                "videoPromptProjection": None,
-                "finalExport": None,
-                "projectCover": None,
-                "projectCoverSummary": None,
-                "projectCoverMeta": None,
-                "greenlightReport": None,
-                "uiPhaseReport": None,
-            },
-            "_incomplete": True,
-        }
-
-
-def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
-    try:
-        cache_key = _workspace_snapshot_cache_key(project_dir)
-        signature = _workspace_snapshot_signature(project_dir)
-        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
-        now = time.monotonic()
-        if cached is not None:
-            cached_at, cached_signature, snapshot = cached
-            if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
-                return snapshot
-            if cached_signature == signature:
-                _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
-                return snapshot
-    except Exception as exc:
-        logger.warning(
-            "build_workspace_snapshot cache lookup failed for project %s: %s",
-            project_id,
-            exc,
-        )
-        now = time.monotonic()
-        cache_key = None
-
-    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
-
-    if cache_key is not None:
-        try:
-            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
-            if len(_WORKSPACE_SNAPSHOT_CACHE) > _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE:
-                oldest = sorted(_WORKSPACE_SNAPSHOT_CACHE, key=lambda k: _WORKSPACE_SNAPSHOT_CACHE[k][0])
-                for k in oldest[: len(_WORKSPACE_SNAPSHOT_CACHE) - _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE]:
-                    _WORKSPACE_SNAPSHOT_CACHE.pop(k, None)
-        except Exception as exc:
-            logger.warning(
-                "build_workspace_snapshot cache store failed for project %s: %s",
-                project_id,
-                exc,
-            )
-
-    return snapshot
 ```
 
 ## `web/workspace_assets.py`
@@ -218668,6 +218551,206 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
     into location/prop nodes plus PromptNodes when graphing completes.
     """
     return {"applied": False, "reason": "simplified_manifest_schema"}
+```
+
+## `web/workspace_snapshot.py`
+
+```python
+"""Workspace snapshot assembly and cache helpers."""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_chat import _build_chat_history
+from web.workspace_concept import _build_creative_concept
+from web.workspace_cover import (
+    _PROJECT_COVER_META_REL,
+    _PROJECT_COVER_SUMMARY_REL,
+    _manifest_project_cover,
+    _project_cover_known,
+    _project_cover_rel,
+)
+from web.workspace_dialogue import _build_dialogue_blocks
+from web.workspace_entities import _build_entities
+from web.workspace_graph_data import load_workspace_graph_data as _graph_data
+from web.workspace_media import _resolve_existing_rel_path
+from web.workspace_outline import _build_skeleton_plan
+from web.workspace_phase_status import (
+    _manifest_export_path,
+    derive_pipeline_blocked,
+    phase_completion_state,
+    pipeline_artifact_progress,
+)
+from web.workspace_project_summary import _build_project_summary
+from web.workspace_schema import detect_schema_staleness
+from web.workspace_state import (
+    _WORKSPACE_SNAPSHOT_CACHE,
+    _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE,
+    _WORKSPACE_SNAPSHOT_TTL_SECONDS,
+    _workspace_snapshot_cache_key,
+    _workspace_snapshot_signature,
+    load_json,
+    load_workspace_state,
+    read_text,
+    ui_phase_report_path,
+)
+from web.workspace_timeline import _build_storyboard_frames, _build_timeline_frames
+
+logger = logging.getLogger(__name__)
+
+
+def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
+    try:
+        manifest = load_json(project_dir / "project_manifest.json", {})
+        onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+        completion_state = phase_completion_state(project_dir, manifest)
+        graph_for_artifacts = _graph_data(project_dir)
+        artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
+        project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
+        creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
+        skeleton_plan = _build_skeleton_plan(project_dir)
+        entities = _build_entities(project_dir, manifest)
+        timeline_frames = _build_timeline_frames(project_dir, manifest)
+        dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
+        storyboard_frames = _build_storyboard_frames(project_dir, manifest)
+        creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
+        report_path = project_dir / "reports" / "project_report.md"
+        video_projection = project_dir / "reports" / "video_prompt_projection.md"
+        final_export = _resolve_existing_rel_path(
+            project_dir,
+            [
+                "video/export/*_final.mp4",
+                "video/export/*_final.mov",
+                "video/export/*_final.webm",
+                "video/export/*.mp4",
+                "video/export/*.mov",
+                "video/export/*.webm",
+            ],
+            _manifest_export_path(manifest),
+        )
+        cover_summary = project_dir / "reports" / "project_cover_summary.md"
+        cover_meta = project_dir / "reports" / "project_cover_meta.json"
+        manifest_cover = _manifest_project_cover(manifest)
+        cover_known = _project_cover_known(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_image_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
+        cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
+        cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
+        ui_phase_report = ui_phase_report_path(project_dir)
+        workspace_state = load_workspace_state(project_dir)
+
+        return {
+            "project": project,
+            "creativeConcept": creative_concept,
+            "skeletonPlan": skeleton_plan,
+            "scriptText": creative_output,
+            "entities": entities,
+            "storyboardFrames": storyboard_frames,
+            "timelineFrames": timeline_frames,
+            "dialogueBlocks": dialogue_blocks,
+            "workers": [],
+            "messages": _build_chat_history(project_dir),
+            "workflow": workspace_state,
+            # Surface manifest.phase_N.status='blocked' as a top-level field so
+            # the UI can render an actionable "Phase X blocked: <reason>" banner
+            # instead of parking on a stale RENDERING pill. Centralised in
+            # derive_pipeline_blocked so the gateway, sidecar, and any future
+            # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
+            "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
+            # AUDIT-2 follow-up: surface stale-schema notification so the
+            # Morpheus chat / studio can render an "Update" callout. Empty
+            # when the project is fully on-spec; carries counts + summary
+            # text when fields exist in the outline but aren't lifted onto
+            # the structured graph nodes.
+            "schemaUpdate": detect_schema_staleness(project_dir),
+            "reports": {
+                "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
+                "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
+                "finalExport": _project_file_url(project_dir, final_export),
+                "projectCover": _project_file_url(project_dir, cover_image_rel) if cover_known else None,
+                "projectCoverSummary": _project_file_url(project_dir, cover_summary_rel) if cover_known or cover_summary.exists() else None,
+                "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
+                "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+                "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+            },
+        }
+    except Exception:
+        logger.exception(
+            "workspace_snapshot_failed project_id=%s dir=%s",
+            project_id,
+            project_dir,
+        )
+        return {
+            "project": {"id": project_id, "title": "", "status": "initializing"},
+            "creativeConcept": None,
+            "skeletonPlan": None,
+            "scriptText": None,
+            "entities": {"cast": [], "locations": [], "props": []},
+            "storyboardFrames": [],
+            "timelineFrames": [],
+            "dialogueBlocks": [],
+            "workers": [],
+            "messages": [],
+            "workflow": None,
+            "pipelineBlocked": None,
+            "schemaUpdate": {"stale": False},
+            "reports": {
+                "projectReport": None,
+                "videoPromptProjection": None,
+                "finalExport": None,
+                "projectCover": None,
+                "projectCoverSummary": None,
+                "projectCoverMeta": None,
+                "greenlightReport": None,
+                "uiPhaseReport": None,
+            },
+            "_incomplete": True,
+        }
+
+
+def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
+    try:
+        cache_key = _workspace_snapshot_cache_key(project_dir)
+        signature = _workspace_snapshot_signature(project_dir)
+        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
+        now = time.monotonic()
+        if cached is not None:
+            cached_at, cached_signature, snapshot = cached
+            if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                return snapshot
+            if cached_signature == signature:
+                _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
+                return snapshot
+    except Exception as exc:
+        logger.warning(
+            "build_workspace_snapshot cache lookup failed for project %s: %s",
+            project_id,
+            exc,
+        )
+        now = time.monotonic()
+        cache_key = None
+
+    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+
+    if cache_key is not None:
+        try:
+            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+            if len(_WORKSPACE_SNAPSHOT_CACHE) > _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE:
+                oldest = sorted(_WORKSPACE_SNAPSHOT_CACHE, key=lambda k: _WORKSPACE_SNAPSHOT_CACHE[k][0])
+                for k in oldest[: len(_WORKSPACE_SNAPSHOT_CACHE) - _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE]:
+                    _WORKSPACE_SNAPSHOT_CACHE.pop(k, None)
+        except Exception as exc:
+            logger.warning(
+                "build_workspace_snapshot cache store failed for project %s: %s",
+                project_id,
+                exc,
+            )
+
+    return snapshot
 ```
 
 ## `web/workspace_sources.py`
