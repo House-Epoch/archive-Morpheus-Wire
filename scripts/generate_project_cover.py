@@ -11,7 +11,13 @@ if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
 from core.project_paths import default_projects_root
-from pipeline import legacy_runner as run_pipeline
+from core.telemetry import PHASE_ENV, RUN_ID_ENV
+from pipeline.project_cover import (
+    ProjectCoverContext,
+    generate_project_cover_art,
+    run_project_cover_subprocess,
+    sync_project_cover_outputs,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -32,7 +38,27 @@ def main() -> int:
         print(f"Project not found: {project_dir}", file=sys.stderr)
         return 1
 
-    run_pipeline._generate_project_cover_art(project_dir, dry_run=False)
+    def log(message: str, *_args) -> None:
+        print(message)
+
+    def log_warn(message: str) -> None:
+        print(message, file=sys.stderr)
+
+    context = ProjectCoverContext(
+        skills_dir=repo_root / "pipeline" / "agent" / "skills",
+        pipeline_run_id=os.getenv(RUN_ID_ENV, "manual_project_cover"),
+        phase=os.getenv(PHASE_ENV, "project_cover"),
+        stream_subprocess=run_project_cover_subprocess,
+        log=log,
+        log_ok=log,
+        log_warn=log_warn,
+        sync_outputs=lambda cover_project_dir, status: sync_project_cover_outputs(
+            cover_project_dir,
+            status=status,
+            log_warn=log_warn,
+        ),
+    )
+    generate_project_cover_art(project_dir, dry_run=False, context=context)
     return 0
 
 

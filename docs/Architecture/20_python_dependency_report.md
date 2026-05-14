@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T04:33:52.506053+00:00`
+- Generated at: `2026-05-14T04:43:53.710199+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `363`
-- Internal dependency edges: `700`
+- Python modules indexed: `364`
+- Internal dependency edges: `706`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -13,66 +13,66 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `67` internal imports
+- `pipeline.legacy_runner` -> `68` internal imports
 - `web.sidecar_app` -> `45` internal imports
 - `web.gateway_app` -> `37` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `9` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
-- `web.workspace_api` -> `6` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `web.team_console_api` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
+- `pipeline.project_cover` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `web.workspace_api` -> `6` internal imports
 - `pipeline.graph.video_bundle_planner` -> `6` internal imports
-- `pipeline.graph.schema` -> `5` internal imports
-- `pipeline.graph.parser.core` -> `5` internal imports
+- `tests.test_rep_video_prompt` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `pipeline.graph.schema` <- `29` internal dependents
-- `persistence` <- `24` internal dependents
-- `media.paths` <- `22` internal dependents
+- `persistence` <- `25` internal dependents
+- `media.paths` <- `23` internal dependents
 - `pipeline.graph.store` <- `22` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
-- `pipeline` <- `15` internal dependents
+- `pipeline.llm.xai_client` <- `15` internal dependents
 - `web.workspace_api` <- `14` internal dependents
-- `pipeline.llm.xai_client` <- `14` internal dependents
+- `pipeline` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
-- `core.usage_tracking` <- `11` internal dependents
 - `core.project_paths` <- `11` internal dependents
-- `core.logging` <- `10` internal dependents
+- `core.usage_tracking` <- `11` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
-- `persistence.runtime` <- `9` internal dependents
+- `core.logging` <- `10` internal dependents
 - `core.screenwire_contracts` <- `9` internal dependents
+- `persistence.runtime` <- `9` internal dependents
+- `core.telemetry` <- `8` internal dependents
 - `persistence.pipeline_jobs` <- `7` internal dependents
-- `persistence.projects` <- `7` internal dependents
 - `pipeline.video_prompt_projection` <- `7` internal dependents
-- `core.telemetry` <- `7` internal dependents
+- `web.sidecar_app` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `302` time(s)
-- `pathlib` referenced `208` time(s)
-- `typing` referenced `207` time(s)
-- `json` referenced `110` time(s)
-- `dataclasses` referenced `91` time(s)
-- `os` referenced `79` time(s)
+- `__future__` referenced `303` time(s)
+- `pathlib` referenced `209` time(s)
+- `typing` referenced `208` time(s)
+- `json` referenced `111` time(s)
+- `dataclasses` referenced `92` time(s)
+- `os` referenced `80` time(s)
 - `logging` referenced `75` time(s)
-- `asyncio` referenced `69` time(s)
-- `datetime` referenced `65` time(s)
+- `asyncio` referenced `70` time(s)
+- `datetime` referenced `66` time(s)
 - `re` referenced `62` time(s)
-- `sys` referenced `51` time(s)
+- `sys` referenced `52` time(s)
+- `time` referenced `42` time(s)
 - `collections` referenced `42` time(s)
-- `time` referenced `41` time(s)
-- `subprocess` referenced `27` time(s)
+- `subprocess` referenced `28` time(s)
 - `argparse` referenced `24` time(s)
 - `hashlib` referenced `23` time(s)
 - `urllib` referenced `13` time(s)
@@ -278,6 +278,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phases.phase_5_frames` -> `pipeline/phases/phase_5_frames.py`
 - `pipeline.phases.phase_6_video` -> `pipeline/phases/phase_6_video.py`
 - `pipeline.phases.phase_7_export` -> `pipeline/phases/phase_7_export.py`
+- `pipeline.project_cover` -> `pipeline/project_cover.py`
 - `pipeline.project_report` -> `pipeline/project_report.py`
 - `pipeline.project_runtime_config` -> `pipeline/project_runtime_config.py`
 - `pipeline.project_template.scripts.concatenate_project_snapshot` -> `pipeline/project_template/scripts/concatenate_project_snapshot.py`
@@ -759,6 +760,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_5_frames`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_6_video`
 - `pipeline.legacy_runner` -> `pipeline.phases.phase_7_export`
+- `pipeline.legacy_runner` -> `pipeline.project_cover`
 - `pipeline.legacy_runner` -> `pipeline.project_runtime_config`
 - `pipeline.legacy_runner` -> `pipeline.quality_gates`
 - `pipeline.legacy_runner` -> `pipeline.reporting`
@@ -811,6 +813,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.phase6_video_transcription` -> `pipeline.whisper_check`
 - `pipeline.phases.phase_4_references` -> `media.image_tagger`
 - `pipeline.phases.phase_6_video` -> `pipeline.phase6_video_driver`
+- `pipeline.project_cover` -> `media.paths`
+- `pipeline.project_cover` -> `persistence`
+- `pipeline.project_cover` -> `pipeline`
+- `pipeline.project_cover` -> `pipeline.llm.xai_client`
+- `pipeline.project_cover` -> `pipeline.phase4_asset_validation`
+- `pipeline.project_cover` -> `pipeline.project_runtime_config`
 - `pipeline.project_report` -> `pipeline.video_prompt_projection`
 - `pipeline.project_runtime_config` -> `core.screenwire_contracts`
 - `pipeline.project_template.scripts.concatenate_project_snapshot` -> `pipeline.project_report`
@@ -831,8 +839,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `scripts.generate_phase_comparison_report` -> `pipeline.graph.prompt_assembler`
 - `scripts.generate_phase_comparison_report` -> `pipeline.graph.schema`
 - `scripts.generate_project_cover` -> `core.project_paths`
-- `scripts.generate_project_cover` -> `pipeline`
-- `scripts.generate_project_cover` -> `pipeline.legacy_runner`
+- `scripts.generate_project_cover` -> `core.telemetry`
+- `scripts.generate_project_cover` -> `pipeline.project_cover`
 - `scripts.sync_projects_to_supabase` -> `core.project_paths`
 - `scripts.sync_projects_to_supabase` -> `persistence`
 - `scripts.train_agent` -> `core.project_paths`
@@ -1003,8 +1011,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.prompt_assembler`
 - `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.schema`
 - `tests.test_pipeline_smoke_e2e` -> `pipeline.graph.store`
-- `tests.test_project_cover_generation` -> `pipeline`
-- `tests.test_project_cover_generation` -> `pipeline.legacy_runner`
+- `tests.test_project_cover_generation` -> `pipeline.project_cover`
 - `tests.test_project_cover_generation` -> `web.gateway_app`
 - `tests.test_project_cover_generation` -> `web.sidecar_app`
 - `tests.test_project_cover_generation` -> `web.workspace_api`

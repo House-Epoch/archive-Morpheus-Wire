@@ -7,7 +7,13 @@ from pathlib import Path
 
 from PIL import Image
 
-from pipeline import legacy_runner as run_pipeline
+from pipeline.project_cover import (
+    MIN_VALID_SIZE,
+    ProjectCoverContext,
+    ensure_project_cover_art,
+    generate_project_cover_art,
+    project_cover_generation_lock_path,
+)
 import web.sidecar_app as server
 import web.gateway_app as web_gateway
 import web.workspace_api as workspace_api
@@ -28,6 +34,28 @@ def _cover_summary() -> dict:
     }
 
 
+def _cover_context(
+    tmp_path: Path,
+    stream_subprocess,
+    *,
+    summary: dict | None = None,
+    summary_builder=None,
+) -> ProjectCoverContext:
+    if summary_builder is None:
+        summary_builder = lambda _project_dir: summary if summary is not None else _cover_summary()
+    return ProjectCoverContext(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="test_run",
+        phase="test_phase",
+        stream_subprocess=stream_subprocess,
+        log=lambda *_args, **_kwargs: None,
+        log_ok=lambda *_args, **_kwargs: None,
+        log_warn=lambda *_args, **_kwargs: None,
+        build_project_cover_summary=summary_builder,
+        sync_outputs=lambda _project_dir, _status: None,
+    )
+
+
 def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monkeypatch) -> None:
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         assert "--size" in cmd
@@ -35,16 +63,17 @@ def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monk
         assert timeout == 900
         return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
 
-    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
-
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        context=_cover_context(tmp_path, fake_stream_subprocess),
+    )
 
     cover_path = tmp_path / "reports" / "project_cover.png"
     meta_path = tmp_path / "reports" / "project_cover_meta.json"
 
     assert cover_path.exists()
-    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+    assert cover_path.stat().st_size >= MIN_VALID_SIZE
     with Image.open(cover_path) as image:
         assert image.format == "PNG"
         assert image.size == (1536, 2048)
@@ -60,10 +89,11 @@ def test_project_cover_timeout_writes_fallback_instead_of_bubbling(tmp_path: Pat
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         raise subprocess.TimeoutExpired(cmd, timeout)
 
-    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
-
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        context=_cover_context(tmp_path, fake_stream_subprocess),
+    )
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert (tmp_path / meta["imagePath"]).exists()
@@ -77,10 +107,11 @@ def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, m
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         return subprocess.CompletedProcess(cmd, returncode=1, stdout="server unavailable", stderr="")
 
-    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: _cover_summary())
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
-
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        context=_cover_context(tmp_path, fake_stream_subprocess),
+    )
 
     manifest = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
     cover = manifest["project"]["cover"]
@@ -93,22 +124,25 @@ def test_project_cover_meta_stamps_manifest_for_cloud_scaffold(tmp_path: Path, m
 def test_phase_three_cover_heal_skips_existing_cover(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)
-    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    cover_path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
 
-    def fail_generate(project_dir: Path, *, dry_run: bool):
+    def fail_generate(*args, **kwargs):
         raise AssertionError("existing cover should not be regenerated")
 
-    monkeypatch.setattr(run_pipeline, "_generate_project_cover_art", fail_generate)
+    ensure_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        reason="test",
+        context=_cover_context(tmp_path, fail_generate, summary_builder=fail_generate),
+    )
 
-    run_pipeline._ensure_project_cover_art(tmp_path, dry_run=False, reason="test")
-
-    assert cover_path.read_bytes() == b"x" * (run_pipeline.MIN_VALID_SIZE + 1)
+    assert cover_path.read_bytes() == b"x" * (MIN_VALID_SIZE + 1)
 
 
 def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_references(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)
-    cover_path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    cover_path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
     (tmp_path / "reports" / "project_cover_meta.json").write_text(
         json.dumps({"generationStatus": "fallback", "model": "local/fallback-poster"}),
         encoding="utf-8",
@@ -127,21 +161,24 @@ def test_phase_four_cover_generation_refreshes_existing_generated_cover_with_ref
 
     payload = _cover_summary()
     payload["topEntities"][0]["imagePath"] = "cast/composites/cast_mei_composite.png"
-    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", lambda project_dir: payload)
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream_subprocess)
 
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert meta["generationStatus"] == "generated"
     assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_composite.png"]
-    assert cover_path.stat().st_size >= run_pipeline.MIN_VALID_SIZE
+    assert cover_path.stat().st_size >= MIN_VALID_SIZE
 
 
 def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)
-    original = b"g" * (run_pipeline.MIN_VALID_SIZE + 1)
+    original = b"g" * (MIN_VALID_SIZE + 1)
     cover_path.write_bytes(original)
     (tmp_path / "reports" / "project_cover_meta.json").write_text(
         json.dumps({"generationStatus": "generated", "model": "google/nano-banana-2"}),
@@ -151,26 +188,29 @@ def test_phase_four_cover_generation_skips_existing_generated_cover(tmp_path: Pa
     def fail_generate(*args, **kwargs):
         raise AssertionError("existing generated cover should not be regenerated")
 
-    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", fail_generate)
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
-
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fail_generate, summary_builder=fail_generate),
+    )
 
     assert cover_path.read_bytes() == original
 
 
 def test_project_cover_generation_skips_when_generation_lock_exists(tmp_path: Path, monkeypatch) -> None:
-    lock_path = run_pipeline._project_cover_generation_lock_path(tmp_path)
+    lock_path = project_cover_generation_lock_path(tmp_path)
     lock_path.parent.mkdir(parents=True)
     lock_path.write_text("busy\n", encoding="utf-8")
 
     def fail_generate(*args, **kwargs):
         raise AssertionError("parallel cover generation should not start while lock is held")
 
-    monkeypatch.setattr(run_pipeline, "_build_project_cover_summary", fail_generate)
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
-
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        context=_cover_context(tmp_path, fail_generate, summary_builder=fail_generate),
+    )
 
     assert lock_path.exists()
 
@@ -178,7 +218,7 @@ def test_project_cover_generation_skips_when_generation_lock_exists(tmp_path: Pa
 def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, monkeypatch) -> None:
     cover_path = tmp_path / "reports" / "project_cover.png"
     cover_path.parent.mkdir(parents=True)
-    original = b"u" * (run_pipeline.MIN_VALID_SIZE + 1)
+    original = b"u" * (MIN_VALID_SIZE + 1)
     cover_path.write_bytes(original)
     (tmp_path / "reports" / "project_cover_meta.json").write_text(
         json.dumps({"generationStatus": "uploaded", "model": "user-upload"}),
@@ -188,9 +228,12 @@ def test_project_cover_generation_preserves_user_uploaded_cover(tmp_path: Path, 
     def fail_generate(*args, **kwargs):
         raise AssertionError("uploaded cover should not be regenerated")
 
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_generate)
-
-    run_pipeline._generate_project_cover_art(tmp_path, dry_run=False, force_reference_refresh=True)
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fail_generate, summary_builder=fail_generate),
+    )
 
     assert cover_path.read_bytes() == original
 

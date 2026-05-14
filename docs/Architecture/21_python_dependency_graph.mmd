@@ -152,6 +152,7 @@ graph TD
     pipeline_phases_phase_5_frames["pipeline.phases.phase_5_frames"]
     pipeline_phases_phase_6_video["pipeline.phases.phase_6_video"]
     pipeline_phases_phase_7_export["pipeline.phases.phase_7_export"]
+    pipeline_project_cover["pipeline.project_cover"]
     pipeline_project_report["pipeline.project_report"]
     pipeline_project_runtime_config["pipeline.project_runtime_config"]
     pipeline_project_template_scripts_concatenate_project_snapshot["pipeline.project_template.scripts.concatenate_project_snapshot"]
@@ -630,6 +631,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_phases_phase_5_frames
     pipeline_legacy_runner --> pipeline_phases_phase_6_video
     pipeline_legacy_runner --> pipeline_phases_phase_7_export
+    pipeline_legacy_runner --> pipeline_project_cover
     pipeline_legacy_runner --> pipeline_project_runtime_config
     pipeline_legacy_runner --> pipeline_quality_gates
     pipeline_legacy_runner --> pipeline_reporting
@@ -682,6 +684,12 @@ graph TD
     pipeline_phase6_video_transcription --> pipeline_whisper_check
     pipeline_phases_phase_4_references --> media_image_tagger
     pipeline_phases_phase_6_video --> pipeline_phase6_video_driver
+    pipeline_project_cover --> media_paths
+    pipeline_project_cover --> persistence
+    pipeline_project_cover --> pipeline
+    pipeline_project_cover --> pipeline_llm_xai_client
+    pipeline_project_cover --> pipeline_phase4_asset_validation
+    pipeline_project_cover --> pipeline_project_runtime_config
     pipeline_project_report --> pipeline_video_prompt_projection
     pipeline_project_runtime_config --> core_screenwire_contracts
     pipeline_project_template_scripts_concatenate_project_snapshot --> pipeline_project_report
@@ -702,8 +710,8 @@ graph TD
     scripts_generate_phase_comparison_report --> pipeline_graph_prompt_assembler
     scripts_generate_phase_comparison_report --> pipeline_graph_schema
     scripts_generate_project_cover --> core_project_paths
-    scripts_generate_project_cover --> pipeline
-    scripts_generate_project_cover --> pipeline_legacy_runner
+    scripts_generate_project_cover --> core_telemetry
+    scripts_generate_project_cover --> pipeline_project_cover
     scripts_sync_projects_to_supabase --> core_project_paths
     scripts_sync_projects_to_supabase --> persistence
     scripts_train_agent --> core_project_paths
@@ -874,8 +882,7 @@ graph TD
     tests_test_pipeline_smoke_e2e --> pipeline_graph_prompt_assembler
     tests_test_pipeline_smoke_e2e --> pipeline_graph_schema
     tests_test_pipeline_smoke_e2e --> pipeline_graph_store
-    tests_test_project_cover_generation --> pipeline
-    tests_test_project_cover_generation --> pipeline_legacy_runner
+    tests_test_project_cover_generation --> pipeline_project_cover
     tests_test_project_cover_generation --> web_gateway_app
     tests_test_project_cover_generation --> web_sidecar_app
     tests_test_project_cover_generation --> web_workspace_api

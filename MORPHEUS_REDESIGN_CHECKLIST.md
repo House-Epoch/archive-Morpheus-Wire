@@ -301,6 +301,7 @@
   - Drained Phase 6 dialogue-extension module-level wrappers; the driver context now injects the extracted module functions directly, and dialogue tracking tests target `pipeline.phase6_dialogue_extension`.
   - Extracted the Phase 2 round graph snapshot helper to `pipeline.phase2_round_snapshot`; Phase 2 and `scripts/audit_harness.py` no longer import that helper from `legacy_runner.py`.
   - Drained Phase 4 asset-validation module-level wrappers; Phase 4/5 now inject `pipeline.phase4_asset_validation` directly, and media canonicalization tests target the extracted module.
+  - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules
