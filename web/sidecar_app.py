@@ -175,6 +175,12 @@ from web.sidecar_audit_middleware import (
     SidecarAuditMiddlewareDependencies,
     create_ui_route_audit_middleware,
 )
+from web.sidecar_identity_context import (
+    _SPAWN_OWNER_USER_ID,
+    _request_user_var,
+    current_request_user,
+    current_request_user_ctx,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -232,72 +238,6 @@ CURRENT_REP_ROUND_CAP_VERSION = 3
 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
-# Per-request authenticated user identity, set by ui_route_audit_middleware
-# from the gateway's forwarded `X-Screenwire-User-*` headers. Background
-# tasks created via asyncio.create_task automatically inherit the calling
-# context, so _sync_job_state_to_supabase can read this without explicit
-# request threading. Default is an empty-string pair so call sites can
-# treat missing identity uniformly without None checks.
-_request_user_var: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar(
-    "screenwire_request_user", default={"id": "", "email": ""}
-)
-
-# Forwarded-identity headers set by web_gateway.py::proxy_runtime_http on
-# every request it proxies to this sidecar. The gateway has already
-# resolved the caller's Supabase user via /auth/v1/user and stamps these
-# headers so handlers here don't need to re-authenticate or re-fetch the
-# email from Supabase.
-_FORWARDED_USER_ID_HEADER = "x-screenwire-user-id"
-_FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
-
-# Env-var fallback: the gateway also sets SCREENWIRE_OWNER_USER_ID on the
-# sidecar process at spawn time. That was the only identity source before
-# the header-forwarding change; we preserve it as a fallback so direct
-# worker invocations (supabase_pipeline_worker subprocesses, tests) keep
-# working.
-_SPAWN_OWNER_USER_ID = str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip()
-
-
-def current_request_user_ctx() -> dict[str, str]:
-    """Return the authenticated user identity bound to the current request
-    via the ui_route_audit_middleware contextvar. Used by background tasks
-    (e.g. _sync_job_state_to_supabase) that don't have a Request handle but
-    still need to stamp owner attribution onto persisted rows. Returns a
-    dict with `id` and `email` keys; both are empty strings when no
-    request context is active or the request was not gateway-proxied.
-    """
-    return dict(_request_user_var.get() or {"id": "", "email": ""})
-
-
-def current_request_user(request: Request | WebSocket) -> dict[str, str]:
-    """Return the authenticated user identity for the current request.
-
-    Resolution order:
-      1. Forwarded identity headers from the web gateway
-         (`X-Screenwire-User-Id` / `X-Screenwire-User-Email`) — present
-         on every gateway-proxied request.
-      2. `SCREENWIRE_OWNER_USER_ID` env var set at sidecar spawn time.
-      3. Empty strings — the request was not made through the gateway
-         (direct worker invocation, test) and no env override was set.
-         Callers that need a non-empty id must raise their own error.
-
-    Returning a dict with `id` and `email` keys mirrors the shape the
-    gateway's `require_authenticated_user` returns, so the same
-    persistence helpers can be fed identity from either side without a
-    conditional shape check.
-    """
-    user_id = ""
-    email = ""
-    try:
-        headers = request.headers
-    except Exception:
-        headers = None
-    if headers is not None:
-        user_id = str(headers.get(_FORWARDED_USER_ID_HEADER) or "").strip()
-        email = str(headers.get(_FORWARDED_USER_EMAIL_HEADER) or "").strip()
-    if not user_id and _SPAWN_OWNER_USER_ID:
-        user_id = _SPAWN_OWNER_USER_ID
-    return {"id": user_id, "email": email}
 
 
 def _sanitize_project_id(project_id: str) -> str:

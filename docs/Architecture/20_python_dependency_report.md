@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T05:34:47.026257+00:00`
+- Generated at: `2026-05-14T05:37:20.117592+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `374`
-- Internal dependency edges: `734`
+- Python modules indexed: `376`
+- Internal dependency edges: `737`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -14,25 +14,25 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Highest Fan-Out Modules
 
 - `pipeline.legacy_runner` -> `69` internal imports
-- `web.sidecar_app` -> `46` internal imports
+- `web.sidecar_app` -> `47` internal imports
 - `web.gateway_app` -> `40` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
 - `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
-- `pipeline.graph.api` -> `7` internal imports
 - `web.team_console_api` -> `7` internal imports
+- `pipeline.graph.api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `pipeline.project_cover` -> `6` internal imports
+- `web.workspace_api` -> `6` internal imports
 - `pipeline.graph.video_bundle_planner` -> `6` internal imports
 - `tests.test_morpheus_agent_tools` -> `6` internal imports
-- `web.workspace_api` -> `6` internal imports
-- `pipeline.project_cover` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -44,27 +44,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.xai_client` <- `17` internal dependents
 - `pipeline` <- `16` internal dependents
 - `web.workspace_api` <- `14` internal dependents
-- `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.project_paths` <- `13` internal dependents
+- `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
-- `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `pipeline.project_runtime_config` <- `8` internal dependents
 - `core.telemetry` <- `8` internal dependents
-- `persistence.projects` <- `7` internal dependents
 - `pipeline.video_prompt_projection` <- `7` internal dependents
+- `web.sidecar_app` <- `7` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `313` time(s)
+- `__future__` referenced `315` time(s)
 - `pathlib` referenced `218` time(s)
 - `typing` referenced `217` time(s)
 - `json` referenced `115` time(s)
 - `dataclasses` referenced `97` time(s)
-- `os` referenced `85` time(s)
+- `os` referenced `86` time(s)
 - `logging` referenced `79` time(s)
 - `asyncio` referenced `71` time(s)
 - `datetime` referenced `69` time(s)
@@ -82,9 +82,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `base64` referenced `9` time(s)
 - `contextlib` referenced `9` time(s)
 - `tempfile` referenced `8` time(s)
+- `contextvars` referenced `7` time(s)
 - `mimetypes` referenced `7` time(s)
 - `threading` referenced `6` time(s)
-- `contextvars` referenced `6` time(s)
 - `io` referenced `6` time(s)
 - `uuid` referenced `5` time(s)
 - `importlib` referenced `5` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `fastapi` referenced `126` time(s)
+- `fastapi` referenced `127` time(s)
 - `httpx` referenced `26` time(s)
 - `PIL` referenced `22` time(s)
 - `pydantic` referenced `20` time(s)
@@ -426,6 +426,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_frame_review_route` -> `tests/test_sidecar_frame_review_route.py`
 - `tests.test_sidecar_graph_route` -> `tests/test_sidecar_graph_route.py`
 - `tests.test_sidecar_health_route` -> `tests/test_sidecar_health_route.py`
+- `tests.test_sidecar_identity_context` -> `tests/test_sidecar_identity_context.py`
 - `tests.test_sidecar_image_routes` -> `tests/test_sidecar_image_routes.py`
 - `tests.test_sidecar_internal_routes` -> `tests/test_sidecar_internal_routes.py`
 - `tests.test_sidecar_project_file_routes` -> `tests/test_sidecar_project_file_routes.py`
@@ -495,6 +496,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar` -> `web/sidecar.py`
 - `web.sidecar_app` -> `web/sidecar_app.py`
 - `web.sidecar_audit_middleware` -> `web/sidecar_audit_middleware.py`
+- `web.sidecar_identity_context` -> `web/sidecar_identity_context.py`
 - `web.team_console_api` -> `web/team_console_api.py`
 - `web.workspace_api` -> `web/workspace_api.py`
 - `web.ws` -> `web/ws.py`
@@ -1077,6 +1079,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_sidecar_frame_review_route` -> `web.routes.frame_review`
 - `tests.test_sidecar_graph_route` -> `web.routes.graph`
 - `tests.test_sidecar_health_route` -> `web.routes.health`
+- `tests.test_sidecar_identity_context` -> `web`
+- `tests.test_sidecar_identity_context` -> `web.sidecar_identity_context`
 - `tests.test_sidecar_image_routes` -> `web.routes.images`
 - `tests.test_sidecar_internal_routes` -> `web.routes.internal`
 - `tests.test_sidecar_project_file_routes` -> `web.routes.project_files`
@@ -1209,6 +1213,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `web.routes.workers`
 - `web.sidecar_app` -> `web.routes.workspace`
 - `web.sidecar_app` -> `web.sidecar_audit_middleware`
+- `web.sidecar_app` -> `web.sidecar_identity_context`
 - `web.sidecar_app` -> `web.workspace_api`
 - `web.team_console_api` -> `core.gateway_metrics`
 - `web.team_console_api` -> `core.project_paths`
