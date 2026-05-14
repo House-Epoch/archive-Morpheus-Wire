@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_queue_jobs import (
+    active_queue_jobs,
+    cancel_queue_job,
+    clear_queue_invalidations_covered_by_completion,
+    completed_queue_job_covers_dirty_state,
+    failed_queue_job,
+    queue_job_stop_phase_and_approvals,
+)
+
+
+class FakePipelineJobsPersistence:
+    def __init__(self) -> None:
+        self.rows: list[dict[str, Any]] = []
+        self.row_by_key: dict[str, dict[str, Any] | None] = {}
+        self.list_calls: list[tuple[str, bool]] = []
+        self.updates: list[dict[str, Any]] = []
+
+    async def list_pipeline_jobs(self, project_id: str, *, include_terminal: bool = True) -> list[dict[str, Any]]:
+        self.list_calls.append((project_id, include_terminal))
+        return self.rows
+
+    async def get_pipeline_job(self, project_id: str, job_key: str) -> dict[str, Any] | None:
+        return self.row_by_key.get(f"{project_id}:{job_key}")
+
+    async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.updates.append(kwargs)
+        return kwargs
+
+
+class FakeAssetsPersistence:
+    def __init__(self) -> None:
+        self.synced: list[tuple[Path, str]] = []
+
+    async def ensure_asset_synced(self, project_dir: Path, rel_path: str) -> None:
+        self.synced.append((project_dir, rel_path))
+
+
+@pytest.mark.asyncio
+async def test_active_queue_jobs_filters_current_worker_origin() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.rows = [
+        {"job_key": "frame_generation", "payload": {"worker_origin": "deploy"}},
+        {"job_key": "video_generation", "payload": {"worker_origin": "local"}},
+    ]
+
+    rows = await active_queue_jobs(
+        "project_1",
+        persistence=persistence,
+        queue_job_matches_current_worker_origin=lambda row: row["payload"]["worker_origin"] == "deploy",
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert persistence.list_calls == [("project_1", False)]
+    assert rows == [persistence.rows[0]]
+
+
+@pytest.mark.asyncio
+async def test_failed_queue_job_returns_only_error_rows() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.row_by_key = {
+        "project_1:frame_generation": {"job_key": "frame_generation", "status": "complete"},
+        "project_1:video_generation": {"job_key": "video_generation", "status": "error"},
+    }
+
+    assert await failed_queue_job(
+        "project_1",
+        "frame_generation",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    ) is None
+    assert await failed_queue_job(
+        "project_1",
+        "video_generation",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    ) == {"job_key": "video_generation", "status": "error"}
+
+
+@pytest.mark.asyncio
+async def test_completed_queue_job_covers_dirty_state_returns_current_completion() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.row_by_key = {
+        "project_1:frame_generation": {
+            "job_key": "frame_generation",
+            "status": "complete",
+            "target_phase": 5,
+            "updated_at": "2026-05-14T12:00:00+00:00",
+        }
+    }
+
+    row = await completed_queue_job_covers_dirty_state(
+        "project_1",
+        "frame_generation",
+        target_phase=5,
+        invalidations={"phase_5": {"dirtyAt": "2026-05-14T11:59:00+00:00"}},
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert row == persistence.row_by_key["project_1:frame_generation"]
+
+    stale = await completed_queue_job_covers_dirty_state(
+        "project_1",
+        "frame_generation",
+        target_phase=5,
+        invalidations={"phase_5": {"dirtyAt": "2026-05-14T12:01:00+00:00"}},
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    )
+    assert stale is None
+
+
+@pytest.mark.asyncio
+async def test_clear_queue_invalidations_syncs_workspace_state(tmp_path: Path) -> None:
+    assets = FakeAssetsPersistence()
+    cleared: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    await clear_queue_invalidations_covered_by_completion(
+        "project_1",
+        {"updated_at": "2026-05-14T12:00:00+00:00"},
+        target_phase=3,
+        project_dir=tmp_path,
+        assets_persistence=assets,
+        clear_pipeline_invalidations=lambda *args, **kwargs: cleared.append((args, kwargs)),
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert cleared == [
+        (
+            (tmp_path, 1, 2, 3),
+            {"not_after": datetime(2026, 5, 14, 12, 0, tzinfo=timezone.utc)},
+        )
+    ]
+    assert assets.synced == [(tmp_path, "logs/ui_workspace_state.json")]
+
+
+@pytest.mark.asyncio
+async def test_cancel_queue_job_marks_cancel_requested_and_invalidates(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence()
+    invalidations: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    job = {
+        "project_id": "project_1",
+        "job_key": "video_generation",
+        "status": "running",
+        "progress": 42,
+        "active_phase": 6,
+        "target_phase": 6,
+        "payload": {"worker_origin": "deploy"},
+        "result": {"clip_count": 2},
+        "claimed_by": "worker-1",
+    }
+
+    await cancel_queue_job(
+        job,
+        project_id="project_1",
+        project_dir=tmp_path,
+        persistence=persistence,
+        requester={"id": "user_1", "email": "user@example.com"},
+        mark_pipeline_invalidation=lambda *args, **kwargs: invalidations.append((args, kwargs)),
+        log=lambda *args, **kwargs: logs.append((args, kwargs)),
+        reason="Stopped in test",
+    )
+
+    assert invalidations[0] == (
+        (tmp_path, 6, "stopped_by_user"),
+        {
+            "source": "video_generation",
+            "subject_type": "workflow",
+            "subject_id": "video_generation",
+            "clear_approvals": ("timelineApprovedAt", "videoApprovedAt"),
+        },
+    )
+    assert persistence.updates == [
+        {
+            "project_id": "project_1",
+            "job_key": "video_generation",
+            "status": "cancel_requested",
+            "progress": 42,
+            "message": "Stopped in test",
+            "active_phase": 6,
+            "target_phase": 6,
+            "cancel_requested": True,
+            "payload": {"worker_origin": "deploy"},
+            "result": {"clip_count": 2},
+            "worker_name": "worker-1",
+            "owner_user_id": "user_1",
+            "owner_email": "user@example.com",
+        }
+    ]
+    assert logs[0][0][:2] == ("Queue", "Cancellation requested for pipeline job")
+
+
+def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:
+    assert queue_job_stop_phase_and_approvals({"target_phase": 5}) == (
+        5,
+        ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+    )
+    assert queue_job_stop_phase_and_approvals({"target_phase": 4}) is None

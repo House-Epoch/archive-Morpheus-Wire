@@ -35,6 +35,7 @@ from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
+from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
@@ -1748,45 +1749,21 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
 
 
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return None
-    try:
-        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=False)
-        return [row for row in rows if _queue_job_matches_current_worker_origin(row)]
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "active_queue_job_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        return None
+    return await _sidecar_queue_jobs.active_queue_jobs(
+        project_id,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
+        log_exception=log_exception_with_context,
+    )
 
 
 async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return None
-    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-    if get_pipeline_job is None:
-        return None
-    try:
-        row = await get_pipeline_job(project_id, job_key)
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "failed_queue_job_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            job_key=job_key,
-        )
-        return None
-    if str((row or {}).get("status") or "").strip().lower() != "error":
-        return None
-    return row
+    return await _sidecar_queue_jobs.failed_queue_job(
+        project_id,
+        job_key,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
 
 
 _REP_HEAL_AUTO_RESOLVED_KIND = "rep_round_cap_bumped"
@@ -2047,23 +2024,6 @@ async def _maybe_heal_stale_rep_converge_block(
     }
 
 
-def _parse_utc_datetime(value: Any) -> datetime | None:
-    return _sidecar_pipeline_jobs.parse_utc_datetime(value)
-
-
-def _queue_completion_covers_dirty_state(
-    row: dict[str, Any] | None,
-    *,
-    target_phase: int,
-    invalidations: dict[str, Any],
-) -> bool:
-    return _sidecar_pipeline_jobs.queue_completion_covers_dirty_state(
-        row,
-        target_phase=target_phase,
-        invalidations=invalidations,
-    )
-
-
 async def _completed_queue_job_covers_dirty_state(
     project_id: str,
     job_key: str,
@@ -2071,27 +2031,14 @@ async def _completed_queue_job_covers_dirty_state(
     target_phase: int,
     invalidations: dict[str, Any],
 ) -> dict[str, Any] | None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return None
-    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-    if get_pipeline_job is None:
-        return None
-    try:
-        row = await get_pipeline_job(project_id, job_key)
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "completed_queue_job_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            job_key=job_key,
-        )
-        return None
-    if not _queue_completion_covers_dirty_state(row, target_phase=target_phase, invalidations=invalidations):
-        return None
-    return row
+    return await _sidecar_queue_jobs.completed_queue_job_covers_dirty_state(
+        project_id,
+        job_key,
+        target_phase=target_phase,
+        invalidations=invalidations,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
 
 
 async def _clear_queue_invalidations_covered_by_completion(
@@ -2100,38 +2047,19 @@ async def _clear_queue_invalidations_covered_by_completion(
     *,
     target_phase: int,
 ) -> None:
-    completed_at = _parse_utc_datetime(
-        row.get("updated_at")
-        or row.get("completed_at")
-        or row.get("created_at")
+    await _sidecar_queue_jobs.clear_queue_invalidations_covered_by_completion(
+        project_id,
+        row,
+        target_phase=target_phase,
+        project_dir=PROJECT_DIR,
+        assets_persistence=get_assets_persistence(http_client),
+        clear_pipeline_invalidations=clear_pipeline_invalidations,
+        log_exception=log_exception_with_context,
     )
-    if completed_at is None:
-        return
-
-    clear_pipeline_invalidations(
-        PROJECT_DIR,
-        *range(1, int(target_phase) + 1),
-        not_after=completed_at,
-    )
-    persistence = get_assets_persistence(http_client)
-    ensure_asset_synced = getattr(persistence, "ensure_asset_synced", None) if persistence is not None else None
-    if ensure_asset_synced is None:
-        return
-    try:
-        await ensure_asset_synced(PROJECT_DIR, "logs/ui_workspace_state.json")
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "workspace_state_sync_after_invalidation_clear_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
 
 
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
-    target_phase = int(job.get("target_phase") or 0)
-    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+    return _sidecar_queue_jobs.queue_job_stop_phase_and_approvals(job)
 
 
 async def _cancel_queue_job(
@@ -2142,47 +2070,19 @@ async def _cancel_queue_job(
     invalidate: bool = True,
 ) -> None:
     persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
     project_dir = _assert_project(project_id)
     requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
-
-    stop_state = _queue_job_stop_phase_and_approvals(job) if invalidate else None
-    if stop_state is not None:
-        start_phase, clear_approvals = stop_state
-        mark_pipeline_invalidation(
-            project_dir,
-            start_phase,
-            "stopped_by_user",
-            source=str(job.get("job_key") or "ui_stop"),
-            subject_type="workflow",
-            subject_id=str(job.get("job_key") or ""),
-            clear_approvals=clear_approvals,
-        )
-
-    await persistence.update_pipeline_job(
+    await _sidecar_queue_jobs.cancel_queue_job(
+        job,
         project_id=project_id,
-        job_key=str(job.get("job_key") or ""),
-        status="cancel_requested",
-        progress=int(job.get("progress") or 0),
-        message=reason,
-        active_phase=int(job.get("active_phase") or 0) or None,
-        target_phase=int(job.get("target_phase") or 0) or None,
-        cancel_requested=True,
-        payload=dict(job.get("payload") or {}),
-        result=dict(job.get("result") or {}),
-        worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
-        owner_user_id=requester.get("id") or None,
-        owner_email=requester.get("email") or None,
-    )
-    log(
-        "Queue",
-        "Cancellation requested for pipeline job",
-        project_id=project_id,
-        job_key=str(job.get("job_key") or ""),
+        project_dir=project_dir,
+        persistence=persistence,
+        requester=requester,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        log=log,
         reason=reason,
-        cancelled_by_email=requester.get("email") or None,
+        invalidate=invalidate,
     )
 
 

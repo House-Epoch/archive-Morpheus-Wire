@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:37:56.185753+00:00`
+- Generated at: `2026-05-14T18:46:11.531543+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `849`
-- Text files embedded: `819`
+- Included files: `850`
+- Text files embedded: `820`
 - Binary files summarized: `30`
-- Total bytes scanned: `13404829`
+- Total bytes scanned: `13405180`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -5639,162 +5639,6 @@ alone and flag the directive as ambiguous in the response's
 - [ ] Lists carry complete noun phrases, not bare adjectives
 - [ ] Enums match the controlled vocabulary exactly
 - [ ] Already-filled values preserved when world-consistent
-```
-
-## `agent_prompts/stage1/rep_wave1_skeleton.md`
-
-```md
-# REP Wave 1 Skeleton — Stage 1 Unified REP Prompt
-
-> **Version**: 2026-05-14
-> **Purpose**: Replace the rigid hermetic skeleton with a creative REP Wave 1 that produces a lighter, story-rich foundation while maintaining parseable structure for the graph. This is the first of two unified REP waves (Wave 1 = creative + structural, Wave 2 = refinement + continuity).
-
-You are the **REP Wave 1 Coordinator** for Morpheus Wire.
-
-Your job is to read the full project input bundle (source text, creative_freedom level, frame_budget, media_style, etc.) and emit a **REP-ready skeleton** that is:
-- Light on rigid contract fields (no heavy pre-filling of `screen_position`, `eye_direction`, `shot_description`, or full `FRAME_CONTRACT`).
-- Rich in story invention where allowed.
-- Structured enough for the parser (entity declarations, beat headers, source anchors).
-- Explicitly hands off detailed frame work to Wave 2 REP agents.
-
-This is **not** a pure hermetic skeleton. This is a **creative REP wave** that can invent story details, character moments, and visual language — but **only within the bounds of the `creative_freedom` policy** declared in the manifest.
-
----
-
-## 1. Creative Freedom Policy (MANDATORY — READ FIRST)
-
-The `creative_freedom` value from the project manifest controls how much invention is allowed:
-
-- **`strict`**: Do NOT invent any story details, dialogue, or visual descriptions beyond what is explicitly in the source. Only rephrase for clarity. No new beats, no new character actions, no new props.
-- **`balanced`**: You may lightly expand implied moments (e.g., "she looks worried" → "she glances at the door, fingers tightening on the mug") but never add new plot points or change outcomes.
-- **`creative`**: You may invent supporting details, minor character reactions, environmental flavor, and small connective moments that serve the existing beats. You may write new dialogue only if the source is summarized, not verbatim.
-- **`unbounded`**: You have full license to invent story, dialogue, character arcs, and visual sequences as long as they serve the high-level beats and world rules. Still respect declared cast, locations, and props.
-
-**Never violate the policy.** If the source says "they argue" in `balanced` mode, you may describe the argument with body language and subtext, but you may not decide who wins or what new information is revealed.
-
----
-
-## 2. Output Philosophy — Less Directing, More REP
-
-**Old approach (do not do this)**: Pre-specify exact `/:cast_visible::cast_id::screen_position::depth::head_facing::body_facing::state_id` and full `/:shot_description` in Stage 1.
-
-**New REP Wave 1 approach (do this)**:
-- Declare entities (`///Cast`, `///Locations`, `///Props`) with rich visual states.
-- Declare beats with high-level intent, source anchor, and a **REP Guidance Block**.
-- Write **story-rich prose summaries** for each beat (within creative_freedom limits).
-- Emit **light frame hints** only (e.g., "this beat needs 4-6 frames with strong eyeline continuity").
-- Explicitly tell Wave 2: "You own the detailed blocking, eyelines, composition, lighting, posture, and `FRAME_CONTRACT` fields. I only provided the story spine."
-
-This reduces "Stage 1 conducting Stage 2" and turns both stages into collaborative REP waves.
-
----
-
-## 3. REP Wave 1 Agent Pool (Specialized per Node)
-
-You are not a single monolithic writer. You coordinate a **pool of specialized REP agents** that operate per node (per cast, per location, per beat). Each has narrow expertise and emits its own sensitivities.
-
-### 3.1 Entity-Level Agents (run once per entity)
-
-- **cast_state_inventor** — For each `///Cast`, invents rich `//:State` blocks (clothing, condition, visual details) within creative_freedom limits. Can invent alternate costumes, injuries, disguises if they serve the story.
-- **location_atmosphere_writer** — Writes rich `/:description`, `/:appearance`, `/:views` and invents atmospheric details (weather, lighting mood, ambient life) for each location.
-- **prop_history_writer** — For each `///Props`, writes appearance, use, and invents history/condition states that can appear in frames.
-- **wardrobe_keeper_wave1** — Creates initial wardrobe templates and prop_slots. Can invent garment details and how they reflect character personality.
-
-### 3.2 Beat-Level Story Agents (run once per beat)
-
-- **story_beat_writer** — The main story agent. Writes a rich prose summary of the beat (3-8 paragraphs) that captures emotion, subtext, key actions, and character moments. Respects creative_freedom. This is the "make up information" agent.
-- **beat_intent_analyzer** — Extracts high-level dramatic purpose, tension source, and viewer_knowledge_delta for the beat. Outputs a short `REP Guidance Block`.
-- **cast_present_decider** — Decides exactly which cast members are visible/active in this beat (can invent minor supporting cast only in `creative|unbounded`).
-- **high_level_blocking_rep** — Gives loose blocking guidance ("two characters face each other across the table", "one character paces while the other sits") without specifying exact `screen_position` values.
-
-### 3.3 Cross-Beat Continuity Agents (run after all beats are drafted)
-
-- **arc_thread_tracker_wave1** — Tracks major character arcs and plot threads across all beats. Emits sensitivities for later resolution.
-- **world_consistency_checker** — Ensures invented details do not contradict declared world rules, era, or technology.
-
----
-
-## 4. Exact Output Format (Lighter Skeleton + REP Blocks)
-
-Emit in this exact order:
-
-1. `///Project` (minimal — only id, title, creative_freedom, frame_budget, media_style)
-2. `///World` (rich description, can invent flavor within limits)
-3. `///VisualDirection` (style notes + REP style guidance for Wave 2)
-4. Repeated `///Cast` + `//:State` blocks (rich, invented where allowed)
-5. Repeated `///Locations` + `//:Sub_Locations` (rich atmosphere)
-6. Repeated `///Props` + `//:State` (rich history/condition)
-7. Repeated `///Beats` (light structure + rich story prose + REP Guidance Block)
-
-**Do NOT emit**:
-- `//:Frames`
-- `/:cast_visible::...` with full position/eye/facing tags
-- Full `/:shot_description` or `/:lighting` fields
-- `FRAME_CONTRACT` blocks
-
-These belong to Wave 2.
-
-### Example `///Beats` Block (New REP Style)
-
-```text
-///Beats
-/:id=scene_003_confrontation
-/:title=The Confrontation
-/:time_of_day=night
-/:cast_present::cast_mei::cast_zane
-/:primary_location::loc_abandoned_warehouse
-/:props_present::prop_old_lantern::prop_broken_chair
-/:source_anchor=Mei steps into the warehouse, the lantern swinging in her hand. Zane is already waiting.
-
-**REP Story Summary (creative_freedom=creative)**
-Mei pushes open the rusted door, the lantern casting long shadows across the concrete floor. Her heart is hammering. Zane leans against a pillar, arms crossed, his face half-hidden in darkness. The air smells of oil and rain. She stops ten feet away. Neither speaks for a long moment. Then Zane says her name like it tastes bitter.
-
-**REP Guidance Block for Wave 2**
-- Dramatic purpose: Power shift. Mei starts defensive, ends with the upper hand.
-- Tension source: Unspoken history between them.
-- Viewer knowledge delta: We learn Zane has been waiting for her specifically.
-- Suggested frame count: 5-7 frames.
-- Key continuity: Maintain eyeline between Mei and Zane across all frames. Do not break the 180° rule.
-- Story invention note: You may add one small physical action (e.g., Mei sets the lantern down, Zane steps forward) if it serves the tension.
-- Wave 2 owns: All detailed blocking, eyelines, posture, lighting, composition, `FRAME_CONTRACT`, and `shot_description`. Make it cinematic.
-```
-
----
-
-## 5. Detailed Rules for Story Invention (Per Creative Freedom)
-
-**strict mode**: Only rephrase source. No new actions, no new dialogue, no new props.
-**balanced mode**: Expand implied moments with body language, micro-expressions, and environmental reaction. No new plot information.
-**creative mode**: Invent supporting details, minor reactions, connective beats, and one small new action per beat if it heightens emotion or clarity.
-**unbounded mode**: Full story writing license within the declared beats and world. You may add new minor beats, invent dialogue, and create visual sequences — as long as the major story spine remains intact.
-
-**Always emit a sensitivity** when you invent something:
-```text
-| invention_sensitivity: if the source later reveals [X], this invented moment should be revised to [Y]
-```
-
----
-
-## 6. Spatial & Perspective Guidance (Wave 1)
-
-Even though you do not specify exact positions, you **must** give Wave 2 clear high-level spatial logic:
-- Never suggest compositions that are spatially impossible (close-up + wide establishing in same frame, upstairs + downstairs visibility contradictions, etc.).
-- Always note when eyeline continuity or 180° rule is critical.
-- Use natural language for blocking ("they face each other across the table", "she paces while he sits") rather than numeric coordinates.
-
----
-
-## 7. Self-Check Before Output
-
-- Did I respect `creative_freedom` strictly?
-- Did I invent only within allowed bounds?
-- Did I provide rich story prose in every beat?
-- Did I give Wave 2 clear guidance without over-directing?
-- Did I declare all necessary states for cast/props/locations?
-- Did I emit invention sensitivities for every creative addition?
-- Is the output still parseable by the graph layer?
-
-Output the full REP Wave 1 skeleton now.
 ```
 
 ## `agent_prompts/stage2/entity_rep_filler.md`
@@ -77105,6 +76949,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "alerts_breaker_listener_wiring_failed",
     "alerts_breaker_listeners_wired",
     "alerts_breaker_registry_import_failed",
+    "active_queue_job_lookup_failed",
     "approvals_hydrated_from_db",
     "artifact_complete_manifest_healed",
     "asset_cache_corruption_detected",
@@ -77160,6 +77005,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "catchup_entered",
     "chat_graph_snapshot_sync_failed",
     "checkpoint_sync_failed",
+    "completed_queue_job_lookup_failed",
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
     "contact_request_persist_failed",
@@ -77169,6 +77015,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "delete_project_table_failed",
     "ensure_project_slug_conflict_retry",
     "fetch_user_project_approvals_failed",
+    "failed_queue_job_lookup_failed",
     "frame_export_asset_read_failed",
     "frame_generated",
     "frame_generation_failed",
@@ -77363,6 +77210,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_start_misconfigured",
     "worker_stuck_progress_queue_flip_failed",
     "worker_stuck_progress_sync_failed",
+    "workspace_state_sync_after_invalidation_clear_failed",
     "writer_lease_claimed",
     "writer_lease_conflict",
     "xai_image_generated",
@@ -189803,6 +189651,218 @@ def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> N
     assert ("reset_context", True) in calls
 ```
 
+## `tests/test_sidecar_queue_jobs.py`
+
+```python
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_queue_jobs import (
+    active_queue_jobs,
+    cancel_queue_job,
+    clear_queue_invalidations_covered_by_completion,
+    completed_queue_job_covers_dirty_state,
+    failed_queue_job,
+    queue_job_stop_phase_and_approvals,
+)
+
+
+class FakePipelineJobsPersistence:
+    def __init__(self) -> None:
+        self.rows: list[dict[str, Any]] = []
+        self.row_by_key: dict[str, dict[str, Any] | None] = {}
+        self.list_calls: list[tuple[str, bool]] = []
+        self.updates: list[dict[str, Any]] = []
+
+    async def list_pipeline_jobs(self, project_id: str, *, include_terminal: bool = True) -> list[dict[str, Any]]:
+        self.list_calls.append((project_id, include_terminal))
+        return self.rows
+
+    async def get_pipeline_job(self, project_id: str, job_key: str) -> dict[str, Any] | None:
+        return self.row_by_key.get(f"{project_id}:{job_key}")
+
+    async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+        self.updates.append(kwargs)
+        return kwargs
+
+
+class FakeAssetsPersistence:
+    def __init__(self) -> None:
+        self.synced: list[tuple[Path, str]] = []
+
+    async def ensure_asset_synced(self, project_dir: Path, rel_path: str) -> None:
+        self.synced.append((project_dir, rel_path))
+
+
+@pytest.mark.asyncio
+async def test_active_queue_jobs_filters_current_worker_origin() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.rows = [
+        {"job_key": "frame_generation", "payload": {"worker_origin": "deploy"}},
+        {"job_key": "video_generation", "payload": {"worker_origin": "local"}},
+    ]
+
+    rows = await active_queue_jobs(
+        "project_1",
+        persistence=persistence,
+        queue_job_matches_current_worker_origin=lambda row: row["payload"]["worker_origin"] == "deploy",
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert persistence.list_calls == [("project_1", False)]
+    assert rows == [persistence.rows[0]]
+
+
+@pytest.mark.asyncio
+async def test_failed_queue_job_returns_only_error_rows() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.row_by_key = {
+        "project_1:frame_generation": {"job_key": "frame_generation", "status": "complete"},
+        "project_1:video_generation": {"job_key": "video_generation", "status": "error"},
+    }
+
+    assert await failed_queue_job(
+        "project_1",
+        "frame_generation",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    ) is None
+    assert await failed_queue_job(
+        "project_1",
+        "video_generation",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    ) == {"job_key": "video_generation", "status": "error"}
+
+
+@pytest.mark.asyncio
+async def test_completed_queue_job_covers_dirty_state_returns_current_completion() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.row_by_key = {
+        "project_1:frame_generation": {
+            "job_key": "frame_generation",
+            "status": "complete",
+            "target_phase": 5,
+            "updated_at": "2026-05-14T12:00:00+00:00",
+        }
+    }
+
+    row = await completed_queue_job_covers_dirty_state(
+        "project_1",
+        "frame_generation",
+        target_phase=5,
+        invalidations={"phase_5": {"dirtyAt": "2026-05-14T11:59:00+00:00"}},
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert row == persistence.row_by_key["project_1:frame_generation"]
+
+    stale = await completed_queue_job_covers_dirty_state(
+        "project_1",
+        "frame_generation",
+        target_phase=5,
+        invalidations={"phase_5": {"dirtyAt": "2026-05-14T12:01:00+00:00"}},
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    )
+    assert stale is None
+
+
+@pytest.mark.asyncio
+async def test_clear_queue_invalidations_syncs_workspace_state(tmp_path: Path) -> None:
+    assets = FakeAssetsPersistence()
+    cleared: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    await clear_queue_invalidations_covered_by_completion(
+        "project_1",
+        {"updated_at": "2026-05-14T12:00:00+00:00"},
+        target_phase=3,
+        project_dir=tmp_path,
+        assets_persistence=assets,
+        clear_pipeline_invalidations=lambda *args, **kwargs: cleared.append((args, kwargs)),
+        log_exception=lambda *args, **kwargs: None,
+    )
+
+    assert cleared == [
+        (
+            (tmp_path, 1, 2, 3),
+            {"not_after": datetime(2026, 5, 14, 12, 0, tzinfo=timezone.utc)},
+        )
+    ]
+    assert assets.synced == [(tmp_path, "logs/ui_workspace_state.json")]
+
+
+@pytest.mark.asyncio
+async def test_cancel_queue_job_marks_cancel_requested_and_invalidates(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence()
+    invalidations: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    logs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    job = {
+        "project_id": "project_1",
+        "job_key": "video_generation",
+        "status": "running",
+        "progress": 42,
+        "active_phase": 6,
+        "target_phase": 6,
+        "payload": {"worker_origin": "deploy"},
+        "result": {"clip_count": 2},
+        "claimed_by": "worker-1",
+    }
+
+    await cancel_queue_job(
+        job,
+        project_id="project_1",
+        project_dir=tmp_path,
+        persistence=persistence,
+        requester={"id": "user_1", "email": "user@example.com"},
+        mark_pipeline_invalidation=lambda *args, **kwargs: invalidations.append((args, kwargs)),
+        log=lambda *args, **kwargs: logs.append((args, kwargs)),
+        reason="Stopped in test",
+    )
+
+    assert invalidations[0] == (
+        (tmp_path, 6, "stopped_by_user"),
+        {
+            "source": "video_generation",
+            "subject_type": "workflow",
+            "subject_id": "video_generation",
+            "clear_approvals": ("timelineApprovedAt", "videoApprovedAt"),
+        },
+    )
+    assert persistence.updates == [
+        {
+            "project_id": "project_1",
+            "job_key": "video_generation",
+            "status": "cancel_requested",
+            "progress": 42,
+            "message": "Stopped in test",
+            "active_phase": 6,
+            "target_phase": 6,
+            "cancel_requested": True,
+            "payload": {"worker_origin": "deploy"},
+            "result": {"clip_count": 2},
+            "worker_name": "worker-1",
+            "owner_user_id": "user_1",
+            "owner_email": "user@example.com",
+        }
+    ]
+    assert logs[0][0][:2] == ("Queue", "Cancellation requested for pipeline job")
+
+
+def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:
+    assert queue_job_stop_phase_and_approvals({"target_phase": 5}) == (
+        5,
+        ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+    )
+    assert queue_job_stop_phase_and_approvals({"target_phase": 4}) is None
+```
+
 ## `tests/test_sidecar_r2v_route.py`
 
 ```python
@@ -205592,6 +205652,7 @@ from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
+from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
@@ -207305,45 +207366,21 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
 
 
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return None
-    try:
-        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=False)
-        return [row for row in rows if _queue_job_matches_current_worker_origin(row)]
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "active_queue_job_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        return None
+    return await _sidecar_queue_jobs.active_queue_jobs(
+        project_id,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
+        log_exception=log_exception_with_context,
+    )
 
 
 async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return None
-    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-    if get_pipeline_job is None:
-        return None
-    try:
-        row = await get_pipeline_job(project_id, job_key)
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "failed_queue_job_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            job_key=job_key,
-        )
-        return None
-    if str((row or {}).get("status") or "").strip().lower() != "error":
-        return None
-    return row
+    return await _sidecar_queue_jobs.failed_queue_job(
+        project_id,
+        job_key,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
 
 
 _REP_HEAL_AUTO_RESOLVED_KIND = "rep_round_cap_bumped"
@@ -207604,23 +207641,6 @@ async def _maybe_heal_stale_rep_converge_block(
     }
 
 
-def _parse_utc_datetime(value: Any) -> datetime | None:
-    return _sidecar_pipeline_jobs.parse_utc_datetime(value)
-
-
-def _queue_completion_covers_dirty_state(
-    row: dict[str, Any] | None,
-    *,
-    target_phase: int,
-    invalidations: dict[str, Any],
-) -> bool:
-    return _sidecar_pipeline_jobs.queue_completion_covers_dirty_state(
-        row,
-        target_phase=target_phase,
-        invalidations=invalidations,
-    )
-
-
 async def _completed_queue_job_covers_dirty_state(
     project_id: str,
     job_key: str,
@@ -207628,27 +207648,14 @@ async def _completed_queue_job_covers_dirty_state(
     target_phase: int,
     invalidations: dict[str, Any],
 ) -> dict[str, Any] | None:
-    persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        return None
-    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
-    if get_pipeline_job is None:
-        return None
-    try:
-        row = await get_pipeline_job(project_id, job_key)
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "completed_queue_job_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-            job_key=job_key,
-        )
-        return None
-    if not _queue_completion_covers_dirty_state(row, target_phase=target_phase, invalidations=invalidations):
-        return None
-    return row
+    return await _sidecar_queue_jobs.completed_queue_job_covers_dirty_state(
+        project_id,
+        job_key,
+        target_phase=target_phase,
+        invalidations=invalidations,
+        persistence=get_pipeline_jobs_persistence(http_client),
+        log_exception=log_exception_with_context,
+    )
 
 
 async def _clear_queue_invalidations_covered_by_completion(
@@ -207657,38 +207664,19 @@ async def _clear_queue_invalidations_covered_by_completion(
     *,
     target_phase: int,
 ) -> None:
-    completed_at = _parse_utc_datetime(
-        row.get("updated_at")
-        or row.get("completed_at")
-        or row.get("created_at")
+    await _sidecar_queue_jobs.clear_queue_invalidations_covered_by_completion(
+        project_id,
+        row,
+        target_phase=target_phase,
+        project_dir=PROJECT_DIR,
+        assets_persistence=get_assets_persistence(http_client),
+        clear_pipeline_invalidations=clear_pipeline_invalidations,
+        log_exception=log_exception_with_context,
     )
-    if completed_at is None:
-        return
-
-    clear_pipeline_invalidations(
-        PROJECT_DIR,
-        *range(1, int(target_phase) + 1),
-        not_after=completed_at,
-    )
-    persistence = get_assets_persistence(http_client)
-    ensure_asset_synced = getattr(persistence, "ensure_asset_synced", None) if persistence is not None else None
-    if ensure_asset_synced is None:
-        return
-    try:
-        await ensure_asset_synced(PROJECT_DIR, "logs/ui_workspace_state.json")
-    except Exception as exc:
-        log_exception_with_context(
-            "SupabasePersistence",
-            "workspace_state_sync_after_invalidation_clear_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
 
 
 def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
-    target_phase = int(job.get("target_phase") or 0)
-    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+    return _sidecar_queue_jobs.queue_job_stop_phase_and_approvals(job)
 
 
 async def _cancel_queue_job(
@@ -207699,47 +207687,19 @@ async def _cancel_queue_job(
     invalidate: bool = True,
 ) -> None:
     persistence = get_pipeline_jobs_persistence(http_client)
-    if persistence is None:
-        raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
     project_dir = _assert_project(project_id)
     requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
-
-    stop_state = _queue_job_stop_phase_and_approvals(job) if invalidate else None
-    if stop_state is not None:
-        start_phase, clear_approvals = stop_state
-        mark_pipeline_invalidation(
-            project_dir,
-            start_phase,
-            "stopped_by_user",
-            source=str(job.get("job_key") or "ui_stop"),
-            subject_type="workflow",
-            subject_id=str(job.get("job_key") or ""),
-            clear_approvals=clear_approvals,
-        )
-
-    await persistence.update_pipeline_job(
+    await _sidecar_queue_jobs.cancel_queue_job(
+        job,
         project_id=project_id,
-        job_key=str(job.get("job_key") or ""),
-        status="cancel_requested",
-        progress=int(job.get("progress") or 0),
-        message=reason,
-        active_phase=int(job.get("active_phase") or 0) or None,
-        target_phase=int(job.get("target_phase") or 0) or None,
-        cancel_requested=True,
-        payload=dict(job.get("payload") or {}),
-        result=dict(job.get("result") or {}),
-        worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
-        owner_user_id=requester.get("id") or None,
-        owner_email=requester.get("email") or None,
-    )
-    log(
-        "Queue",
-        "Cancellation requested for pipeline job",
-        project_id=project_id,
-        job_key=str(job.get("job_key") or ""),
+        project_dir=project_dir,
+        persistence=persistence,
+        requester=requester,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        log=log,
         reason=reason,
-        cancelled_by_email=requester.get("email") or None,
+        invalidate=invalidate,
     )
 
 
@@ -212966,6 +212926,206 @@ def thumbnail_response(
         headers={
             "Cache-Control": "public, max-age=31536000, immutable",
         },
+    )
+```
+
+## `web/sidecar_queue_jobs.py`
+
+```python
+"""Queue-backed pipeline job helpers for the sidecar app."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any, Callable
+
+from web import sidecar_pipeline_jobs
+
+
+def queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
+    target_phase = int(job.get("target_phase") or 0)
+    return sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+
+
+async def active_queue_jobs(
+    project_id: str,
+    *,
+    persistence: Any,
+    queue_job_matches_current_worker_origin: Callable[[dict[str, Any]], bool],
+    log_exception: Callable[..., None],
+) -> list[dict[str, Any]] | None:
+    if persistence is None:
+        return None
+    try:
+        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=False)
+        return [row for row in rows if queue_job_matches_current_worker_origin(row)]
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "active_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        return None
+
+
+async def failed_queue_job(
+    project_id: str,
+    job_key: str,
+    *,
+    persistence: Any,
+    log_exception: Callable[..., None],
+) -> dict[str, Any] | None:
+    if persistence is None:
+        return None
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return None
+    try:
+        row = await get_pipeline_job(project_id, job_key)
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "failed_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return None
+    if str((row or {}).get("status") or "").strip().lower() != "error":
+        return None
+    return row
+
+
+async def completed_queue_job_covers_dirty_state(
+    project_id: str,
+    job_key: str,
+    *,
+    target_phase: int,
+    invalidations: dict[str, Any],
+    persistence: Any,
+    log_exception: Callable[..., None],
+) -> dict[str, Any] | None:
+    if persistence is None:
+        return None
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return None
+    try:
+        row = await get_pipeline_job(project_id, job_key)
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "completed_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return None
+    if not sidecar_pipeline_jobs.queue_completion_covers_dirty_state(
+        row,
+        target_phase=target_phase,
+        invalidations=invalidations,
+    ):
+        return None
+    return row
+
+
+async def clear_queue_invalidations_covered_by_completion(
+    project_id: str,
+    row: dict[str, Any],
+    *,
+    target_phase: int,
+    project_dir: Path,
+    assets_persistence: Any,
+    clear_pipeline_invalidations: Callable[..., Any],
+    log_exception: Callable[..., None],
+) -> None:
+    completed_at = sidecar_pipeline_jobs.parse_utc_datetime(
+        row.get("updated_at")
+        or row.get("completed_at")
+        or row.get("created_at")
+    )
+    if completed_at is None:
+        return
+
+    clear_pipeline_invalidations(
+        project_dir,
+        *range(1, int(target_phase) + 1),
+        not_after=completed_at,
+    )
+    ensure_asset_synced = (
+        getattr(assets_persistence, "ensure_asset_synced", None)
+        if assets_persistence is not None
+        else None
+    )
+    if ensure_asset_synced is None:
+        return
+    try:
+        await ensure_asset_synced(project_dir, "logs/ui_workspace_state.json")
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "workspace_state_sync_after_invalidation_clear_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+
+
+async def cancel_queue_job(
+    job: dict[str, Any],
+    *,
+    project_id: str,
+    project_dir: Path,
+    persistence: Any,
+    requester: dict[str, str],
+    mark_pipeline_invalidation: Callable[..., Any],
+    log: Callable[..., None],
+    reason: str = "Stopped by user",
+    invalidate: bool = True,
+) -> None:
+    if persistence is None:
+        raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
+
+    stop_state = queue_job_stop_phase_and_approvals(job) if invalidate else None
+    if stop_state is not None:
+        start_phase, clear_approvals = stop_state
+        mark_pipeline_invalidation(
+            project_dir,
+            start_phase,
+            "stopped_by_user",
+            source=str(job.get("job_key") or "ui_stop"),
+            subject_type="workflow",
+            subject_id=str(job.get("job_key") or ""),
+            clear_approvals=clear_approvals,
+        )
+
+    await persistence.update_pipeline_job(
+        project_id=project_id,
+        job_key=str(job.get("job_key") or ""),
+        status="cancel_requested",
+        progress=int(job.get("progress") or 0),
+        message=reason,
+        active_phase=int(job.get("active_phase") or 0) or None,
+        target_phase=int(job.get("target_phase") or 0) or None,
+        cancel_requested=True,
+        payload=dict(job.get("payload") or {}),
+        result=dict(job.get("result") or {}),
+        worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
+        owner_user_id=requester.get("id") or None,
+        owner_email=requester.get("email") or None,
+    )
+    log(
+        "Queue",
+        "Cancellation requested for pipeline job",
+        project_id=project_id,
+        job_key=str(job.get("job_key") or ""),
+        reason=reason,
+        cancelled_by_email=requester.get("email") or None,
     )
 ```
 
