@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T04:05:33.192686+00:00`
+- Generated at: `2026-05-14T04:08:11.543719+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `731`
 - Text files embedded: `701`
 - Binary files summarized: `30`
-- Total bytes scanned: `13182982`
+- Total bytes scanned: `13182830`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1060,6 +1060,7 @@ CMD ["/app/bin/start-service.sh"]
 - [~] **5.6k** Delete `run_pipeline.py`
   - Root `run_pipeline.py` is already gone; remaining work is draining `pipeline/legacy_runner.py`. Drained project-runtime, cast-identity, and Phase 6 quality-gate helper wrappers from the legacy runner, with tests now targeting the extracted modules directly.
   - Drained the Phase 3 simplified-contract gap wrapper; legacy runner now calls `pipeline.phase3_simplified_contract` directly, and the test targets the extracted module.
+  - Drained Phase 6 dialogue-extension module-level wrappers; the driver context now injects the extracted module functions directly, and dialogue tracking tests target `pipeline.phase6_dialogue_extension`.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules
@@ -141962,36 +141963,6 @@ def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt:
     )
 
 
-def _dialogue_extension_prompt(
-    extension_plan: dict[str, Any],
-    remaining_dialogue: str,
-    *,
-    fallback_prompt: str,
-    transcript: str = "",
-) -> str:
-    return _phase6_dialogue_extension.dialogue_extension_prompt(
-        extension_plan,
-        remaining_dialogue,
-        fallback_prompt=fallback_prompt,
-        transcript=transcript,
-    )
-
-
-def _write_dialogue_extension_audit(
-    frame_id: str,
-    out_path: Path,
-    audit_rows: list[dict[str, Any]],
-    *,
-    dry_run: bool = False,
-) -> None:
-    return _phase6_dialogue_extension.write_dialogue_extension_audit(
-        frame_id,
-        out_path,
-        audit_rows,
-        dry_run=dry_run,
-    )
-
-
 def _phase6_dialogue_extension_context() -> _phase6_dialogue_extension.DialogueExtensionContext:
     from pipeline.graph.runtime_state import project_relative_path
 
@@ -142005,35 +141976,6 @@ def _phase6_dialogue_extension_context() -> _phase6_dialogue_extension.DialogueE
         extend_video_clip_from_tail=_extend_video_clip_from_tail,
         project_relative_path=project_relative_path,
     )
-
-
-def _extend_dialogue_clip_from_remaining_text(
-    frame_id: str,
-    source_video_path: Path,
-    extension_plan: dict[str, Any],
-    *,
-    fallback_prompt: str,
-    original_dialogue_text: str,
-    duration: int,
-    out_path: Path,
-    dry_run: bool,
-) -> subprocess.CompletedProcess | None:
-    return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
-        frame_id,
-        source_video_path,
-        extension_plan,
-        context=_phase6_dialogue_extension_context(),
-        fallback_prompt=fallback_prompt,
-        original_dialogue_text=original_dialogue_text,
-        duration=duration,
-        out_path=out_path,
-        max_segments_cap=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-        dry_run=dry_run,
-    )
-
-
-def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
-    return _phase6_dialogue_extension.first_dialogue_extension_plan(prompt_state)
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
@@ -142080,6 +142022,32 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         write_video_prompt_bundles,
     )
 
+    dialogue_extension_context = _phase6_dialogue_extension_context()
+
+    def extend_dialogue_clip_from_remaining_text(
+        frame_id: str,
+        source_video_path: Path,
+        extension_plan: dict[str, Any],
+        *,
+        fallback_prompt: str,
+        original_dialogue_text: str,
+        duration: int,
+        out_path: Path,
+        dry_run: bool,
+    ) -> subprocess.CompletedProcess | None:
+        return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
+            frame_id,
+            source_video_path,
+            extension_plan,
+            context=dialogue_extension_context,
+            fallback_prompt=fallback_prompt,
+            original_dialogue_text=original_dialogue_text,
+            duration=duration,
+            out_path=out_path,
+            max_segments_cap=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+            dry_run=dry_run,
+        )
+
     return Phase6VideoDriverContext(
         project_dir=PROJECT_DIR,
         manifest_path=MANIFEST_PATH,
@@ -142111,7 +142079,9 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         assemble_video_prompt=assemble_video_prompt,
         apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
         validate_video_prompt_node=VideoPromptNode.model_validate,
-        first_dialogue_extension_plan=_first_dialogue_extension_plan,
+        first_dialogue_extension_plan=(
+            _phase6_dialogue_extension.first_dialogue_extension_plan
+        ),
         project_relative_path=project_relative_path,
         frame_image_path=frame_image_path,
         refine_rep_video_prompt=refine_rep_video_prompt,
@@ -142120,7 +142090,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         generate_video_clip=_generate_video_clip,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
-        extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
+        extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
         progress_eta_suffix=_progress_eta_suffix,
         mark_frame_video=mark_frame_video,
         save_graph_projection=save_graph_projection,
@@ -169891,8 +169861,11 @@ from __future__ import annotations
 
 import subprocess
 
-from pipeline import legacy_runner as run_pipeline
 from pipeline import whisper_check
+from pipeline.phase6_dialogue_extension import (
+    DialogueExtensionContext,
+    extend_dialogue_clip_from_remaining_text,
+)
 from pipeline.whisper_check import (
     build_transcript_dialogue_extension_plan,
     clean_dialogue_for_tracking,
@@ -169994,7 +169967,7 @@ def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
     assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
 
 
-def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, monkeypatch) -> None:
+def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -> None:
     source = tmp_path / "f_001.mp4"
     source.write_bytes(b"primary video")
     out_path = tmp_path / "f_001_extended.mp4"
@@ -170013,12 +169986,18 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, m
         segment_out.write_bytes(b"extended video")
         return subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
-    monkeypatch.setenv("OPENAI_API_KEY", "test")
-    monkeypatch.setattr(run_pipeline, "_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS", 2)
-    monkeypatch.setattr(run_pipeline, "_transcribe_video_audio", fake_transcribe)
-    monkeypatch.setattr(run_pipeline, "_extend_video_clip_from_tail", fake_extend)
+    context = DialogueExtensionContext(
+        project_dir=tmp_path,
+        log_ok=lambda _message: None,
+        log_warn=lambda _message: None,
+        transcribe_video_audio=fake_transcribe,
+        dialogue_transcription_can_track=lambda *, dry_run: True,
+        dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+        extend_video_clip_from_tail=fake_extend,
+        project_relative_path=lambda project_dir, path: str(path.relative_to(project_dir)),
+    )
 
-    result = run_pipeline._extend_dialogue_clip_from_remaining_text(
+    result = extend_dialogue_clip_from_remaining_text(
         "f_001",
         source,
         {
@@ -170027,10 +170006,12 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, m
             "extension_segment_duration_sec": 4,
             "ending_phrase": "the dry cleaning",
         },
+        context=context,
         fallback_prompt="Continue the shot.",
         original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
         duration=4,
         out_path=out_path,
+        max_segments_cap=2,
         dry_run=False,
     )
 

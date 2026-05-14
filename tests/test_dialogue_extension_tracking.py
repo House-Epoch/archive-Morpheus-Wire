@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import subprocess
 
-from pipeline import legacy_runner as run_pipeline
 from pipeline import whisper_check
+from pipeline.phase6_dialogue_extension import (
+    DialogueExtensionContext,
+    extend_dialogue_clip_from_remaining_text,
+)
 from pipeline.whisper_check import (
     build_transcript_dialogue_extension_plan,
     clean_dialogue_for_tracking,
@@ -105,7 +108,7 @@ def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
     assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
 
 
-def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, monkeypatch) -> None:
+def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -> None:
     source = tmp_path / "f_001.mp4"
     source.write_bytes(b"primary video")
     out_path = tmp_path / "f_001_extended.mp4"
@@ -124,12 +127,18 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, m
         segment_out.write_bytes(b"extended video")
         return subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
-    monkeypatch.setenv("OPENAI_API_KEY", "test")
-    monkeypatch.setattr(run_pipeline, "_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS", 2)
-    monkeypatch.setattr(run_pipeline, "_transcribe_video_audio", fake_transcribe)
-    monkeypatch.setattr(run_pipeline, "_extend_video_clip_from_tail", fake_extend)
+    context = DialogueExtensionContext(
+        project_dir=tmp_path,
+        log_ok=lambda _message: None,
+        log_warn=lambda _message: None,
+        transcribe_video_audio=fake_transcribe,
+        dialogue_transcription_can_track=lambda *, dry_run: True,
+        dialogue_completion_after_transcript=dialogue_completion_after_transcript,
+        extend_video_clip_from_tail=fake_extend,
+        project_relative_path=lambda project_dir, path: str(path.relative_to(project_dir)),
+    )
 
-    result = run_pipeline._extend_dialogue_clip_from_remaining_text(
+    result = extend_dialogue_clip_from_remaining_text(
         "f_001",
         source,
         {
@@ -138,10 +147,12 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path, m
             "extension_segment_duration_sec": 4,
             "ending_phrase": "the dry cleaning",
         },
+        context=context,
         fallback_prompt="Continue the shot.",
         original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
         duration=4,
         out_path=out_path,
+        max_segments_cap=2,
         dry_run=False,
     )
 

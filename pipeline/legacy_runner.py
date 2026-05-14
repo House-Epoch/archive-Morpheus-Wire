@@ -9872,36 +9872,6 @@ def _extend_video_clip_from_tail(frame_id: str, source_video_path: Path, prompt:
     )
 
 
-def _dialogue_extension_prompt(
-    extension_plan: dict[str, Any],
-    remaining_dialogue: str,
-    *,
-    fallback_prompt: str,
-    transcript: str = "",
-) -> str:
-    return _phase6_dialogue_extension.dialogue_extension_prompt(
-        extension_plan,
-        remaining_dialogue,
-        fallback_prompt=fallback_prompt,
-        transcript=transcript,
-    )
-
-
-def _write_dialogue_extension_audit(
-    frame_id: str,
-    out_path: Path,
-    audit_rows: list[dict[str, Any]],
-    *,
-    dry_run: bool = False,
-) -> None:
-    return _phase6_dialogue_extension.write_dialogue_extension_audit(
-        frame_id,
-        out_path,
-        audit_rows,
-        dry_run=dry_run,
-    )
-
-
 def _phase6_dialogue_extension_context() -> _phase6_dialogue_extension.DialogueExtensionContext:
     from pipeline.graph.runtime_state import project_relative_path
 
@@ -9915,35 +9885,6 @@ def _phase6_dialogue_extension_context() -> _phase6_dialogue_extension.DialogueE
         extend_video_clip_from_tail=_extend_video_clip_from_tail,
         project_relative_path=project_relative_path,
     )
-
-
-def _extend_dialogue_clip_from_remaining_text(
-    frame_id: str,
-    source_video_path: Path,
-    extension_plan: dict[str, Any],
-    *,
-    fallback_prompt: str,
-    original_dialogue_text: str,
-    duration: int,
-    out_path: Path,
-    dry_run: bool,
-) -> subprocess.CompletedProcess | None:
-    return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
-        frame_id,
-        source_video_path,
-        extension_plan,
-        context=_phase6_dialogue_extension_context(),
-        fallback_prompt=fallback_prompt,
-        original_dialogue_text=original_dialogue_text,
-        duration=duration,
-        out_path=out_path,
-        max_segments_cap=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-        dry_run=dry_run,
-    )
-
-
-def _first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
-    return _phase6_dialogue_extension.first_dialogue_extension_plan(prompt_state)
 
 
 def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
@@ -9990,6 +9931,32 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         write_video_prompt_bundles,
     )
 
+    dialogue_extension_context = _phase6_dialogue_extension_context()
+
+    def extend_dialogue_clip_from_remaining_text(
+        frame_id: str,
+        source_video_path: Path,
+        extension_plan: dict[str, Any],
+        *,
+        fallback_prompt: str,
+        original_dialogue_text: str,
+        duration: int,
+        out_path: Path,
+        dry_run: bool,
+    ) -> subprocess.CompletedProcess | None:
+        return _phase6_dialogue_extension.extend_dialogue_clip_from_remaining_text(
+            frame_id,
+            source_video_path,
+            extension_plan,
+            context=dialogue_extension_context,
+            fallback_prompt=fallback_prompt,
+            original_dialogue_text=original_dialogue_text,
+            duration=duration,
+            out_path=out_path,
+            max_segments_cap=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+            dry_run=dry_run,
+        )
+
     return Phase6VideoDriverContext(
         project_dir=PROJECT_DIR,
         manifest_path=MANIFEST_PATH,
@@ -10021,7 +9988,9 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         assemble_video_prompt=assemble_video_prompt,
         apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
         validate_video_prompt_node=VideoPromptNode.model_validate,
-        first_dialogue_extension_plan=_first_dialogue_extension_plan,
+        first_dialogue_extension_plan=(
+            _phase6_dialogue_extension.first_dialogue_extension_plan
+        ),
         project_relative_path=project_relative_path,
         frame_image_path=frame_image_path,
         refine_rep_video_prompt=refine_rep_video_prompt,
@@ -10030,7 +9999,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         generate_video_clip=_generate_video_clip,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
-        extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
+        extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
         progress_eta_suffix=_progress_eta_suffix,
         mark_frame_video=mark_frame_video,
         save_graph_projection=save_graph_projection,

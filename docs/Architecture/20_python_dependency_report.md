@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T04:05:33.213467+00:00`
+- Generated at: `2026-05-14T04:08:11.564034+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `361`
 - Internal dependency edges: `698`
@@ -19,19 +19,19 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `9` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
 - `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.video_bundle_planner` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `web.workspace_api` -> `6` internal imports
-- `tests.test_validators_unit` -> `5` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `pipeline.graph.reference_collector` -> `5` internal imports
 - `tests.test_media_content_types` -> `5` internal imports
 
 ## Highest Fan-In Modules
@@ -47,14 +47,14 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
 - `core.project_paths` <- `11` internal dependents
-- `pipeline.legacy_runner` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
-- `core.screenwire_contracts` <- `9` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
+- `pipeline.legacy_runner` <- `9` internal dependents
+- `core.screenwire_contracts` <- `9` internal dependents
 - `web.sidecar_app` <- `7` internal dependents
-- `core.telemetry` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
 - `pipeline.graph.field_provenance` <- `7` internal dependents
 
 ## Standard Library Modules
@@ -854,7 +854,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_core_trace_cache` -> `core.trace_cache`
 - `tests.test_core_usage_tracking` -> `core.usage_tracking`
 - `tests.test_dialogue_extension_tracking` -> `pipeline`
-- `tests.test_dialogue_extension_tracking` -> `pipeline.legacy_runner`
+- `tests.test_dialogue_extension_tracking` -> `pipeline.phase6_dialogue_extension`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.whisper_check`
 - `tests.test_entity_media_canonicalization` -> `pipeline`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.prompt_assembler`
