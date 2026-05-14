@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:16:15.307347+00:00`
+- Generated at: `2026-05-14T20:17:45.537909+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `869`
-- Text files embedded: `839`
+- Included files: `871`
+- Text files embedded: `841`
 - Binary files summarized: `30`
-- Total bytes scanned: `13520005`
+- Total bytes scanned: `13521218`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -192106,6 +192106,37 @@ def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:
     assert queue_job_stop_phase_and_approvals({"target_phase": 4}) is None
 ```
 
+## `tests/test_sidecar_r2v_helpers.py`
+
+```python
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from web.sidecar_r2v_helpers import downsample_many_for_r2v
+
+
+def test_downsample_many_for_r2v_delegates_to_media_downsample(tmp_path: Path, monkeypatch) -> None:
+    media_module = ModuleType("media.downsample")
+    calls: list[dict[str, Any]] = []
+
+    def fake_downsample_many(sources: list[Path], output_dir: Path, *, letterbox: bool) -> list[str]:
+        calls.append({"sources": sources, "output_dir": output_dir, "letterbox": letterbox})
+        return ["ok"]
+
+    media_module.downsample_many = fake_downsample_many  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "media.downsample", media_module)
+
+    sources = [tmp_path / "a.png"]
+    output_dir = tmp_path / "out"
+
+    assert downsample_many_for_r2v(sources, output_dir, letterbox=True) == ["ok"]
+    assert calls == [{"sources": sources, "output_dir": output_dir, "letterbox": True}]
+```
+
 ## `tests/test_sidecar_r2v_route.py`
 
 ```python
@@ -208492,6 +208523,7 @@ from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_replicate_runtime as _sidecar_replicate_runtime
 from web import sidecar_review_finalization as _sidecar_review_finalization
+from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
@@ -211423,18 +211455,11 @@ app.include_router(
     )
 )
 
-
-def _downsample_many_for_r2v(sources: list[Path], output_dir: Path, *, letterbox: bool):
-    from media.downsample import downsample_many
-
-    return downsample_many(sources, output_dir, letterbox=letterbox)
-
-
 app.include_router(
     create_r2v_router(
         R2VRouteDependencies(
             assert_project=_assert_project,
-            downsample_many=_downsample_many_for_r2v,
+            downsample_many=_sidecar_r2v_helpers.downsample_many_for_r2v,
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
         )
     )
@@ -216133,6 +216158,22 @@ async def cancel_queue_job(
         reason=reason,
         cancelled_by_email=requester.get("email") or None,
     )
+```
+
+## `web/sidecar_r2v_helpers.py`
+
+```python
+"""R2V helper adapters for sidecar routes."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+
+def downsample_many_for_r2v(sources: list[Path], output_dir: Path, *, letterbox: bool) -> list[Any]:
+    from media.downsample import downsample_many
+
+    return downsample_many(sources, output_dir, letterbox=letterbox)
 ```
 
 ## `web/sidecar_replicate.py`

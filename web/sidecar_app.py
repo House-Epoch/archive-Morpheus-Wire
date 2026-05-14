@@ -44,6 +44,7 @@ from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_replicate_runtime as _sidecar_replicate_runtime
 from web import sidecar_review_finalization as _sidecar_review_finalization
+from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
@@ -2975,18 +2976,11 @@ app.include_router(
     )
 )
 
-
-def _downsample_many_for_r2v(sources: list[Path], output_dir: Path, *, letterbox: bool):
-    from media.downsample import downsample_many
-
-    return downsample_many(sources, output_dir, letterbox=letterbox)
-
-
 app.include_router(
     create_r2v_router(
         R2VRouteDependencies(
             assert_project=_assert_project,
-            downsample_many=_downsample_many_for_r2v,
+            downsample_many=_sidecar_r2v_helpers.downsample_many_for_r2v,
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
         )
     )
