@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T08:40:17.522411+00:00`
+- Generated at: `2026-05-14T08:46:29.107881+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
-- Python modules indexed: `443`
-- Internal dependency edges: `947`
+- Python modules indexed: `445`
+- Internal dependency edges: `949`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -13,26 +13,26 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `69` internal imports
+- `pipeline.legacy_runner` -> `70` internal imports
 - `web.sidecar_app` -> `52` internal imports
 - `web.gateway_app` -> `42` internal imports
 - `web.workspace_api` -> `22` internal imports
 - `web.team_console_api` -> `19` internal imports
-- `tests.test_team_console_split` -> `14` internal imports
 - `web.workspace_snapshot` -> `14` internal imports
+- `tests.test_team_console_split` -> `14` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence.runtime` -> `12` internal imports
 - `persistence` -> `12` internal imports
+- `persistence.runtime` -> `12` internal imports
 - `tests.test_manifest_language_parser` -> `10` internal imports
 - `tests.test_entity_media_canonicalization` -> `10` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
 - `pipeline.quality_gates` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
+- `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
-- `web.workspace_project_summary` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
@@ -42,37 +42,37 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `persistence` <- `25` internal dependents
 - `pipeline.graph.store` <- `22` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
-- `pipeline.llm.xai_client` <- `17` internal dependents
-- `web.workspace_state` <- `17` internal dependents
 - `pipeline` <- `17` internal dependents
+- `web.workspace_state` <- `17` internal dependents
+- `pipeline.llm.xai_client` <- `17` internal dependents
 - `web` <- `14` internal dependents
 - `core.project_paths` <- `13` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
 - `core.usage_tracking` <- `12` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
-- `persistence.runtime` <- `10` internal dependents
 - `core.logging` <- `10` internal dependents
-- `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `persistence.runtime` <- `10` internal dependents
 - `core.screenwire_contracts` <- `10` internal dependents
+- `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `381` time(s)
-- `pathlib` referenced `259` time(s)
-- `typing` referenced `257` time(s)
+- `__future__` referenced `382` time(s)
+- `pathlib` referenced `261` time(s)
+- `typing` referenced `258` time(s)
 - `json` referenced `133` time(s)
 - `dataclasses` referenced `103` time(s)
-- `os` referenced `93` time(s)
+- `os` referenced `94` time(s)
 - `logging` referenced `86` time(s)
 - `datetime` referenced `85` time(s)
-- `re` referenced `76` time(s)
+- `re` referenced `77` time(s)
 - `asyncio` referenced `75` time(s)
 - `sys` referenced `52` time(s)
 - `collections` referenced `49` time(s)
 - `time` referenced `47` time(s)
-- `subprocess` referenced `28` time(s)
+- `subprocess` referenced `30` time(s)
 - `hashlib` referenced `26` time(s)
 - `argparse` referenced `24` time(s)
 - `types` referenced `14` time(s)
@@ -245,6 +245,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.llm.project_tools` -> `pipeline/llm/project_tools.py`
 - `pipeline.llm.xai_client` -> `pipeline/llm/xai_client.py`
 - `pipeline.manifest_language` -> `pipeline/manifest_language.py`
+- `pipeline.manifest_language_assembly` -> `pipeline/manifest_language_assembly.py`
 - `pipeline.manifest_runtime` -> `pipeline/manifest_runtime.py`
 - `pipeline.orchestrator` -> `pipeline/orchestrator.py`
 - `pipeline.phase1_blueprints` -> `pipeline/phase1_blueprints.py`
@@ -347,6 +348,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_graph_validate_video_direction` -> `tests/test_graph_validate_video_direction.py`
 - `tests.test_image_tagger_paths` -> `tests/test_image_tagger_paths.py`
 - `tests.test_manifest_beat_drift` -> `tests/test_manifest_beat_drift.py`
+- `tests.test_manifest_language_assembly` -> `tests/test_manifest_language_assembly.py`
 - `tests.test_manifest_language_parser` -> `tests/test_manifest_language_parser.py`
 - `tests.test_manifest_runtime` -> `tests/test_manifest_runtime.py`
 - `tests.test_manifest_shim_units` -> `tests/test_manifest_shim_units.py`
@@ -810,6 +812,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.graph.video_bundle_planner`
 - `pipeline.legacy_runner` -> `pipeline.llm.xai_client`
 - `pipeline.legacy_runner` -> `pipeline.manifest_language`
+- `pipeline.legacy_runner` -> `pipeline.manifest_language_assembly`
 - `pipeline.legacy_runner` -> `pipeline.manifest_runtime`
 - `pipeline.legacy_runner` -> `pipeline.orchestrator`
 - `pipeline.legacy_runner` -> `pipeline.phase1_blueprints`
@@ -1012,6 +1015,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_image_tagger_paths` -> `media.image_tagger`
 - `tests.test_manifest_beat_drift` -> `pipeline`
 - `tests.test_manifest_beat_drift` -> `pipeline.manifest_language`
+- `tests.test_manifest_language_assembly` -> `pipeline.manifest_language_assembly`
 - `tests.test_manifest_language_parser` -> `pipeline`
 - `tests.test_manifest_language_parser` -> `pipeline.cast_identity_quality`
 - `tests.test_manifest_language_parser` -> `pipeline.graph.materializer`

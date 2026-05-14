@@ -119,6 +119,7 @@ graph TD
     pipeline_llm_project_tools["pipeline.llm.project_tools"]
     pipeline_llm_xai_client["pipeline.llm.xai_client"]
     pipeline_manifest_language["pipeline.manifest_language"]
+    pipeline_manifest_language_assembly["pipeline.manifest_language_assembly"]
     pipeline_manifest_runtime["pipeline.manifest_runtime"]
     pipeline_orchestrator["pipeline.orchestrator"]
     pipeline_phase1_blueprints["pipeline.phase1_blueprints"]
@@ -221,6 +222,7 @@ graph TD
     tests_test_graph_validate_video_direction["tests.test_graph_validate_video_direction"]
     tests_test_image_tagger_paths["tests.test_image_tagger_paths"]
     tests_test_manifest_beat_drift["tests.test_manifest_beat_drift"]
+    tests_test_manifest_language_assembly["tests.test_manifest_language_assembly"]
     tests_test_manifest_language_parser["tests.test_manifest_language_parser"]
     tests_test_manifest_runtime["tests.test_manifest_runtime"]
     tests_test_manifest_shim_units["tests.test_manifest_shim_units"]
@@ -681,6 +683,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_graph_video_bundle_planner
     pipeline_legacy_runner --> pipeline_llm_xai_client
     pipeline_legacy_runner --> pipeline_manifest_language
+    pipeline_legacy_runner --> pipeline_manifest_language_assembly
     pipeline_legacy_runner --> pipeline_manifest_runtime
     pipeline_legacy_runner --> pipeline_orchestrator
     pipeline_legacy_runner --> pipeline_phase1_blueprints
@@ -883,6 +886,7 @@ graph TD
     tests_test_image_tagger_paths --> media_image_tagger
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_manifest_language
+    tests_test_manifest_language_assembly --> pipeline_manifest_language_assembly
     tests_test_manifest_language_parser --> pipeline
     tests_test_manifest_language_parser --> pipeline_cast_identity_quality
     tests_test_manifest_language_parser --> pipeline_graph_materializer
