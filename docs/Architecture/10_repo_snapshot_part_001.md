@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:13:13.548842+00:00`
+- Generated at: `2026-05-14T20:16:15.307347+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `867`
-- Text files embedded: `837`
+- Included files: `869`
+- Text files embedded: `839`
 - Binary files summarized: `30`
-- Total bytes scanned: `13519018`
+- Total bytes scanned: `13520005`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188805,6 +188805,33 @@ def test_tag_all_images_route_maps_tagger_failure_to_500(tmp_path: Path) -> None
     assert response.json() == {"detail": "tagging failed"}
 ```
 
+## `tests/test_sidecar_image_tagging.py`
+
+```python
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import ModuleType
+
+from web.sidecar_image_tagging import tag_all_project_images
+
+
+def test_tag_all_project_images_delegates_to_media_tagger(tmp_path: Path, monkeypatch) -> None:
+    media_module = ModuleType("media.image_tagger")
+    calls: list[Path] = []
+
+    def fake_tag_all(project_dir: Path) -> tuple[int, list[str]]:
+        calls.append(project_dir)
+        return (2, ["a.png", "b.png"])
+
+    media_module.tag_all_project_images = fake_tag_all  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "media.image_tagger", media_module)
+
+    assert tag_all_project_images(tmp_path) == (2, ["a.png", "b.png"])
+    assert calls == [tmp_path]
+```
+
 ## `tests/test_sidecar_internal_generation_utils.py`
 
 ```python
@@ -208454,6 +208481,7 @@ from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_image_tagging as _sidecar_image_tagging
 from web import sidecar_internal_generation as _sidecar_internal_generation
 from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
@@ -211665,17 +211693,11 @@ app.include_router(
 )
 
 
-def _tag_all_project_images(project_dir: Path) -> Any:
-    from media.image_tagger import tag_all_project_images
-
-    return tag_all_project_images(project_dir)
-
-
 app.include_router(
     create_image_router(
         ImageRouteDependencies(
             project_dir=_current_project_dir,
-            tag_all_project_images=_tag_all_project_images,
+            tag_all_project_images=_sidecar_image_tagging.tag_all_project_images,
         )
     )
 )
@@ -213339,6 +213361,22 @@ def current_request_user(request: Request | WebSocket) -> dict[str, str]:
     if not user_id and _SPAWN_OWNER_USER_ID:
         user_id = _SPAWN_OWNER_USER_ID
     return {"id": user_id, "email": email}
+```
+
+## `web/sidecar_image_tagging.py`
+
+```python
+"""Image tagging helpers for sidecar routes."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+
+def tag_all_project_images(project_dir: Path) -> Any:
+    from media.image_tagger import tag_all_project_images as _tag_all_project_images
+
+    return _tag_all_project_images(project_dir)
 ```
 
 ## `web/sidecar_internal_generation.py`

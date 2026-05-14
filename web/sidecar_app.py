@@ -33,6 +33,7 @@ from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
+from web import sidecar_image_tagging as _sidecar_image_tagging
 from web import sidecar_internal_generation as _sidecar_internal_generation
 from web import sidecar_job_sync as _sidecar_job_sync
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
@@ -3244,17 +3245,11 @@ app.include_router(
 )
 
 
-def _tag_all_project_images(project_dir: Path) -> Any:
-    from media.image_tagger import tag_all_project_images
-
-    return tag_all_project_images(project_dir)
-
-
 app.include_router(
     create_image_router(
         ImageRouteDependencies(
             project_dir=_current_project_dir,
-            tag_all_project_images=_tag_all_project_images,
+            tag_all_project_images=_sidecar_image_tagging.tag_all_project_images,
         )
     )
 )
