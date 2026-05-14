@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:51:34.581610+00:00`
+- Generated at: `2026-05-14T18:53:19.707218+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `852`
-- Text files embedded: `822`
+- Included files: `853`
+- Text files embedded: `823`
 - Binary files summarized: `30`
-- Total bytes scanned: `13412445`
+- Total bytes scanned: `13413393`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -191577,6 +191577,60 @@ async def test_repair_video_preflight_blockers_raises_final_preflight_error(tmp_
         )
 ```
 
+## `tests/test_sidecar_worker_payloads.py`
+
+```python
+from __future__ import annotations
+
+from web.sidecar_worker_payloads import (
+    queue_job_matches_worker_origin,
+    resolve_worker_origin,
+    service_build_revision,
+)
+
+
+def test_service_build_revision_prefers_explicit_and_truncates(monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "1234567890abcdef")
+    monkeypatch.setenv("RAILWAY_GIT_COMMIT_SHA", "railway")
+
+    assert service_build_revision() == "1234567890ab"
+
+
+def test_service_build_revision_defaults_to_dev(monkeypatch) -> None:
+    for name in (
+        "SCREENWIRE_BUILD_REVISION",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "GIT_COMMIT_SHA",
+        "SOURCE_COMMIT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    assert service_build_revision() == "dev"
+
+
+def test_resolve_worker_origin_prefers_explicit(monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_WORKER_ORIGIN", "custom-origin")
+    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
+
+    assert resolve_worker_origin() == "custom-origin"
+
+
+def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
+    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "true")
+
+    assert resolve_worker_origin() == "local-dev"
+
+    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    assert resolve_worker_origin() == "deploy-hermetic-v2"
+
+
+def test_queue_job_matches_worker_origin_preserves_deploy_aliases() -> None:
+    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy"}}, "deploy-hermetic-v2")
+    assert queue_job_matches_worker_origin({"payload": {"worker_origin": "deploy-hermetic-v2"}}, "deploy")
+    assert not queue_job_matches_worker_origin({"payload": {"worker_origin": "local-dev"}}, "deploy")
+```
+
 ## `tests/test_sidecar_workers_route.py`
 
 ```python
@@ -206250,45 +206304,11 @@ def _queue_execution_enabled() -> bool:
 
 
 def _service_build_revision() -> str:
-    return (
-        str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    return _sidecar_worker_payloads.service_build_revision()
 
 
 def _resolve_worker_origin() -> str:
-    """Return the `worker_origin` tag stamped onto freshly-queued pipeline jobs.
-
-    Why this exists: before the claim-RPC filter (migration
-    20260429030000_claim_rpc_worker_origin_filter.sql), the shared Supabase
-    `screenwire_pipeline_jobs` queue was drained by whichever worker polled
-    first — so a Railway prod worker would happily claim a job queued from a
-    local-dev laptop and then exit 1 silently because the project directory
-    (`/home/ubuntu/.morpheuse-local-data/projects/...`) doesn't exist on
-    Railway. The migration teaches the claim RPC to filter on
-    `payload.worker_origin` so each worker only picks up jobs that target
-    its own origin.
-
-    Resolution order:
-      1. `SCREENWIRE_WORKER_ORIGIN` — explicit override (mirrors the
-         worker-side env var of the same name).
-      2. `"local-dev"` if `SCREENWIRE_LOCAL_DEV` is truthy.
-      3. `"deploy-hermetic-v2"` otherwise — matches the default used by
-         `workers/supabase_pipeline_worker.py::WORKER_ORIGIN` so existing
-         production rows are isolated from older retired workers.
-    """
-    explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
-    if explicit:
-        return explicit
-    if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
-        return "local-dev"
-    return "deploy-hermetic-v2"
+    return _sidecar_worker_payloads.resolve_worker_origin()
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = _sidecar_worker_payloads.DEPLOY_WORKER_ORIGIN_ALIASES
@@ -215064,6 +215084,29 @@ class ProjectWorkerPayloadDependencies:
     supabase_job_to_worker_payload: Callable[..., dict[str, Any]]
     log_exception: Callable[..., None]
     pipeline_jobs_table: str
+
+
+def service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def resolve_worker_origin() -> str:
+    """Return the worker origin stamped onto freshly queued pipeline jobs."""
+    explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
+    if explicit:
+        return explicit
+    if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        return "local-dev"
+    return "deploy-hermetic-v2"
 
 
 def queue_job_worker_origin(job: dict[str, Any]) -> str:

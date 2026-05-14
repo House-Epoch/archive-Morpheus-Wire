@@ -426,45 +426,11 @@ def _queue_execution_enabled() -> bool:
 
 
 def _service_build_revision() -> str:
-    return (
-        str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    return _sidecar_worker_payloads.service_build_revision()
 
 
 def _resolve_worker_origin() -> str:
-    """Return the `worker_origin` tag stamped onto freshly-queued pipeline jobs.
-
-    Why this exists: before the claim-RPC filter (migration
-    20260429030000_claim_rpc_worker_origin_filter.sql), the shared Supabase
-    `screenwire_pipeline_jobs` queue was drained by whichever worker polled
-    first — so a Railway prod worker would happily claim a job queued from a
-    local-dev laptop and then exit 1 silently because the project directory
-    (`/home/ubuntu/.morpheuse-local-data/projects/...`) doesn't exist on
-    Railway. The migration teaches the claim RPC to filter on
-    `payload.worker_origin` so each worker only picks up jobs that target
-    its own origin.
-
-    Resolution order:
-      1. `SCREENWIRE_WORKER_ORIGIN` — explicit override (mirrors the
-         worker-side env var of the same name).
-      2. `"local-dev"` if `SCREENWIRE_LOCAL_DEV` is truthy.
-      3. `"deploy-hermetic-v2"` otherwise — matches the default used by
-         `workers/supabase_pipeline_worker.py::WORKER_ORIGIN` so existing
-         production rows are isolated from older retired workers.
-    """
-    explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
-    if explicit:
-        return explicit
-    if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
-        return "local-dev"
-    return "deploy-hermetic-v2"
+    return _sidecar_worker_payloads.resolve_worker_origin()
 
 
 DEPLOY_WORKER_ORIGIN_ALIASES = _sidecar_worker_payloads.DEPLOY_WORKER_ORIGIN_ALIASES

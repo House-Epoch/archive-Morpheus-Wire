@@ -26,6 +26,29 @@ class ProjectWorkerPayloadDependencies:
     pipeline_jobs_table: str
 
 
+def service_build_revision() -> str:
+    return (
+        str(
+            os.getenv("SCREENWIRE_BUILD_REVISION")
+            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or os.getenv("GIT_COMMIT_SHA")
+            or os.getenv("SOURCE_COMMIT")
+            or ""
+        ).strip()[:12]
+        or "dev"
+    )
+
+
+def resolve_worker_origin() -> str:
+    """Return the worker origin stamped onto freshly queued pipeline jobs."""
+    explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
+    if explicit:
+        return explicit
+    if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        return "local-dev"
+    return "deploy-hermetic-v2"
+
+
 def queue_job_worker_origin(job: dict[str, Any]) -> str:
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
