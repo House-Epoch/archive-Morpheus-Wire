@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:09:01.207095+00:00`
+- Generated at: `2026-05-14T20:13:13.548842+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `865`
-- Text files embedded: `835`
+- Included files: `867`
+- Text files embedded: `837`
 - Binary files summarized: `30`
-- Total bytes scanned: `13511098`
+- Total bytes scanned: `13519018`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -192340,6 +192340,85 @@ def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
     assert compositions[0]["success"] is True
 ```
 
+## `tests/test_sidecar_replicate_runtime.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from web import sidecar_replicate_runtime as runtime
+
+
+def _deps(tmp_path: Path, events: list[dict[str, Any]] | None = None) -> runtime.SidecarReplicateRuntimeDependencies:
+    return runtime.SidecarReplicateRuntimeDependencies(
+        get_http_client=lambda: None,
+        log=lambda *_args, **_kwargs: None,
+        log_event=lambda *_args, **_kwargs: None,
+        log_exception=lambda *_args, **_kwargs: None,
+        log_exception_with_context=lambda *_args, **_kwargs: None,
+        replicate_trace_fields=lambda payload: {"trace": True, **payload},
+        tail_text=lambda text: text[-4:],
+        project_dir=lambda: tmp_path,
+        current_run_id=lambda: "run_1",
+        current_phase=lambda: "phase_5",
+        emit_event=lambda _project_dir, **payload: events.append(payload) if events is not None else None,
+    )
+
+
+def test_runtime_ledger_and_prediction_error_use_project_context(tmp_path: Path) -> None:
+    events: list[dict[str, Any]] = []
+    deps = _deps(tmp_path, events)
+
+    runtime.log_composition(
+        output_path=str(tmp_path / "frames/composed/f_001_gen.png"),
+        prompt="frame prompt",
+        model="google/nano-banana-2",
+        prediction_id="pred_1",
+        reference_images=[],
+        success=True,
+        deps=deps,
+        aspect_ratio="16:9",
+    )
+    failure = runtime.build_prediction_error(
+        {"id": "pred_2", "model": "m", "error": "timeout (E004)", "logs": ""},
+        "original prompt",
+        deps=deps,
+    )
+
+    ledger_path = tmp_path / "logs/production_coordinator/composition_ledger.jsonl"
+    failure_path = tmp_path / "logs/prediction_failures/pred_2.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[0])
+    report = json.loads(failure_path.read_text(encoding="utf-8"))
+
+    assert ledger["run_id"] == "run_1"
+    assert ledger["phase"] == "phase_5"
+    assert failure["failure_type"] == "TIMEOUT"
+    assert report["original_prompt"] == "original prompt"
+    assert events[0]["event"] == "prediction_failure"
+
+
+def test_runtime_upload_wrapper_passes_api_dependencies(tmp_path: Path, monkeypatch) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_upload(file_path: Path, *, deps: Any) -> str:
+        captured["file_path"] = file_path
+        captured["deps"] = deps
+        return "replicate://asset"
+
+    monkeypatch.setattr(runtime._replicate, "upload_to_replicate", fake_upload)
+
+    result = asyncio.run(runtime.upload_to_replicate(tmp_path / "asset.png", deps=_deps(tmp_path)))
+
+    assert result == "replicate://asset"
+    assert captured["file_path"] == tmp_path / "asset.png"
+    assert captured["deps"].get_http_client() is None
+    assert captured["deps"].tail_text("abcdef") == "cdef"
+```
+
 ## `tests/test_sidecar_report_routes.py`
 
 ```python
@@ -208383,6 +208462,7 @@ from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_project_scripts as _sidecar_project_scripts
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
+from web import sidecar_replicate_runtime as _sidecar_replicate_runtime
 from web import sidecar_review_finalization as _sidecar_review_finalization
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
@@ -208549,29 +208629,6 @@ from web.sidecar_chat_coordination import (
     sync_changed_chat_coordination_files,
 )
 from web.sidecar_chat_state import SidecarChatState
-from web.sidecar_replicate import (
-    IMAGE_MODEL_CHAIN,
-    REPLICATE_ERROR_CODES as _REPLICATE_ERROR_CODES,
-    CompositionLedgerDependencies,
-    GenerateFallbackDependencies,
-    PredictionErrorDependencies,
-    ReplicateApiDependencies,
-    adapt_input_for_model as _replicate_adapt_input_for_model,
-    build_prediction_error as _replicate_build_prediction_error,
-    build_pro_capacity_rescue_input as _replicate_build_pro_capacity_rescue_input,
-    can_use_pro_capacity_rescue as _replicate_can_use_pro_capacity_rescue,
-    classify_replicate_error as _replicate_classify_replicate_error,
-    download_file as _replicate_download_file,
-    extract_replicate_error_code as _replicate_extract_replicate_error_code,
-    gateway_retry as _gateway_retry,
-    generate_with_fallback as _replicate_generate_with_fallback,
-    is_retryable_prediction_failure as _replicate_is_retryable_prediction_failure,
-    log_composition as _replicate_log_composition,
-    poll_replicate_prediction as _replicate_poll_replicate_prediction,
-    replicate_predict as _replicate_predict_impl,
-    retryable_status as _retryable_status,
-    upload_to_replicate as _replicate_upload_to_replicate,
-)
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -208856,7 +208913,7 @@ server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
 project_asset_event: dict[str, Any] | None = None
 
-_replicate_api_deps = ReplicateApiDependencies(
+_replicate_runtime_deps = _sidecar_replicate_runtime.SidecarReplicateRuntimeDependencies(
     get_http_client=lambda: http_client,
     log=log,
     log_event=log_event,
@@ -208864,19 +208921,10 @@ _replicate_api_deps = ReplicateApiDependencies(
     log_exception_with_context=log_exception_with_context,
     replicate_trace_fields=_replicate_trace_fields,
     tail_text=_tail_text,
-)
-_replicate_composition_deps = CompositionLedgerDependencies(
-    project_dir=_current_project_dir,
-    current_run_id=current_run_id,
-    current_phase=current_phase,
-    log=log,
-)
-_replicate_prediction_error_deps = PredictionErrorDependencies(
     project_dir=_current_project_dir,
     current_run_id=current_run_id,
     current_phase=current_phase,
     emit_event=emit_event,
-    log=log,
 )
 
 
@@ -211663,7 +211711,7 @@ async def generate_image(req: GenerateImageRequest):
 # ---------------------------------------------------------------------------
 
 def _adapt_input_for_model(model: str, base_input: dict[str, Any]) -> dict[str, Any]:
-    return _replicate_adapt_input_for_model(model, base_input)
+    return _sidecar_replicate_runtime.adapt_input_for_model(model, base_input)
 
 
 async def _generate_with_fallback(
@@ -211675,7 +211723,7 @@ async def _generate_with_fallback(
     aspect_ratio: str,
     t0: float,
 ) -> dict:
-    return await _replicate_generate_with_fallback(
+    return await _sidecar_replicate_runtime.generate_with_fallback(
         pred_input,
         headers,
         output,
@@ -211683,14 +211731,7 @@ async def _generate_with_fallback(
         reference_images,
         aspect_ratio,
         t0,
-        deps=GenerateFallbackDependencies(
-            log=log,
-            replicate_predict=_replicate_predict,
-            poll_replicate_prediction=_poll_replicate_prediction,
-            build_prediction_error=_build_prediction_error,
-            log_composition=_log_composition,
-            download_file=_download_file,
-        ),
+        deps=_replicate_runtime_deps,
     )
 
 
@@ -211856,23 +211897,23 @@ app.include_router(
 
 
 def _extract_replicate_error_code(error_msg: str) -> str:
-    return _replicate_extract_replicate_error_code(error_msg)
+    return _sidecar_replicate_runtime.extract_replicate_error_code(error_msg)
 
 
 def _classify_replicate_error(error_msg: str, logs: str) -> dict:
-    return _replicate_classify_replicate_error(error_msg, logs)
+    return _sidecar_replicate_runtime.classify_replicate_error(error_msg, logs)
 
 
 def _is_retryable_prediction_failure(error_detail: dict, error_msg: str) -> bool:
-    return _replicate_is_retryable_prediction_failure(error_detail, error_msg)
+    return _sidecar_replicate_runtime.is_retryable_prediction_failure(error_detail, error_msg)
 
 
 def _can_use_pro_capacity_rescue(model: str, pred_input: dict[str, Any], error_detail: dict) -> bool:
-    return _replicate_can_use_pro_capacity_rescue(model, pred_input, error_detail)
+    return _sidecar_replicate_runtime.can_use_pro_capacity_rescue(model, pred_input, error_detail)
 
 
 def _build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any]:
-    return _replicate_build_pro_capacity_rescue_input(pred_input)
+    return _sidecar_replicate_runtime.build_pro_capacity_rescue_input(pred_input)
 
 
 def _log_composition(
@@ -211887,14 +211928,14 @@ def _log_composition(
     error: str | None = None,
     duration_ms: int | None = None,
 ) -> None:
-    _replicate_log_composition(
+    _sidecar_replicate_runtime.log_composition(
         output_path=output_path,
         prompt=prompt,
         model=model,
         prediction_id=prediction_id,
         reference_images=reference_images,
         success=success,
-        deps=_replicate_composition_deps,
+        deps=_replicate_runtime_deps,
         aspect_ratio=aspect_ratio,
         seed=seed,
         error=error,
@@ -211903,30 +211944,43 @@ def _log_composition(
 
 
 def _build_prediction_error(pred_data: dict, original_prompt: str) -> dict:
-    return _replicate_build_prediction_error(
+    return _sidecar_replicate_runtime.build_prediction_error(
         pred_data,
         original_prompt,
-        deps=_replicate_prediction_error_deps,
+        deps=_replicate_runtime_deps,
     )
 
 
 async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
-    return await _replicate_predict_impl(model, pred_input, headers, deps=_replicate_api_deps)
+    return await _sidecar_replicate_runtime.replicate_predict(
+        model,
+        pred_input,
+        headers,
+        deps=_replicate_runtime_deps,
+    )
 
 
 async def _upload_to_replicate(file_path: Path) -> str:
-    return await _replicate_upload_to_replicate(file_path, deps=_replicate_api_deps)
+    return await _sidecar_replicate_runtime.upload_to_replicate(
+        file_path,
+        deps=_replicate_runtime_deps,
+    )
 
 
 async def _poll_replicate_prediction(prediction_id: str, headers: dict) -> dict:
-    return await _replicate_poll_replicate_prediction(
+    return await _sidecar_replicate_runtime.poll_replicate_prediction(
         prediction_id,
         headers,
-        deps=_replicate_api_deps,
+        deps=_replicate_runtime_deps,
     )
 
+
 async def _download_file(url: str, output: Path) -> None:
-    await _replicate_download_file(url, output, deps=_replicate_api_deps)
+    await _sidecar_replicate_runtime.download_file(
+        url,
+        output,
+        deps=_replicate_runtime_deps,
+    )
 
 
 mount_static_web(app, WEB_DIST_DIR)
@@ -216654,6 +216708,227 @@ async def download_file(url: str, output: Path, *, deps: ReplicateApiDependencie
                 f.write(chunk)
     os.replace(tmp, output)
     deps.log("Download", f"Saved {output}")
+```
+
+## `web/sidecar_replicate_runtime.py`
+
+```python
+"""Runtime wiring for sidecar Replicate bridge helpers."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from web import sidecar_replicate as _replicate
+
+
+IMAGE_MODEL_CHAIN = _replicate.IMAGE_MODEL_CHAIN
+REPLICATE_ERROR_CODES = _replicate.REPLICATE_ERROR_CODES
+gateway_retry = _replicate.gateway_retry
+retryable_status = _replicate.retryable_status
+
+
+@dataclass(frozen=True)
+class SidecarReplicateRuntimeDependencies:
+    get_http_client: Callable[[], httpx.AsyncClient | None]
+    log: Callable[..., None]
+    log_event: Callable[..., None]
+    log_exception: Callable[..., None]
+    log_exception_with_context: Callable[..., None]
+    replicate_trace_fields: Callable[[dict[str, Any]], dict[str, Any]]
+    tail_text: Callable[[str], str]
+    project_dir: Callable[[], Path]
+    current_run_id: Callable[[], str | None]
+    current_phase: Callable[[], str | None]
+    emit_event: Callable[..., Any]
+
+
+def _api_deps(deps: SidecarReplicateRuntimeDependencies) -> _replicate.ReplicateApiDependencies:
+    return _replicate.ReplicateApiDependencies(
+        get_http_client=deps.get_http_client,
+        log=deps.log,
+        log_event=deps.log_event,
+        log_exception=deps.log_exception,
+        log_exception_with_context=deps.log_exception_with_context,
+        replicate_trace_fields=deps.replicate_trace_fields,
+        tail_text=deps.tail_text,
+    )
+
+
+def _composition_deps(
+    deps: SidecarReplicateRuntimeDependencies,
+) -> _replicate.CompositionLedgerDependencies:
+    return _replicate.CompositionLedgerDependencies(
+        project_dir=deps.project_dir,
+        current_run_id=deps.current_run_id,
+        current_phase=deps.current_phase,
+        log=deps.log,
+    )
+
+
+def _prediction_error_deps(
+    deps: SidecarReplicateRuntimeDependencies,
+) -> _replicate.PredictionErrorDependencies:
+    return _replicate.PredictionErrorDependencies(
+        project_dir=deps.project_dir,
+        current_run_id=deps.current_run_id,
+        current_phase=deps.current_phase,
+        emit_event=deps.emit_event,
+        log=deps.log,
+    )
+
+
+def extract_replicate_error_code(error_msg: str) -> str:
+    return _replicate.extract_replicate_error_code(error_msg)
+
+
+def classify_replicate_error(error_msg: str, logs: str) -> dict[str, Any]:
+    return _replicate.classify_replicate_error(error_msg, logs)
+
+
+def is_retryable_prediction_failure(error_detail: dict[str, Any], error_msg: str) -> bool:
+    return _replicate.is_retryable_prediction_failure(error_detail, error_msg)
+
+
+def can_use_pro_capacity_rescue(model: str, pred_input: dict[str, Any], error_detail: dict[str, Any]) -> bool:
+    return _replicate.can_use_pro_capacity_rescue(model, pred_input, error_detail)
+
+
+def build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any]:
+    return _replicate.build_pro_capacity_rescue_input(pred_input)
+
+
+def adapt_input_for_model(model: str, base_input: dict[str, Any]) -> dict[str, Any]:
+    return _replicate.adapt_input_for_model(model, base_input)
+
+
+async def generate_with_fallback(
+    pred_input: dict[str, Any],
+    headers: dict[str, Any],
+    output: Path,
+    prompt: str,
+    reference_images: list[str],
+    aspect_ratio: str,
+    t0: float,
+    *,
+    deps: SidecarReplicateRuntimeDependencies,
+) -> dict[str, Any]:
+    return await _replicate.generate_with_fallback(
+        pred_input,
+        headers,
+        output,
+        prompt,
+        reference_images,
+        aspect_ratio,
+        t0,
+        deps=_replicate.GenerateFallbackDependencies(
+            log=deps.log,
+            replicate_predict=lambda model, adapted, request_headers: replicate_predict(
+                model,
+                adapted,
+                request_headers,
+                deps=deps,
+            ),
+            poll_replicate_prediction=lambda prediction_id, request_headers: poll_replicate_prediction(
+                prediction_id,
+                request_headers,
+                deps=deps,
+            ),
+            build_prediction_error=lambda pred_data, original_prompt: build_prediction_error(
+                pred_data,
+                original_prompt,
+                deps=deps,
+            ),
+            log_composition=lambda **payload: log_composition(**payload, deps=deps),
+            download_file=lambda url, path: download_file(url, path, deps=deps),
+        ),
+    )
+
+
+def log_composition(
+    *,
+    output_path: str,
+    prompt: str,
+    model: str,
+    prediction_id: str,
+    reference_images: list[str],
+    success: bool,
+    deps: SidecarReplicateRuntimeDependencies,
+    aspect_ratio: str = "",
+    seed: Any = None,
+    error: str | None = None,
+    duration_ms: int | None = None,
+) -> None:
+    _replicate.log_composition(
+        output_path=output_path,
+        prompt=prompt,
+        model=model,
+        prediction_id=prediction_id,
+        reference_images=reference_images,
+        success=success,
+        deps=_composition_deps(deps),
+        aspect_ratio=aspect_ratio,
+        seed=seed,
+        error=error,
+        duration_ms=duration_ms,
+    )
+
+
+def build_prediction_error(
+    pred_data: dict[str, Any],
+    original_prompt: str,
+    *,
+    deps: SidecarReplicateRuntimeDependencies,
+) -> dict[str, Any]:
+    return _replicate.build_prediction_error(
+        pred_data,
+        original_prompt,
+        deps=_prediction_error_deps(deps),
+    )
+
+
+async def replicate_predict(
+    model: str,
+    pred_input: dict[str, Any],
+    headers: dict[str, Any],
+    *,
+    deps: SidecarReplicateRuntimeDependencies,
+) -> dict[str, Any]:
+    return await _replicate.replicate_predict(model, pred_input, headers, deps=_api_deps(deps))
+
+
+async def upload_to_replicate(
+    file_path: Path,
+    *,
+    deps: SidecarReplicateRuntimeDependencies,
+) -> str:
+    return await _replicate.upload_to_replicate(file_path, deps=_api_deps(deps))
+
+
+async def poll_replicate_prediction(
+    prediction_id: str,
+    headers: dict[str, Any],
+    *,
+    deps: SidecarReplicateRuntimeDependencies,
+) -> dict[str, Any]:
+    return await _replicate.poll_replicate_prediction(
+        prediction_id,
+        headers,
+        deps=_api_deps(deps),
+    )
+
+
+async def download_file(
+    url: str,
+    output: Path,
+    *,
+    deps: SidecarReplicateRuntimeDependencies,
+) -> None:
+    await _replicate.download_file(url, output, deps=_api_deps(deps))
 ```
 
 ## `web/sidecar_review_alignment.py`
