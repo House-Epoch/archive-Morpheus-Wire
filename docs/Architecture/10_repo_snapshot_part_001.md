@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T03:49:38.038980+00:00`
+- Generated at: `2026-05-14T03:55:00.996481+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `731`
 - Text files embedded: `701`
 - Binary files summarized: `30`
-- Total bytes scanned: `13181463`
+- Total bytes scanned: `13182262`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1051,8 +1051,10 @@ CMD ["/app/bin/start-service.sh"]
   - Moved the Phase 4 reference image population driver into `pipeline.phases.phase_4_references`, with run_pipeline delegating the asset generation, validation, reporting, completeness gate, and manifest advancement flow through an explicit context.
 - [x] **5.6g** Extract `phase_5_frames.py`
   - Moved the Phase 5 final-frame generation driver into `pipeline.phases.phase_5_frames`, with world-lock checks, Phase 4 asset readiness fallback, frame generation, reporting, quality gate, and manifest advancement delegated through an explicit context.
-- [ ] **5.6h** Extract `phase_6_video.py`
-- [ ] **5.6i** Extract `phase_7_export.py`
+- [x] **5.6h** Extract `phase_6_video.py`
+  - `pipeline.phases.phase_6_video` now owns populated Phase 6 dispatch through `Phase6VideoDriverContext`; `legacy_runner.py` only wires callbacks and runtime dependencies.
+- [x] **5.6i** Extract `phase_7_export.py`
+  - `pipeline.phases.phase_7_export` owns deterministic ffmpeg export, verification, dialogue timing refresh, manifest closure, and reporting.
 - [ ] **5.6j** Wire orchestrator to dispatch to phase modules
 - [ ] **5.6k** Delete `run_pipeline.py`
 
@@ -132151,6 +132153,7 @@ from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writ
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
+from pipeline.phase6_video_driver import Phase6VideoDriverContext
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import project_runtime_config as _project_runtime_config
@@ -142078,12 +142081,13 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
         return GraphStore(*args, **kwargs)
 
+    driver_context = _phase_6_video_driver_context(phase_timers)
     return run_phase_6_video(
         Phase6VideoContext(
             project_dir=PROJECT_DIR,
             manifest_path=MANIFEST_PATH,
             phase_timers=phase_timers,
-            run_legacy_video_generation=_phase_6_video_generation_legacy,
+            driver_context=driver_context,
             timer_factory=Timer,
             graph_store_factory=graph_store_factory,
             advance_phase=advance_phase,
@@ -142095,7 +142099,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
+def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContext:
     import asyncio as _aio
 
     from pipeline.graph.prompt_assembler.refiner import (
@@ -142115,69 +142119,66 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
         write_video_prompt_bundles,
     )
 
-    return _phase6_video_driver.run_phase6_video_generation_pipeline(
-        dry_run=dry_run,
-        context=_phase6_video_driver.Phase6VideoDriverContext(
-            project_dir=PROJECT_DIR,
-            manifest_path=MANIFEST_PATH,
-            phase_timers=phase_timers,
-            pipeline_run_id=PIPELINE_RUN_ID,
-            phase_env=PHASE_ENV,
-            video_gen_concurrency=VIDEO_GEN_CONCURRENCY,
-            video_refine_concurrency=VIDEO_REFINE_CONCURRENCY,
-            max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-            extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
-            cyan=CYAN,
-            yellow=YELLOW,
-            red=RED,
-            timer_factory=Timer,
-            graph_store_factory=GraphStore,
-            load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
-            plan_phase6_video_bundles=_phase6_video_driver.phase6_video_planning.plan_phase6_video_bundles,
-            build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
-            run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
-            finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
-            safe_int=_safe_int,
-            run_async=_aio.run,
-            build_video_push_judge_contexts=build_video_push_judge_contexts,
-            judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
-            plan_video_prompt_bundles=plan_video_prompt_bundles,
-            merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
-            refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
-            write_video_prompt_bundles=write_video_prompt_bundles,
-            assemble_video_prompt=assemble_video_prompt,
-            apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
-            validate_video_prompt_node=VideoPromptNode.model_validate,
-            first_dialogue_extension_plan=_first_dialogue_extension_plan,
-            project_relative_path=project_relative_path,
-            frame_image_path=frame_image_path,
-            refine_rep_video_prompt=refine_rep_video_prompt,
-            build_video_request_projection=build_video_request_projection,
-            refine_status_kind=_refine_status_kind,
-            generate_video_clip=_generate_video_clip,
-            dialogue_transcription_can_track=_dialogue_transcription_can_track,
-            build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
-            extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
-            progress_eta_suffix=_progress_eta_suffix,
-            mark_frame_video=mark_frame_video,
-            save_graph_projection=save_graph_projection,
-            collect_files_in=collect_files_in,
-            save_phase_report=save_phase_report,
-            run_quality_gate=run_quality_gate,
-            list_dir_files=list_dir_files,
-            emit_event=emit_event,
-            block_phase=block_phase,
-            advance_phase=advance_phase,
-            video_clips_dir=video_clips_dir,
-            log=log,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            log_err=log_err,
-            live_log=live_log,
-            emit_substage=emit_substage,
-            exit_pipeline=sys.exit,
-        ),
+    return Phase6VideoDriverContext(
+        project_dir=PROJECT_DIR,
+        manifest_path=MANIFEST_PATH,
+        phase_timers=phase_timers,
+        pipeline_run_id=PIPELINE_RUN_ID,
+        phase_env=PHASE_ENV,
+        video_gen_concurrency=VIDEO_GEN_CONCURRENCY,
+        video_refine_concurrency=VIDEO_REFINE_CONCURRENCY,
+        max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+        extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+        cyan=CYAN,
+        yellow=YELLOW,
+        red=RED,
+        timer_factory=Timer,
+        graph_store_factory=GraphStore,
+        load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
+        plan_phase6_video_bundles=_phase6_video_driver.phase6_video_planning.plan_phase6_video_bundles,
+        build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
+        run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
+        finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
+        safe_int=_safe_int,
+        run_async=_aio.run,
+        build_video_push_judge_contexts=build_video_push_judge_contexts,
+        judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
+        plan_video_prompt_bundles=plan_video_prompt_bundles,
+        merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
+        refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
+        write_video_prompt_bundles=write_video_prompt_bundles,
+        assemble_video_prompt=assemble_video_prompt,
+        apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
+        validate_video_prompt_node=VideoPromptNode.model_validate,
+        first_dialogue_extension_plan=_first_dialogue_extension_plan,
+        project_relative_path=project_relative_path,
+        frame_image_path=frame_image_path,
+        refine_rep_video_prompt=refine_rep_video_prompt,
+        build_video_request_projection=build_video_request_projection,
+        refine_status_kind=_refine_status_kind,
+        generate_video_clip=_generate_video_clip,
+        dialogue_transcription_can_track=_dialogue_transcription_can_track,
+        build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
+        extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
+        progress_eta_suffix=_progress_eta_suffix,
+        mark_frame_video=mark_frame_video,
+        save_graph_projection=save_graph_projection,
+        collect_files_in=collect_files_in,
+        save_phase_report=save_phase_report,
+        run_quality_gate=run_quality_gate,
+        list_dir_files=list_dir_files,
+        emit_event=emit_event,
+        block_phase=block_phase,
+        advance_phase=advance_phase,
+        video_clips_dir=video_clips_dir,
+        log=log,
+        log_header=log_header,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        log_err=log_err,
+        live_log=live_log,
+        emit_substage=emit_substage,
+        exit_pipeline=sys.exit,
     )
 
 
@@ -152488,13 +152489,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pipeline.phase6_video_driver import Phase6VideoDriverContext, run_phase6_video_generation_pipeline
+
 
 @dataclass(frozen=True)
 class Phase6VideoContext:
     project_dir: Path
     manifest_path: Path
     phase_timers: dict[str, Any]
-    run_legacy_video_generation: Callable[[bool, dict[str, Any]], None]
+    driver_context: Phase6VideoDriverContext | None
     timer_factory: Callable[[], Any]
     graph_store_factory: Callable[..., Any]
     advance_phase: Callable[[int, int, bool], Any]
@@ -152518,10 +152521,12 @@ def _frame_ids_from_graph_or_manifest(context: Phase6VideoContext) -> list[str]:
 
 
 def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> None:
-    """Run Phase 6 video generation, delegating populated projects to the legacy body."""
+    """Run Phase 6 video generation."""
     frame_ids = _frame_ids_from_graph_or_manifest(context)
     if frame_ids:
-        context.run_legacy_video_generation(dry_run, context.phase_timers)
+        if context.driver_context is None:
+            raise RuntimeError("Phase 6 video driver context is required when frames exist")
+        run_phase6_video_generation_pipeline(dry_run=dry_run, context=context.driver_context)
         return
 
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
@@ -182035,6 +182040,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline.phases import phase_6_video as phase6_module
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 
 
@@ -182063,6 +182069,7 @@ def _context(
     *,
     graph: FakeGraph | None = None,
     graph_missing: bool = False,
+    driver_context: Any = None,
 ) -> Phase6VideoContext:
     def graph_store_factory(*_args: Any, **_kwargs: Any) -> FakeStore:
         if graph_missing:
@@ -182073,7 +182080,7 @@ def _context(
         project_dir=tmp_path,
         manifest_path=tmp_path / "project_manifest.json",
         phase_timers={},
-        run_legacy_video_generation=lambda dry_run, timers: calls.append(("legacy_video", dry_run, timers)),
+        driver_context=driver_context,
         timer_factory=FakeTimer,
         graph_store_factory=graph_store_factory,
         advance_phase=lambda completed, next_phase, dry_run: calls.append(("advance", completed, next_phase, dry_run)),
@@ -182083,13 +182090,24 @@ def _context(
     )
 
 
-def test_run_phase_6_video_delegates_when_graph_has_frames(tmp_path: Path) -> None:
+def test_run_phase_6_video_dispatches_driver_when_graph_has_frames(tmp_path: Path, monkeypatch) -> None:
     calls: list[Any] = []
-    context = _context(tmp_path, calls, graph=FakeGraph(["f_001"], {"f_001": object()}))
+    driver_context = object()
+    monkeypatch.setattr(
+        phase6_module,
+        "run_phase6_video_generation_pipeline",
+        lambda *, dry_run, context: calls.append(("driver", dry_run, context)),
+    )
+    context = _context(
+        tmp_path,
+        calls,
+        graph=FakeGraph(["f_001"], {"f_001": object()}),
+        driver_context=driver_context,
+    )
 
     run_phase_6_video(context, dry_run=False)
 
-    assert calls == [("legacy_video", False, context.phase_timers)]
+    assert calls == [("driver", False, driver_context)]
 
 
 def test_run_phase_6_video_advances_empty_graph_without_legacy(tmp_path: Path) -> None:
@@ -182100,19 +182118,25 @@ def test_run_phase_6_video_advances_empty_graph_without_legacy(tmp_path: Path) -
 
     assert ("advance", 6, 7, True) in calls
     assert "phase_6" in context.phase_timers
-    assert not any(call[0] == "legacy_video" for call in calls)
+    assert not any(call[0] == "driver" for call in calls)
 
 
-def test_run_phase_6_video_delegates_when_manifest_has_frames(tmp_path: Path) -> None:
+def test_run_phase_6_video_dispatches_driver_when_manifest_has_frames(tmp_path: Path, monkeypatch) -> None:
     calls: list[Any] = []
-    context = _context(tmp_path, calls, graph_missing=True)
+    driver_context = object()
+    monkeypatch.setattr(
+        phase6_module,
+        "run_phase6_video_generation_pipeline",
+        lambda *, dry_run, context: calls.append(("driver", dry_run, context)),
+    )
+    context = _context(tmp_path, calls, graph_missing=True, driver_context=driver_context)
     context.manifest_path.write_text(
         '{"frames": [{"frameId": "f_001"}, {"frameId": ""}, {"frameId": "f_002"}]}'
     )
 
     run_phase_6_video(context, dry_run=False)
 
-    assert calls == [("legacy_video", False, context.phase_timers)]
+    assert calls == [("driver", False, driver_context)]
 ```
 
 ## `tests/test_phase_7_export.py`

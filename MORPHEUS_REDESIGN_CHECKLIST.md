@@ -289,8 +289,10 @@
   - Moved the Phase 4 reference image population driver into `pipeline.phases.phase_4_references`, with run_pipeline delegating the asset generation, validation, reporting, completeness gate, and manifest advancement flow through an explicit context.
 - [x] **5.6g** Extract `phase_5_frames.py`
   - Moved the Phase 5 final-frame generation driver into `pipeline.phases.phase_5_frames`, with world-lock checks, Phase 4 asset readiness fallback, frame generation, reporting, quality gate, and manifest advancement delegated through an explicit context.
-- [ ] **5.6h** Extract `phase_6_video.py`
-- [ ] **5.6i** Extract `phase_7_export.py`
+- [x] **5.6h** Extract `phase_6_video.py`
+  - `pipeline.phases.phase_6_video` now owns populated Phase 6 dispatch through `Phase6VideoDriverContext`; `legacy_runner.py` only wires callbacks and runtime dependencies.
+- [x] **5.6i** Extract `phase_7_export.py`
+  - `pipeline.phases.phase_7_export` owns deterministic ffmpeg export, verification, dialogue timing refresh, manifest closure, and reporting.
 - [ ] **5.6j** Wire orchestrator to dispatch to phase modules
 - [ ] **5.6k** Delete `run_pipeline.py`
 

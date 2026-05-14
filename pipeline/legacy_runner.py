@@ -66,6 +66,7 @@ from pipeline.phases.phase_2_writer import Phase2WriterContext, run_phase_2_writ
 from pipeline.phases.phase_3_graph import Phase3GraphContext, run_phase_3_graph
 from pipeline.phases.phase_4_references import Phase4ReferencesContext, run_phase_4_references
 from pipeline.phases.phase_5_frames import Phase5FramesContext, run_phase_5_frames
+from pipeline.phase6_video_driver import Phase6VideoDriverContext
 from pipeline.phases.phase_6_video import Phase6VideoContext, run_phase_6_video
 from pipeline.phases.phase_7_export import Phase7ExportContext, run_phase_7_export
 from pipeline import project_runtime_config as _project_runtime_config
@@ -9993,12 +9994,13 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
 
         return GraphStore(*args, **kwargs)
 
+    driver_context = _phase_6_video_driver_context(phase_timers)
     return run_phase_6_video(
         Phase6VideoContext(
             project_dir=PROJECT_DIR,
             manifest_path=MANIFEST_PATH,
             phase_timers=phase_timers,
-            run_legacy_video_generation=_phase_6_video_generation_legacy,
+            driver_context=driver_context,
             timer_factory=Timer,
             graph_store_factory=graph_store_factory,
             advance_phase=advance_phase,
@@ -10010,7 +10012,7 @@ def phase_6_video_generation(dry_run: bool, phase_timers: dict) -> None:
     )
 
 
-def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
+def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContext:
     import asyncio as _aio
 
     from pipeline.graph.prompt_assembler.refiner import (
@@ -10030,69 +10032,66 @@ def _phase_6_video_generation_legacy(dry_run: bool, phase_timers: dict) -> None:
         write_video_prompt_bundles,
     )
 
-    return _phase6_video_driver.run_phase6_video_generation_pipeline(
-        dry_run=dry_run,
-        context=_phase6_video_driver.Phase6VideoDriverContext(
-            project_dir=PROJECT_DIR,
-            manifest_path=MANIFEST_PATH,
-            phase_timers=phase_timers,
-            pipeline_run_id=PIPELINE_RUN_ID,
-            phase_env=PHASE_ENV,
-            video_gen_concurrency=VIDEO_GEN_CONCURRENCY,
-            video_refine_concurrency=VIDEO_REFINE_CONCURRENCY,
-            max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
-            extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
-            cyan=CYAN,
-            yellow=YELLOW,
-            red=RED,
-            timer_factory=Timer,
-            graph_store_factory=GraphStore,
-            load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
-            plan_phase6_video_bundles=_phase6_video_driver.phase6_video_planning.plan_phase6_video_bundles,
-            build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
-            run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
-            finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
-            safe_int=_safe_int,
-            run_async=_aio.run,
-            build_video_push_judge_contexts=build_video_push_judge_contexts,
-            judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
-            plan_video_prompt_bundles=plan_video_prompt_bundles,
-            merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
-            refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
-            write_video_prompt_bundles=write_video_prompt_bundles,
-            assemble_video_prompt=assemble_video_prompt,
-            apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
-            validate_video_prompt_node=VideoPromptNode.model_validate,
-            first_dialogue_extension_plan=_first_dialogue_extension_plan,
-            project_relative_path=project_relative_path,
-            frame_image_path=frame_image_path,
-            refine_rep_video_prompt=refine_rep_video_prompt,
-            build_video_request_projection=build_video_request_projection,
-            refine_status_kind=_refine_status_kind,
-            generate_video_clip=_generate_video_clip,
-            dialogue_transcription_can_track=_dialogue_transcription_can_track,
-            build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
-            extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
-            progress_eta_suffix=_progress_eta_suffix,
-            mark_frame_video=mark_frame_video,
-            save_graph_projection=save_graph_projection,
-            collect_files_in=collect_files_in,
-            save_phase_report=save_phase_report,
-            run_quality_gate=run_quality_gate,
-            list_dir_files=list_dir_files,
-            emit_event=emit_event,
-            block_phase=block_phase,
-            advance_phase=advance_phase,
-            video_clips_dir=video_clips_dir,
-            log=log,
-            log_header=log_header,
-            log_ok=log_ok,
-            log_warn=log_warn,
-            log_err=log_err,
-            live_log=live_log,
-            emit_substage=emit_substage,
-            exit_pipeline=sys.exit,
-        ),
+    return Phase6VideoDriverContext(
+        project_dir=PROJECT_DIR,
+        manifest_path=MANIFEST_PATH,
+        phase_timers=phase_timers,
+        pipeline_run_id=PIPELINE_RUN_ID,
+        phase_env=PHASE_ENV,
+        video_gen_concurrency=VIDEO_GEN_CONCURRENCY,
+        video_refine_concurrency=VIDEO_REFINE_CONCURRENCY,
+        max_segments=_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS,
+        extension_segment_seconds=_VIDEO_EXTENSION_SEGMENT_SECONDS,
+        cyan=CYAN,
+        yellow=YELLOW,
+        red=RED,
+        timer_factory=Timer,
+        graph_store_factory=GraphStore,
+        load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
+        plan_phase6_video_bundles=_phase6_video_driver.phase6_video_planning.plan_phase6_video_bundles,
+        build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
+        run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
+        finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
+        safe_int=_safe_int,
+        run_async=_aio.run,
+        build_video_push_judge_contexts=build_video_push_judge_contexts,
+        judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
+        plan_video_prompt_bundles=plan_video_prompt_bundles,
+        merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
+        refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
+        write_video_prompt_bundles=write_video_prompt_bundles,
+        assemble_video_prompt=assemble_video_prompt,
+        apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
+        validate_video_prompt_node=VideoPromptNode.model_validate,
+        first_dialogue_extension_plan=_first_dialogue_extension_plan,
+        project_relative_path=project_relative_path,
+        frame_image_path=frame_image_path,
+        refine_rep_video_prompt=refine_rep_video_prompt,
+        build_video_request_projection=build_video_request_projection,
+        refine_status_kind=_refine_status_kind,
+        generate_video_clip=_generate_video_clip,
+        dialogue_transcription_can_track=_dialogue_transcription_can_track,
+        build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
+        extend_dialogue_clip_from_remaining_text=_extend_dialogue_clip_from_remaining_text,
+        progress_eta_suffix=_progress_eta_suffix,
+        mark_frame_video=mark_frame_video,
+        save_graph_projection=save_graph_projection,
+        collect_files_in=collect_files_in,
+        save_phase_report=save_phase_report,
+        run_quality_gate=run_quality_gate,
+        list_dir_files=list_dir_files,
+        emit_event=emit_event,
+        block_phase=block_phase,
+        advance_phase=advance_phase,
+        video_clips_dir=video_clips_dir,
+        log=log,
+        log_header=log_header,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        log_err=log_err,
+        live_log=live_log,
+        emit_substage=emit_substage,
+        exit_pipeline=sys.exit,
     )
 
 
