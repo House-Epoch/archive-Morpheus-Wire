@@ -303,6 +303,7 @@ graph TD
     tests_test_sidecar_chat_context["tests.test_sidecar_chat_context"]
     tests_test_sidecar_chat_coordination["tests.test_sidecar_chat_coordination"]
     tests_test_sidecar_chat_route["tests.test_sidecar_chat_route"]
+    tests_test_sidecar_chat_runtime["tests.test_sidecar_chat_runtime"]
     tests_test_sidecar_chat_state["tests.test_sidecar_chat_state"]
     tests_test_sidecar_concept_route["tests.test_sidecar_concept_route"]
     tests_test_sidecar_context_review_route["tests.test_sidecar_context_review_route"]
@@ -451,6 +452,7 @@ graph TD
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
     web_sidecar_chat_context["web.sidecar_chat_context"]
     web_sidecar_chat_coordination["web.sidecar_chat_coordination"]
+    web_sidecar_chat_runtime["web.sidecar_chat_runtime"]
     web_sidecar_chat_state["web.sidecar_chat_state"]
     web_sidecar_dirty_markers["web.sidecar_dirty_markers"]
     web_sidecar_generation_helpers["web.sidecar_generation_helpers"]
@@ -1092,6 +1094,8 @@ graph TD
     tests_test_sidecar_chat_context --> web_sidecar_chat_context
     tests_test_sidecar_chat_coordination --> web_sidecar_chat_coordination
     tests_test_sidecar_chat_route --> web_routes_chat
+    tests_test_sidecar_chat_runtime --> pipeline_llm_morpheus_agent
+    tests_test_sidecar_chat_runtime --> web_sidecar_chat_runtime
     tests_test_sidecar_chat_state --> web_sidecar_chat_state
     tests_test_sidecar_chat_state --> web_workspace_state
     tests_test_sidecar_concept_route --> web_routes_concept
@@ -1331,7 +1335,6 @@ graph TD
     web_sidecar_app --> pipeline_graph_reference_collector
     web_sidecar_app --> pipeline_graph_runtime_state
     web_sidecar_app --> pipeline_graph_store
-    web_sidecar_app --> pipeline_llm_morpheus_agent
     web_sidecar_app --> pipeline_llm_xai_client
     web_sidecar_app --> pipeline_orchestrator
     web_sidecar_app --> web
@@ -1363,7 +1366,7 @@ graph TD
     web_sidecar_app --> web_sidecar_asset_overlay
     web_sidecar_app --> web_sidecar_asset_runtime
     web_sidecar_app --> web_sidecar_audit_middleware
-    web_sidecar_app --> web_sidecar_chat_context
+    web_sidecar_app --> web_sidecar_chat_runtime
     web_sidecar_app --> web_sidecar_dirty_markers
     web_sidecar_app --> web_sidecar_generation_helpers
     web_sidecar_app --> web_sidecar_identity_context
@@ -1397,6 +1400,9 @@ graph TD
     web_sidecar_asset_runtime --> web_sidecar_project_files
     web_sidecar_asset_runtime --> web_sidecar_upload_helpers
     web_sidecar_asset_runtime --> web_workspace_assets
+    web_sidecar_chat_runtime --> pipeline_llm_morpheus_agent
+    web_sidecar_chat_runtime --> web
+    web_sidecar_chat_runtime --> web_sidecar_chat_context
     web_sidecar_generation_helpers --> media_paths
     web_sidecar_generation_helpers --> pipeline_graph_store
     web_sidecar_image_tagging --> media_image_tagger

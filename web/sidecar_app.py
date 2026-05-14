@@ -30,7 +30,7 @@ from web import sidecar_approval_gates as _sidecar_approval_gates
 from web import sidecar_asset_runtime as _sidecar_asset_runtime
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
-from web import sidecar_chat_context as _sidecar_chat_context
+from web import sidecar_chat_runtime as _sidecar_chat_runtime
 from web import sidecar_dirty_markers as _sidecar_dirty_markers
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_image_tagging as _sidecar_image_tagging
@@ -52,7 +52,6 @@ from web import sidecar_timeline_runtime as _sidecar_timeline_runtime
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
-from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
 from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media.paths import (
@@ -1917,14 +1916,6 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
     )
 
 
-def _focus_target_context_summary(target: dict[str, Any]) -> str:
-    return _sidecar_chat_context.focus_target_context_summary(target, _chat_context_deps())
-
-
-def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict[str, Any]] | None = None) -> str:
-    return _sidecar_chat_context.focus_summary(focus_target, focus_targets, _chat_context_deps())
-
-
 def _approval_key(gate: str) -> str:
     key = _sidecar_approval_gates.approval_key(gate)
     if key is None:
@@ -2073,73 +2064,23 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     return await _workspace_snapshot_async(project_id)
 
 
-_PHASE_NAMES = _sidecar_chat_context.PHASE_NAMES
-_USER_FACING_PROJECT_STATUSES = _sidecar_chat_context.USER_FACING_PROJECT_STATUSES
-
-
-def _chat_context_deps() -> _sidecar_chat_context.ChatContextDependencies:
-    return _sidecar_chat_context.ChatContextDependencies(
-        project_dir=PROJECT_DIR,
-        build_frame_context=build_frame_context,
-        frame_image_path=frame_image_path,
-        frame_video_path=frame_video_path,
-        load_json=load_json,
-        workspace_state=_workspace_state,
-        status_from_phase_files=_status_from_phase_files,
-    )
-
-
-def _stage_context_summary() -> str:
-    return _sidecar_chat_context.stage_context_summary(_chat_context_deps())
-
-
-def _run_morpheus_chat(
-    content: str,
-    focus_target: dict[str, Any] | None = None,
-    focus_targets: list[dict[str, Any]] | None = None,
-    mode: str = "suggest",
-    conversation_history: list[dict[str, Any]] | None = None,
-) -> "MorpheusResult":
-    from pipeline.llm.morpheus_agent import MorpheusResult
-    if not XAI_API_KEY:
-        return MorpheusResult(
-            text=(
-                "Morpheus is not configured yet because XAI_API_KEY is missing on the runtime backend. "
-                "The workspace is loaded, but chat reasoning is unavailable."
-            ),
-            intent="error",
-            action="error",
-        )
-
-    mode_normalized = str(mode or "suggest").strip().lower()
-    # The agent's scope rules + tool flow live in MorpheusAgent.PERSONALITY_PROMPT
-    # (pipeline/llm/morpheus_agent.py). Keep this per-request prefix tight: just the
-    # mode hint + focus + stage context. Do NOT re-state scope rules here —
-    # duplication invites contradictions when the charter evolves.
-    mode_hint = (
-        "Mode: single permission-gated Morpheus chat. Read and inspect freely. "
-        "If the user asks for a project change, ask for confirmation before any manifest, graph, text, "
-        "or media mutation. After confirmation, use creative_output/manifest.md as the canonical write "
-        "contact point for frame changes and use image/video tools only to launch targeted media edits."
-    )
-    system_prompt = mode_hint
-    system_prompt += _focus_summary(focus_target, focus_targets)
-    system_prompt += _stage_context_summary()
-
-    agent = MorpheusAgent(
-        api_key=XAI_API_KEY,
-        project_root=PROJECT_DIR,
-        repo_root=APP_DIR,
-        skills_dir=SKILLS_DIR,
-    )
-    return agent.run(
-        content,
-        system_prompt=system_prompt,
-        mode=mode_normalized,
-        cache_key=f"{PROJECT_DIR.name}-ui-chat-{mode_normalized}",
-        max_tool_turns=16,
-        conversation_history=conversation_history or [],
-    )
+_chat_runtime = _sidecar_chat_runtime.SidecarChatRuntime(
+    project_dir=_current_project_dir,
+    app_dir=APP_DIR,
+    skills_dir=SKILLS_DIR,
+    build_frame_context=build_frame_context,
+    frame_image_path=frame_image_path,
+    frame_video_path=frame_video_path,
+    load_json=load_json,
+    workspace_state=_workspace_state,
+    status_from_phase_files=_status_from_phase_files,
+    xai_api_key=lambda: XAI_API_KEY,
+)
+_chat_context_deps = _chat_runtime.chat_context_deps
+_focus_target_context_summary = _chat_runtime.focus_target_context_summary
+_focus_summary = _chat_runtime.focus_summary
+_stage_context_summary = _chat_runtime.stage_context_summary
+_run_morpheus_chat = _chat_runtime.run_morpheus_chat
 
 
 async def _spawn_pipeline_phase_job(
