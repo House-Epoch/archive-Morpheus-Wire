@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from web.sidecar_internal_generation import (
     InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    batch_generate_image,
     batch_generate_location_grid,
     generate_location_grid,
     refine_video_prompts,
@@ -137,6 +138,7 @@ def _location_deps(
     project_dir: Path,
     *,
     handler: FakeLocationGridHandler | None = None,
+    expected_handler: str = "location_grid",
     locked: bool = False,
     publish_calls: list[dict[str, Any]] | None = None,
     publish_batch_calls: list[dict[str, Any]] | None = None,
@@ -175,7 +177,7 @@ def _location_deps(
             events.append({"project_dir": project_dir_arg, **kwargs})
 
     def handler_factory(*args: Any, **kwargs: Any) -> FakeLocationGridHandler:
-        assert args == ("location_grid",)
+        assert args == (expected_handler,)
         assert kwargs["replicate_token"] == "rep-token"
         if "xai_key" in kwargs:
             assert kwargs["xai_key"] == "xai-key"
@@ -396,6 +398,93 @@ async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_p
             {
                 "success": False,
                 "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_image_publishes_successes_and_errors(tmp_path: Path) -> None:
+    success_path = tmp_path / "tmp/cast_nova.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    image_path=success_path,
+                    model_used="p-image",
+                    upscaled=True,
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    image_path=None,
+                    model_used="p-image",
+                    upscaled=False,
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_image(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="cast/composites/cast_nova_ref.png",
+                    cast_id="cast_nova",
+                    prompt="cast reference",
+                    media_style="cinematic",
+                    seed=1,
+                ),
+                SimpleNamespace(
+                    output_path="cast/composites/cast_orion_ref.png",
+                    cast_id=None,
+                    prompt="cast reference",
+                    media_style=None,
+                    seed=2,
+                ),
+            ],
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="cast_image",
+            publish_batch_calls=publish_batch_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.batch_max_concurrent == 2
+    assert [item.cast_id for item in handler.batch_inputs] == ["cast_nova", "cast_orion"]
+    assert [item.media_style for item in handler.batch_inputs] == ["cinematic", ""]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "cast/composites/cast_nova_ref.png")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "cast/composites/cast_nova_ref.png",
+            "handler": "cast_image",
+            "asset_id": "cast_nova",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "cast/composites/cast_nova_ref.png"),
+                "model": "p-image",
+                "upscaled": True,
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "cast/composites/cast_orion_ref.png"),
                 "error": "blocked",
                 "error_detail": {"error": "blocked"},
             },

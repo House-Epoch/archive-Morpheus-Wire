@@ -3970,46 +3970,10 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
 
 
 async def batch_generate_image(req: BatchGenerateImageRequest):
-    """Batch cast image generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "cast_image", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
+    return await _sidecar_internal_generation.batch_generate_image(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        inputs = []
-        for item in req.items:
-            output = _resolve_output(item.output_path)
-            cast_id = item.cast_id or cast_id_from_composite_path(output)
-            inputs.append(CastImageInput(
-                cast_id=cast_id,
-                prompt=item.prompt,
-                media_style=item.media_style or "",
-                output_dir=_current_project_dir(),
-                seed=item.seed,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.image_path,
-                output,
-                handler="cast_image",
-                asset_id=item.cast_id or cast_id_from_composite_path(output),
-            ):
-                entry["model"] = result.model_used
-                entry["upscaled"] = getattr(result, "upscaled", False)
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
 
 
 async def batch_generate_frame(req: BatchGenerateFrameRequest):

@@ -11,7 +11,8 @@ from typing import Any
 from fastapi import HTTPException
 
 from core.telemetry import activate_run_context
-from pipeline.handlers import LocationGridInput, get_handler
+from media.paths import cast_id_from_composite_path
+from pipeline.handlers import CastImageInput, LocationGridInput, get_handler
 
 
 @dataclass(frozen=True)
@@ -229,6 +230,54 @@ async def batch_generate_location_grid(
             ):
                 entry["model"] = result.model_used
                 entry["resolution"] = getattr(result, "resolution", "")
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_image(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    handler = deps.handler_factory(
+        "cast_image",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            cast_id = item.cast_id or cast_id_from_composite_path(output)
+            inputs.append(CastImageInput(
+                cast_id=cast_id,
+                prompt=item.prompt,
+                media_style=item.media_style or "",
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="cast_image",
+                asset_id=item.cast_id or cast_id_from_composite_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["upscaled"] = getattr(result, "upscaled", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail

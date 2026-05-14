@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:42:00.836962+00:00`
+- Generated at: `2026-05-14T19:43:47.530281+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13467317`
+- Total bytes scanned: `13470619`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188821,6 +188821,7 @@ from fastapi import HTTPException
 from web.sidecar_internal_generation import (
     InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    batch_generate_image,
     batch_generate_location_grid,
     generate_location_grid,
     refine_video_prompts,
@@ -188947,6 +188948,7 @@ def _location_deps(
     project_dir: Path,
     *,
     handler: FakeLocationGridHandler | None = None,
+    expected_handler: str = "location_grid",
     locked: bool = False,
     publish_calls: list[dict[str, Any]] | None = None,
     publish_batch_calls: list[dict[str, Any]] | None = None,
@@ -188985,7 +188987,7 @@ def _location_deps(
             events.append({"project_dir": project_dir_arg, **kwargs})
 
     def handler_factory(*args: Any, **kwargs: Any) -> FakeLocationGridHandler:
-        assert args == ("location_grid",)
+        assert args == (expected_handler,)
         assert kwargs["replicate_token"] == "rep-token"
         if "xai_key" in kwargs:
             assert kwargs["xai_key"] == "xai-key"
@@ -189206,6 +189208,93 @@ async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_p
             {
                 "success": False,
                 "path": str(tmp_path / "locations/primary/loc_street.png"),
+                "error": "blocked",
+                "error_detail": {"error": "blocked"},
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_batch_generate_image_publishes_successes_and_errors(tmp_path: Path) -> None:
+    success_path = tmp_path / "tmp/cast_nova.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            results=[
+                SimpleNamespace(
+                    success=True,
+                    image_path=success_path,
+                    model_used="p-image",
+                    upscaled=True,
+                    error="",
+                    error_detail=None,
+                ),
+                SimpleNamespace(
+                    success=False,
+                    image_path=None,
+                    model_used="p-image",
+                    upscaled=False,
+                    error="blocked",
+                    error_detail={"error": "blocked"},
+                ),
+            ]
+        )
+    )
+    publish_batch_calls: list[dict[str, Any]] = []
+
+    result = await batch_generate_image(
+        SimpleNamespace(
+            max_concurrent=2,
+            items=[
+                SimpleNamespace(
+                    output_path="cast/composites/cast_nova_ref.png",
+                    cast_id="cast_nova",
+                    prompt="cast reference",
+                    media_style="cinematic",
+                    seed=1,
+                ),
+                SimpleNamespace(
+                    output_path="cast/composites/cast_orion_ref.png",
+                    cast_id=None,
+                    prompt="cast reference",
+                    media_style=None,
+                    seed=2,
+                ),
+            ],
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="cast_image",
+            publish_batch_calls=publish_batch_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.batch_max_concurrent == 2
+    assert [item.cast_id for item in handler.batch_inputs] == ["cast_nova", "cast_orion"]
+    assert [item.media_style for item in handler.batch_inputs] == ["cinematic", ""]
+    assert publish_batch_calls == [
+        {
+            "entry": {"success": True, "path": str(tmp_path / "cast/composites/cast_nova_ref.png")},
+            "generated_path": success_path,
+            "requested_output": tmp_path / "cast/composites/cast_nova_ref.png",
+            "handler": "cast_image",
+            "asset_id": "cast_nova",
+        }
+    ]
+    assert result == {
+        "success": False,
+        "results": [
+            {
+                "success": True,
+                "path": str(tmp_path / "cast/composites/cast_nova_ref.png"),
+                "model": "p-image",
+                "upscaled": True,
+            },
+            {
+                "success": False,
+                "path": str(tmp_path / "cast/composites/cast_orion_ref.png"),
                 "error": "blocked",
                 "error_detail": {"error": "blocked"},
             },
@@ -211132,46 +211221,10 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
 
 
 async def batch_generate_image(req: BatchGenerateImageRequest):
-    """Batch cast image generation — up to 10 concurrent. Graceful per-item failures."""
-    handler = get_handler(
-        "cast_image", replicate_token=REPLICATE_API_TOKEN, http_client=http_client,
+    return await _sidecar_internal_generation.batch_generate_image(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        inputs = []
-        for item in req.items:
-            output = _resolve_output(item.output_path)
-            cast_id = item.cast_id or cast_id_from_composite_path(output)
-            inputs.append(CastImageInput(
-                cast_id=cast_id,
-                prompt=item.prompt,
-                media_style=item.media_style or "",
-                output_dir=_current_project_dir(),
-                seed=item.seed,
-            ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
-    finally:
-        await handler.close()
-
-    results: list[dict[str, Any]] = []
-    for item, result in zip(req.items, batch.results):
-        output = _resolve_output(item.output_path)
-        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
-        if result.success:
-            if _publish_batch_handler_output(
-                entry,
-                result.image_path,
-                output,
-                handler="cast_image",
-                asset_id=item.cast_id or cast_id_from_composite_path(output),
-            ):
-                entry["model"] = result.model_used
-                entry["upscaled"] = getattr(result, "upscaled", False)
-        else:
-            entry["error"] = result.error
-            entry["error_detail"] = result.error_detail
-        results.append(entry)
-
-    return _batch_response(results)
 
 
 async def batch_generate_frame(req: BatchGenerateFrameRequest):
@@ -212795,7 +212848,8 @@ from typing import Any
 from fastapi import HTTPException
 
 from core.telemetry import activate_run_context
-from pipeline.handlers import LocationGridInput, get_handler
+from media.paths import cast_id_from_composite_path
+from pipeline.handlers import CastImageInput, LocationGridInput, get_handler
 
 
 @dataclass(frozen=True)
@@ -213013,6 +213067,54 @@ async def batch_generate_location_grid(
             ):
                 entry["model"] = result.model_used
                 entry["resolution"] = getattr(result, "resolution", "")
+        else:
+            entry["error"] = result.error
+            entry["error_detail"] = result.error_detail
+        results.append(entry)
+
+    return deps.batch_response(results)
+
+
+async def batch_generate_image(
+    req: Any,
+    *,
+    deps: InternalGenerationHandlerDependencies,
+) -> dict[str, Any]:
+    handler = deps.handler_factory(
+        "cast_image",
+        replicate_token=deps.replicate_api_token(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        inputs = []
+        for item in req.items:
+            output = deps.resolve_output(item.output_path)
+            cast_id = item.cast_id or cast_id_from_composite_path(output)
+            inputs.append(CastImageInput(
+                cast_id=cast_id,
+                prompt=item.prompt,
+                media_style=item.media_style or "",
+                output_dir=deps.current_project_dir(),
+                seed=item.seed,
+            ))
+        batch = await handler.generate_batch(inputs, req.max_concurrent)
+    finally:
+        await handler.close()
+
+    results: list[dict[str, Any]] = []
+    for item, result in zip(req.items, batch.results):
+        output = deps.resolve_output(item.output_path)
+        entry: dict[str, Any] = {"success": result.success, "path": str(output)}
+        if result.success:
+            if deps.publish_batch_handler_output(
+                entry,
+                result.image_path,
+                output,
+                handler="cast_image",
+                asset_id=item.cast_id or cast_id_from_composite_path(output),
+            ):
+                entry["model"] = result.model_used
+                entry["upscaled"] = getattr(result, "upscaled", False)
         else:
             entry["error"] = result.error
             entry["error_detail"] = result.error_detail
