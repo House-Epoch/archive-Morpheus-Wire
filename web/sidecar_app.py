@@ -38,6 +38,7 @@ from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
+from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
@@ -1785,114 +1786,23 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
     return job
 
 
-_SCAFFOLD_REFRESH_TTL_SECONDS = max(
-    0.5,
-    float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
-)
-_scaffold_refresh_state: dict[str, float] = {}
-_scaffold_refresh_locks: dict[str, asyncio.Lock] = {}
-_scaffold_refresh_locks_guard = asyncio.Lock()
+_SCAFFOLD_REFRESH_TTL_SECONDS = _sidecar_scaffold_refresh.SCAFFOLD_REFRESH_TTL_SECONDS
+_scaffold_refresh_state = _sidecar_scaffold_refresh.ScaffoldRefreshState()
 
 
 async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
-    """Re-sync small coordination files from Supabase Storage so the
-    workspace snapshot reflects the worker's most recent manifest /
-    graph writes.
-
-    The web and worker services on Railway have no shared filesystem.
-    Without this refresh, `_ensure_project_dir_async` populates the web
-    pod's `project_dir` once at project-open via scaffold-only hydrate
-    and never re-syncs. Every `/api/projects/{id}/workspace` call then
-    returns the frozen snapshot, so frames the worker writes to
-    Supabase Storage never appear in the UI until the pod restarts.
-
-    Per-project 3 s TTL (tunable via SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS)
-    so a browser polling the workspace endpoint at 2 Hz does not slam
-    Supabase. Only scaffold-kind assets (project_manifest.json,
-    onboarding_config.json, graph_artifact, log_artifact, project_file)
-    are re-downloaded — bulk media stays on the CDN and is served via
-    signed URLs direct to the browser.
-
-    After the scaffold hydrate, we also overlay the bulk-media asset
-    index from `screenwire_project_assets` onto the local graph so any
-    frame/entity whose graph write raced with the Storage upload still
-    surfaces a signable URL (audit finding B3).
-
-    Failures are logged but swallowed: a stale snapshot is a better
-    fallback than a 500 on the workspace read.
-    """
-    # Legacy single-project local dev (PROJECT_DIR set, no owner_user
-    # id) has no worker pushing snapshots via Supabase — the local
-    # filesystem IS the authoritative graph, so re-hydrating from
-    # Supabase would wipe unflushed edits. Skip in that mode.
-    #
-    # Hosted per-user sidecar (PROJECT_DIR set AND SCREENWIRE_OWNER_USER_ID
-    # set by gateway on spawn) DOES need this refresh: the worker writes
-    # updated graph snapshots to Supabase for Phase N output but lives
-    # on a separate filesystem (or flat layout on the same VM in local
-    # dev). Without the refresh, frames compose in Supabase but stay
-    # "Click to upload" in the studio timeline UI forever.
-    if SINGLE_PROJECT_DIR is not None and not _SPAWN_OWNER_USER_ID:
-        return
-    persistence = get_assets_persistence(http_client)
-    if persistence is None:
-        return
-    # When a per-project sidecar is spawned with PROJECT_DIR pointing
-    # at the per-user subtree (PROJECTS_ROOT/{owner_user_id}/{project_id}/),
-    # the effective projects_root for hydrate/overlay is the parent of
-    # PROJECT_DIR — not the flat PROJECTS_ROOT constant. Hydrating into
-    # the flat path writes to a directory the sidecar never reads.
-    if SINGLE_PROJECT_DIR is not None:
-        effective_projects_root = SINGLE_PROJECT_DIR.parent
-    else:
-        effective_projects_root = PROJECTS_ROOT
-    now = time.monotonic()
-    async with _scaffold_refresh_locks_guard:
-        lock = _scaffold_refresh_locks.get(project_id)
-        if lock is None:
-            lock = asyncio.Lock()
-            _scaffold_refresh_locks[project_id] = lock
-        stale_cutoff = now - 60.0
-        for stale_project_id, last_seen in list(_scaffold_refresh_state.items()):
-            if stale_project_id != project_id and last_seen < stale_cutoff:
-                _scaffold_refresh_locks.pop(stale_project_id, None)
-                _scaffold_refresh_state.pop(stale_project_id, None)
-
-    async with lock:
-        last = _scaffold_refresh_state.get(project_id, 0.0)
-        if not force and now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
-            return
-        _scaffold_refresh_state[project_id] = time.monotonic()
-    try:
-        await persistence.hydrate_project_tree(
-            project_id,
-            effective_projects_root,
-            scaffold_only=True,
-            force_refresh=True,
-        )
-    except Exception as exc:
-        logging.getLogger("ScaffoldRefresh").warning(
-            "Scaffold refresh failed for %s: %s",
-            project_id,
-            exc,
-            extra={"event": "scaffold_refresh_failed", "project_id": project_id},
-        )
-        # Fall through: even if the scaffold hydrate failed we can still
-        # try to patch the on-disk graph with whatever asset rows the DB
-        # has. Worst case that's a no-op.
-    try:
-        await _overlay_asset_index_onto_local_graph(
-            project_id,
-            persistence,
-            effective_projects_root,
-        )
-    except Exception as exc:
-        logging.getLogger("ScaffoldRefresh").warning(
-            "Asset-index overlay failed for %s: %s",
-            project_id,
-            exc,
-            extra={"event": "asset_index_overlay_failed", "project_id": project_id},
-        )
+    await _sidecar_scaffold_refresh.refresh_project_scaffold(
+        project_id,
+        state=_scaffold_refresh_state,
+        single_project_dir=SINGLE_PROJECT_DIR,
+        spawn_owner_user_id=_SPAWN_OWNER_USER_ID,
+        projects_root=PROJECTS_ROOT,
+        get_assets_persistence=get_assets_persistence,
+        http_client=http_client,
+        overlay_asset_index_onto_local_graph=_overlay_asset_index_onto_local_graph,
+        ttl_seconds=_SCAFFOLD_REFRESH_TTL_SECONDS,
+        force=force,
+    )
 
 
 async def _overlay_asset_index_onto_local_graph(

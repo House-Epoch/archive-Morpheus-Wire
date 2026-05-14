@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:55:02.143493+00:00`
+- Generated at: `2026-05-14T19:12:47.699751+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `853`
-- Text files embedded: `823`
+- Included files: `855`
+- Text files embedded: `825`
 - Binary files summarized: `30`
-- Total bytes scanned: `13412241`
+- Total bytes scanned: `13415972`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190511,6 +190511,161 @@ def test_review_change_impacted_frames_collects_entity_references() -> None:
     assert impacted == ["f_001", "f_002", "f_003"]
 ```
 
+## `tests/test_sidecar_scaffold_refresh.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_scaffold_refresh import ScaffoldRefreshState, refresh_project_scaffold
+
+
+class FakeAssetsPersistence:
+    def __init__(self, *, hydrate_error: Exception | None = None) -> None:
+        self.hydrate_error = hydrate_error
+        self.hydrates: list[dict[str, Any]] = []
+
+    async def hydrate_project_tree(
+        self,
+        project_id: str,
+        projects_root: Path,
+        *,
+        scaffold_only: bool,
+        force_refresh: bool,
+    ) -> None:
+        self.hydrates.append(
+            {
+                "project_id": project_id,
+                "projects_root": projects_root,
+                "scaffold_only": scaffold_only,
+                "force_refresh": force_refresh,
+            }
+        )
+        if self.hydrate_error is not None:
+            raise self.hydrate_error
+
+
+class FakeLogger:
+    def __init__(self) -> None:
+        self.warnings: list[dict[str, Any]] = []
+
+    def warning(self, message: str, *args: Any, **kwargs: Any) -> None:
+        self.warnings.append({"message": message, "args": args, "kwargs": kwargs})
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_skips_local_single_project_without_owner(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    overlays: list[tuple[str, Any, Path]] = []
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=tmp_path / "project_1",
+        spawn_owner_user_id="",
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=lambda *args: overlays.append(args),
+    )
+
+    assert persistence.hydrates == []
+    assert overlays == []
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_hydrates_parent_root_for_hosted_single_project(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    overlays: list[tuple[str, Any, Path]] = []
+    project_dir = tmp_path / "user_1" / "project_1"
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=project_dir,
+        spawn_owner_user_id="user_1",
+        projects_root=tmp_path / "flat",
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+    )
+
+    assert persistence.hydrates == [
+        {
+            "project_id": "project_1",
+            "projects_root": project_dir.parent,
+            "scaffold_only": True,
+            "force_refresh": True,
+        }
+    ]
+    assert overlays == [("project_1", persistence, project_dir.parent)]
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_respects_ttl_and_force(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    state = ScaffoldRefreshState()
+    overlays: list[tuple[str, Any, Path]] = []
+    clock = {"value": 10.0}
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    kwargs = {
+        "state": state,
+        "single_project_dir": None,
+        "spawn_owner_user_id": None,
+        "projects_root": tmp_path,
+        "get_assets_persistence": lambda _client: persistence,
+        "http_client": object(),
+        "overlay_asset_index_onto_local_graph": overlay,
+        "ttl_seconds": 3.0,
+        "monotonic": lambda: clock["value"],
+    }
+
+    await refresh_project_scaffold("project_1", **kwargs)
+    await refresh_project_scaffold("project_1", **kwargs)
+    await refresh_project_scaffold("project_1", **kwargs, force=True)
+
+    assert len(persistence.hydrates) == 2
+    assert len(overlays) == 2
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_overlays_after_hydrate_failure(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence(hydrate_error=RuntimeError("storage unavailable"))
+    logger = FakeLogger()
+    overlays: list[tuple[str, Any, Path]] = []
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=None,
+        spawn_owner_user_id=None,
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+        logger=logger,
+    )
+
+    assert overlays == [("project_1", persistence, tmp_path)]
+    assert logger.warnings[0]["kwargs"]["extra"] == {
+        "event": "scaffold_refresh_failed",
+        "project_id": "project_1",
+    }
+```
+
 ## `tests/test_sidecar_schema_routes.py`
 
 ```python
@@ -205916,6 +206071,7 @@ from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_queue_jobs as _sidecar_queue_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
+from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
@@ -207663,114 +207819,23 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
     return job
 
 
-_SCAFFOLD_REFRESH_TTL_SECONDS = max(
-    0.5,
-    float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
-)
-_scaffold_refresh_state: dict[str, float] = {}
-_scaffold_refresh_locks: dict[str, asyncio.Lock] = {}
-_scaffold_refresh_locks_guard = asyncio.Lock()
+_SCAFFOLD_REFRESH_TTL_SECONDS = _sidecar_scaffold_refresh.SCAFFOLD_REFRESH_TTL_SECONDS
+_scaffold_refresh_state = _sidecar_scaffold_refresh.ScaffoldRefreshState()
 
 
 async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
-    """Re-sync small coordination files from Supabase Storage so the
-    workspace snapshot reflects the worker's most recent manifest /
-    graph writes.
-
-    The web and worker services on Railway have no shared filesystem.
-    Without this refresh, `_ensure_project_dir_async` populates the web
-    pod's `project_dir` once at project-open via scaffold-only hydrate
-    and never re-syncs. Every `/api/projects/{id}/workspace` call then
-    returns the frozen snapshot, so frames the worker writes to
-    Supabase Storage never appear in the UI until the pod restarts.
-
-    Per-project 3 s TTL (tunable via SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS)
-    so a browser polling the workspace endpoint at 2 Hz does not slam
-    Supabase. Only scaffold-kind assets (project_manifest.json,
-    onboarding_config.json, graph_artifact, log_artifact, project_file)
-    are re-downloaded — bulk media stays on the CDN and is served via
-    signed URLs direct to the browser.
-
-    After the scaffold hydrate, we also overlay the bulk-media asset
-    index from `screenwire_project_assets` onto the local graph so any
-    frame/entity whose graph write raced with the Storage upload still
-    surfaces a signable URL (audit finding B3).
-
-    Failures are logged but swallowed: a stale snapshot is a better
-    fallback than a 500 on the workspace read.
-    """
-    # Legacy single-project local dev (PROJECT_DIR set, no owner_user
-    # id) has no worker pushing snapshots via Supabase — the local
-    # filesystem IS the authoritative graph, so re-hydrating from
-    # Supabase would wipe unflushed edits. Skip in that mode.
-    #
-    # Hosted per-user sidecar (PROJECT_DIR set AND SCREENWIRE_OWNER_USER_ID
-    # set by gateway on spawn) DOES need this refresh: the worker writes
-    # updated graph snapshots to Supabase for Phase N output but lives
-    # on a separate filesystem (or flat layout on the same VM in local
-    # dev). Without the refresh, frames compose in Supabase but stay
-    # "Click to upload" in the studio timeline UI forever.
-    if SINGLE_PROJECT_DIR is not None and not _SPAWN_OWNER_USER_ID:
-        return
-    persistence = get_assets_persistence(http_client)
-    if persistence is None:
-        return
-    # When a per-project sidecar is spawned with PROJECT_DIR pointing
-    # at the per-user subtree (PROJECTS_ROOT/{owner_user_id}/{project_id}/),
-    # the effective projects_root for hydrate/overlay is the parent of
-    # PROJECT_DIR — not the flat PROJECTS_ROOT constant. Hydrating into
-    # the flat path writes to a directory the sidecar never reads.
-    if SINGLE_PROJECT_DIR is not None:
-        effective_projects_root = SINGLE_PROJECT_DIR.parent
-    else:
-        effective_projects_root = PROJECTS_ROOT
-    now = time.monotonic()
-    async with _scaffold_refresh_locks_guard:
-        lock = _scaffold_refresh_locks.get(project_id)
-        if lock is None:
-            lock = asyncio.Lock()
-            _scaffold_refresh_locks[project_id] = lock
-        stale_cutoff = now - 60.0
-        for stale_project_id, last_seen in list(_scaffold_refresh_state.items()):
-            if stale_project_id != project_id and last_seen < stale_cutoff:
-                _scaffold_refresh_locks.pop(stale_project_id, None)
-                _scaffold_refresh_state.pop(stale_project_id, None)
-
-    async with lock:
-        last = _scaffold_refresh_state.get(project_id, 0.0)
-        if not force and now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
-            return
-        _scaffold_refresh_state[project_id] = time.monotonic()
-    try:
-        await persistence.hydrate_project_tree(
-            project_id,
-            effective_projects_root,
-            scaffold_only=True,
-            force_refresh=True,
-        )
-    except Exception as exc:
-        logging.getLogger("ScaffoldRefresh").warning(
-            "Scaffold refresh failed for %s: %s",
-            project_id,
-            exc,
-            extra={"event": "scaffold_refresh_failed", "project_id": project_id},
-        )
-        # Fall through: even if the scaffold hydrate failed we can still
-        # try to patch the on-disk graph with whatever asset rows the DB
-        # has. Worst case that's a no-op.
-    try:
-        await _overlay_asset_index_onto_local_graph(
-            project_id,
-            persistence,
-            effective_projects_root,
-        )
-    except Exception as exc:
-        logging.getLogger("ScaffoldRefresh").warning(
-            "Asset-index overlay failed for %s: %s",
-            project_id,
-            exc,
-            extra={"event": "asset_index_overlay_failed", "project_id": project_id},
-        )
+    await _sidecar_scaffold_refresh.refresh_project_scaffold(
+        project_id,
+        state=_scaffold_refresh_state,
+        single_project_dir=SINGLE_PROJECT_DIR,
+        spawn_owner_user_id=_SPAWN_OWNER_USER_ID,
+        projects_root=PROJECTS_ROOT,
+        get_assets_persistence=get_assets_persistence,
+        http_client=http_client,
+        overlay_asset_index_onto_local_graph=_overlay_asset_index_onto_local_graph,
+        ttl_seconds=_SCAFFOLD_REFRESH_TTL_SECONDS,
+        force=force,
+    )
 
 
 async def _overlay_asset_index_onto_local_graph(
@@ -214105,6 +214170,106 @@ def review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> 
                 if any(record.prop_id == node_id for record in getattr(frame, "prop_visible", []) or []):
                     frame_ids.add(frame.frame_id)
     return sorted(frame_ids)
+```
+
+## `web/sidecar_scaffold_refresh.py`
+
+```python
+"""Scaffold refresh coordination for sidecar workspace reads."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+SCAFFOLD_REFRESH_TTL_SECONDS = max(
+    0.5,
+    float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
+)
+
+
+@dataclass
+class ScaffoldRefreshState:
+    refreshed_at: dict[str, float] = field(default_factory=dict)
+    locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+    guard: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+async def refresh_project_scaffold(
+    project_id: str,
+    *,
+    state: ScaffoldRefreshState,
+    single_project_dir: Path | None,
+    spawn_owner_user_id: str | None,
+    projects_root: Path,
+    get_assets_persistence: Callable[[Any], Any],
+    http_client: Any,
+    overlay_asset_index_onto_local_graph: Callable[[str, Any, Path], Awaitable[None]],
+    ttl_seconds: float = SCAFFOLD_REFRESH_TTL_SECONDS,
+    force: bool = False,
+    monotonic: Callable[[], float] = time.monotonic,
+    logger: logging.Logger | None = None,
+) -> None:
+    """Hydrate small project files and overlay indexed asset pointers."""
+    if single_project_dir is not None and not spawn_owner_user_id:
+        return
+    persistence = get_assets_persistence(http_client)
+    if persistence is None:
+        return
+    effective_projects_root = single_project_dir.parent if single_project_dir is not None else projects_root
+    now = monotonic()
+    async with state.guard:
+        lock = state.locks.get(project_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            state.locks[project_id] = lock
+        stale_cutoff = now - 60.0
+        for stale_project_id, last_seen in list(state.refreshed_at.items()):
+            if stale_project_id != project_id and last_seen < stale_cutoff:
+                state.locks.pop(stale_project_id, None)
+                state.refreshed_at.pop(stale_project_id, None)
+
+    async with lock:
+        last = state.refreshed_at.get(project_id, 0.0)
+        if not force and now - last < ttl_seconds:
+            return
+        state.refreshed_at[project_id] = monotonic()
+
+    log = logger or logging.getLogger("ScaffoldRefresh")
+    try:
+        await persistence.hydrate_project_tree(
+            project_id,
+            effective_projects_root,
+            scaffold_only=True,
+            force_refresh=True,
+        )
+    except Exception as exc:
+        log.warning(
+            "Scaffold refresh failed for %s: %s",
+            project_id,
+            exc,
+            extra={"event": "scaffold_refresh_failed", "project_id": project_id},
+        )
+
+    try:
+        await overlay_asset_index_onto_local_graph(
+            project_id,
+            persistence,
+            effective_projects_root,
+        )
+    except Exception as exc:
+        log.warning(
+            "Asset-index overlay failed for %s: %s",
+            project_id,
+            exc,
+            extra={"event": "asset_index_overlay_failed", "project_id": project_id},
+        )
 ```
 
 ## `web/sidecar_sentinel.py`
