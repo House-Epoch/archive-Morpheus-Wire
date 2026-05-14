@@ -9123,28 +9123,10 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
 
 
-def _programmatic_image_checks(base: Path) -> list[str]:
-    return _phase4_asset_validation.programmatic_image_checks(base)
-
-
-# Maps project aspectRatio (from onboarding_config.json) → expected image size key.
-# Cast composites are always portrait_9_16 regardless of project AR and are excluded
-# from this check. Location and prop prompts must match the project's declared AR.
-_AR_TO_SIZE_MAP: dict[str, str] = _phase4_asset_validation.AR_TO_SIZE_MAP
 MIN_VALID_SIZE = _phase4_asset_validation.MIN_VALID_SIZE
-MAX_REGEN_ATTEMPTS = _phase4_asset_validation.MAX_REGEN_ATTEMPTS
-LOCKED_ENTITY_IMAGE_STATUSES = _phase4_asset_validation.LOCKED_ENTITY_IMAGE_STATUSES
 
 
-def _phase4_entity_image_status(node: Any, target: str) -> str:
-    return _phase4_asset_validation.phase4_entity_image_status(node, target)
-
-
-def _phase4_preserve_locked_entity_from_disk(store: Any, graph: Any, target: str, entity_id: str) -> bool:
-    return _phase4_asset_validation.phase4_preserve_locked_entity_from_disk(store, graph, target, entity_id)
-
-
-def _programmatic_asset_validation_and_regen(base: Path) -> None:
+def _phase4_asset_validation_context() -> _phase4_asset_validation.Phase4AssetValidationContext:
     from pipeline.graph.prompt_assembler import (
         assemble_composite_prompt,
         assemble_location_prompt,
@@ -9158,32 +9140,37 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
     )
     from pipeline.graph.store import GraphStore
 
-    _phase4_asset_validation.programmatic_asset_validation_and_regen(
-        base,
-        _phase4_asset_validation.Phase4AssetValidationContext(
-            skills_dir=SKILLS_DIR,
-            pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
-            phase=os.environ.get(PHASE_ENV, ""),
-            graph_store_factory=GraphStore,
-            read_onboarding_config=_project_runtime_config.read_onboarding_config,
-            resolve_regen_image_size=_resolve_regen_image_size,
-            stream_subprocess=_stream_subprocess,
-            assemble_composite_prompt=assemble_composite_prompt,
-            assemble_location_prompt=assemble_location_prompt,
-            assemble_prop_prompt=assemble_prop_prompt,
-            mark_cast_asset=mark_cast_asset,
-            mark_location_asset=mark_location_asset,
-            mark_prop_asset=mark_prop_asset,
-            save_graph_projection=save_graph_projection,
-            log=log,
-            log_ok=log_ok,
-            log_warn=log_warn,
-        ),
+    return _phase4_asset_validation.Phase4AssetValidationContext(
+        skills_dir=SKILLS_DIR,
+        pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
+        phase=os.environ.get(PHASE_ENV, ""),
+        graph_store_factory=GraphStore,
+        read_onboarding_config=_project_runtime_config.read_onboarding_config,
+        resolve_regen_image_size=_resolve_regen_image_size,
+        stream_subprocess=_stream_subprocess,
+        assemble_composite_prompt=assemble_composite_prompt,
+        assemble_location_prompt=assemble_location_prompt,
+        assemble_prop_prompt=assemble_prop_prompt,
+        mark_cast_asset=mark_cast_asset,
+        mark_location_asset=mark_location_asset,
+        mark_prop_asset=mark_prop_asset,
+        save_graph_projection=save_graph_projection,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
     )
 
 
 def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
     """Phase 4 -- reference image population driver."""
+    asset_validation_context = _phase4_asset_validation_context()
+
+    def programmatic_asset_validation_and_regen(base: Path) -> None:
+        _phase4_asset_validation.programmatic_asset_validation_and_regen(
+            base,
+            asset_validation_context,
+        )
+
     return run_phase_4_references(
         Phase4ReferencesContext(
             project_dir=PROJECT_DIR,
@@ -9194,8 +9181,8 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict) -> None:
             pipeline_logger=_PIPELINE_LOGGER,
             timer_factory=Timer,
             stream_subprocess=_stream_subprocess,
-            programmatic_image_checks=_programmatic_image_checks,
-            programmatic_asset_validation_and_regen=_programmatic_asset_validation_and_regen,
+            programmatic_image_checks=_phase4_asset_validation.programmatic_image_checks,
+            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             run_project_report=_run_project_report,
             generate_project_cover_art=_generate_project_cover_art,
             list_dir_files=list_dir_files,
@@ -9484,6 +9471,14 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
 
         return GraphStore(*args, **kwargs)
 
+    asset_validation_context = _phase4_asset_validation_context()
+
+    def programmatic_asset_validation_and_regen(base: Path) -> None:
+        _phase4_asset_validation.programmatic_asset_validation_and_regen(
+            base,
+            asset_validation_context,
+        )
+
     return run_phase_5_frames(
         Phase5FramesContext(
             project_dir=PROJECT_DIR,
@@ -9496,7 +9491,7 @@ def phase_5_frame_generation(dry_run: bool, phase_timers: dict) -> None:
             read_manifest=read_manifest,
             graph_store_factory=graph_store_factory,
             audit_phase4_assets=_audit_phase4_assets,
-            programmatic_asset_validation_and_regen=_programmatic_asset_validation_and_regen,
+            programmatic_asset_validation_and_regen=programmatic_asset_validation_and_regen,
             generate_final_frames=_generate_final_frames,
             stream_subprocess=_stream_subprocess,
             run_project_report=_run_project_report,

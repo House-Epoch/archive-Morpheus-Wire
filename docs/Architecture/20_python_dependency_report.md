@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T04:12:32.833287+00:00`
+- Generated at: `2026-05-14T04:33:52.506053+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `363`
 - Internal dependency edges: `700`
@@ -17,45 +17,45 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `web.sidecar_app` -> `45` internal imports
 - `web.gateway_app` -> `37` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
-- `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
+- `persistence` -> `12` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `tests.test_manifest_language_parser` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
 - `pipeline.handlers.base` -> `8` internal imports
-- `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
+- `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `web.workspace_api` -> `6` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
 - `pipeline.graph.video_bundle_planner` -> `6` internal imports
-- `pipeline.handlers.xai_image` -> `5` internal imports
-- `tests.test_validators_unit` -> `5` internal imports
+- `pipeline.graph.schema` -> `5` internal imports
+- `pipeline.graph.parser.core` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `pipeline.graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `pipeline.graph.store` <- `22` internal dependents
 - `media.paths` <- `22` internal dependents
+- `pipeline.graph.store` <- `22` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
-- `pipeline` <- `16` internal dependents
+- `pipeline` <- `15` internal dependents
 - `web.workspace_api` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
-- `core.project_paths` <- `11` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
+- `core.project_paths` <- `11` internal dependents
 - `core.logging` <- `10` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `persistence.runtime` <- `9` internal dependents
 - `core.screenwire_contracts` <- `9` internal dependents
-- `pipeline.legacy_runner` <- `8` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
-- `web.sidecar_app` <- `7` internal dependents
-- `pipeline.graph.field_provenance` <- `7` internal dependents
+- `persistence.pipeline_jobs` <- `7` internal dependents
+- `persistence.projects` <- `7` internal dependents
+- `pipeline.video_prompt_projection` <- `7` internal dependents
+- `core.telemetry` <- `7` internal dependents
 
 ## Standard Library Modules
 
@@ -859,12 +859,12 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_dialogue_extension_tracking` -> `pipeline`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.phase6_dialogue_extension`
 - `tests.test_dialogue_extension_tracking` -> `pipeline.whisper_check`
-- `tests.test_entity_media_canonicalization` -> `pipeline`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.prompt_assembler`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.runtime_state`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.schema`
 - `tests.test_entity_media_canonicalization` -> `pipeline.graph.store`
-- `tests.test_entity_media_canonicalization` -> `pipeline.legacy_runner`
+- `tests.test_entity_media_canonicalization` -> `pipeline.phase4_asset_validation`
+- `tests.test_entity_media_canonicalization` -> `pipeline.project_runtime_config`
 - `tests.test_entity_media_canonicalization` -> `tests.test_pipeline_smoke_e2e`
 - `tests.test_entity_media_canonicalization` -> `web.sidecar_app`
 - `tests.test_entity_media_canonicalization` -> `web.workspace_api`

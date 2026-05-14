@@ -1,21 +1,36 @@
 from __future__ import annotations
 
+import asyncio
 import importlib.machinery
 import importlib.util
 import os
-import asyncio
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
 
 import web.sidecar_app as server
-from pipeline import legacy_runner as run_pipeline
 import web.workspace_api as workspace_api
-from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
-from pipeline.graph.runtime_state import mark_cast_variant_asset
+from pipeline.phase4_asset_validation import (
+    MIN_VALID_SIZE,
+    Phase4AssetValidationContext,
+    programmatic_asset_validation_and_regen,
+)
+from pipeline.graph.prompt_assembler import (
+    assemble_composite_prompt,
+    assemble_location_prompt,
+    assemble_prop_prompt,
+)
+from pipeline.graph.runtime_state import (
+    mark_cast_asset,
+    mark_cast_variant_asset,
+    mark_location_asset,
+    mark_prop_asset,
+    save_graph_projection,
+)
 from pipeline.graph.schema import CastStateVariant
 from pipeline.graph.store import GraphStore
+from pipeline.project_runtime_config import resolve_regen_image_size
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -26,18 +41,29 @@ def _image_bytes(fmt: str = "JPEG", *, color: tuple[int, int, int] = (180, 40, 9
     return buffer.getvalue()
 
 
-def _write_image(path: Path, fmt: str = "PNG", *, color: tuple[int, int, int] = (40, 90, 180)) -> None:
+def _write_image(
+    path: Path,
+    fmt: str = "PNG",
+    *,
+    color: tuple[int, int, int] = (40, 90, 180),
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 96), color).save(path, format=fmt)
 
 
 def _write_min_valid_asset(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"x" * (run_pipeline.MIN_VALID_SIZE + 1))
+    path.write_bytes(b"x" * (MIN_VALID_SIZE + 1))
 
 
 def _load_graph_generate_assets_module():
-    path = Path(__file__).resolve().parents[1] / "pipeline" / "agent" / "skills" / "graph_generate_assets"
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "pipeline"
+        / "agent"
+        / "skills"
+        / "graph_generate_assets"
+    )
     loader = importlib.machinery.SourceFileLoader("graph_generate_assets_under_test", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None
@@ -46,7 +72,9 @@ def _load_graph_generate_assets_module():
     return module
 
 
-def test_entity_upload_jpeg_is_saved_as_canonical_png_and_removes_stale_sibling(tmp_path: Path) -> None:
+def test_entity_upload_jpeg_is_saved_as_canonical_png_and_removes_stale_sibling(
+    tmp_path: Path,
+) -> None:
     stale = workspace_api.entity_upload_path(tmp_path, "cast_nova", "cast", "upload.jpg")
     _write_image(stale, "JPEG")
 
@@ -153,7 +181,7 @@ def test_phase4_preserves_agent_locked_reference_status(tmp_path: Path) -> None:
     assert graph.cast["cast_nova"].composite_status == "agent_locked"
 
 
-def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path, monkeypatch) -> None:
+def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     cast = graph.cast["cast_nova"]
     cast.composite_path = "cast/composites/cast_nova_ref.png"
@@ -169,9 +197,30 @@ def test_asset_validation_does_not_demote_or_regenerate_user_upload(tmp_path: Pa
     def fail_regen(*args, **kwargs):
         raise AssertionError("asset validation must not regenerate locked user uploads")
 
-    monkeypatch.setattr(run_pipeline, "_stream_subprocess", fail_regen)
+    context = Phase4AssetValidationContext(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run_1",
+        phase="phase_4",
+        graph_store_factory=GraphStore,
+        read_onboarding_config=lambda project_dir: {},
+        resolve_regen_image_size=lambda prompt_data, *, prompt_file: resolve_regen_image_size(
+            prompt_data,
+            prompt_file=prompt_file,
+        ),
+        stream_subprocess=fail_regen,
+        assemble_composite_prompt=assemble_composite_prompt,
+        assemble_location_prompt=assemble_location_prompt,
+        assemble_prop_prompt=assemble_prop_prompt,
+        mark_cast_asset=mark_cast_asset,
+        mark_location_asset=mark_location_asset,
+        mark_prop_asset=mark_prop_asset,
+        save_graph_projection=save_graph_projection,
+        log=lambda message: None,
+        log_ok=lambda message: None,
+        log_warn=lambda message: None,
+    )
 
-    run_pipeline._programmatic_asset_validation_and_regen(tmp_path)
+    programmatic_asset_validation_and_regen(tmp_path, context)
 
     saved = GraphStore(tmp_path).load()
     assert saved.cast["cast_nova"].composite_status == "user_uploaded"
@@ -190,10 +239,16 @@ def test_phase4_locked_result_refreshes_worker_graph_from_disk(tmp_path: Path) -
 
     assert module._preserve_locked_entity_from_disk(tmp_path, worker_graph, "cast", "cast_nova")
     assert worker_graph.cast["cast_nova"].composite_status == "user_uploaded"
-    assert worker_graph.cast["cast_nova"].storage_object_path == "project-a/cast/composites/cast_nova_ref.png"
+    assert (
+        worker_graph.cast["cast_nova"].storage_object_path
+        == "project-a/cast/composites/cast_nova_ref.png"
+    )
 
 
-def test_cast_variant_generation_serializes_prompts_per_cast(tmp_path: Path, monkeypatch) -> None:
+def test_cast_variant_generation_serializes_prompts_per_cast(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
     module = _load_graph_generate_assets_module()
     active: dict[str, int] = {}
     max_active: dict[str, int] = {}
@@ -256,7 +311,10 @@ def test_cast_reference_prompts_forbid_labels_and_extra_people(tmp_path: Path) -
     prompt = assemble_composite_prompt(graph, "cast_nova")["prompt"].lower()
     variant_prompt = module._variant_edit_prompt(
         graph.cast["cast_nova"],
-        CastStateVariant(state_tag="rain_drenched", description="rain-drenched jacket and wet hair"),
+        CastStateVariant(
+            state_tag="rain_drenched",
+            description="rain-drenched jacket and wet hair",
+        ),
     ).lower()
 
     for text in (prompt, variant_prompt):
