@@ -18,18 +18,17 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from watchdog.events import FileSystemEventHandler
-from watchdog.observers import Observer
 
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
+from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
@@ -551,110 +550,7 @@ ManifestReconciler = _sidecar_manifest_reconciler.ManifestReconciler
 # Module B: Sentinel (simplified MVP — logging only)
 # ---------------------------------------------------------------------------
 
-class Sentinel:
-    """Watches key project directories and logs file creation events.
-    Also auto-tags images in cast/location/prop directories with entity names.
-    """
-
-    WATCH_SUBDIRS = [video_clips_dir(), frame_composed_dir(), "audio/dialogue", "dispatch/flags"]
-    # Directories where images get auto-tagged with entity names
-    TAG_SUBDIRS = {
-        cast_composites_dir(): "cast",
-        location_primary_dir(): "location",
-        prop_generated_dir(): "prop",
-        "assets/active/mood": "mood",
-    }
-
-    def __init__(self, project_dir: Path) -> None:
-        self.project_dir = project_dir
-        self.observer: Optional[Observer] = None
-
-    def start(self) -> None:
-        handler = _SentinelHandler()
-        self.observer = Observer()
-        for subdir in self.WATCH_SUBDIRS:
-            watch_path = self.project_dir / subdir
-            watch_path.mkdir(parents=True, exist_ok=True)
-            self.observer.schedule(handler, str(watch_path), recursive=False)
-            log("Sentinel", f"Watching {watch_path}")
-
-        # Auto-tag watchers for image directories
-        for subdir, entity_type in self.TAG_SUBDIRS.items():
-            watch_path = self.project_dir / subdir
-            watch_path.mkdir(parents=True, exist_ok=True)
-            tag_handler = _ImageTagHandler(entity_type, self.project_dir)
-            self.observer.schedule(tag_handler, str(watch_path), recursive=False)
-            log("Sentinel", f"Auto-tag watching: {watch_path}")
-
-        self.observer.daemon = True
-        self.observer.start()
-
-    def stop(self) -> None:
-        if self.observer:
-            self.observer.stop()
-            self.observer.join(timeout=3)
-
-
-class _SentinelHandler(FileSystemEventHandler):
-    def _handle_path(self, path: Path) -> None:
-        if path.suffix == ".tmp":
-            return
-        try:
-            if path.stat().st_size == 0:
-                return
-        except OSError:
-            return
-        log("Sentinel", f"New file: {path}")
-        _notify_project_asset_event(path)
-
-    def on_created(self, event) -> None:  # type: ignore[override]
-        if event.is_directory:
-            return
-        self._handle_path(Path(event.src_path))
-
-    def on_moved(self, event) -> None:  # type: ignore[override]
-        if event.is_directory:
-            return
-        self._handle_path(Path(event.dest_path))
-
-
-class _ImageTagHandler(FileSystemEventHandler):
-    """Auto-tags images with entity names when they appear in watched directories."""
-
-    def __init__(self, entity_type: str, project_dir: Path) -> None:
-        self.entity_type = entity_type
-        self.project_dir = project_dir
-
-    def _handle_path(self, path: Path) -> None:
-        if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
-            return
-        if path.suffix == ".tmp":
-            return
-        # Delay to ensure file is fully written
-        import time
-        time.sleep(0.5)
-        try:
-            if not path.exists() or path.stat().st_size == 0:
-                return
-        except OSError:
-            return
-        try:
-            from media.image_tagger import resolve_label, tag_image
-            label = resolve_label(path, self.entity_type, self.project_dir)
-            tag_image(path, label, self.project_dir)
-        except Exception as exc:
-            log("ImageTagger", f"Failed to tag {path.name}: {exc}")
-        _notify_project_asset_event(path)
-
-    def on_created(self, event) -> None:  # type: ignore[override]
-        if event.is_directory:
-            return
-        self._handle_path(Path(event.src_path))
-
-    def on_moved(self, event) -> None:  # type: ignore[override]
-        if event.is_directory:
-            return
-        self._handle_path(Path(event.dest_path))
+Sentinel = _sidecar_sentinel.Sentinel
 
 
 # ---------------------------------------------------------------------------
@@ -737,7 +633,11 @@ class AgentProcessManager:
 # ---------------------------------------------------------------------------
 
 reconciler = ManifestReconciler(SINGLE_PROJECT_DIR, log=log) if SINGLE_PROJECT_DIR is not None else None
-sentinel = Sentinel(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None
+sentinel = (
+    Sentinel(SINGLE_PROJECT_DIR, log=log, notify_project_asset_event=_notify_project_asset_event)
+    if SINGLE_PROJECT_DIR is not None
+    else None
+)
 agent_mgr = AgentProcessManager()
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
