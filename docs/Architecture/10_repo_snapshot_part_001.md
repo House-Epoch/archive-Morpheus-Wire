@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:18:32.137081+00:00`
+- Generated at: `2026-05-14T18:21:27.808279+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `836`
-- Text files embedded: `806`
+- Included files: `838`
+- Text files embedded: `808`
 - Binary files summarized: `30`
-- Total bytes scanned: `13367504`
+- Total bytes scanned: `13371919`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188744,6 +188744,127 @@ def test_manifest_reconciler_moves_bad_json_to_dead_letters(tmp_path: Path) -> N
     assert (update_path.parent / "dead_letters" / "bad.json").read_text(encoding="utf-8") == "{bad"
 ```
 
+## `tests/test_sidecar_pipeline_gates.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_pipeline_gates import (
+    dirty_phases_from_invalidations,
+    manifest_phase_complete,
+    next_pipeline_target,
+    phase_blocked,
+    phase_ready_for_downstream,
+    phases_complete_through,
+)
+
+
+def _phase_complete(completed: set[int]):
+    def _inner(_manifest: dict[str, Any], phase_number: int) -> bool:
+        return phase_number in completed
+
+    return _inner
+
+
+def _manifest_with_complete_phases(*phases: int) -> dict[str, Any]:
+    return {
+        "phases": {
+            f"phase_{phase_number}": {"status": "complete"}
+            for phase_number in phases
+        }
+    }
+
+
+def test_manifest_phase_helpers() -> None:
+    manifest = {
+        "phases": {
+            "phase_1": {"status": "complete"},
+            "phase_2": {"status": "blocked"},
+        }
+    }
+
+    assert manifest_phase_complete(manifest, 1)
+    assert not manifest_phase_complete(manifest, 2)
+    assert phase_blocked(manifest, 2)
+    assert dirty_phases_from_invalidations({"phase_4": {}, "other": {}, "phase_x": {}}) == {4}
+    assert phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete({1}))
+    assert not phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete(set()))
+    assert phases_complete_through(manifest, 2, phase_complete=_phase_complete({0, 1, 2}))
+
+
+def test_next_pipeline_target_respects_blocked_phase(tmp_path: Path) -> None:
+    manifest = {"phases": {"phase_2": {"status": "blocked"}}}
+
+    assert next_pipeline_target(
+        tmp_path,
+        manifest,
+        {"skeletonApprovedAt": "now"},
+        phase_complete=_phase_complete({1}),
+    ) is None
+
+
+def test_next_pipeline_target_starts_skeleton_when_no_skeleton_exists(tmp_path: Path) -> None:
+    assert next_pipeline_target(
+        tmp_path,
+        _manifest_with_complete_phases(),
+        {},
+        phase_complete=_phase_complete(set()),
+    ) == ("skeleton_generation", 1)
+
+
+def test_next_pipeline_target_waits_for_skeleton_approval(tmp_path: Path) -> None:
+    skeleton = tmp_path / "creative_output" / "outline_skeleton.md"
+    skeleton.parent.mkdir(parents=True)
+    skeleton.write_text("outline", encoding="utf-8")
+
+    assert next_pipeline_target(
+        tmp_path,
+        _manifest_with_complete_phases(),
+        {},
+        phase_complete=_phase_complete(set()),
+    ) is None
+    assert next_pipeline_target(
+        tmp_path,
+        _manifest_with_complete_phases(),
+        {"skeletonApprovedAt": "now"},
+        phase_complete=_phase_complete(set()),
+    ) == ("preproduction_build", 3)
+
+
+def test_next_pipeline_target_routes_pre_asset_gate_to_references(tmp_path: Path) -> None:
+    manifest = _manifest_with_complete_phases(1, 2, 3)
+
+    assert next_pipeline_target(
+        tmp_path,
+        manifest,
+        {"preAssetsApprovedAt": "now"},
+        phase_complete=_phase_complete({1, 2, 3}),
+    ) == ("reference_build", 4)
+
+
+def test_next_pipeline_target_routes_missing_frames_and_clips(tmp_path: Path) -> None:
+    manifest = _manifest_with_complete_phases(1, 2, 3, 4)
+
+    assert next_pipeline_target(
+        tmp_path,
+        manifest,
+        {"referencesApprovedAt": "now"},
+        {"expectedFrameCount": 3, "composedFrameCount": 1, "clipCount": 0},
+        phase_complete=_phase_complete({1, 2, 3, 4}),
+    ) == ("frame_generation", 5)
+    video_ready_manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4, 5)
+    assert next_pipeline_target(
+        tmp_path,
+        video_ready_manifest,
+        {"timelineApprovedAt": "now"},
+        {"expectedFrameCount": 3, "composedFrameCount": 3, "clipCount": 2},
+        phase_complete=_phase_complete({0, 1, 2, 3, 4, 5}),
+    ) == ("video_generation", 6)
+```
+
 ## `tests/test_sidecar_pipeline_jobs.py`
 
 ```python
@@ -204792,6 +204913,7 @@ from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
+from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
 from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
@@ -206239,9 +206361,7 @@ def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
 
 
 def _manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
-    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
-    phase = phases.get(f"phase_{phase_number}") if isinstance(phases, dict) else {}
-    return str((phase or {}).get("status") or "").strip().lower() == "complete"
+    return _sidecar_pipeline_gates.manifest_phase_complete(manifest, phase_number)
 
 
 def _heal_manifest_phase_complete_from_artifacts(
@@ -206339,26 +206459,23 @@ def _heal_manifest_phase_complete_from_artifacts(
 
 
 def _phase_ready_for_downstream(manifest: dict[str, Any], phase_number: int) -> bool:
-    return _manifest_phase_complete(manifest, phase_number) and _phase_complete(manifest, phase_number)
+    return _sidecar_pipeline_gates.phase_ready_for_downstream(
+        manifest,
+        phase_number,
+        phase_complete=_phase_complete,
+    )
 
 
 def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> bool:
-    return all(_phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
+    return _sidecar_pipeline_gates.phases_complete_through(
+        manifest,
+        target_phase,
+        phase_complete=_phase_complete,
+    )
 
 
 def _phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:
-    """Return True when the manifest has an explicit `status='blocked'`
-    marker for the given phase (written by run_pipeline.block_phase).
-
-    Phase-3 partial checkpoint (2026-04-24). The web-side catch-up must
-    treat a blocked phase as terminal-but-not-advanceable so it doesn't
-    re-queue the same preproduction_build job every request. The operator
-    unblocks via /clear-failure + /retry once the underlying condition
-    (e.g. incomplete references) has been healed.
-    """
-    phases = (manifest or {}).get("phases") or {}
-    phase = phases.get(f"phase_{phase_number}") or {}
-    return str(phase.get("status") or "").strip().lower() == "blocked"
+    return _sidecar_pipeline_gates.phase_blocked(manifest, phase_number)
 
 
 def _next_pipeline_target(
@@ -206367,91 +206484,14 @@ def _next_pipeline_target(
     artifact_progress: dict[str, Any] | None = None,
     invalidations: dict[str, Any] | None = None,
 ) -> tuple[str, int] | None:
-    # Phase-3 partial checkpoint (2026-04-24): a blocked phase is terminal
-    # without being complete. Returning None here stops PipelineCatchup
-    # from re-queueing preproduction_build every request, which was the
-    # outer-loop symptom on `interknotted_*` / `e2e_test_*`. The operator
-    # path back to runnable is: heal references → /clear-failure → /retry.
-    for _blocked_phase in range(8):
-        if _phase_blocked(manifest, _blocked_phase):
-            return None
-
-    dirty_phases = {
-        int(str(key).split("_", 1)[1])
-        for key in (invalidations or {})
-        if re.fullmatch(r"phase_\d+", str(key))
-    }
-    skeleton_path = PROJECT_DIR / "creative_output" / "outline_skeleton.md"
-    manifest_doc_path = PROJECT_DIR / "creative_output" / "manifest.md"
-    has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
-
-    skeleton_gate_approved = (
-        approvals.get("skeletonApprovedAt")
-        or approvals.get("preAssetsApprovedAt")
-        or approvals.get("referencesApprovedAt")
-        or approvals.get("timelineApprovedAt")
-        or approvals.get("videoApprovedAt")
+    return _sidecar_pipeline_gates.next_pipeline_target(
+        PROJECT_DIR,
+        manifest,
+        approvals,
+        artifact_progress,
+        invalidations,
+        phase_complete=_phase_complete,
     )
-    pre_assets_gate_approved = (
-        approvals.get("preAssetsApprovedAt")
-        or approvals.get("referencesApprovedAt")
-        or approvals.get("timelineApprovedAt")
-        or approvals.get("videoApprovedAt")
-    )
-    references_gate_approved = (
-        approvals.get("referencesApprovedAt")
-        or approvals.get("timelineApprovedAt")
-        or approvals.get("videoApprovedAt")
-    )
-    timeline_gate_approved = approvals.get("timelineApprovedAt") or approvals.get("videoApprovedAt")
-
-    if not _phase_complete(manifest, 1) or 1 in dirty_phases:
-        if has_skeleton and not skeleton_gate_approved:
-            return None
-        if not has_skeleton:
-            return ("skeleton_generation", 1)
-        if skeleton_gate_approved:
-            return ("preproduction_build", 3)
-        return None
-
-    if not _phase_complete(manifest, 2) or 2 in dirty_phases:
-        if skeleton_gate_approved:
-            return ("preproduction_build", 3)
-        return None
-
-    if not _phase_complete(manifest, 3) or 3 in dirty_phases:
-        if skeleton_gate_approved:
-            return ("preproduction_build", 3)
-        return None
-
-    if not _phase_ready_for_downstream(manifest, 4) or 4 in dirty_phases:
-        if pre_assets_gate_approved or references_gate_approved:
-            return ("reference_build", 4)
-        return None
-
-    # artifact_progress is the disk/storage-derived count of composed
-    # frames / clips. We still do NOT let raw counts rewind the pipeline
-    # before approval gates, but once references/timeline have been
-    # approved they are the only authoritative signal that a terminal
-    # artifact set is partial and needs a direct phase-4 / phase-5 heal.
-    #
-    # This keeps "approved but missing frames/clips" catch-up working
-    # again without reviving the old pre-approval rewind loop.
-    expected_frames = int((artifact_progress or {}).get("expectedFrameCount") or 0)
-    composed_frames = int((artifact_progress or {}).get("composedFrameCount") or 0)
-    clip_count = int((artifact_progress or {}).get("clipCount") or 0)
-    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-    clips_incomplete = expected_frames > 0 and clip_count < expected_frames
-
-    if references_gate_approved and (
-        5 in dirty_phases or not _phases_complete_through(manifest, 5) or frames_incomplete
-    ):
-        return ("frame_generation", 5)
-    if timeline_gate_approved and (
-        6 in dirty_phases or not _phases_complete_through(manifest, 6) or clips_incomplete
-    ):
-        return ("video_generation", 6)
-    return None
 
 
 def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
@@ -211738,6 +211778,141 @@ class _ManifestQueueHandler(FileSystemEventHandler):
         if event.is_directory:
             return
         self.reconciler.ingest_file(Path(event.src_path))
+```
+
+## `web/sidecar_pipeline_gates.py`
+
+```python
+"""Pipeline gate decision helpers for sidecar catch-up and approval flow."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+PhaseComplete = Callable[[dict[str, Any], int], bool]
+
+
+def manifest_phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+    phase = phases.get(f"phase_{phase_number}") if isinstance(phases, dict) else {}
+    return str((phase or {}).get("status") or "").strip().lower() == "complete"
+
+
+def phase_ready_for_downstream(
+    manifest: dict[str, Any],
+    phase_number: int,
+    *,
+    phase_complete: PhaseComplete,
+) -> bool:
+    return manifest_phase_complete(manifest, phase_number) and phase_complete(manifest, phase_number)
+
+
+def phases_complete_through(
+    manifest: dict[str, Any],
+    target_phase: int,
+    *,
+    phase_complete: PhaseComplete,
+) -> bool:
+    return all(phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
+
+
+def phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:
+    phases = (manifest or {}).get("phases") or {}
+    phase = phases.get(f"phase_{phase_number}") or {}
+    return str(phase.get("status") or "").strip().lower() == "blocked"
+
+
+def dirty_phases_from_invalidations(invalidations: dict[str, Any] | None) -> set[int]:
+    dirty: set[int] = set()
+    for key in invalidations or {}:
+        text = str(key)
+        if text.startswith("phase_") and text[6:].isdigit():
+            dirty.add(int(text.split("_", 1)[1]))
+    return dirty
+
+
+def next_pipeline_target(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    approvals: dict[str, Any],
+    artifact_progress: dict[str, Any] | None = None,
+    invalidations: dict[str, Any] | None = None,
+    *,
+    phase_complete: PhaseComplete,
+) -> tuple[str, int] | None:
+    for blocked_phase in range(8):
+        if phase_blocked(manifest, blocked_phase):
+            return None
+
+    dirty_phases = dirty_phases_from_invalidations(invalidations)
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    manifest_doc_path = project_dir / "creative_output" / "manifest.md"
+    has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
+
+    skeleton_gate_approved = (
+        approvals.get("skeletonApprovedAt")
+        or approvals.get("preAssetsApprovedAt")
+        or approvals.get("referencesApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
+    pre_assets_gate_approved = (
+        approvals.get("preAssetsApprovedAt")
+        or approvals.get("referencesApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
+    references_gate_approved = (
+        approvals.get("referencesApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
+    timeline_gate_approved = approvals.get("timelineApprovedAt") or approvals.get("videoApprovedAt")
+
+    if not phase_complete(manifest, 1) or 1 in dirty_phases:
+        if has_skeleton and not skeleton_gate_approved:
+            return None
+        if not has_skeleton:
+            return ("skeleton_generation", 1)
+        if skeleton_gate_approved:
+            return ("preproduction_build", 3)
+        return None
+
+    if not phase_complete(manifest, 2) or 2 in dirty_phases:
+        if skeleton_gate_approved:
+            return ("preproduction_build", 3)
+        return None
+
+    if not phase_complete(manifest, 3) or 3 in dirty_phases:
+        if skeleton_gate_approved:
+            return ("preproduction_build", 3)
+        return None
+
+    if not phase_ready_for_downstream(manifest, 4, phase_complete=phase_complete) or 4 in dirty_phases:
+        if pre_assets_gate_approved or references_gate_approved:
+            return ("reference_build", 4)
+        return None
+
+    expected_frames = int((artifact_progress or {}).get("expectedFrameCount") or 0)
+    composed_frames = int((artifact_progress or {}).get("composedFrameCount") or 0)
+    clip_count = int((artifact_progress or {}).get("clipCount") or 0)
+    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+    clips_incomplete = expected_frames > 0 and clip_count < expected_frames
+
+    if references_gate_approved and (
+        5 in dirty_phases
+        or not phases_complete_through(manifest, 5, phase_complete=phase_complete)
+        or frames_incomplete
+    ):
+        return ("frame_generation", 5)
+    if timeline_gate_approved and (
+        6 in dirty_phases
+        or not phases_complete_through(manifest, 6, phase_complete=phase_complete)
+        or clips_incomplete
+    ):
+        return ("video_generation", 6)
+    return None
 ```
 
 ## `web/sidecar_pipeline_jobs.py`
