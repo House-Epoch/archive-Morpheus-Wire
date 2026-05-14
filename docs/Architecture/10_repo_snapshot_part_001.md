@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T20:23:51.815987+00:00`
+- Generated at: `2026-05-14T20:28:03.216594+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `873`
-- Text files embedded: `843`
+- Included files: `875`
+- Text files embedded: `845`
 - Binary files summarized: `30`
-- Total bytes scanned: `13526338`
+- Total bytes scanned: `13532565`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -193882,6 +193882,123 @@ def test_timeline_delete_protects_last_dialogue_frame(tmp_path: Path) -> None:
     assert response.json()["detail"] == "A dialogue block must keep at least one linked frame"
 ```
 
+## `tests/test_sidecar_timeline_runtime.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_timeline_runtime import SidecarTimelineRuntime
+
+
+def _load_json(path: Path, fallback: Any) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else fallback
+
+
+def _runtime(tmp_path: Path, snapshot: dict[str, Any] | None = None) -> SidecarTimelineRuntime:
+    return SidecarTimelineRuntime(
+        project_dir=lambda: tmp_path,
+        load_json=_load_json,
+        workspace_snapshot=lambda _project_id: snapshot or {"dialogueBlocks": []},
+    )
+
+
+def test_timeline_runtime_delegates_override_persistence(tmp_path: Path) -> None:
+    runtime = _runtime(tmp_path)
+
+    runtime.save_timeline_overrides(
+        {
+            "hiddenFrameIds": ["f_hidden"],
+            "expandedFrames": [{"id": "f_extra", "duration": 4}],
+            "frameOverrides": {"f_001": {"dialogueId": "dlg_1"}},
+            "dialogueOverrides": {"dlg_1": {"duration": 6}},
+        }
+    )
+
+    assert runtime.timeline_overrides() == {
+        "hiddenFrameIds": ["f_hidden"],
+        "expandedFrames": [{"id": "f_extra", "duration": 4}],
+        "frameOverrides": {"f_001": {"dialogueId": "dlg_1"}},
+        "dialogueOverrides": {"dlg_1": {"duration": 6}},
+    }
+
+
+def test_timeline_runtime_paths_and_normalizers_use_helper_contract(tmp_path: Path) -> None:
+    runtime = _runtime(tmp_path)
+
+    assert runtime.timeline_prompt_path("f_001", "image") == tmp_path / "frames" / "prompts" / "f_001_image.json"
+    assert runtime.timeline_prompt_path("f_001", "video") == tmp_path / "video" / "prompts" / "f_001_video.json"
+    assert runtime.normalize_timeline_duration(1) == 2.0
+    assert runtime.normalize_video_request_duration(2.2) == 3
+    assert runtime.normalize_timeline_trim(12) == 10.0
+    assert runtime.timeline_image_rel_from_url("/api/projects/proj/file/frames/f_001.png?v=1") == "frames/f_001.png"
+
+
+def test_timeline_runtime_writes_frame_prompt_and_duration_prompts(tmp_path: Path) -> None:
+    runtime = _runtime(tmp_path)
+    overrides: dict[str, Any] = {}
+
+    runtime.set_timeline_frame_prompt("f_001", "New image prompt", overrides)
+    runtime.set_timeline_frame_duration("f_001", 7.25, overrides)
+
+    assert json.loads((tmp_path / "frames" / "prompts" / "f_001_image.json").read_text(encoding="utf-8")) == {
+        "prompt": "New image prompt"
+    }
+    assert json.loads((tmp_path / "video" / "prompts" / "f_001_video.json").read_text(encoding="utf-8")) == {
+        "duration": 7.2
+    }
+
+
+def test_timeline_runtime_updates_override_only_fields(tmp_path: Path) -> None:
+    runtime = _runtime(tmp_path)
+    overrides: dict[str, Any] = {"expandedFrames": [{"id": "f_extra"}]}
+
+    runtime.set_timeline_frame_dialogue("f_001", "dlg_1", overrides)
+    runtime.set_timeline_frame_trim("f_001", overrides, trim_start=0.25, trim_end=4.75)
+    runtime.set_timeline_dialogue_override("dlg_1", "text", "Line", overrides)
+    runtime.set_timeline_frame_image("f_extra", "frames/uploads/f_extra.png", overrides)
+
+    assert overrides["frameOverrides"] == {
+        "f_001": {"dialogueId": "dlg_1", "trimStart": 0.2, "trimEnd": 4.8}
+    }
+    assert overrides["dialogueOverrides"] == {"dlg_1": {"text": "Line"}}
+    assert overrides["expandedFrames"] == [{"id": "f_extra", "imageRel": "frames/uploads/f_extra.png"}]
+
+
+def test_timeline_runtime_redistributes_dialogue_frames(tmp_path: Path) -> None:
+    runtime = _runtime(
+        tmp_path,
+        snapshot={
+            "dialogueBlocks": [
+                {
+                    "id": "dlg_1",
+                    "duration": 9,
+                    "linkedFrameIds": ["f_001", "f_002", "f_003"],
+                }
+            ]
+        },
+    )
+    overrides: dict[str, Any] = {}
+
+    runtime.redistribute_dialogue_frames(
+        "project-a",
+        "dlg_1",
+        overrides,
+        pinned_frame_id="f_001",
+        pinned_duration=5,
+    )
+
+    prompt_dir = tmp_path / "video" / "prompts"
+    durations = {
+        frame_id: json.loads((prompt_dir / f"{frame_id}_video.json").read_text(encoding="utf-8"))["duration"]
+        for frame_id in ("f_001", "f_002", "f_003")
+    }
+    assert durations == {"f_001": 5.0, "f_002": 2.0, "f_003": 2.0}
+```
+
 ## `tests/test_sidecar_ui_jobs.py`
 
 ```python
@@ -208597,7 +208714,7 @@ from web import sidecar_r2v_helpers as _sidecar_r2v_helpers
 from web import sidecar_scaffold_refresh as _sidecar_scaffold_refresh
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_state_runtime as _sidecar_state_runtime
-from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
+from web import sidecar_timeline_runtime as _sidecar_timeline_runtime
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
 from web import sidecar_video_preflight as _sidecar_video_preflight
@@ -208643,7 +208760,6 @@ from web.workspace_api import (
     load_json,
     _status_from_phase_files,
     pipeline_runtime_progress,
-    load_timeline_overrides,
     load_ui_phase_report,
     load_workspace_state,
     mark_pipeline_invalidation,
@@ -208654,7 +208770,6 @@ from web.workspace_api import (
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
-    save_timeline_overrides,
     save_workspace_state,
     write_context_review_from_graph,
     write_ui_phase_report,
@@ -209456,40 +209571,26 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     return _workspace_snapshot(project_id, workers=workers)
 
 
-def _timeline_overrides() -> dict[str, Any]:
-    return load_timeline_overrides(PROJECT_DIR)
-
-
-def _save_timeline_overrides(overrides: dict[str, Any]) -> None:
-    save_timeline_overrides(PROJECT_DIR, overrides)
-
-
-def _timeline_helper_context() -> _sidecar_timeline_helpers.TimelineHelperContext:
-    return _sidecar_timeline_helpers.TimelineHelperContext(
-        project_dir=PROJECT_DIR,
-        load_json=load_json,
-        workspace_snapshot=_workspace_snapshot,
-    )
-
-
-def _timeline_prompt_path(frame_id: str, kind: str) -> Path:
-    return _sidecar_timeline_helpers.timeline_prompt_path(PROJECT_DIR, frame_id, kind)
-
-
-def _normalize_timeline_duration(value: float | int | None) -> float:
-    return _sidecar_timeline_helpers.normalize_timeline_duration(value)
-
-
-def _normalize_video_request_duration(value: float | int | None) -> int:
-    return _sidecar_timeline_helpers.normalize_video_request_duration(value)
-
-
-def _normalize_timeline_trim(value: float | int | None) -> float:
-    return _sidecar_timeline_helpers.normalize_timeline_trim(value)
-
-
-def _timeline_image_rel_from_url(image_url: str | None) -> str | None:
-    return _sidecar_timeline_helpers.timeline_image_rel_from_url(image_url)
+_timeline_runtime = _sidecar_timeline_runtime.SidecarTimelineRuntime(
+    project_dir=lambda: PROJECT_DIR,
+    load_json=load_json,
+    workspace_snapshot=_workspace_snapshot,
+)
+_timeline_overrides = _timeline_runtime.timeline_overrides
+_save_timeline_overrides = _timeline_runtime.save_timeline_overrides
+_timeline_helper_context = _timeline_runtime.helper_context
+_timeline_prompt_path = _timeline_runtime.timeline_prompt_path
+_normalize_timeline_duration = _timeline_runtime.normalize_timeline_duration
+_normalize_video_request_duration = _timeline_runtime.normalize_video_request_duration
+_normalize_timeline_trim = _timeline_runtime.normalize_timeline_trim
+_timeline_image_rel_from_url = _timeline_runtime.timeline_image_rel_from_url
+_set_timeline_frame_duration = _timeline_runtime.set_timeline_frame_duration
+_set_timeline_frame_dialogue = _timeline_runtime.set_timeline_frame_dialogue
+_set_timeline_frame_trim = _timeline_runtime.set_timeline_frame_trim
+_set_timeline_frame_image = _timeline_runtime.set_timeline_frame_image
+_set_timeline_frame_prompt = _timeline_runtime.set_timeline_frame_prompt
+_set_timeline_dialogue_override = _timeline_runtime.set_timeline_dialogue_override
+_redistribute_dialogue_frames = _timeline_runtime.redistribute_dialogue_frames
 
 
 _VERSIONED_ASSET_SUFFIXES = {
@@ -209649,69 +209750,6 @@ app.include_router(
         )
     )
 )
-
-
-def _set_timeline_frame_duration(frame_id: str, duration: float, overrides: dict[str, Any]) -> None:
-    _sidecar_timeline_helpers.set_timeline_frame_duration(
-        frame_id,
-        duration,
-        overrides,
-        context=_timeline_helper_context(),
-    )
-
-
-def _set_timeline_frame_dialogue(frame_id: str, dialogue_id: str | None, overrides: dict[str, Any]) -> None:
-    _sidecar_timeline_helpers.set_timeline_frame_dialogue(frame_id, dialogue_id, overrides)
-
-
-def _set_timeline_frame_trim(
-    frame_id: str,
-    overrides: dict[str, Any],
-    *,
-    trim_start: float | None = None,
-    trim_end: float | None = None,
-) -> None:
-    _sidecar_timeline_helpers.set_timeline_frame_trim(
-        frame_id,
-        overrides,
-        trim_start=trim_start,
-        trim_end=trim_end,
-    )
-
-
-def _set_timeline_frame_image(frame_id: str, image_rel: str, overrides: dict[str, Any]) -> None:
-    _sidecar_timeline_helpers.set_timeline_frame_image(frame_id, image_rel, overrides)
-
-
-def _set_timeline_frame_prompt(frame_id: str, prompt: str, overrides: dict[str, Any]) -> None:
-    _sidecar_timeline_helpers.set_timeline_frame_prompt(
-        frame_id,
-        prompt,
-        overrides,
-        context=_timeline_helper_context(),
-    )
-
-
-def _set_timeline_dialogue_override(dialogue_id: str, field: str, value: Any, overrides: dict[str, Any]) -> None:
-    _sidecar_timeline_helpers.set_timeline_dialogue_override(dialogue_id, field, value, overrides)
-
-
-def _redistribute_dialogue_frames(
-    project_id: str,
-    dialogue_id: str,
-    overrides: dict[str, Any],
-    *,
-    pinned_frame_id: str | None = None,
-    pinned_duration: float | None = None,
-) -> None:
-    _sidecar_timeline_helpers.redistribute_dialogue_frames(
-        project_id,
-        dialogue_id,
-        overrides,
-        context=_timeline_helper_context(),
-        pinned_frame_id=pinned_frame_id,
-        pinned_duration=pinned_duration,
-    )
 
 
 def _local_project_workers_payload() -> list[dict[str, Any]]:
@@ -217927,6 +217965,130 @@ def redistribute_dialogue_frames(
 
     for frame_id, duration in assignments.items():
         set_timeline_frame_duration(frame_id, duration, overrides, context=context)
+```
+
+## `web/sidecar_timeline_runtime.py`
+
+```python
+"""Runtime adapter for sidecar timeline route helpers."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from web import sidecar_timeline_helpers as _helpers
+from web.workspace_state import load_timeline_overrides, save_timeline_overrides
+
+
+@dataclass(frozen=True)
+class SidecarTimelineRuntime:
+    project_dir: Callable[[], Path]
+    load_json: Callable[[Path, Any], Any]
+    workspace_snapshot: Callable[[str], dict[str, Any]]
+
+    def timeline_overrides(self) -> dict[str, Any]:
+        return load_timeline_overrides(self.project_dir())
+
+    def save_timeline_overrides(self, overrides: dict[str, Any]) -> None:
+        save_timeline_overrides(self.project_dir(), overrides)
+
+    def helper_context(self) -> _helpers.TimelineHelperContext:
+        return _helpers.TimelineHelperContext(
+            project_dir=self.project_dir(),
+            load_json=self.load_json,
+            workspace_snapshot=self.workspace_snapshot,
+        )
+
+    def timeline_prompt_path(self, frame_id: str, kind: str) -> Path:
+        return _helpers.timeline_prompt_path(self.project_dir(), frame_id, kind)
+
+    def normalize_timeline_duration(self, value: float | int | None) -> float:
+        return _helpers.normalize_timeline_duration(value)
+
+    def normalize_video_request_duration(self, value: float | int | None) -> int:
+        return _helpers.normalize_video_request_duration(value)
+
+    def normalize_timeline_trim(self, value: float | int | None) -> float:
+        return _helpers.normalize_timeline_trim(value)
+
+    def timeline_image_rel_from_url(self, image_url: str | None) -> str | None:
+        return _helpers.timeline_image_rel_from_url(image_url)
+
+    def set_timeline_frame_duration(
+        self,
+        frame_id: str,
+        duration: float,
+        overrides: dict[str, Any],
+    ) -> None:
+        _helpers.set_timeline_frame_duration(
+            frame_id,
+            duration,
+            overrides,
+            context=self.helper_context(),
+        )
+
+    def set_timeline_frame_dialogue(
+        self,
+        frame_id: str,
+        dialogue_id: str | None,
+        overrides: dict[str, Any],
+    ) -> None:
+        _helpers.set_timeline_frame_dialogue(frame_id, dialogue_id, overrides)
+
+    def set_timeline_frame_trim(
+        self,
+        frame_id: str,
+        overrides: dict[str, Any],
+        *,
+        trim_start: float | None = None,
+        trim_end: float | None = None,
+    ) -> None:
+        _helpers.set_timeline_frame_trim(
+            frame_id,
+            overrides,
+            trim_start=trim_start,
+            trim_end=trim_end,
+        )
+
+    def set_timeline_frame_image(self, frame_id: str, image_rel: str, overrides: dict[str, Any]) -> None:
+        _helpers.set_timeline_frame_image(frame_id, image_rel, overrides)
+
+    def set_timeline_frame_prompt(self, frame_id: str, prompt: str, overrides: dict[str, Any]) -> None:
+        _helpers.set_timeline_frame_prompt(
+            frame_id,
+            prompt,
+            overrides,
+            context=self.helper_context(),
+        )
+
+    def set_timeline_dialogue_override(
+        self,
+        dialogue_id: str,
+        field: str,
+        value: Any,
+        overrides: dict[str, Any],
+    ) -> None:
+        _helpers.set_timeline_dialogue_override(dialogue_id, field, value, overrides)
+
+    def redistribute_dialogue_frames(
+        self,
+        project_id: str,
+        dialogue_id: str,
+        overrides: dict[str, Any],
+        *,
+        pinned_frame_id: str | None = None,
+        pinned_duration: float | None = None,
+    ) -> None:
+        _helpers.redistribute_dialogue_frames(
+            project_id,
+            dialogue_id,
+            overrides,
+            context=self.helper_context(),
+            pinned_frame_id=pinned_frame_id,
+            pinned_duration=pinned_duration,
+        )
 ```
 
 ## `web/sidecar_ui_jobs.py`
