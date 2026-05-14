@@ -12,12 +12,15 @@ from fastapi import FastAPI, HTTPException, Request
 @dataclass(frozen=True)
 class GatewayBridgeProjectDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
     fetch_user_projects_rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
     user_project_dir: Callable[[str, str], Path]
     hydrate_project_assets_for_replica: Callable[..., Awaitable[None]]
     build_project_summary_scoped: Callable[..., dict[str, Any]]
     touch_user_project_row: Callable[..., Awaitable[None]]
     current_gate_for_status: Callable[[str], str | None]
+    get_projects_persistence: Callable[[Any], Any]
+    http_client: Any
     gateway_log: Callable[..., None]
 
 
@@ -152,6 +155,55 @@ async def bridge_list_projects(
     }
 
 
+async def bridge_update_project(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Patch display fields on a project the caller owns."""
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
+
+    allowed = {"name"}
+    patch = {key: value for key, value in body.items() if key in allowed and isinstance(value, str) and value.strip()}
+    if not patch:
+        raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(allowed)})")
+
+    persistence = deps.get_projects_persistence(deps.http_client)
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Supabase persistence not configured")
+
+    try:
+        await persistence.update_project_listing_fields(project_id, patch)
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_project_update_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            error=str(exc)[:200],
+        )
+        raise HTTPException(status_code=502, detail=f"Persistence update failed: {exc}")
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_project_updated",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        patched=list(patch.keys()),
+    )
+    return {"updated": project_id, "patch": patch}
+
+
 def register_gateway_bridge_project_routes(
     app: FastAPI,
     deps_factory: Callable[[], GatewayBridgeProjectDependencies],
@@ -168,3 +220,7 @@ def register_gateway_bridge_project_routes(
             offset=offset,
             deps=deps_factory(),
         )
+
+    @app.patch("/bridge/projects/{project_id}")
+    async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_update_project(project_id, request, deps=deps_factory())

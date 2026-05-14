@@ -1,12 +1,12 @@
 # Architecture Summary
 
-- Generated at: `2026-05-14T05:14:28.336450+00:00`
+- Generated at: `2026-05-14T05:16:44.237552+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `740`
-- Python modules indexed: `370`
-- Internal dependency edges: `729`
+- Files scanned: `741`
+- Python modules indexed: `371`
+- Internal dependency edges: `731`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
@@ -14,9 +14,9 @@
 
 - `apps`: `217` files, `7122332` bytes
 - `pipeline`: `154` files, `2695488` bytes
-- `tests`: `140` files, `741016` bytes
+- `tests`: `141` files, `743131` bytes
 - `supabase`: `69` files, `253976` bytes
-- `web`: `45` files, `1085994` bytes
+- `web`: `45` files, `1086536` bytes
 - `agent_prompts`: `27` files, `324143` bytes
 - `scripts`: `19` files, `262479` bytes
 - `persistence`: `16` files, `180569` bytes
@@ -58,11 +58,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260514T051427Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260514T051427Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260514T051427Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260514T051427Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260514T051427Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260514T051643Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260514T051643Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260514T051643Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260514T051643Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260514T051643Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

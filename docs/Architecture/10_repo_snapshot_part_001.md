@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:14:28.314524+00:00`
+- Generated at: `2026-05-14T05:16:44.215697+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `740`
-- Text files embedded: `710`
+- Included files: `741`
+- Text files embedded: `711`
 - Binary files summarized: `30`
-- Total bytes scanned: `13201407`
+- Total bytes scanned: `13204064`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -171873,6 +171873,67 @@ def test_claim_write_lease_forces_claim_and_returns_payload() -> None:
     assert calls["logs"][0][0][1] == "writer_lease_claimed"
 ```
 
+## `tests/test_gateway_bridge_project_routes.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from web.routes import gateway_bridge_projects
+
+
+def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    class Request:
+        async def json(self) -> dict[str, Any]:
+            return {"name": "Renamed Project", "status": "ignored"}
+
+    class Persistence:
+        async def update_project_listing_fields(self, project_id: str, patch: dict[str, Any]) -> None:
+            calls["project_id"] = project_id
+            calls["patch"] = patch
+
+    async def require_authenticated_user(_request):
+        return {"id": "owner_1"}
+
+    async def resolve_authorized_project_dir(owner_user_id: str, project_id: str):
+        calls["resolved"] = (owner_user_id, project_id)
+        return tmp_path / owner_user_id / project_id
+
+    deps = gateway_bridge_projects.GatewayBridgeProjectDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        fetch_user_projects_rows=lambda _owner_user_id: None,
+        user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
+        hydrate_project_assets_for_replica=lambda *_args, **_kwargs: None,
+        build_project_summary_scoped=lambda *_args, **_kwargs: {},
+        touch_user_project_row=lambda *_args, **_kwargs: None,
+        current_gate_for_status=lambda _status: None,
+        get_projects_persistence=lambda _client: Persistence(),
+        http_client=object(),
+        gateway_log=lambda *_args, **_kwargs: None,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_update_project(
+            "project_1",
+            Request(),
+            deps=deps,
+        )
+    )
+
+    assert result == {"updated": "project_1", "patch": {"name": "Renamed Project"}}
+    assert calls == {
+        "resolved": ("owner_1", "project_1"),
+        "project_id": "project_1",
+        "patch": {"name": "Renamed Project"},
+    }
+```
+
 ## `tests/test_gateway_bridge_state_routes.py`
 
 ```python
@@ -172011,6 +172072,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/auth/trial-invite/redeem" in paths
     assert "/api/news-more/posts" in paths
     assert "/bridge/projects" in paths
+    assert "/bridge/projects/{project_id}" in paths
     assert "/bridge/backend-state" in paths
     assert "/bridge/return-to-projects" in paths
     assert "/bridge/projects/{project_id}/lease/claim" in paths
@@ -192929,12 +192991,15 @@ def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridge
 def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBridgeProjectDependencies:
     return _gateway_bridge_projects.GatewayBridgeProjectDependencies(
         require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
         fetch_user_projects_rows=fetch_user_projects_rows,
         user_project_dir=user_project_dir,
         hydrate_project_assets_for_replica=_hydrate_project_assets_for_replica,
         build_project_summary_scoped=build_project_summary_scoped,
         touch_user_project_row=touch_user_project_row,
         current_gate_for_status=current_gate_for_status,
+        get_projects_persistence=get_projects_persistence,
+        http_client=http_client,
         gateway_log=gateway_log,
     )
 
@@ -193759,57 +193824,13 @@ async def _cascade_delete_project_state(
     return result
 
 
-@app.patch("/bridge/projects/{project_id}")
+
 async def bridge_update_project(project_id: str, request: Request) -> dict[str, Any]:
-    """Patch fields on a project the caller owns.
-
-    Currently honours `name` (display name in the projects list). Other
-    fields can be added by adding allowed-keys to ALLOWED below — keeping
-    the list narrow so the studio can't accidentally overwrite pipeline
-    state through the rename surface.
-    """
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    # Verify ownership — same check the delete path uses.
-    await resolve_authorized_project_dir(owner_user_id, project_id)
-
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Body must be JSON")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Body must be a JSON object")
-
-    ALLOWED = {"name"}
-    patch = {k: v for k, v in body.items() if k in ALLOWED and isinstance(v, str) and v.strip()}
-    if not patch:
-        raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(ALLOWED)})")
-
-    persistence = get_projects_persistence(http_client)
-    if persistence is None:
-        raise HTTPException(status_code=503, detail="Supabase persistence not configured")
-
-    try:
-        await persistence.update_project_listing_fields(project_id, patch)
-    except Exception as exc:
-        gateway_log(
-            logging.WARNING,
-            "bridge_project_update_failed",
-            project_id=project_id,
-            owner_user_id=owner_user_id,
-            error=str(exc)[:200],
-        )
-        raise HTTPException(status_code=502, detail=f"Persistence update failed: {exc}")
-
-    gateway_log(
-        logging.INFO,
-        "bridge_project_updated",
-        project_id=project_id,
-        owner_user_id=owner_user_id,
-        patched=list(patch.keys()),
+    return await _gateway_bridge_projects.bridge_update_project(
+        project_id,
+        request,
+        deps=_gateway_bridge_project_dependencies(),
     )
-    return {"updated": project_id, "patch": patch}
-
 
 @app.delete("/bridge/projects/{project_id}")
 async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
@@ -196562,12 +196583,15 @@ from fastapi import FastAPI, HTTPException, Request
 @dataclass(frozen=True)
 class GatewayBridgeProjectDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
     fetch_user_projects_rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
     user_project_dir: Callable[[str, str], Path]
     hydrate_project_assets_for_replica: Callable[..., Awaitable[None]]
     build_project_summary_scoped: Callable[..., dict[str, Any]]
     touch_user_project_row: Callable[..., Awaitable[None]]
     current_gate_for_status: Callable[[str], str | None]
+    get_projects_persistence: Callable[[Any], Any]
+    http_client: Any
     gateway_log: Callable[..., None]
 
 
@@ -196702,6 +196726,55 @@ async def bridge_list_projects(
     }
 
 
+async def bridge_update_project(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Patch display fields on a project the caller owns."""
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
+
+    allowed = {"name"}
+    patch = {key: value for key, value in body.items() if key in allowed and isinstance(value, str) and value.strip()}
+    if not patch:
+        raise HTTPException(status_code=400, detail=f"No allowed fields in payload (allowed: {sorted(allowed)})")
+
+    persistence = deps.get_projects_persistence(deps.http_client)
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="Supabase persistence not configured")
+
+    try:
+        await persistence.update_project_listing_fields(project_id, patch)
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_project_update_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            error=str(exc)[:200],
+        )
+        raise HTTPException(status_code=502, detail=f"Persistence update failed: {exc}")
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_project_updated",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        patched=list(patch.keys()),
+    )
+    return {"updated": project_id, "patch": patch}
+
+
 def register_gateway_bridge_project_routes(
     app: FastAPI,
     deps_factory: Callable[[], GatewayBridgeProjectDependencies],
@@ -196718,6 +196791,10 @@ def register_gateway_bridge_project_routes(
             offset=offset,
             deps=deps_factory(),
         )
+
+    @app.patch("/bridge/projects/{project_id}")
+    async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_update_project(project_id, request, deps=deps_factory())
 ```
 
 ## `web/routes/gateway_bridge_state.py`
