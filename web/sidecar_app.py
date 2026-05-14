@@ -20,7 +20,6 @@ import signal
 import sys
 import tempfile
 import time
-import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -172,6 +171,10 @@ from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
+from web.sidecar_audit_middleware import (
+    SidecarAuditMiddlewareDependencies,
+    create_ui_route_audit_middleware,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -1324,137 +1327,30 @@ def _record_ui_route_audit(project_dir: Path | None, project_id: str | None, eve
         )
 
 
-@app.middleware("http")
-async def ui_route_audit_middleware(request: Request, call_next):
-    path = request.url.path
-    is_ui_route = path.startswith("/api/projects/")
-    started = datetime.now(timezone.utc)
-    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
-    request_token = _request_id_var.set(request_id)
-    # Pillar 1.3 — bind a cross-service correlation_id on every inbound
-    # request. Honour an upstream x-correlation-id header (set by the web
-    # gateway when it proxies a request that originated elsewhere) so a
-    # single ID threads from browser -> gateway -> sidecar -> worker. If no
-    # header is present we generate a fresh UUID4. The same ID lands in
-    # pipeline_events JSONB details and in the [cid=...] prefix on every
-    # stdout line, making `grep <id> <railway_log>` a one-step operator drill.
-    inbound_cid = (
-        request.headers.get("x-correlation-id")
-        or request.headers.get("x-screenwire-correlation-id")
-        or request_id
+
+def _sidecar_audit_middleware_dependencies() -> SidecarAuditMiddlewareDependencies:
+    return SidecarAuditMiddlewareDependencies(
+        request_id_var=_request_id_var,
+        request_user_var=_request_user_var,
+        project_dir_var=_project_dir_var,
+        current_request_user=current_request_user,
+        extract_project_id_from_path=_extract_project_id_from_path,
+        ensure_project_dir_async=_ensure_project_dir_async,
+        ensure_default_project_dir_async=_ensure_default_project_dir_async,
+        set_project_context=_set_project_context,
+        bind_correlation_id=bind_correlation_id,
+        reset_correlation_id=reset_correlation_id,
+        current_correlation_id=current_correlation_id,
+        record_ui_route_audit=_record_ui_route_audit,
+        classify_ui_gate=classify_ui_gate,
+        log=log,
     )
-    correlation_tokens = bind_correlation_id(inbound_cid, "web")
-    # Bind the authenticated user identity for the lifetime of this
-    # request so background jobs spawned via asyncio.create_task (notably
-    # _sync_job_state_to_supabase) can stamp owner attribution onto
-    # screenwire_pipeline_jobs writes. Without this, every queue-write
-    # path that fires from a request handler (phase spawn, cancel, retry,
-    # progress sync) lands rows with owner_user_id=null, breaking RLS,
-    # multi-tenant scoping, and per-user worker routing.
-    user_token = _request_user_var.set(current_request_user(request))
-    project_token: contextvars.Token[Path | None] | None = None
-    project_id = _extract_project_id_from_path(path)
-    project_dir: Path | None = None
 
-    try:
-        if project_id is not None:
-            project_dir = await _ensure_project_dir_async(project_id)
-            project_token = _set_project_context(project_dir)
-        elif path.startswith("/api/project/"):
-            project_dir = await _ensure_default_project_dir_async()
-            project_token = _set_project_context(project_dir)
-    except Exception:
-        _request_user_var.reset(user_token)
-        reset_correlation_id(correlation_tokens)
-        _request_id_var.reset(request_token)
-        raise
 
-    try:
-        log(
-            "HTTP",
-            "Handling request",
-            request_id=request_id,
-            method=request.method,
-            path=path,
-            query=str(request.url.query or ""),
-            project_id=project_id or (project_dir.name if project_dir is not None else None),
-        )
-        response = await call_next(request)
-    except Exception as exc:
-        if is_ui_route:
-            duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
-            _record_ui_route_audit(
-                project_dir,
-                project_id or (project_dir.name if project_dir is not None else None),
-                {
-                    "projectId": project_id or (project_dir.name if project_dir is not None else None),
-                    "method": request.method,
-                    "path": path,
-                    "gate": classify_ui_gate(path),
-                    "statusCode": 500,
-                    "ok": False,
-                    "durationMs": round(duration_ms, 2),
-                    "error": str(exc),
-                },
-            )
-        logging.getLogger("HTTP").exception(
-            "Request failed",
-            extra={
-                "event": "http_request_failed",
-                "request_id": request_id,
-                "project_id": project_id or (project_dir.name if project_dir is not None else None),
-                "fields": {
-                    "method": request.method,
-                    "path": path,
-                },
-            },
-        )
-        if project_token is not None:
-            _project_dir_var.reset(project_token)
-        _request_user_var.reset(user_token)
-        reset_correlation_id(correlation_tokens)
-        _request_id_var.reset(request_token)
-        raise
-
-    if is_ui_route:
-        duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
-        _record_ui_route_audit(
-            project_dir,
-            project_id or (project_dir.name if project_dir is not None else None),
-            {
-                "projectId": project_id or (project_dir.name if project_dir is not None else None),
-                "method": request.method,
-                "path": path,
-                "gate": classify_ui_gate(path),
-                "statusCode": response.status_code,
-                "ok": response.status_code < 400,
-                "durationMs": round(duration_ms, 2),
-            },
-        )
-
-    duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
-    response.headers["x-request-id"] = request_id
-    # Pillar 1.3 — echo the correlation_id so downstream callers (browser,
-    # curl, gateway) can stash it alongside the request and supply it again
-    # on retries to keep the trace chain intact.
-    response.headers["x-correlation-id"] = current_correlation_id()
-    log(
-        "HTTP",
-        "Completed request",
-        request_id=request_id,
-        method=request.method,
-        path=path,
-        status_code=response.status_code,
-        duration_ms=round(duration_ms, 2),
-        project_id=project_id or (project_dir.name if project_dir is not None else None),
-    )
-    if project_token is not None:
-        _project_dir_var.reset(project_token)
-    _request_user_var.reset(user_token)
-    reset_correlation_id(correlation_tokens)
-    _request_id_var.reset(request_token)
-
-    return response
+ui_route_audit_middleware = create_ui_route_audit_middleware(
+    _sidecar_audit_middleware_dependencies()
+)
+app.middleware("http")(ui_route_audit_middleware)
 
 
 # ---------------------------------------------------------------------------
