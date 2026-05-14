@@ -201,6 +201,7 @@ graph TD
     tests_test_frame_continuity_ladder["tests.test_frame_continuity_ladder"]
     tests_test_frame_owned_dialogue["tests.test_frame_owned_dialogue"]
     tests_test_frame_prompt_cast_contract["tests.test_frame_prompt_cast_contract"]
+    tests_test_gateway_auth_middleware["tests.test_gateway_auth_middleware"]
     tests_test_gateway_entrypoint["tests.test_gateway_entrypoint"]
     tests_test_gateway_health_routes["tests.test_gateway_health_routes"]
     tests_test_gateway_proxy_split["tests.test_gateway_proxy_split"]
@@ -312,6 +313,7 @@ graph TD
     train_agent["train_agent"]
     video_prompt_projection["video_prompt_projection"]
     web["web"]
+    web_auth_middleware["web.auth_middleware"]
     web_gateway["web.gateway"]
     web_proxy["web.proxy"]
     web_routes["web.routes"]
@@ -772,6 +774,7 @@ graph TD
     tests_test_frame_prompt_cast_contract --> graph_schema
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> tests_test_pipeline_smoke_e2e
+    tests_test_gateway_auth_middleware --> web_auth_middleware
     tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_entrypoint --> web_gateway
     tests_test_gateway_health_routes --> web_routes_gateway_health
@@ -996,6 +999,7 @@ graph TD
     web_gateway --> supabase_cache
     web_gateway --> team_console_api
     web_gateway --> web
+    web_gateway --> web_auth_middleware
     web_gateway --> web_proxy
     web_gateway --> web_routes
     web_gateway --> web_routes_gateway_health

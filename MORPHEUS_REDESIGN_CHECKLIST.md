@@ -296,7 +296,13 @@
 
 ### Web/API Splits
 - [ ] **5.7** Split `server.py` → `web/sidecar.py` + route modules
-- [ ] **5.8** Split `web_gateway.py` → `web/gateway.py` + `web/auth_middleware.py` + `web/proxy.py` + `web/ws.py`
+- [~] **5.8** Split `web_gateway.py` → `web/gateway.py` + `web/auth_middleware.py` + `web/proxy.py` + `web/ws.py`
+  - [x] `web/proxy.py` owns runtime HTTP proxying.
+  - [x] `web/ws.py` owns runtime WebSocket proxying.
+  - [x] `web/gateway.py` is the canonical gateway module entrypoint.
+  - [x] `web/routes/gateway_health.py` owns gateway health/version/metrics routes.
+  - [x] `web/auth_middleware.py` owns Supabase user resolution, admin-user lookup, bearer/query-token extraction, and authenticated-user caching; `web_gateway.py` keeps compatibility wrappers.
+  - [ ] Remaining gateway route groups still embedded in `web_gateway.py`.
 - [ ] **5.9** Distribute `workspace_api.py` across `web/routes/*`, `persistence/*`, `access/*`, `alpha_gating/*`
 
 ### Subsystem Extracts

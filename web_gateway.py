@@ -78,6 +78,7 @@ from workspace_api import (
     resolve_clean_phase_status,
     resolve_dirty_phase_status,
 )
+from web import auth_middleware as _auth_middleware
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.routes import gateway_health as _gateway_health
@@ -618,168 +619,27 @@ async def fetch_latest_expired_trial_grant(email: str) -> dict[str, Any] | None:
     return None
 
 
-class SupabaseAuthTransientError(RuntimeError):
-    """Supabase GoTrue was unreachable or returned 5xx/429.
+SupabaseAuthTransientError = _auth_middleware.SupabaseAuthTransientError
 
-    Distinct from a genuine auth rejection (401/403). The caller should
-    translate this into a 503 Retry-After so the client retries instead
-    of treating a transient Supabase blip as an auth failure. Before this
-    distinction existed, a single Cloudflare 502 between the gateway and
-    Supabase would 401 every `/bridge/*` request for the whole blip
-    window — which is the polling-401-flood symptom seen on 2026‑04‑23.
-    """
+
+def _auth_dependencies() -> _auth_middleware.AuthMiddlewareDependencies:
+    return _auth_middleware.AuthMiddlewareDependencies(
+        auth_enabled=auth_enabled,
+        supabase_url=SUPABASE_URL,
+        supabase_anon_key=SUPABASE_ANON_KEY,
+        supabase_service_role_key=SUPABASE_SERVICE_ROLE_KEY,
+        get_http_client=get_http_client,
+        normalize_email=normalize_email,
+        gateway_log=gateway_log,
+    )
 
 
 async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None:
-    """Resolve the Supabase user for `access_token`.
-
-    Returns:
-        dict  — user payload (authenticated)
-        None  — no token OR Supabase returned a genuine 401/403
-
-    Raises:
-        SupabaseAuthTransientError — Supabase network/5xx/429. Caller
-            should surface 503, not 401.
-    """
-    if not auth_enabled() or not access_token:
-        return None
-
-    headers = {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {access_token}",
-    }
-    url = f"{SUPABASE_URL}/auth/v1/user"
-
-    max_attempts = 3
-    last_transient: Exception | None = None
-    for attempt in range(1, max_attempts + 1):
-        try:
-            client = get_http_client()
-            response = await client.get(url, headers=headers, timeout=10.0)
-        except (httpx.TransportError, httpx.TimeoutException) as exc:
-            last_transient = exc
-            if attempt < max_attempts:
-                await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
-                continue
-            raise SupabaseAuthTransientError(f"transport: {exc}") from exc
-
-        status = response.status_code
-        if 200 <= status < 300:
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                # A 2xx with a non-JSON body is almost always an upstream
-                # proxy glitch (Cloudflare HTML error page sneaking past
-                # the status code). Treat as transient and retry rather
-                # than mis-classifying a healthy session as unauth — the
-                # exact failure mode this function is trying to avoid.
-                last_transient = exc
-                if attempt < max_attempts:
-                    await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
-                    continue
-                raise SupabaseAuthTransientError(
-                    f"non-JSON 2xx body from /auth/v1/user: {exc}"
-                ) from exc
-            if isinstance(payload, dict):
-                return payload
-            # 2xx that parses but isn't a dict — unexpected shape, not a
-            # retryable upstream issue. Treat as a hard auth failure.
-            return None
-        if status in (401, 403):
-            # Genuine auth rejection — token is invalid/expired. Do not
-            # retry; the caller should 401 the upstream request so the
-            # client can refresh and re-issue.
-            return None
-        if status == 429 or 500 <= status < 600:
-            last_transient = RuntimeError(f"auth endpoint {status}")
-            if attempt < max_attempts:
-                await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
-                continue
-            raise SupabaseAuthTransientError(f"status={status}")
-        # Any other 4xx (e.g. 400 bad request) — treat as client error,
-        # don't retry, don't raise transient. Caller returns 401.
-        return None
-
-    if last_transient is not None:
-        raise SupabaseAuthTransientError(str(last_transient)) from last_transient
-    return None
+    return await _auth_middleware.fetch_supabase_user(access_token, deps=_auth_dependencies())
 
 
 async def supabase_admin_has_user(email: str) -> bool:
-    """Check whether an `auth.users` row exists for `email`.
-
-    Uses the Auth Admin REST API with the service-role key — PostgREST
-    doesn't expose the `auth` schema, so we have to go through the admin
-    endpoint. Returns False on any transport failure so the UX falls
-    back to Supabase's own "silent no-op" behavior rather than raising.
-
-    Called from `/auth/lookup` so the client can distinguish
-    "whitelisted and signed up" from "whitelisted but never signed up".
-    That second case is the one that makes forgot-password silently
-    succeed without sending email — the fix is to route those users to
-    the sign-up flow instead.
-
-    Implementation note: GoTrue's `/admin/users?email=X` query param is
-    currently ignored on this Supabase version (confirmed empirically —
-    the call returned the first user in the table regardless of the
-    email value). The `?filter=email.eq.X` PostgREST-style syntax
-    returns zero rows even for existing users. The only reliable path
-    today is "list users + filter client-side". `per_page=1000` covers
-    the small-beta user count; scale this to a paginated loop if the
-    table ever grows past 1k rows.
-    """
-    if not auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
-    normalized = normalize_email(email)
-    if not normalized:
-        return False
-    headers = {
-        "apikey": SUPABASE_SERVICE_ROLE_KEY,
-        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-    }
-    page = 1
-    per_page = 1000
-    try:
-        client = get_http_client()
-        while True:
-            response = await client.get(
-                f"{SUPABASE_URL}/auth/v1/admin/users",
-                headers=headers,
-                params={"page": str(page), "per_page": str(per_page)},
-                timeout=10.0,
-            )
-            if response.status_code >= 400:
-                gateway_log(
-                    logging.WARNING,
-                    "supabase_admin_user_lookup_failed",
-                    email=normalized,
-                    status_code=response.status_code,
-                    body=response.text[:200],
-                )
-                return False
-            try:
-                payload = response.json()
-            except ValueError:
-                # Malformed / non-JSON admin response — treat as "user not found"
-                # rather than crashing auth. The isinstance guard below handles
-                # shape mismatches.
-                return False
-            users = payload.get("users") if isinstance(payload, dict) else None
-            if not isinstance(users, list):
-                return False
-            # The admin endpoint treats the `email` query as a prefix
-            # match, so re-verify equality before returning True.
-            for row in users:
-                row_email = str((row or {}).get("email") or "").lower()
-                if row_email == normalized:
-                    return True
-            # If this page was not full, there are no more pages.
-            if len(users) < per_page:
-                return False
-            page += 1
-    except httpx.HTTPError as exc:
-        gateway_log(logging.WARNING, "supabase_admin_user_lookup_transport", email=normalized, error=str(exc))
-        return False
+    return await _auth_middleware.supabase_admin_has_user(email, deps=_auth_dependencies())
 
 
 async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
@@ -824,16 +684,11 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
 
 
 def bearer_token_from_request(request: Request | WebSocket) -> str | None:
-    authorization = request.headers.get("authorization", "")
-    if not authorization.lower().startswith("bearer "):
-        # Fallback: accept access_token query param for browser-initiated
-        # requests (img src, file downloads) where Authorization headers
-        # cannot be set. Programmatic fetch() calls should always prefer
-        # the Authorization header — query params leak into logs and
-        # Referer headers.
-        query_token = request.query_params.get("access_token")
-        return query_token.strip() or None if query_token else None
-    return authorization.split(" ", 1)[1].strip() or None
+    return _auth_middleware.bearer_token_from_request(request)
+
+
+def access_token_from_request(request: Request | WebSocket) -> str | None:
+    return _auth_middleware.access_token_from_request(request)
 
 
 def read_json_if_exists(path: Path, fallback: Any) -> Any:
@@ -1514,58 +1369,7 @@ async def delete_user_project_row(owner_user_id: str, project_id: str) -> None:
 
 
 async def require_authenticated_user(request: Request | WebSocket) -> dict[str, Any]:
-    """FastAPI dependency: resolves the Supabase user from the bearer token.
-
-    Raises 401 when the caller is anonymous. Raises 503 when auth is not
-    configured. Web-only usage requires Supabase auth for all environments.
-
-    Caches the resolved user on ``request.state.auth_user`` for the lifetime
-    of the single request. Before this, a handler that called this
-    dependency twice (or called a helper that called it again) re-hit
-    Supabase `/auth/v1/user` each time — a single workspace render could
-    fire 5-10 round-trips to the auth API just to answer "who is this".
-    WebSocket objects don't carry a mutable ``state``, so they still
-    round-trip every time (only HTTP requests benefit from the cache).
-    """
-    cached = getattr(getattr(request, "state", None), "auth_user", None)
-    if isinstance(cached, dict) and cached.get("id"):
-        return cached
-
-    token = bearer_token_from_request(request)
-    try:
-        user = await fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        # Supabase GoTrue is temporarily unreachable (5xx/timeout).
-        # Returning 401 here would force the client to treat a
-        # backend outage as a bad-token event — which, on 2026‑04‑23,
-        # surfaced as a 95% 401 rate on /bridge/* while Supabase was
-        # Cloudflare-502'ing. 503 with Retry-After keeps the session
-        # state intact and lets the client poll through the blip.
-        gateway_log(
-            logging.WARNING,
-            "supabase_auth_transient",
-            error=str(exc),
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication backend temporarily unavailable. Please retry.",
-            headers={"Retry-After": "2"},
-        ) from exc
-    if not auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
-    if not user or not user.get("id"):
-        raise HTTPException(status_code=401, detail="Authentication required.")
-    resolved = user
-
-    state = getattr(request, "state", None)
-    if state is not None:
-        try:
-            state.auth_user = resolved
-        except AttributeError:  # pragma: no cover - defensive; WebSocket state etc.
-            # Some state containers (WebSocket.state on older Starlette versions)
-            # are read-only; silently skip the stash — callers re-resolve.
-            pass
-    return resolved
+    return await _auth_middleware.require_authenticated_user(request, deps=_auth_dependencies())
 
 
 # FastAPI Depends shorthand — use as a route parameter type annotation:
