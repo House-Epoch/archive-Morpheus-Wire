@@ -708,9 +708,7 @@ graph TD
     tests_test_access_tiers --> access_tiers
     tests_test_alpha_gating_access_routes --> alpha_gating_routes_access
     tests_test_alpha_gating_feedback_routes --> alpha_gating_routes_feedback
-    tests_test_cast_identity_quality --> pipeline
     tests_test_cast_identity_quality --> pipeline_cast_identity_quality
-    tests_test_cast_identity_quality --> pipeline_legacy_runner
     tests_test_core_alerts --> core
     tests_test_core_alerts --> core_alerts
     tests_test_core_circuit_breaker --> core
@@ -767,6 +765,7 @@ graph TD
     tests_test_manifest_beat_drift --> pipeline
     tests_test_manifest_beat_drift --> pipeline_legacy_runner
     tests_test_manifest_language_parser --> pipeline
+    tests_test_manifest_language_parser --> pipeline_cast_identity_quality
     tests_test_manifest_language_parser --> pipeline_graph_materializer
     tests_test_manifest_language_parser --> pipeline_graph_parser
     tests_test_manifest_language_parser --> pipeline_graph_prompt_assembler
@@ -832,8 +831,7 @@ graph TD
     tests_test_phase4_asset_validation --> pipeline_phase4_asset_validation
     tests_test_phase5_frame_worker --> pipeline_phase5_frame_worker
     tests_test_phase6_dialogue_extension --> pipeline_phase6_dialogue_extension
-    tests_test_phase6_export_readiness --> pipeline
-    tests_test_phase6_export_readiness --> pipeline_legacy_runner
+    tests_test_phase6_export_readiness --> pipeline_quality_gates
     tests_test_phase6_export_readiness --> web_workspace_api
     tests_test_phase6_frame_worklist --> pipeline_phase6_frame_worklist
     tests_test_phase6_video_clips --> pipeline_phase6_video_clips
@@ -879,11 +877,7 @@ graph TD
     tests_test_project_cover_generation --> web_gateway_app
     tests_test_project_cover_generation --> web_sidecar_app
     tests_test_project_cover_generation --> web_workspace_api
-    tests_test_project_runtime_config --> pipeline
-    tests_test_project_runtime_config --> pipeline_legacy_runner
     tests_test_project_runtime_config --> pipeline_project_runtime_config
-    tests_test_quality_gates --> pipeline
-    tests_test_quality_gates --> pipeline_legacy_runner
     tests_test_quality_gates --> pipeline_quality_gates
     tests_test_queue_worker_origin --> web_sidecar_app
     tests_test_rep_video_prompt --> pipeline_graph_materializer

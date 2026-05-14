@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline import legacy_runner
 from pipeline.quality_gates import quality_gate_phase_4, quality_gate_phase_6
 
 
@@ -33,4 +32,3 @@ def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path
     )
 
     assert quality_gate_phase_6(tmp_path) == []
-    assert legacy_runner.quality_gate_phase_6(tmp_path) == []

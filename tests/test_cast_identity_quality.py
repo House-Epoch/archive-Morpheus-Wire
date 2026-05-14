@@ -6,7 +6,6 @@ from pipeline.cast_identity_quality import (
     is_allowed_numbered_cast_name,
     suspicious_cast_name_reasons,
 )
-from pipeline import legacy_runner
 
 
 def test_numbered_cast_names_allow_known_ordinal_roles() -> None:
@@ -36,10 +35,3 @@ def test_suspicious_cast_name_reasons_flag_unusable_names() -> None:
     assert suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
     assert suspicious_cast_name_reasons("Maya Canyon") == ["ends with location-like token"]
     assert suspicious_cast_name_reasons("Reporter 1") == []
-
-
-def test_legacy_runner_keeps_compatibility_wrappers() -> None:
-    assert legacy_runner._is_allowed_numbered_cast_name("Reporter 1")
-    assert legacy_runner._is_aggregate_cast_identifier("cast_crowd")
-    assert legacy_runner._edit_distance_le_one("maya", "maia")
-    assert legacy_runner._suspicious_cast_name_reasons("Maya 5") == ["contains digits"]

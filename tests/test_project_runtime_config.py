@@ -4,8 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-
-from pipeline import legacy_runner
 from pipeline.project_runtime_config import (
     compact_identifier_token,
     count_protagonists,
@@ -66,15 +64,3 @@ def test_small_runtime_normalizers() -> None:
     assert refine_status_kind("skipped: existing prompt") == "skipped"
     assert refine_status_kind("failed: model") == "failed"
     assert refine_status_kind("manual") == "unknown"
-
-
-def test_legacy_runner_runtime_config_wrappers_stay_compatible(tmp_path: Path) -> None:
-    config_dir = tmp_path / "source_files"
-    config_dir.mkdir()
-    (config_dir / "onboarding_config.json").write_text(json.dumps({"frameBudget": 10}), encoding="utf-8")
-
-    assert legacy_runner._read_onboarding_config(tmp_path) == {"frameBudget": 10}
-    assert legacy_runner._project_frame_budget(tmp_path) == 10
-    assert legacy_runner._compact_identifier_token("Cast Nova!") == "castnova"
-    assert legacy_runner._posture_from_pose_name("walking_fast") == "walking"
-    assert legacy_runner._refine_status_kind("rep-video") == "refined"

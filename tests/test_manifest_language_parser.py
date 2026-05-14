@@ -1,5 +1,6 @@
 import json
 
+from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspicious_cast_name_reasons
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
@@ -735,10 +736,10 @@ def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path
 
 
 def test_cast_name_gate_allows_numbered_individual_personas():
-    assert run_pipeline._suspicious_cast_name_reasons("Reporter 1") == []
-    assert run_pipeline._suspicious_cast_name_reasons("Reporter 2") == []
-    assert run_pipeline._suspicious_cast_name_reasons("Alpha 5") == []
-    assert run_pipeline._is_allowed_numbered_cast_name("Reporter 1")
+    assert suspicious_cast_name_reasons("Reporter 1") == []
+    assert suspicious_cast_name_reasons("Reporter 2") == []
+    assert suspicious_cast_name_reasons("Alpha 5") == []
+    assert is_allowed_numbered_cast_name("Reporter 1")
 
 
 def test_manifest_parser_strips_state_token_from_action_value(tmp_path):

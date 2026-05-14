@@ -295,7 +295,8 @@
   - `pipeline.phases.phase_7_export` owns deterministic ffmpeg export, verification, dialogue timing refresh, manifest closure, and reporting.
 - [~] **5.6j** Wire orchestrator to dispatch to phase modules
   - `pipeline.orchestrator` now owns the phase dispatch table, and `legacy_runner.py` calls it from the phase execution loop; CLI lifecycle and phase context construction remain in the legacy runner until the deletion slice.
-- [ ] **5.6k** Delete `run_pipeline.py`
+- [~] **5.6k** Delete `run_pipeline.py`
+  - Root `run_pipeline.py` is already gone; remaining work is draining `pipeline/legacy_runner.py`. Drained project-runtime, cast-identity, and Phase 6 quality-gate helper wrappers from the legacy runner, with tests now targeting the extracted modules directly.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules

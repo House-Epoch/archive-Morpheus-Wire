@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T03:59:23.961264+00:00`
+- Generated at: `2026-05-14T04:03:31.456473+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `731`
 - Text files embedded: `701`
 - Binary files summarized: `30`
-- Total bytes scanned: `13184732`
+- Total bytes scanned: `13182919`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1057,7 +1057,8 @@ CMD ["/app/bin/start-service.sh"]
   - `pipeline.phases.phase_7_export` owns deterministic ffmpeg export, verification, dialogue timing refresh, manifest closure, and reporting.
 - [~] **5.6j** Wire orchestrator to dispatch to phase modules
   - `pipeline.orchestrator` now owns the phase dispatch table, and `legacy_runner.py` calls it from the phase execution loop; CLI lifecycle and phase context construction remain in the legacy runner until the deletion slice.
-- [ ] **5.6k** Delete `run_pipeline.py`
+- [~] **5.6k** Delete `run_pipeline.py`
+  - Root `run_pipeline.py` is already gone; remaining work is draining `pipeline/legacy_runner.py`. Drained project-runtime, cast-identity, and Phase 6 quality-gate helper wrappers from the legacy runner, with tests now targeting the extracted modules directly.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules
@@ -133297,7 +133298,7 @@ def _project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
 
 
 def _build_project_cover_summary(project_dir: Path) -> dict[str, Any]:
-    onboarding = _read_onboarding_config(project_dir)
+    onboarding = _project_runtime_config.read_onboarding_config(project_dir)
     manifest = _read_json_file(project_dir / "project_manifest.json", {})
     skeleton_md = (project_dir / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8") if (project_dir / "creative_output" / "outline_skeleton.md").exists() else ""
     creative_md = (project_dir / "creative_output" / "creative_output.md").read_text(encoding="utf-8") if (project_dir / "creative_output" / "creative_output.md").exists() else ""
@@ -134403,40 +134404,12 @@ def verify_files(phase: str, paths: list[Path]) -> None:
 MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails
 
 
-def _read_onboarding_config(base: Path) -> dict:
-    return _project_runtime_config.read_onboarding_config(base)
-
-
-def _compact_identifier_token(value: str) -> str:
-    return _project_runtime_config.compact_identifier_token(value)
-
-
-def _posture_from_pose_name(pose_name: str):
-    return _project_runtime_config.posture_from_pose_name(pose_name)
-
-
-def _project_output_size(base: Path, manifest: dict | None = None) -> str:
-    return _project_runtime_config.project_output_size(base, manifest)
-
-
-def _project_frame_budget(base: Path, manifest: dict | None = None) -> int | None:
-    return _project_runtime_config.project_frame_budget(base, manifest)
-
-
-def _count_protagonists(manifest: dict, base: Path) -> int:
-    return _project_runtime_config.count_protagonists(manifest, base)
-
-
 def _resolve_regen_image_size(prompt_data: dict, *, prompt_file: Path) -> str:
     return _project_runtime_config.resolve_regen_image_size(
         prompt_data,
         prompt_file=prompt_file,
         warn=log_warn,
     )
-
-
-def _refine_status_kind(refined_by: str) -> str:
-    return _project_runtime_config.refine_status_kind(refined_by)
 
 
 _CAST_ID_META_TOKENS = [REDACTED]
@@ -134450,22 +134423,6 @@ _PHASE1_STRUCTURED_CAST_REFERENCE_FIELDS = {
     "speaker",
     "speaker_id",
 }
-
-
-def _is_allowed_numbered_cast_name(name: str) -> bool:
-    return _cast_is_allowed_numbered_cast_name(name)
-
-
-def _is_aggregate_cast_identifier(cast_id: str) -> bool:
-    return _cast_is_aggregate_cast_identifier(cast_id)
-
-
-def _edit_distance_le_one(a: str, b: str) -> bool:
-    return _cast_edit_distance_le_one(a, b)
-
-
-def _suspicious_cast_name_reasons(name: str) -> list[str]:
-    return _cast_suspicious_cast_name_reasons(name)
 
 
 def quality_gate_phase_1(base: Path) -> list[str]:
@@ -134518,7 +134475,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
         return _manifest_document_issues(base)
 
     issues = []
-    output_size = _project_output_size(base)
+    output_size = _project_runtime_config.project_output_size(base)
     min_scene_drafts = 1 if output_size == "short" else 2
     if min_scene_drafts != 2:
         log(f"Phase 2 gate adjusted for output size {output_size}: min_scene_drafts={min_scene_drafts}")
@@ -134685,7 +134642,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
     # Manifest frame count
     manifest = json.loads((base / "project_manifest.json").read_text())
-    output_size = _project_output_size(base, manifest)
+    output_size = _project_runtime_config.project_output_size(base, manifest)
     frames = manifest.get("frames", [])
     manifest_frames_by_id = {
         frame.get("frameId"): frame for frame in frames if frame.get("frameId")
@@ -134702,7 +134659,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     # user 1.5×–2× on Phase 5 video generation. Surface as a quality-gate
     # warning (logged, non-blocking) so operators can spot the drift in
     # screenwire_pipeline_events without auto-failing legitimate runs.
-    requested_budget = _project_frame_budget(base, manifest)
+    requested_budget = _project_runtime_config.project_frame_budget(base, manifest)
     if requested_budget and len(frames) > int(requested_budget * 1.5):
         log_warn(
             f"Frame count {len(frames)} exceeds requested budget "
@@ -134733,7 +134690,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
 
     # Cast/location/prop profiles
     cast_jsons = list((base / "cast").glob("*.json"))
-    protagonist_count = _count_protagonists(manifest, base)
+    protagonist_count = _project_runtime_config.count_protagonists(manifest, base)
     min_cast_profiles = 1 if output_size == "short" and protagonist_count == 1 else 2
     if min_cast_profiles != 2:
         log(
@@ -134912,16 +134869,16 @@ def quality_gate_phase_3(base: Path) -> list[str]:
         near_duplicate_cast_names: list[str] = []
         for cast_id, cast_node in sorted(graph.cast.items()):
             display_name = getattr(cast_node, "display_name", None) or cast_node.name
-            reasons = _suspicious_cast_name_reasons(display_name)
+            reasons = _cast_suspicious_cast_name_reasons(display_name)
             if reasons:
                 suspicious_cast_names.append(f"{cast_id} ({display_name}): {', '.join(reasons)}")
             compact = re.sub(r"[^a-z0-9]+", "", display_name.lower())
             if not compact:
                 continue
             for seen_compact, (seen_cast_id, seen_display_name) in seen_cast_tokens.items():
-                if compact == seen_compact or _edit_distance_le_one(compact, seen_compact):
-                    current_numbered = _is_allowed_numbered_cast_name(display_name)
-                    seen_numbered = _is_allowed_numbered_cast_name(seen_display_name)
+                if compact == seen_compact or _cast_edit_distance_le_one(compact, seen_compact):
+                    current_numbered = _cast_is_allowed_numbered_cast_name(display_name)
+                    seen_numbered = _cast_is_allowed_numbered_cast_name(seen_display_name)
                     if current_numbered and seen_numbered:
                         current_role = display_name.strip().lower().split()[0]
                         seen_role = seen_display_name.strip().lower().split()[0]
@@ -134958,17 +134915,13 @@ def quality_gate_phase_5(base: Path) -> list[str]:
     return _quality_gates.quality_gate_phase_5(base)
 
 
-def quality_gate_phase_6(base: Path) -> list[str]:
-    return _quality_gates.quality_gate_phase_6(base)
-
-
 QUALITY_GATES = {
     1: quality_gate_phase_1,
     2: quality_gate_phase_2,
     3: quality_gate_phase_3,
     4: quality_gate_phase_4,
     5: quality_gate_phase_5,
-    6: quality_gate_phase_6,
+    6: _quality_gates.quality_gate_phase_6,
 }
 
 
@@ -135295,7 +135248,7 @@ def _phase_5_reuse_issues(project_dir: Path) -> list[str]:
 
 
 def _phase_6_reuse_issues(project_dir: Path) -> list[str]:
-    return _dedupe_issues(list(quality_gate_phase_6(project_dir)))
+    return _dedupe_issues(list(_quality_gates.quality_gate_phase_6(project_dir)))
 
 
 def _phase_reuse_status(phase_num: int, project_dir: Path) -> tuple[bool, list[str]]:
@@ -135552,7 +135505,7 @@ def _scan_phase_1_state(project_dir: Path) -> dict:
 
 
 def _phase_1_min_scene_count(project_dir: Path) -> int:
-    config = _read_onboarding_config(project_dir)
+    config = _project_runtime_config.read_onboarding_config(project_dir)
     return minimum_scene_count_for_frame_budget(config.get("frameBudget"))
 
 
@@ -135580,7 +135533,7 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         issues.append(
             "outline_skeleton.md has 0 ///FRAME tags; Stage 1 must emit parser frame blueprints"
         )
-    expected_frame_budget = _project_frame_budget(project_dir)
+    expected_frame_budget = _project_runtime_config.project_frame_budget(project_dir)
     if expected_frame_budget is not None and total_frame_count != expected_frame_budget:
         issues.append(
             f"outline_skeleton.md has {total_frame_count} ///FRAME tags; expected exactly "
@@ -135677,7 +135630,7 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         referenced_cast_ids.update(_phase1_structured_cast_references_from_fields(fields))
     aggregate_cast_ids = sorted(
         cid for cid in declared_cast_ids.union(referenced_cast_ids)
-        if _is_aggregate_cast_identifier(cid)
+        if _cast_is_aggregate_cast_identifier(cid)
     )
     if aggregate_cast_ids:
         issues.append(
@@ -135687,7 +135640,7 @@ def _phase_1_skeleton_issues(project_dir: Path) -> list[str]:
         )
     missing_cast_ids = sorted(
         cid for cid in referenced_cast_ids - declared_cast_ids
-        if not _is_aggregate_cast_identifier(cid)
+        if not _cast_is_aggregate_cast_identifier(cid)
     )
     if missing_cast_ids:
         issues.append(
@@ -136687,7 +136640,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
 
     scene_count = len(re.findall(r"^///(?:BEAT|SCENE):\s*", text, re.MULTILINE))
     frame_count = len(re.findall(r"^///FRAME:\s*", text, re.MULTILINE))
-    frame_budget = _project_frame_budget(project_dir)
+    frame_budget = _project_runtime_config.project_frame_budget(project_dir)
     scene_tags_for_repair = list(re.finditer(r"^///(?:BEAT|SCENE):\s*(.*)$", text, re.MULTILINE))
     scenes_missing_frames = 0
     for index, match in enumerate(scene_tags_for_repair):
@@ -136785,7 +136738,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             for name in (raw_scene.get("cast_hint") or [])
             if str(name).strip()
         ]
-        cast_ids = [cid for cid in cast_ids if not _is_aggregate_cast_identifier(cid)]
+        cast_ids = [cid for cid in cast_ids if not _cast_is_aggregate_cast_identifier(cid)]
         if not cast_ids and cast_fields_by_id:
             cast_ids = [next(iter(cast_fields_by_id))]
         summary = str(raw_scene.get("summary") or "").strip()
@@ -137430,7 +137383,7 @@ def _schema_rep_round_budget(
 
 
 def _normalized_onboarding_signature(project_dir: Path) -> dict:
-    config = _read_onboarding_config(project_dir)
+    config = _project_runtime_config.read_onboarding_config(project_dir)
     normalized = {
         key: value
         for key, value in config.items()
@@ -137997,7 +137950,7 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
         issues.append("creative_output/manifest.md missing frame sections")
     if "/:" not in text:
         issues.append("creative_output/manifest.md missing /: field syntax")
-    expected_frame_budget = _project_frame_budget(project_dir)
+    expected_frame_budget = _project_runtime_config.project_frame_budget(project_dir)
     authored_frame_count = len(
         re.findall(r"^(?:---Frame\b|//:\s*Frames?\b)", text, flags=re.MULTILINE | re.IGNORECASE)
     )
@@ -138948,7 +138901,7 @@ def _manifest_renumber_frames(text: str) -> str:
 
 def _read_manifest_agent_source_inputs(project_dir: Path) -> str:
     source_dir = project_dir / "source_files"
-    onboarding = _read_onboarding_config(project_dir)
+    onboarding = _project_runtime_config.read_onboarding_config(project_dir)
     sections: list[str] = []
 
     onboarding_path = source_dir / "onboarding_config.json"
@@ -139060,8 +139013,8 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
     if not source_inputs:
         fail("Hermetic Manifest has no readable source inputs in source_files/")
 
-    onboarding = _read_onboarding_config(base)
-    frame_budget = _project_frame_budget(base)
+    onboarding = _project_runtime_config.read_onboarding_config(base)
+    frame_budget = _project_runtime_config.project_frame_budget(base)
     frame_budget_label = str(onboarding.get("frameBudget") or onboarding.get("frame_budget") or "auto")
     dialogue_policy = str(onboarding.get("dialoguePolicy") or "").strip() or "unspecified"
     creative_freedom = str(onboarding.get("creativeFreedom") or "").strip() or "balanced"
@@ -139518,7 +139471,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
                 source_items: list[dict[str, Any]] = []
                 # Respect the order declared in onboarding_config.json
                 # when present — falls back to filesystem order.
-                onboarding = _read_onboarding_config(base)
+                onboarding = _project_runtime_config.read_onboarding_config(base)
                 declared_sources = onboarding.get("sourceFiles") or []
                 if isinstance(declared_sources, list) and declared_sources:
                     ordered_names = [
@@ -140365,7 +140318,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
         state = _scan_phase_1_state(base)
         story_state = build_story_coordination_state(
             decisions,
-            frame_budget=_project_frame_budget(base),
+            frame_budget=_project_runtime_config.project_frame_budget(base),
             round_number=schema_round,
         )
         schema_context_by_scene = build_counterwave_context_by_scene(counter_signals, scene_numbers) if counter_signals else {}
@@ -140864,8 +140817,8 @@ def _phase_3a_build_or_resume_graph(
             dirty_pipeline_phases=load_dirty_pipeline_phases,
             text_sources_newer_than_graph=_phase_3_text_sources_newer_than_graph,
             resumed_graph_missing_world_lock=_resumed_graph_missing_world_lock,
-            read_onboarding_config=_read_onboarding_config,
-            project_frame_budget=_project_frame_budget,
+            read_onboarding_config=_project_runtime_config.read_onboarding_config,
+            project_frame_budget=_project_runtime_config.project_frame_budget,
             derive_output_size_from_frame_budget=derive_output_size_from_frame_budget,
             derive_output_size_label_from_frame_budget=derive_output_size_label_from_frame_budget,
             derive_frame_range_from_budget=derive_frame_range_from_budget,
@@ -141400,7 +141353,7 @@ def _programmatic_asset_validation_and_regen(base: Path) -> None:
             pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
             phase=os.environ.get(PHASE_ENV, ""),
             graph_store_factory=GraphStore,
-            read_onboarding_config=_read_onboarding_config,
+            read_onboarding_config=_project_runtime_config.read_onboarding_config,
             resolve_regen_image_size=_resolve_regen_image_size,
             stream_subprocess=_stream_subprocess,
             assemble_composite_prompt=assemble_composite_prompt,
@@ -142156,7 +142109,7 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         frame_image_path=frame_image_path,
         refine_rep_video_prompt=refine_rep_video_prompt,
         build_video_request_projection=build_video_request_projection,
-        refine_status_kind=_refine_status_kind,
+        refine_status_kind=_project_runtime_config.refine_status_kind,
         generate_video_clip=_generate_video_clip,
         dialogue_transcription_can_track=_dialogue_transcription_can_track,
         build_transcript_dialogue_extension_plan=_build_transcript_dialogue_extension_plan,
@@ -169344,7 +169297,6 @@ from pipeline.cast_identity_quality import (
     is_allowed_numbered_cast_name,
     suspicious_cast_name_reasons,
 )
-from pipeline import legacy_runner
 
 
 def test_numbered_cast_names_allow_known_ordinal_roles() -> None:
@@ -169374,13 +169326,6 @@ def test_suspicious_cast_name_reasons_flag_unusable_names() -> None:
     assert suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
     assert suspicious_cast_name_reasons("Maya Canyon") == ["ends with location-like token"]
     assert suspicious_cast_name_reasons("Reporter 1") == []
-
-
-def test_legacy_runner_keeps_compatibility_wrappers() -> None:
-    assert legacy_runner._is_allowed_numbered_cast_name("Reporter 1")
-    assert legacy_runner._is_aggregate_cast_identifier("cast_crowd")
-    assert legacy_runner._edit_distance_le_one("maya", "maia")
-    assert legacy_runner._suspicious_cast_name_reasons("Maya 5") == ["contains digits"]
 ```
 
 ## `tests/test_core_alerts.py`
@@ -172185,6 +172130,7 @@ def test_extract_beat_blocks_finds_drift_markers() -> None:
 ```python
 import json
 
+from pipeline.cast_identity_quality import is_allowed_numbered_cast_name, suspicious_cast_name_reasons
 from pipeline.graph.parser import parse_cc_output
 from pipeline.graph.materializer import materialize_location_profiles, materialize_prop_profiles
 from pipeline.graph.prompt_assembler import assemble_composite_prompt, assemble_location_prompt, assemble_prop_prompt
@@ -172920,10 +172866,10 @@ def test_manifest_cleanup_wave_rejects_frame_count_changes(monkeypatch, tmp_path
 
 
 def test_cast_name_gate_allows_numbered_individual_personas():
-    assert run_pipeline._suspicious_cast_name_reasons("Reporter 1") == []
-    assert run_pipeline._suspicious_cast_name_reasons("Reporter 2") == []
-    assert run_pipeline._suspicious_cast_name_reasons("Alpha 5") == []
-    assert run_pipeline._is_allowed_numbered_cast_name("Reporter 1")
+    assert suspicious_cast_name_reasons("Reporter 1") == []
+    assert suspicious_cast_name_reasons("Reporter 2") == []
+    assert suspicious_cast_name_reasons("Alpha 5") == []
+    assert is_allowed_numbered_cast_name("Reporter 1")
 
 
 def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
@@ -179422,7 +179368,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline import legacy_runner as run_pipeline
+from pipeline.quality_gates import quality_gate_phase_6
 from web.workspace_api import phase_completion_state
 
 
@@ -179453,7 +179399,7 @@ def test_phase6_quality_gate_accepts_declared_bundle_clip(tmp_path):
     _write_bytes(tmp_path / bundle_rel)
     _write_bytes(tmp_path / "video/clips/f_003.mp4")
 
-    assert run_pipeline.quality_gate_phase_6(tmp_path) == []
+    assert quality_gate_phase_6(tmp_path) == []
 
 
 def test_phase6_quality_gate_rejects_tiny_declared_clip(tmp_path):
@@ -179470,7 +179416,7 @@ def test_phase6_quality_gate_rejects_tiny_declared_clip(tmp_path):
     (tmp_path / "video" / "prompts" / "f_001_video.json").write_text("{}", encoding="utf-8")
     _write_bytes(tmp_path / "video/clips/f_001.mp4", size=399)
 
-    issues = run_pipeline.quality_gate_phase_6(tmp_path)
+    issues = quality_gate_phase_6(tmp_path)
 
     assert issues == ["Clip f_001.mp4 is only 399 bytes — may be corrupt"]
 
@@ -183612,8 +183558,6 @@ import json
 from pathlib import Path
 
 import pytest
-
-from pipeline import legacy_runner
 from pipeline.project_runtime_config import (
     compact_identifier_token,
     count_protagonists,
@@ -183674,18 +183618,6 @@ def test_small_runtime_normalizers() -> None:
     assert refine_status_kind("skipped: existing prompt") == "skipped"
     assert refine_status_kind("failed: model") == "failed"
     assert refine_status_kind("manual") == "unknown"
-
-
-def test_legacy_runner_runtime_config_wrappers_stay_compatible(tmp_path: Path) -> None:
-    config_dir = tmp_path / "source_files"
-    config_dir.mkdir()
-    (config_dir / "onboarding_config.json").write_text(json.dumps({"frameBudget": 10}), encoding="utf-8")
-
-    assert legacy_runner._read_onboarding_config(tmp_path) == {"frameBudget": 10}
-    assert legacy_runner._project_frame_budget(tmp_path) == 10
-    assert legacy_runner._compact_identifier_token("Cast Nova!") == "castnova"
-    assert legacy_runner._posture_from_pose_name("walking_fast") == "walking"
-    assert legacy_runner._refine_status_kind("rep-video") == "refined"
 ```
 
 ## `tests/test_prompt_docs_beat_tags.py`
@@ -183760,7 +183692,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pipeline import legacy_runner
 from pipeline.quality_gates import quality_gate_phase_4, quality_gate_phase_6
 
 
@@ -183790,7 +183721,6 @@ def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path
     )
 
     assert quality_gate_phase_6(tmp_path) == []
-    assert legacy_runner.quality_gate_phase_6(tmp_path) == []
 ```
 
 ## `tests/test_queue_worker_origin.py`
