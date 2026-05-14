@@ -44,6 +44,7 @@ class InternalGenerationHandlerDependencies:
     batch_response: Callable[[list[dict[str, Any]]], dict[str, Any]]
     normalize_video_request_duration: Callable[[float | int | None], int]
     emit_event: Callable[..., Any]
+    log: Callable[..., None]
     handler_factory: Callable[..., Any] = get_handler
 
 
@@ -193,6 +194,88 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "upscaled": result.upscaled,
+    }
+
+
+async def generate_frame(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    frame_id = req.frame_id or frame_id_from_frame_image_path(output)
+
+    def resolve_ref_path(ref: str) -> Path | None:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        return path if path.exists() else None
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = resolve_ref_path(ref)
+        if path:
+            ref_paths.append(path)
+        else:
+            deps.log("FrameGen", f"WARNING: Reference image not found: {ref}")
+
+    handler = deps.handler_factory(
+        "frame",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(FrameInput(
+                frame_id=frame_id,
+                prompt=req.prompt,
+                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
+                reference_images=ref_paths,
+                output_dir=deps.current_project_dir(),
+                seed=req.seed,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="frame_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            handler="frame",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
+
+    deps.emit_event(
+        project_dir,
+        event="frame_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        handler="frame",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "downshifted": result.downshifted,
+            "reference_count": len(ref_paths),
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "downshifted": result.downshifted,
     }
 
 

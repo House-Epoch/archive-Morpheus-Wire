@@ -848,6 +848,7 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         batch_response=_batch_response,
         normalize_video_request_duration=_normalize_video_request_duration,
         emit_event=emit_event,
+        log=log,
     )
 
 
@@ -3363,85 +3364,10 @@ async def _generate_with_fallback(
 # ---------------------------------------------------------------------------
 
 async def generate_frame(req: GenerateFrameRequest):
-    """Frame generation via frame handler (nano-banana-2 → nano-banana-pro, 4K, capacity rescue)."""
-    output = _resolve_output(req.output_path)
-    frame_id = req.frame_id or frame_id_from_frame_image_path(output)
-
-    def _resolve_ref_path(ref: str) -> Path | None:
-        p = Path(ref)
-        if not p.is_absolute():
-            p = PROJECT_DIR / p
-        return p if p.exists() else None
-
-    ref_paths: list[Path] = []
-    for ref in req.reference_images:
-        p = _resolve_ref_path(ref)
-        if p:
-            ref_paths.append(p)
-        else:
-            log("FrameGen", f"WARNING: Reference image not found: {ref}")
-
-    handler = get_handler(
-        "frame",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
+    return await _sidecar_internal_generation.generate_frame(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(FrameInput(
-                frame_id=frame_id,
-                prompt=req.prompt,
-                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                output_dir=_current_project_dir(),
-                seed=req.seed,
-                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        emit_event(
-            PROJECT_DIR,
-            event="frame_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            frame_id=frame_id,
-            handler="frame",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    _publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
-
-    emit_event(
-        PROJECT_DIR,
-        event="frame_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        frame_id=frame_id,
-        handler="frame",
-        details={
-            "path": str(output),
-            "model": result.model_used,
-            "downshifted": result.downshifted,
-            "reference_count": len(ref_paths),
-        },
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "seed": req.seed,
-        "prediction_id": "",
-        "model": result.model_used,
-        "downshifted": result.downshifted,
-    }
 
 
 # ---------------------------------------------------------------------------

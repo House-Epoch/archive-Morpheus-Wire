@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:49:36.267894+00:00`
+- Generated at: `2026-05-14T19:51:27.589940+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13483393`
+- Total bytes scanned: `13487511`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188825,6 +188825,7 @@ from web.sidecar_internal_generation import (
     batch_generate_image,
     batch_generate_location_grid,
     batch_generate_video,
+    generate_frame,
     generate_image,
     generate_location_grid,
     refine_video_prompts,
@@ -188956,6 +188957,7 @@ def _location_deps(
     publish_calls: list[dict[str, Any]] | None = None,
     publish_batch_calls: list[dict[str, Any]] | None = None,
     events: list[dict[str, Any]] | None = None,
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -189017,6 +189019,7 @@ def _location_deps(
         batch_response=batch_response,
         normalize_video_request_duration=lambda value: int(value or 0),
         emit_event=emit,
+        log=lambda *args, **kwargs: log_calls.append((args, kwargs)) if log_calls is not None else None,
         handler_factory=handler_factory,
     )
 
@@ -189341,6 +189344,116 @@ async def test_generate_image_emits_failure_and_raises_http_error(tmp_path: Path
     assert exc_info.value.detail == {"error": "blocked", "failure_type": "MODEL_ERROR"}
     assert handler.closed is True
     assert events[0]["event"] == "asset_generation_failed"
+
+
+@pytest.mark.asyncio
+async def test_generate_frame_resolves_references_publishes_and_emits_event(tmp_path: Path) -> None:
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    generated = tmp_path / "tmp/f_001.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=generated,
+            model_used="nano-banana-2",
+            downshifted=False,
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    result = await generate_frame(
+        SimpleNamespace(
+            output_path="frames/composed/f_001_gen.png",
+            frame_id=None,
+            prompt="frame prompt",
+            prompt_sheet_nodes_text="nodes",
+            reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+            seed=123,
+            output_format="gif",
+            run_id="run_1",
+            phase="phase_5",
+            sensitive_context=True,
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="frame",
+            publish_calls=publish_calls,
+            events=events,
+            log_calls=log_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.inputs[0].frame_id == "f_001"
+    assert handler.inputs[0].reference_images == [ref_path]
+    assert handler.inputs[0].output_format == "png"
+    assert log_calls[0][0] == ("FrameGen", "WARNING: Reference image not found: missing.png")
+    assert publish_calls == [
+        {
+            "generated_path": generated,
+            "requested_output": tmp_path / "frames/composed/f_001_gen.png",
+            "handler": "frame",
+            "asset_id": "f_001",
+        }
+    ]
+    assert events[0]["event"] == "frame_generated"
+    assert events[0]["details"]["reference_count"] == 1
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "frames/composed/f_001_gen.png"),
+        "seed": 123,
+        "prediction_id": "",
+        "model": "nano-banana-2",
+        "downshifted": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_frame_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            image_path=None,
+            model_used="nano-banana-2",
+            downshifted=False,
+            error="blocked",
+            error_detail={"error": "blocked"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_frame(
+            SimpleNamespace(
+                output_path="frames/composed/f_001_gen.png",
+                frame_id=None,
+                prompt="frame prompt",
+                prompt_sheet_nodes_text="nodes",
+                reference_images=[],
+                seed=123,
+                output_format="png",
+                run_id="run_1",
+                phase="phase_5",
+                sensitive_context=True,
+            ),
+            deps=_location_deps(
+                tmp_path,
+                handler=handler,
+                expected_handler="frame",
+                events=events,
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {"error": "blocked"}
+    assert handler.closed is True
+    assert events[0]["event"] == "frame_generation_failed"
 
 
 @pytest.mark.asyncio
@@ -208432,6 +208545,7 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         batch_response=_batch_response,
         normalize_video_request_duration=_normalize_video_request_duration,
         emit_event=emit_event,
+        log=log,
     )
 
 
@@ -210947,85 +211061,10 @@ async def _generate_with_fallback(
 # ---------------------------------------------------------------------------
 
 async def generate_frame(req: GenerateFrameRequest):
-    """Frame generation via frame handler (nano-banana-2 → nano-banana-pro, 4K, capacity rescue)."""
-    output = _resolve_output(req.output_path)
-    frame_id = req.frame_id or frame_id_from_frame_image_path(output)
-
-    def _resolve_ref_path(ref: str) -> Path | None:
-        p = Path(ref)
-        if not p.is_absolute():
-            p = PROJECT_DIR / p
-        return p if p.exists() else None
-
-    ref_paths: list[Path] = []
-    for ref in req.reference_images:
-        p = _resolve_ref_path(ref)
-        if p:
-            ref_paths.append(p)
-        else:
-            log("FrameGen", f"WARNING: Reference image not found: {ref}")
-
-    handler = get_handler(
-        "frame",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
+    return await _sidecar_internal_generation.generate_frame(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(FrameInput(
-                frame_id=frame_id,
-                prompt=req.prompt,
-                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
-                reference_images=ref_paths,
-                output_dir=_current_project_dir(),
-                seed=req.seed,
-                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        emit_event(
-            PROJECT_DIR,
-            event="frame_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            frame_id=frame_id,
-            handler="frame",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    _publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
-
-    emit_event(
-        PROJECT_DIR,
-        event="frame_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        frame_id=frame_id,
-        handler="frame",
-        details={
-            "path": str(output),
-            "model": result.model_used,
-            "downshifted": result.downshifted,
-            "reference_count": len(ref_paths),
-        },
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "seed": req.seed,
-        "prediction_id": "",
-        "model": result.model_used,
-        "downshifted": result.downshifted,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -213028,6 +213067,7 @@ class InternalGenerationHandlerDependencies:
     batch_response: Callable[[list[dict[str, Any]]], dict[str, Any]]
     normalize_video_request_duration: Callable[[float | int | None], int]
     emit_event: Callable[..., Any]
+    log: Callable[..., None]
     handler_factory: Callable[..., Any] = get_handler
 
 
@@ -213177,6 +213217,88 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "upscaled": result.upscaled,
+    }
+
+
+async def generate_frame(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    frame_id = req.frame_id or frame_id_from_frame_image_path(output)
+
+    def resolve_ref_path(ref: str) -> Path | None:
+        path = Path(ref)
+        if not path.is_absolute():
+            path = project_dir / path
+        return path if path.exists() else None
+
+    ref_paths: list[Path] = []
+    for ref in req.reference_images:
+        path = resolve_ref_path(ref)
+        if path:
+            ref_paths.append(path)
+        else:
+            deps.log("FrameGen", f"WARNING: Reference image not found: {ref}")
+
+    handler = deps.handler_factory(
+        "frame",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(FrameInput(
+                frame_id=frame_id,
+                prompt=req.prompt,
+                prompt_sheet_nodes_text=req.prompt_sheet_nodes_text,
+                reference_images=ref_paths,
+                output_dir=deps.current_project_dir(),
+                seed=req.seed,
+                output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        deps.emit_event(
+            project_dir,
+            event="frame_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            frame_id=frame_id,
+            handler="frame",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    deps.publish_handler_output(result.image_path, output, handler="frame", asset_id=frame_id)
+
+    deps.emit_event(
+        project_dir,
+        event="frame_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=frame_id,
+        handler="frame",
+        details={
+            "path": str(output),
+            "model": result.model_used,
+            "downshifted": result.downshifted,
+            "reference_count": len(ref_paths),
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "downshifted": result.downshifted,
     }
 
 

@@ -15,6 +15,7 @@ from web.sidecar_internal_generation import (
     batch_generate_image,
     batch_generate_location_grid,
     batch_generate_video,
+    generate_frame,
     generate_image,
     generate_location_grid,
     refine_video_prompts,
@@ -146,6 +147,7 @@ def _location_deps(
     publish_calls: list[dict[str, Any]] | None = None,
     publish_batch_calls: list[dict[str, Any]] | None = None,
     events: list[dict[str, Any]] | None = None,
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] | None = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -207,6 +209,7 @@ def _location_deps(
         batch_response=batch_response,
         normalize_video_request_duration=lambda value: int(value or 0),
         emit_event=emit,
+        log=lambda *args, **kwargs: log_calls.append((args, kwargs)) if log_calls is not None else None,
         handler_factory=handler_factory,
     )
 
@@ -531,6 +534,116 @@ async def test_generate_image_emits_failure_and_raises_http_error(tmp_path: Path
     assert exc_info.value.detail == {"error": "blocked", "failure_type": "MODEL_ERROR"}
     assert handler.closed is True
     assert events[0]["event"] == "asset_generation_failed"
+
+
+@pytest.mark.asyncio
+async def test_generate_frame_resolves_references_publishes_and_emits_event(tmp_path: Path) -> None:
+    ref_path = tmp_path / "cast/composites/cast_nova_ref.png"
+    ref_path.parent.mkdir(parents=True)
+    ref_path.write_bytes(b"ref")
+    generated = tmp_path / "tmp/f_001.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=generated,
+            model_used="nano-banana-2",
+            downshifted=False,
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    result = await generate_frame(
+        SimpleNamespace(
+            output_path="frames/composed/f_001_gen.png",
+            frame_id=None,
+            prompt="frame prompt",
+            prompt_sheet_nodes_text="nodes",
+            reference_images=["cast/composites/cast_nova_ref.png", "missing.png"],
+            seed=123,
+            output_format="gif",
+            run_id="run_1",
+            phase="phase_5",
+            sensitive_context=True,
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="frame",
+            publish_calls=publish_calls,
+            events=events,
+            log_calls=log_calls,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.inputs[0].frame_id == "f_001"
+    assert handler.inputs[0].reference_images == [ref_path]
+    assert handler.inputs[0].output_format == "png"
+    assert log_calls[0][0] == ("FrameGen", "WARNING: Reference image not found: missing.png")
+    assert publish_calls == [
+        {
+            "generated_path": generated,
+            "requested_output": tmp_path / "frames/composed/f_001_gen.png",
+            "handler": "frame",
+            "asset_id": "f_001",
+        }
+    ]
+    assert events[0]["event"] == "frame_generated"
+    assert events[0]["details"]["reference_count"] == 1
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "frames/composed/f_001_gen.png"),
+        "seed": 123,
+        "prediction_id": "",
+        "model": "nano-banana-2",
+        "downshifted": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_frame_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            image_path=None,
+            model_used="nano-banana-2",
+            downshifted=False,
+            error="blocked",
+            error_detail={"error": "blocked"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_frame(
+            SimpleNamespace(
+                output_path="frames/composed/f_001_gen.png",
+                frame_id=None,
+                prompt="frame prompt",
+                prompt_sheet_nodes_text="nodes",
+                reference_images=[],
+                seed=123,
+                output_format="png",
+                run_id="run_1",
+                phase="phase_5",
+                sensitive_context=True,
+            ),
+            deps=_location_deps(
+                tmp_path,
+                handler=handler,
+                expected_handler="frame",
+                events=events,
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {"error": "blocked"}
+    assert handler.closed is True
+    assert events[0]["event"] == "frame_generation_failed"
 
 
 @pytest.mark.asyncio
