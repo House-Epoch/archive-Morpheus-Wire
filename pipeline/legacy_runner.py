@@ -884,7 +884,7 @@ def _run_project_report(project_dir: Path) -> None:
 
 
 def _project_cover_context() -> _project_cover.ProjectCoverContext:
-    return _project_cover.ProjectCoverContext(
+    return _project_cover.build_project_cover_context(
         skills_dir=SKILLS_DIR,
         pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
         phase=os.environ.get(PHASE_ENV, ""),
@@ -893,11 +893,6 @@ def _project_cover_context() -> _project_cover.ProjectCoverContext:
         log_ok=log_ok,
         log_warn=log_warn,
         yellow=YELLOW,
-        sync_outputs=lambda project_dir, status: _project_cover.sync_project_cover_outputs(
-            project_dir,
-            status=status,
-            log_warn=log_warn,
-        ),
     )
 
 

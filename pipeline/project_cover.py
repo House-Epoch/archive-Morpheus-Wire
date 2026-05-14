@@ -38,6 +38,34 @@ class ProjectCoverContext:
     sync_outputs: Callable[[Path, str], None] | None = None
 
 
+def build_project_cover_context(
+    *,
+    skills_dir: Path,
+    pipeline_run_id: str,
+    phase: str,
+    stream_subprocess: Callable[..., subprocess.CompletedProcess],
+    log: Callable[..., None],
+    log_ok: Callable[[str], None],
+    log_warn: Callable[[str], None],
+    yellow: str = "",
+) -> ProjectCoverContext:
+    return ProjectCoverContext(
+        skills_dir=skills_dir,
+        pipeline_run_id=pipeline_run_id,
+        phase=phase,
+        stream_subprocess=stream_subprocess,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        yellow=yellow,
+        sync_outputs=lambda project_dir, status: sync_project_cover_outputs(
+            project_dir,
+            status=status,
+            log_warn=log_warn,
+        ),
+    )
+
+
 def read_json_file(path: Path, fallback: Any) -> Any:
     if not path.exists():
         return fallback

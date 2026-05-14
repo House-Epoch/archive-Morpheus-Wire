@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T08:46:29.086970+00:00`
+- Generated at: `2026-05-14T08:48:48.912612+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `815`
 - Text files embedded: `785`
 - Binary files summarized: `30`
-- Total bytes scanned: `13317262`
+- Total bytes scanned: `13318954`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -132981,7 +132981,7 @@ def _run_project_report(project_dir: Path) -> None:
 
 
 def _project_cover_context() -> _project_cover.ProjectCoverContext:
-    return _project_cover.ProjectCoverContext(
+    return _project_cover.build_project_cover_context(
         skills_dir=SKILLS_DIR,
         pipeline_run_id=os.environ.get(RUN_ID_ENV, PIPELINE_RUN_ID),
         phase=os.environ.get(PHASE_ENV, ""),
@@ -132990,11 +132990,6 @@ def _project_cover_context() -> _project_cover.ProjectCoverContext:
         log_ok=log_ok,
         log_warn=log_warn,
         yellow=YELLOW,
-        sync_outputs=lambda project_dir, status: _project_cover.sync_project_cover_outputs(
-            project_dir,
-            status=status,
-            log_warn=log_warn,
-        ),
     )
 
 
@@ -152232,6 +152227,34 @@ class ProjectCoverContext:
     yellow: str = ""
     build_project_cover_summary: Callable[[Path], dict[str, Any]] | None = None
     sync_outputs: Callable[[Path, str], None] | None = None
+
+
+def build_project_cover_context(
+    *,
+    skills_dir: Path,
+    pipeline_run_id: str,
+    phase: str,
+    stream_subprocess: Callable[..., subprocess.CompletedProcess],
+    log: Callable[..., None],
+    log_ok: Callable[[str], None],
+    log_warn: Callable[[str], None],
+    yellow: str = "",
+) -> ProjectCoverContext:
+    return ProjectCoverContext(
+        skills_dir=skills_dir,
+        pipeline_run_id=pipeline_run_id,
+        phase=phase,
+        stream_subprocess=stream_subprocess,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        yellow=yellow,
+        sync_outputs=lambda project_dir, status: sync_project_cover_outputs(
+            project_dir,
+            status=status,
+            log_warn=log_warn,
+        ),
+    )
 
 
 def read_json_file(path: Path, fallback: Any) -> Any:
@@ -184229,9 +184252,11 @@ from pathlib import Path
 
 from PIL import Image
 
+from pipeline import project_cover as project_cover_module
 from pipeline.project_cover import (
     MIN_VALID_SIZE,
     ProjectCoverContext,
+    build_project_cover_context,
     ensure_project_cover_art,
     generate_project_cover_art,
     project_cover_generation_lock_path,
@@ -184276,6 +184301,33 @@ def _cover_context(
         build_project_cover_summary=summary_builder,
         sync_outputs=lambda _project_dir, _status: None,
     )
+
+
+def test_build_project_cover_context_wires_sync_outputs(tmp_path: Path, monkeypatch) -> None:
+    calls: list[tuple[Path, str]] = []
+
+    def fake_sync_outputs(project_dir: Path, *, status: str, log_warn) -> None:
+        calls.append((project_dir, status))
+
+    monkeypatch.setattr(project_cover_module, "sync_project_cover_outputs", fake_sync_outputs)
+
+    context = build_project_cover_context(
+        skills_dir=tmp_path / "skills",
+        pipeline_run_id="run_1",
+        phase="phase_4",
+        stream_subprocess=lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0),
+        log=lambda *_args, **_kwargs: None,
+        log_ok=lambda *_args, **_kwargs: None,
+        log_warn=lambda *_args, **_kwargs: None,
+        yellow="yellow",
+    )
+
+    assert context.pipeline_run_id == "run_1"
+    assert context.phase == "phase_4"
+    assert context.yellow == "yellow"
+    assert context.sync_outputs is not None
+    context.sync_outputs(tmp_path, "generated")
+    assert calls == [(tmp_path, "generated")]
 
 
 def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monkeypatch) -> None:
