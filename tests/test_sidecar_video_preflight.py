@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -7,7 +8,9 @@ from typing import Any
 import pytest
 
 from web.sidecar_video_preflight import (
+    VideoPreflightRepairJobDependencies,
     repair_video_preflight_blockers,
+    spawn_video_preflight_repair_job,
     video_generation_preflight_error,
 )
 
@@ -114,3 +117,113 @@ async def test_repair_video_preflight_blockers_raises_final_preflight_error(tmp_
             video_generation_preflight_error=lambda: "still invalid",
             graph_store_factory=lambda _project_dir: FakeGraphStore(graph),
         )
+
+
+@pytest.mark.asyncio
+async def test_spawn_video_preflight_repair_job_completes_and_clears_cooldown() -> None:
+    ui_jobs: dict[str, dict[str, Any]] = {}
+    task_set: set[asyncio.Task[Any]] = set()
+    cooldown = {"project_1": 12.5}
+    scheduled: list[dict[str, Any]] = []
+    catchups: list[str] = []
+
+    async def repair(job: dict[str, Any] | None) -> None:
+        assert job is not None
+        job["progress"] = 68
+
+    async def ensure_catchup(project_id: str) -> None:
+        catchups.append(project_id)
+
+    job = await spawn_video_preflight_repair_job(
+        ui_jobs,
+        task_set=task_set,
+        cooldown=cooldown,
+        deps=VideoPreflightRepairJobDependencies(
+            current_project_id=lambda: "project_1",
+            repair_video_preflight_blockers=repair,
+            clear_invalid_video_generation_state=lambda *_args, **_kwargs: None,
+            ensure_pipeline_catchup=ensure_catchup,
+            schedule_job_sync=lambda item: scheduled.append(dict(item)),
+            now_iso=lambda: "2026-05-14T12:00:00+00:00",
+        ),
+    )
+
+    assert ui_jobs["video_preflight_repair"] is job
+    assert scheduled[0]["status"] == "running"
+    assert job["task"] in task_set
+    await job["task"]
+    await asyncio.sleep(0)
+
+    assert job["status"] == "complete"
+    assert job["progress"] == 100
+    assert job["message"] == "Video prep repaired. Resuming clip generation..."
+    assert cooldown == {}
+    assert catchups == ["project_1"]
+    assert scheduled[-1]["status"] == "complete"
+    assert task_set == set()
+
+
+@pytest.mark.asyncio
+async def test_spawn_video_preflight_repair_job_records_failure_and_preserves_approval() -> None:
+    ui_jobs: dict[str, dict[str, Any]] = {}
+    task_set: set[asyncio.Task[Any]] = set()
+    cooldown: dict[str, float] = {}
+    scheduled: list[dict[str, Any]] = []
+    clears: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def repair(_job: dict[str, Any] | None) -> None:
+        raise RuntimeError("still invalid")
+
+    async def clear_invalid(*args: Any, **kwargs: Any) -> None:
+        clears.append((args, kwargs))
+
+    job = await spawn_video_preflight_repair_job(
+        ui_jobs,
+        task_set=task_set,
+        cooldown=cooldown,
+        deps=VideoPreflightRepairJobDependencies(
+            current_project_id=lambda: "project_1",
+            repair_video_preflight_blockers=repair,
+            clear_invalid_video_generation_state=clear_invalid,
+            ensure_pipeline_catchup=lambda _project_id: None,
+            schedule_job_sync=lambda item: scheduled.append(dict(item)),
+            now_iso=lambda: "2026-05-14T12:00:00+00:00",
+            monotonic=lambda: 42.0,
+        ),
+    )
+
+    await job["task"]
+    await asyncio.sleep(0)
+
+    assert job["status"] == "error"
+    assert job["message"] == "Video Prep Repair failed: still invalid"
+    assert cooldown == {"project_1": 42.0}
+    assert clears == [
+        (
+            ("still invalid",),
+            {"source": "video_preflight_repair", "preserve_approval": True},
+        )
+    ]
+    assert scheduled[-1]["status"] == "error"
+    assert task_set == set()
+
+
+@pytest.mark.asyncio
+async def test_spawn_video_preflight_repair_job_reuses_running_job() -> None:
+    existing = {"id": "video_preflight_repair", "status": "running"}
+    ui_jobs = {"video_preflight_repair": existing}
+
+    result = await spawn_video_preflight_repair_job(
+        ui_jobs,
+        task_set=set(),
+        cooldown={},
+        deps=VideoPreflightRepairJobDependencies(
+            current_project_id=lambda: "project_1",
+            repair_video_preflight_blockers=lambda _job: None,
+            clear_invalid_video_generation_state=lambda *_args, **_kwargs: None,
+            ensure_pipeline_catchup=lambda _project_id: None,
+            schedule_job_sync=lambda _job: None,
+        ),
+    )
+
+    assert result is existing
