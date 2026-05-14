@@ -8762,10 +8762,6 @@ def _manifest_language_frame_count(project_dir: Path) -> int:
     return _phase3_simplified_contract.manifest_language_frame_count(project_dir)
 
 
-def _phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]:
-    return _phase3_simplified_contract.phase_3_simplified_contract_gaps(project_dir, graph)
-
-
 def _ensure_phase_3_simplified_contract(project_dir: Path) -> None:
     _phase3_simplified_contract.ensure_phase_3_simplified_contract(
         project_dir,
@@ -8793,7 +8789,9 @@ def phase_3_graphing(dry_run: bool, phase_timers: dict) -> None:
             timer_factory=Timer,
             graph_store_factory=graph_store_factory,
             text_sources_newer_than_graph=_phase_3_text_sources_newer_than_graph,
-            simplified_contract_gaps=_phase_3_simplified_contract_gaps,
+            simplified_contract_gaps=(
+                _phase3_simplified_contract.phase_3_simplified_contract_gaps
+            ),
             ensure_project_cover_art=_ensure_project_cover_art,
             advance_phase=advance_phase,
             emit_substage=emit_substage,
@@ -8855,9 +8853,11 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                     _fp_graph = _fp_store.load()
                     frames = list(_fp_graph.frames.values())
                     if frames:
-                        simplified_gaps = _phase_3_simplified_contract_gaps(
-                            PROJECT_DIR,
-                            _fp_graph,
+                        simplified_gaps = (
+                            _phase3_simplified_contract.phase_3_simplified_contract_gaps(
+                                PROJECT_DIR,
+                                _fp_graph,
+                            )
                         )
                         if simplified_gaps:
                             log_warn(
@@ -8923,7 +8923,10 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                 clear_pipeline_invalidations(PROJECT_DIR, 3)
             except Exception as exc:
                 log_warn(f"Could not clear Phase 3 invalidation after parser rebuild: {exc}")
-        simplified_gaps = _phase_3_simplified_contract_gaps(PROJECT_DIR, graph)
+        simplified_gaps = _phase3_simplified_contract.phase_3_simplified_contract_gaps(
+            PROJECT_DIR,
+            graph,
+        )
         if simplified_gaps:
             log_warn(
                 "Phase 3 cached/resumed graph fails simplified beat/frame contract; "
@@ -8936,7 +8939,10 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
                 run_id=PIPELINE_RUN_ID,
             )
             store.save(graph)
-            simplified_gaps = _phase_3_simplified_contract_gaps(PROJECT_DIR, graph)
+            simplified_gaps = _phase3_simplified_contract.phase_3_simplified_contract_gaps(
+                PROJECT_DIR,
+                graph,
+            )
             if simplified_gaps:
                 raise RuntimeError(
                     "Phase 3 simplified graph contract failed before writer contracts: "
