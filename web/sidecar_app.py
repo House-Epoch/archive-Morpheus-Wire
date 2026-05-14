@@ -27,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
+from web import sidecar_approval_gates as _sidecar_approval_gates
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
@@ -3122,72 +3123,18 @@ def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict
 
 
 def _approval_key(gate: str) -> str:
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": "skeletonApprovedAt",
-        "entity": "preAssetsApprovedAt",
-        "entity_review": "preAssetsApprovedAt",
-        "pre_asset": "preAssetsApprovedAt",
-        "pre_assets": "preAssetsApprovedAt",
-        "references": "referencesApprovedAt",
-        "reference": "referencesApprovedAt",
-        "timeline": "timelineApprovedAt",
-        "video": "videoApprovedAt",
-    }
-    if normalized not in mapping:
+    key = _sidecar_approval_gates.approval_key(gate)
+    if key is None:
         raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
-    return mapping[normalized]
+    return key
 
 
 def _current_gate_for_approval_gate(gate: str) -> str | None:
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": "skeleton",
-        "entity": "pre_assets",
-        "entity_review": "pre_assets",
-        "pre_asset": "pre_assets",
-        "pre_assets": "pre_assets",
-        "reference": "references",
-        "references": "references",
-        "timeline": "timeline",
-        "video": "video",
-    }
-    return mapping.get(normalized)
+    return _sidecar_approval_gates.current_gate_for_approval_gate(gate)
 
 
 def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
-    """Lowest ``target_phase`` whose work is invalidated when ``gate``'s
-    approval is revoked via ``/request-changes``. In-flight queue jobs at
-    or above the threshold should be cancelled so the worker stops
-    burning compute (and Replicate spend) on a phase whose authorising
-    approval no longer exists.
-
-    Approval → spawned phase → invalidation threshold:
-
-      ============  ==========================  ==============
-      Gate          ``_continue_workflow_gate``  Cancel target_phase >=
-      ============  ==========================  ==============
-      skeleton      preproduction_build / 3     2
-      entity (pre)  reference_build / 4         4
-      references    frame_generation / 5        5
-      timeline      video_generation / 6        6
-      ============  ==========================  ==============
-
-    Returns ``None`` for unknown gates so the caller can no-op rather
-    than 400.
-    """
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": 2,
-        "entity": 4,
-        "entity_review": 4,
-        "pre_asset": 4,
-        "pre_assets": 4,
-        "reference": 5,
-        "references": 5,
-        "timeline": 6,
-    }
-    return mapping.get(normalized)
+    return _sidecar_approval_gates.target_phase_threshold_for_gate_revoke(gate)
 
 
 def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:

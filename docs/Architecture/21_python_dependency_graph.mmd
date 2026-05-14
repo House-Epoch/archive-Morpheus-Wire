@@ -295,6 +295,7 @@ graph TD
     tests_test_server_phase_gate_routing["tests.test_server_phase_gate_routing"]
     tests_test_sidecar_agent_process["tests.test_sidecar_agent_process"]
     tests_test_sidecar_agent_routes["tests.test_sidecar_agent_routes"]
+    tests_test_sidecar_approval_gates["tests.test_sidecar_approval_gates"]
     tests_test_sidecar_asset_events["tests.test_sidecar_asset_events"]
     tests_test_sidecar_asset_overlay["tests.test_sidecar_asset_overlay"]
     tests_test_sidecar_audit_middleware["tests.test_sidecar_audit_middleware"]
@@ -425,6 +426,7 @@ graph TD
     web_sidecar["web.sidecar"]
     web_sidecar_agent_process["web.sidecar_agent_process"]
     web_sidecar_app["web.sidecar_app"]
+    web_sidecar_approval_gates["web.sidecar_approval_gates"]
     web_sidecar_asset_events["web.sidecar_asset_events"]
     web_sidecar_asset_overlay["web.sidecar_asset_overlay"]
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
@@ -1046,6 +1048,7 @@ graph TD
     tests_test_server_phase_gate_routing --> web_sidecar_app
     tests_test_sidecar_agent_process --> web_sidecar_agent_process
     tests_test_sidecar_agent_routes --> web_routes_agents
+    tests_test_sidecar_approval_gates --> web_sidecar_approval_gates
     tests_test_sidecar_asset_events --> media_paths
     tests_test_sidecar_asset_events --> web_sidecar_asset_events
     tests_test_sidecar_asset_overlay --> web_sidecar_asset_overlay
@@ -1305,6 +1308,7 @@ graph TD
     web_sidecar_app --> web_routes_workers
     web_sidecar_app --> web_routes_workspace
     web_sidecar_app --> web_sidecar_agent_process
+    web_sidecar_app --> web_sidecar_approval_gates
     web_sidecar_app --> web_sidecar_asset_events
     web_sidecar_app --> web_sidecar_asset_overlay
     web_sidecar_app --> web_sidecar_audit_middleware

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:23:54.313505+00:00`
+- Generated at: `2026-05-14T18:25:23.283558+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `840`
-- Text files embedded: `810`
+- Included files: `842`
+- Text files embedded: `812`
 - Binary files summarized: `30`
-- Total bytes scanned: `13376595`
+- Total bytes scanned: `13377480`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -186497,6 +186497,42 @@ def test_send_directive_maps_missing_agent_to_404() -> None:
     assert response.json() == {"detail": "Agent 'missing-agent' not found or stdin unavailable"}
 ```
 
+## `tests/test_sidecar_approval_gates.py`
+
+```python
+from __future__ import annotations
+
+from web.sidecar_approval_gates import (
+    approval_key,
+    current_gate_for_approval_gate,
+    normalize_gate,
+    target_phase_threshold_for_gate_revoke,
+)
+
+
+def test_approval_key_maps_gate_aliases() -> None:
+    assert normalize_gate(" References ") == "references"
+    assert approval_key("skeleton") == "skeletonApprovedAt"
+    assert approval_key("entity_review") == "preAssetsApprovedAt"
+    assert approval_key("reference") == "referencesApprovedAt"
+    assert approval_key("missing") is None
+
+
+def test_current_gate_for_approval_gate_maps_aliases() -> None:
+    assert current_gate_for_approval_gate("entity") == "pre_assets"
+    assert current_gate_for_approval_gate("references") == "references"
+    assert current_gate_for_approval_gate("video") == "video"
+    assert current_gate_for_approval_gate("missing") is None
+
+
+def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:
+    assert target_phase_threshold_for_gate_revoke("skeleton") == 2
+    assert target_phase_threshold_for_gate_revoke("pre_asset") == 4
+    assert target_phase_threshold_for_gate_revoke("references") == 5
+    assert target_phase_threshold_for_gate_revoke("timeline") == 6
+    assert target_phase_threshold_for_gate_revoke("video") is None
+```
+
 ## `tests/test_sidecar_asset_events.py`
 
 ```python
@@ -205024,6 +205060,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
+from web import sidecar_approval_gates as _sidecar_approval_gates
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
@@ -208119,72 +208156,18 @@ def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict
 
 
 def _approval_key(gate: str) -> str:
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": "skeletonApprovedAt",
-        "entity": "preAssetsApprovedAt",
-        "entity_review": "preAssetsApprovedAt",
-        "pre_asset": "preAssetsApprovedAt",
-        "pre_assets": "preAssetsApprovedAt",
-        "references": "referencesApprovedAt",
-        "reference": "referencesApprovedAt",
-        "timeline": "timelineApprovedAt",
-        "video": "videoApprovedAt",
-    }
-    if normalized not in mapping:
+    key = _sidecar_approval_gates.approval_key(gate)
+    if key is None:
         raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
-    return mapping[normalized]
+    return key
 
 
 def _current_gate_for_approval_gate(gate: str) -> str | None:
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": "skeleton",
-        "entity": "pre_assets",
-        "entity_review": "pre_assets",
-        "pre_asset": "pre_assets",
-        "pre_assets": "pre_assets",
-        "reference": "references",
-        "references": "references",
-        "timeline": "timeline",
-        "video": "video",
-    }
-    return mapping.get(normalized)
+    return _sidecar_approval_gates.current_gate_for_approval_gate(gate)
 
 
 def _target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
-    """Lowest ``target_phase`` whose work is invalidated when ``gate``'s
-    approval is revoked via ``/request-changes``. In-flight queue jobs at
-    or above the threshold should be cancelled so the worker stops
-    burning compute (and Replicate spend) on a phase whose authorising
-    approval no longer exists.
-
-    Approval → spawned phase → invalidation threshold:
-
-      ============  ==========================  ==============
-      Gate          ``_continue_workflow_gate``  Cancel target_phase >=
-      ============  ==========================  ==============
-      skeleton      preproduction_build / 3     2
-      entity (pre)  reference_build / 4         4
-      references    frame_generation / 5        5
-      timeline      video_generation / 6        6
-      ============  ==========================  ==============
-
-    Returns ``None`` for unknown gates so the caller can no-op rather
-    than 400.
-    """
-    normalized = str(gate or "").strip().lower()
-    mapping = {
-        "skeleton": 2,
-        "entity": 4,
-        "entity_review": 4,
-        "pre_asset": 4,
-        "pre_assets": 4,
-        "reference": 5,
-        "references": 5,
-        "timeline": 6,
-    }
-    return mapping.get(normalized)
+    return _sidecar_approval_gates.target_phase_threshold_for_gate_revoke(gate)
 
 
 def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
@@ -210469,6 +210452,65 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("SW_PORT", "8000")))
+```
+
+## `web/sidecar_approval_gates.py`
+
+```python
+"""Approval gate mapping helpers for sidecar workflow routes."""
+from __future__ import annotations
+
+
+APPROVAL_KEY_BY_GATE = [REDACTED]
+    "skeleton": "skeletonApprovedAt",
+    "entity": "preAssetsApprovedAt",
+    "entity_review": "preAssetsApprovedAt",
+    "pre_asset": "preAssetsApprovedAt",
+    "pre_assets": "preAssetsApprovedAt",
+    "references": "referencesApprovedAt",
+    "reference": "referencesApprovedAt",
+    "timeline": "timelineApprovedAt",
+    "video": "videoApprovedAt",
+}
+
+CURRENT_GATE_BY_APPROVAL_GATE = {
+    "skeleton": "skeleton",
+    "entity": "pre_assets",
+    "entity_review": "pre_assets",
+    "pre_asset": "pre_assets",
+    "pre_assets": "pre_assets",
+    "reference": "references",
+    "references": "references",
+    "timeline": "timeline",
+    "video": "video",
+}
+
+TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE = {
+    "skeleton": 2,
+    "entity": 4,
+    "entity_review": 4,
+    "pre_asset": 4,
+    "pre_assets": 4,
+    "reference": 5,
+    "references": 5,
+    "timeline": 6,
+}
+
+
+def normalize_gate(gate: str) -> str:
+    return str(gate or "").strip().lower()
+
+
+def approval_key(gate: str) -> str | None:
+    return APPROVAL_KEY_BY_GATE.get(normalize_gate(gate))
+
+
+def current_gate_for_approval_gate(gate: str) -> str | None:
+    return CURRENT_GATE_BY_APPROVAL_GATE.get(normalize_gate(gate))
+
+
+def target_phase_threshold_for_gate_revoke(gate: str) -> int | None:
+    return TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE.get(normalize_gate(gate))
 ```
 
 ## `web/sidecar_asset_events.py`
