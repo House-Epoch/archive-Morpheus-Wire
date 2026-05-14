@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T19:37:34.236190+00:00`
+- Generated at: `2026-05-14T19:40:08.441897+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `865`
 - Text files embedded: `835`
 - Binary files summarized: `30`
-- Total bytes scanned: `13454786`
+- Total bytes scanned: `13462522`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -188816,9 +188816,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
 from web.sidecar_internal_generation import (
+    InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -188916,6 +188919,179 @@ async def test_refine_video_prompts_delegates_full_run(tmp_path: Path) -> None:
 
     assert calls == [{"project_dir": tmp_path, "concurrency": 7}]
     assert result == {"refined": 2}
+
+
+class FakeLocationGridHandler:
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        self.inputs: list[Any] = []
+        self.closed = False
+
+    async def generate(self, item: Any) -> Any:
+        self.inputs.append(item)
+        return self.result
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _location_deps(
+    project_dir: Path,
+    *,
+    handler: FakeLocationGridHandler | None = None,
+    locked: bool = False,
+    publish_calls: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None,
+) -> InternalGenerationHandlerDependencies:
+    def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
+        return locked
+
+    def publish(generated_path: Path | None, requested_output: Path, **kwargs: Any) -> Path:
+        if publish_calls is not None:
+            publish_calls.append(
+                {"generated_path": generated_path, "requested_output": requested_output, **kwargs}
+            )
+        return requested_output
+
+    def emit(project_dir_arg: Path, **kwargs: Any) -> None:
+        if events is not None:
+            events.append({"project_dir": project_dir_arg, **kwargs})
+
+    def handler_factory(*args: Any, **kwargs: Any) -> FakeLocationGridHandler:
+        assert args == ("location_grid",)
+        assert kwargs["replicate_token"] == "rep-token"
+        assert kwargs["xai_key"] == "xai-key"
+        assert kwargs["http_client"] == "client"
+        assert handler is not None
+        return handler
+
+    return InternalGenerationHandlerDependencies(
+        project_dir=lambda: project_dir,
+        current_project_dir=lambda: project_dir,
+        get_http_client=lambda: "client",
+        replicate_api_token=lambda: "rep-token",
+        xai_api_key=lambda: "xai-key",
+        resolve_output=lambda output_path: project_dir / output_path,
+        entity_reference_is_locked=entity_locked,
+        temp_handler_output_dir=lambda _project_dir, category, entity_id: project_dir / "tmp" / category / entity_id,
+        publish_handler_output=publish,
+        emit_event=emit,
+        handler_factory=handler_factory,
+    )
+
+
+@pytest.mark.asyncio
+async def test_generate_location_grid_returns_locked_reference_without_handler(tmp_path: Path) -> None:
+    result = await generate_location_grid(
+        SimpleNamespace(
+            output_path="locations/primary/loc_lab.png",
+            location_id="loc_lab",
+            seed=123,
+        ),
+        deps=_location_deps(tmp_path, locked=True),
+    )
+
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "locations/primary/loc_lab.png"),
+        "seed": 123,
+        "prediction_id": "",
+        "model": "existing-locked-reference",
+        "resolution": "",
+        "locked_reference": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_location_grid_publishes_success_and_emits_event(tmp_path: Path) -> None:
+    generated = tmp_path / "tmp/location/loc_lab/generated.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=generated,
+            model_used="nano-banana-pro",
+            resolution="2K",
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_location_grid(
+        SimpleNamespace(
+            output_path="locations/primary/loc_lab.png",
+            location_id="loc_lab",
+            prompt="laboratory exterior",
+            template_type="exterior",
+            media_style="cinematic",
+            seed=123,
+            output_format="png",
+            run_id="run_1",
+            phase="phase_4",
+            sensitive_context=True,
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            publish_calls=publish_calls,
+            events=events,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.inputs[0].location_id == "loc_lab"
+    assert handler.inputs[0].output_dir == tmp_path / "tmp/location/loc_lab"
+    assert publish_calls == [
+        {
+            "generated_path": generated,
+            "requested_output": tmp_path / "locations/primary/loc_lab.png",
+            "handler": "location_grid",
+            "asset_id": "loc_lab",
+        }
+    ]
+    assert events[0]["event"] == "location_generated"
+    assert events[0]["details"]["resolution"] == "2K"
+    assert result["success"] is True
+    assert result["model"] == "nano-banana-pro"
+    assert result["resolution"] == "2K"
+
+
+@pytest.mark.asyncio
+async def test_generate_location_grid_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            image_path=None,
+            model_used="nano-banana-pro",
+            resolution="",
+            error="blocked",
+            error_detail={"failure_type": "MODEL_ERROR", "error": "blocked"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_location_grid(
+            SimpleNamespace(
+                output_path="locations/primary/loc_lab.png",
+                location_id="loc_lab",
+                prompt="laboratory exterior",
+                template_type="exterior",
+                media_style="cinematic",
+                seed=123,
+                output_format="png",
+                run_id="run_1",
+                phase="phase_4",
+                sensitive_context=True,
+            ),
+            deps=_location_deps(tmp_path, handler=handler, events=events),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {"failure_type": "MODEL_ERROR", "error": "blocked"}
+    assert handler.closed is True
+    assert events[0]["event"] == "location_generation_failed"
 ```
 
 ## `tests/test_sidecar_internal_routes.py`
@@ -207699,6 +207875,21 @@ def _batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
     return _sidecar_generation_helpers.batch_response(results)
 
 
+def _internal_generation_handler_deps() -> _sidecar_internal_generation.InternalGenerationHandlerDependencies:
+    return _sidecar_internal_generation.InternalGenerationHandlerDependencies(
+        project_dir=_current_project_dir,
+        current_project_dir=_current_project_dir,
+        get_http_client=lambda: http_client,
+        replicate_api_token=lambda: REPLICATE_API_TOKEN,
+        xai_api_key=lambda: XAI_API_KEY,
+        resolve_output=_resolve_output,
+        entity_reference_is_locked=_entity_reference_is_locked,
+        temp_handler_output_dir=_temp_handler_output_dir,
+        publish_handler_output=_publish_handler_output,
+        emit_event=emit_event,
+    )
+
+
 def _assert_project(project_id: str) -> Path:
     normalized = _sanitize_project_id(project_id)
     project_dir = _current_project_dir()
@@ -210807,90 +210998,10 @@ async def extend_video(req: ExtendVideoRequest):
 # ---------------------------------------------------------------------------
 
 async def generate_location_grid(req: GenerateLocationGridRequest):
-    """Location reference grid via location_grid handler (nano-banana-pro, 16:9, 2K, no fallback)."""
-    output = _resolve_output(req.output_path)
-    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
-        return {
-            "success": True,
-            "path": str(output),
-            "seed": req.seed,
-            "prediction_id": "",
-            "model": "existing-locked-reference",
-            "resolution": "",
-            "locked_reference": True,
-        }
-
-    handler = get_handler(
-        "location_grid",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
+    return await _sidecar_internal_generation.generate_location_grid(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, "location", req.location_id)
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(LocationGridInput(
-                location_id=req.location_id,
-                prompt=req.prompt,
-                template_type=req.template_type,
-                media_style=req.media_style,
-                output_dir=temp_output_dir,
-                seed=req.seed,
-                output_format=req.output_format,
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        shutil.rmtree(temp_output_dir, ignore_errors=True)
-        emit_event(
-            PROJECT_DIR,
-            event="location_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            asset_id=req.location_id,
-            handler="location_grid",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
-        shutil.rmtree(temp_output_dir, ignore_errors=True)
-        return {
-            "success": True,
-            "path": str(output),
-            "seed": req.seed,
-            "prediction_id": "",
-            "model": "existing-locked-reference",
-            "resolution": "",
-            "locked_reference": True,
-        }
-
-    _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=req.location_id)
-    shutil.rmtree(temp_output_dir, ignore_errors=True)
-
-    emit_event(
-        PROJECT_DIR,
-        event="location_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        asset_id=req.location_id,
-        handler="location_grid",
-        details={"path": str(output), "model": result.model_used, "resolution": result.resolution},
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "seed": req.seed,
-        "prediction_id": "",
-        "model": result.model_used,
-        "resolution": result.resolution,
-    }
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -212592,10 +212703,16 @@ def current_request_user(request: Request | WebSocket) -> dict[str, str]:
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from fastapi import HTTPException
+
+from core.telemetry import activate_run_context
+from pipeline.handlers import LocationGridInput, get_handler
 
 
 @dataclass(frozen=True)
@@ -212604,6 +212721,21 @@ class InternalGenerationUtilityDependencies:
     upload_to_replicate: Callable[[Path], Awaitable[str]]
     refine_video_prompt: Callable[[dict[str, Any], Path], Awaitable[dict[str, Any]]] | None = None
     refine_all_video_prompts: Callable[..., Awaitable[Any]] | None = None
+
+
+@dataclass(frozen=True)
+class InternalGenerationHandlerDependencies:
+    project_dir: Callable[[], Path]
+    current_project_dir: Callable[[], Path]
+    get_http_client: Callable[[], Any]
+    replicate_api_token: Callable[[], str]
+    xai_api_key: Callable[[], str]
+    resolve_output: Callable[[str], Path]
+    entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
+    temp_handler_output_dir: Callable[[Path, str, str], Path]
+    publish_handler_output: Callable[..., Path]
+    emit_event: Callable[..., Any]
+    handler_factory: Callable[..., Any] = get_handler
 
 
 async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
@@ -212660,6 +212792,98 @@ async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDepen
         else:
             results["skipped"] += 1
     return results
+
+
+async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    if deps.entity_reference_is_locked(project_dir, "location", req.location_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
+    handler = deps.handler_factory(
+        "location_grid",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    temp_output_dir = deps.temp_handler_output_dir(project_dir, "location", req.location_id)
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(LocationGridInput(
+                location_id=req.location_id,
+                prompt=req.prompt,
+                template_type=req.template_type,
+                media_style=req.media_style,
+                output_dir=temp_output_dir,
+                seed=req.seed,
+                output_format=req.output_format,
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        deps.emit_event(
+            project_dir,
+            event="location_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            asset_id=req.location_id,
+            handler="location_grid",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    if deps.entity_reference_is_locked(project_dir, "location", req.location_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
+    deps.publish_handler_output(
+        result.image_path,
+        output,
+        handler="location_grid",
+        asset_id=req.location_id,
+    )
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
+
+    deps.emit_event(
+        project_dir,
+        event="location_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        asset_id=req.location_id,
+        handler="location_grid",
+        details={"path": str(output), "model": result.model_used, "resolution": result.resolution},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "resolution": result.resolution,
+    }
 ```
 
 ## `web/sidecar_job_sync.py`

@@ -832,6 +832,21 @@ def _batch_response(results: list[dict[str, Any]]) -> dict[str, Any]:
     return _sidecar_generation_helpers.batch_response(results)
 
 
+def _internal_generation_handler_deps() -> _sidecar_internal_generation.InternalGenerationHandlerDependencies:
+    return _sidecar_internal_generation.InternalGenerationHandlerDependencies(
+        project_dir=_current_project_dir,
+        current_project_dir=_current_project_dir,
+        get_http_client=lambda: http_client,
+        replicate_api_token=lambda: REPLICATE_API_TOKEN,
+        xai_api_key=lambda: XAI_API_KEY,
+        resolve_output=_resolve_output,
+        entity_reference_is_locked=_entity_reference_is_locked,
+        temp_handler_output_dir=_temp_handler_output_dir,
+        publish_handler_output=_publish_handler_output,
+        emit_event=emit_event,
+    )
+
+
 def _assert_project(project_id: str) -> Path:
     normalized = _sanitize_project_id(project_id)
     project_dir = _current_project_dir()
@@ -3940,90 +3955,10 @@ async def extend_video(req: ExtendVideoRequest):
 # ---------------------------------------------------------------------------
 
 async def generate_location_grid(req: GenerateLocationGridRequest):
-    """Location reference grid via location_grid handler (nano-banana-pro, 16:9, 2K, no fallback)."""
-    output = _resolve_output(req.output_path)
-    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
-        return {
-            "success": True,
-            "path": str(output),
-            "seed": req.seed,
-            "prediction_id": "",
-            "model": "existing-locked-reference",
-            "resolution": "",
-            "locked_reference": True,
-        }
-
-    handler = get_handler(
-        "location_grid",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
+    return await _sidecar_internal_generation.generate_location_grid(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, "location", req.location_id)
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(LocationGridInput(
-                location_id=req.location_id,
-                prompt=req.prompt,
-                template_type=req.template_type,
-                media_style=req.media_style,
-                output_dir=temp_output_dir,
-                seed=req.seed,
-                output_format=req.output_format,
-                run_id=req.run_id,
-                phase=req.phase,
-                sensitive_context=req.sensitive_context,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        shutil.rmtree(temp_output_dir, ignore_errors=True)
-        emit_event(
-            PROJECT_DIR,
-            event="location_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            asset_id=req.location_id,
-            handler="location_grid",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    if _entity_reference_is_locked(PROJECT_DIR, "location", req.location_id, output):
-        shutil.rmtree(temp_output_dir, ignore_errors=True)
-        return {
-            "success": True,
-            "path": str(output),
-            "seed": req.seed,
-            "prediction_id": "",
-            "model": "existing-locked-reference",
-            "resolution": "",
-            "locked_reference": True,
-        }
-
-    _publish_handler_output(result.image_path, output, handler="location_grid", asset_id=req.location_id)
-    shutil.rmtree(temp_output_dir, ignore_errors=True)
-
-    emit_event(
-        PROJECT_DIR,
-        event="location_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        asset_id=req.location_id,
-        handler="location_grid",
-        details={"path": str(output), "model": result.model_used, "resolution": result.resolution},
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "seed": req.seed,
-        "prediction_id": "",
-        "model": result.model_used,
-        "resolution": result.resolution,
-    }
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

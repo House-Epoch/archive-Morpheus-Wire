@@ -2,10 +2,16 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from fastapi import HTTPException
+
+from core.telemetry import activate_run_context
+from pipeline.handlers import LocationGridInput, get_handler
 
 
 @dataclass(frozen=True)
@@ -14,6 +20,21 @@ class InternalGenerationUtilityDependencies:
     upload_to_replicate: Callable[[Path], Awaitable[str]]
     refine_video_prompt: Callable[[dict[str, Any], Path], Awaitable[dict[str, Any]]] | None = None
     refine_all_video_prompts: Callable[..., Awaitable[Any]] | None = None
+
+
+@dataclass(frozen=True)
+class InternalGenerationHandlerDependencies:
+    project_dir: Callable[[], Path]
+    current_project_dir: Callable[[], Path]
+    get_http_client: Callable[[], Any]
+    replicate_api_token: Callable[[], str]
+    xai_api_key: Callable[[], str]
+    resolve_output: Callable[[str], Path]
+    entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
+    temp_handler_output_dir: Callable[[Path, str, str], Path]
+    publish_handler_output: Callable[..., Path]
+    emit_event: Callable[..., Any]
+    handler_factory: Callable[..., Any] = get_handler
 
 
 async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
@@ -70,3 +91,95 @@ async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDepen
         else:
             results["skipped"] += 1
     return results
+
+
+async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    if deps.entity_reference_is_locked(project_dir, "location", req.location_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
+    handler = deps.handler_factory(
+        "location_grid",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    temp_output_dir = deps.temp_handler_output_dir(project_dir, "location", req.location_id)
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(LocationGridInput(
+                location_id=req.location_id,
+                prompt=req.prompt,
+                template_type=req.template_type,
+                media_style=req.media_style,
+                output_dir=temp_output_dir,
+                seed=req.seed,
+                output_format=req.output_format,
+                run_id=req.run_id,
+                phase=req.phase,
+                sensitive_context=req.sensitive_context,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        deps.emit_event(
+            project_dir,
+            event="location_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            asset_id=req.location_id,
+            handler="location_grid",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    if deps.entity_reference_is_locked(project_dir, "location", req.location_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "resolution": "",
+            "locked_reference": True,
+        }
+
+    deps.publish_handler_output(
+        result.image_path,
+        output,
+        handler="location_grid",
+        asset_id=req.location_id,
+    )
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
+
+    deps.emit_event(
+        project_dir,
+        event="location_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        asset_id=req.location_id,
+        handler="location_grid",
+        details={"path": str(output), "model": result.model_used, "resolution": result.resolution},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "resolution": result.resolution,
+    }

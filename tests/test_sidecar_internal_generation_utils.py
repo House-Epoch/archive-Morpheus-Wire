@@ -6,9 +6,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
 from web.sidecar_internal_generation import (
+    InternalGenerationHandlerDependencies,
     InternalGenerationUtilityDependencies,
+    generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
 )
@@ -106,3 +109,176 @@ async def test_refine_video_prompts_delegates_full_run(tmp_path: Path) -> None:
 
     assert calls == [{"project_dir": tmp_path, "concurrency": 7}]
     assert result == {"refined": 2}
+
+
+class FakeLocationGridHandler:
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        self.inputs: list[Any] = []
+        self.closed = False
+
+    async def generate(self, item: Any) -> Any:
+        self.inputs.append(item)
+        return self.result
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _location_deps(
+    project_dir: Path,
+    *,
+    handler: FakeLocationGridHandler | None = None,
+    locked: bool = False,
+    publish_calls: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None,
+) -> InternalGenerationHandlerDependencies:
+    def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
+        return locked
+
+    def publish(generated_path: Path | None, requested_output: Path, **kwargs: Any) -> Path:
+        if publish_calls is not None:
+            publish_calls.append(
+                {"generated_path": generated_path, "requested_output": requested_output, **kwargs}
+            )
+        return requested_output
+
+    def emit(project_dir_arg: Path, **kwargs: Any) -> None:
+        if events is not None:
+            events.append({"project_dir": project_dir_arg, **kwargs})
+
+    def handler_factory(*args: Any, **kwargs: Any) -> FakeLocationGridHandler:
+        assert args == ("location_grid",)
+        assert kwargs["replicate_token"] == "rep-token"
+        assert kwargs["xai_key"] == "xai-key"
+        assert kwargs["http_client"] == "client"
+        assert handler is not None
+        return handler
+
+    return InternalGenerationHandlerDependencies(
+        project_dir=lambda: project_dir,
+        current_project_dir=lambda: project_dir,
+        get_http_client=lambda: "client",
+        replicate_api_token=lambda: "rep-token",
+        xai_api_key=lambda: "xai-key",
+        resolve_output=lambda output_path: project_dir / output_path,
+        entity_reference_is_locked=entity_locked,
+        temp_handler_output_dir=lambda _project_dir, category, entity_id: project_dir / "tmp" / category / entity_id,
+        publish_handler_output=publish,
+        emit_event=emit,
+        handler_factory=handler_factory,
+    )
+
+
+@pytest.mark.asyncio
+async def test_generate_location_grid_returns_locked_reference_without_handler(tmp_path: Path) -> None:
+    result = await generate_location_grid(
+        SimpleNamespace(
+            output_path="locations/primary/loc_lab.png",
+            location_id="loc_lab",
+            seed=123,
+        ),
+        deps=_location_deps(tmp_path, locked=True),
+    )
+
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "locations/primary/loc_lab.png"),
+        "seed": 123,
+        "prediction_id": "",
+        "model": "existing-locked-reference",
+        "resolution": "",
+        "locked_reference": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_location_grid_publishes_success_and_emits_event(tmp_path: Path) -> None:
+    generated = tmp_path / "tmp/location/loc_lab/generated.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=generated,
+            model_used="nano-banana-pro",
+            resolution="2K",
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_location_grid(
+        SimpleNamespace(
+            output_path="locations/primary/loc_lab.png",
+            location_id="loc_lab",
+            prompt="laboratory exterior",
+            template_type="exterior",
+            media_style="cinematic",
+            seed=123,
+            output_format="png",
+            run_id="run_1",
+            phase="phase_4",
+            sensitive_context=True,
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            publish_calls=publish_calls,
+            events=events,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.inputs[0].location_id == "loc_lab"
+    assert handler.inputs[0].output_dir == tmp_path / "tmp/location/loc_lab"
+    assert publish_calls == [
+        {
+            "generated_path": generated,
+            "requested_output": tmp_path / "locations/primary/loc_lab.png",
+            "handler": "location_grid",
+            "asset_id": "loc_lab",
+        }
+    ]
+    assert events[0]["event"] == "location_generated"
+    assert events[0]["details"]["resolution"] == "2K"
+    assert result["success"] is True
+    assert result["model"] == "nano-banana-pro"
+    assert result["resolution"] == "2K"
+
+
+@pytest.mark.asyncio
+async def test_generate_location_grid_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            image_path=None,
+            model_used="nano-banana-pro",
+            resolution="",
+            error="blocked",
+            error_detail={"failure_type": "MODEL_ERROR", "error": "blocked"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_location_grid(
+            SimpleNamespace(
+                output_path="locations/primary/loc_lab.png",
+                location_id="loc_lab",
+                prompt="laboratory exterior",
+                template_type="exterior",
+                media_style="cinematic",
+                seed=123,
+                output_format="png",
+                run_id="run_1",
+                phase="phase_4",
+                sensitive_context=True,
+            ),
+            deps=_location_deps(tmp_path, handler=handler, events=events),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {"failure_type": "MODEL_ERROR", "error": "blocked"}
+    assert handler.closed is True
+    assert events[0]["event"] == "location_generation_failed"
