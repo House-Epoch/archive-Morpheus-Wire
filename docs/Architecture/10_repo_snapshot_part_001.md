@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T07:08:20.227483+00:00`
+- Generated at: `2026-05-14T07:10:39.702121+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `787`
-- Text files embedded: `757`
+- Included files: `789`
+- Text files embedded: `759`
 - Binary files summarized: `30`
-- Total bytes scanned: `13275947`
+- Total bytes scanned: `13279322`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -191300,6 +191300,73 @@ def test_pipeline_job_stalled_seconds_parses_timezone_aware_timestamp():
     assert workspace_phase_status._pipeline_job_stalled_seconds({"updated_at": updated.isoformat()}) >= 80
 ```
 
+## `tests/test_workspace_project_summary.py`
+
+```python
+from __future__ import annotations
+
+import json
+
+from web import workspace_api, workspace_project_summary
+
+
+def _write_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_workspace_api_reexports_project_summary_helpers_for_compatibility():
+    assert workspace_api._build_project_summary is workspace_project_summary._build_project_summary
+    assert workspace_api._project_selection_description is workspace_project_summary._project_selection_description
+
+
+def test_project_selection_description_prefers_graph_world_then_bible_then_onboarding(tmp_path):
+    _write_json(
+        tmp_path / "graph" / "narrative_graph.json",
+        {"world": {"world_description": "A lunar city.", "culture": "Guild-run."}},
+    )
+    assert workspace_project_summary._project_selection_description(tmp_path, {"extraDetails": "Fallback"}) == (
+        "A lunar city. Guild-run."
+    )
+
+    (tmp_path / "graph" / "narrative_graph.json").unlink()
+    _write_json(tmp_path / "bible" / "bible_summary.json", {"story_premise": "A courier changes sides."})
+    assert workspace_project_summary._project_selection_description(tmp_path, {"extraDetails": "Fallback"}) == (
+        "A courier changes sides."
+    )
+
+    (tmp_path / "bible" / "bible_summary.json").unlink()
+    assert workspace_project_summary._project_selection_description(tmp_path, {"extraDetails": "Fallback"}) == "Fallback"
+
+
+def test_build_project_summary_uses_manifest_name_and_cover_meta(tmp_path):
+    _write_json(tmp_path / "reports" / "project_cover_meta.json", {"summary": "Cover summary."})
+    manifest = {
+        "projectName": "Manifest Name",
+        "updatedAt": "2026-01-02T00:00:00+00:00",
+        "phases": {"phase_0": {"completedAt": "2026-01-01T00:00:00+00:00"}},
+        "coverImagePath": "reports/project_cover.png",
+    }
+    onboarding = {"projectName": "Onboarding Name", "creativeFreedom": "wild", "extraDetails": "Fallback"}
+
+    summary = workspace_project_summary._build_project_summary(
+        "project_a",
+        tmp_path,
+        manifest,
+        onboarding,
+        completion_state={idx: False for idx in range(8)},
+    )
+
+    assert summary["id"] == "project_a"
+    assert summary["name"] == "Manifest Name"
+    assert summary["description"] == "Cover summary."
+    assert summary["createdAt"] == "2026-01-01T00:00:00+00:00"
+    assert summary["updatedAt"] == "2026-01-02T00:00:00+00:00"
+    assert summary["creativityLevel"] == "wild"
+    assert summary["coverImageUrl"] == f"/api/projects/{tmp_path.name}/file/reports/project_cover.png"
+    assert summary["coverSummary"] == "Cover summary."
+```
+
 ## `tests/test_workspace_schema.py`
 
 ```python
@@ -214035,6 +214102,10 @@ from web.workspace_ui_report import (
     load_ui_phase_report,
     write_ui_phase_report,
 )
+from web.workspace_project_summary import (
+    _build_project_summary,
+    _project_selection_description,
+)
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -214054,64 +214125,6 @@ from web.workspace_graph import (
     save_graph,
 )
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
-
-
-def _project_selection_description(project_dir: Path, onboarding: dict[str, Any]) -> str:
-    graph = _graph_data(project_dir)
-    world = graph.get("world") if isinstance(graph, dict) else {}
-    if isinstance(world, dict):
-        world_description = _sentence_limited_summary(
-            world.get("world_description"),
-            world.get("culture"),
-            world.get("era"),
-        )
-        if world_description:
-            return world_description
-
-    bible_summary = load_json(project_dir / "bible" / "bible_summary.json", {})
-    if isinstance(bible_summary, dict):
-        bible_description = _sentence_limited_summary(
-            bible_summary.get("story_premise"),
-            bible_summary.get("foundation_excerpt"),
-        )
-        if bible_description:
-            return bible_description
-
-    cover_meta = _load_project_cover_meta(project_dir)
-    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
-    if cover_description:
-        return cover_description
-
-    return _sentence_limited_summary(onboarding.get("extraDetails"))
-
-
-def _build_project_summary(
-    project_id: str,
-    project_dir: Path,
-    manifest: dict[str, Any],
-    onboarding: dict[str, Any],
-    completion_state: dict[int, bool] | None = None,
-) -> dict[str, Any]:
-    status, progress = _status_from_phase_files(project_dir, manifest, completion_state=completion_state)
-    phase0 = (manifest.get("phases") or {}).get("phase_0", {}) or {}
-    created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
-    updated_at = manifest.get("updatedAt") or created_at
-    cover_meta = _load_project_cover_meta(project_dir)
-    manifest_cover = _manifest_project_cover(manifest)
-    cover_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
-    return {
-        "id": project_id,
-        "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": _project_selection_description(project_dir, onboarding),
-        "status": status,
-        "createdAt": created_at,
-        "updatedAt": updated_at,
-        "creativityLevel": onboarding.get("creativeFreedom", "balanced"),
-        "generationMode": "assisted",
-        "progress": progress,
-        "coverImageUrl": _project_file_url(project_dir, cover_rel),
-        "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
-    }
 
 
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
@@ -218545,6 +218558,87 @@ def derive_pipeline_blocked(
             "source": "inferred_from_artifacts",
         }
     return None
+```
+
+## `web/workspace_project_summary.py`
+
+```python
+"""Workspace project summary helpers."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_cover import (
+    _load_project_cover_meta,
+    _manifest_project_cover,
+    _project_cover_rel,
+)
+from web.workspace_graph_data import load_workspace_graph_data as _graph_data
+from web.workspace_phase_status import _status_from_phase_files
+from web.workspace_state import load_json
+from web.workspace_utils import _sentence_limited_summary
+
+
+def _project_selection_description(project_dir: Path, onboarding: dict[str, Any]) -> str:
+    graph = _graph_data(project_dir)
+    world = graph.get("world") if isinstance(graph, dict) else {}
+    if isinstance(world, dict):
+        world_description = _sentence_limited_summary(
+            world.get("world_description"),
+            world.get("culture"),
+            world.get("era"),
+        )
+        if world_description:
+            return world_description
+
+    bible_summary = load_json(project_dir / "bible" / "bible_summary.json", {})
+    if isinstance(bible_summary, dict):
+        bible_description = _sentence_limited_summary(
+            bible_summary.get("story_premise"),
+            bible_summary.get("foundation_excerpt"),
+        )
+        if bible_description:
+            return bible_description
+
+    cover_meta = _load_project_cover_meta(project_dir)
+    cover_description = _sentence_limited_summary(cover_meta.get("summary"))
+    if cover_description:
+        return cover_description
+
+    return _sentence_limited_summary(onboarding.get("extraDetails"))
+
+
+def _build_project_summary(
+    project_id: str,
+    project_dir: Path,
+    manifest: dict[str, Any],
+    onboarding: dict[str, Any],
+    completion_state: dict[int, bool] | None = None,
+) -> dict[str, Any]:
+    status, progress = _status_from_phase_files(project_dir, manifest, completion_state=completion_state)
+    phase0 = (manifest.get("phases") or {}).get("phase_0", {}) or {}
+    created_at = phase0.get("completedAt") or datetime.now(timezone.utc).isoformat()
+    updated_at = manifest.get("updatedAt") or created_at
+    cover_meta = _load_project_cover_meta(project_dir)
+    manifest_cover = _manifest_project_cover(manifest)
+    cover_rel = _project_cover_rel(project_dir, manifest=manifest, completion_state=completion_state)
+    return {
+        "id": project_id,
+        "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
+        "description": _project_selection_description(project_dir, onboarding),
+        "status": status,
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+        "creativityLevel": onboarding.get("creativeFreedom", "balanced"),
+        "generationMode": "assisted",
+        "progress": progress,
+        "coverImageUrl": _project_file_url(project_dir, cover_rel),
+        "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
+    }
 ```
 
 ## `web/workspace_schema.py`
