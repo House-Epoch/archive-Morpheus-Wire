@@ -840,6 +840,7 @@ def _internal_generation_handler_deps() -> _sidecar_internal_generation.Internal
         replicate_api_token=lambda: REPLICATE_API_TOKEN,
         xai_api_key=lambda: XAI_API_KEY,
         resolve_output=_resolve_output,
+        entity_type_for_asset_kind=_entity_type_for_asset_kind,
         entity_reference_is_locked=_entity_reference_is_locked,
         temp_handler_output_dir=_temp_handler_output_dir,
         publish_handler_output=_publish_handler_output,
@@ -3315,96 +3316,10 @@ app.include_router(
 # ---------------------------------------------------------------------------
 
 async def generate_image(req: GenerateImageRequest):
-    """Reference image generation via cast_image handler (prunaai/p-image + optional upscale)."""
-    output = _resolve_output(req.output_path)
-    cast_id = req.cast_id or cast_id_from_composite_path(output)
-    descriptor = None
-    try:
-        descriptor = entity_descriptor_from_relative_path(output.relative_to(PROJECT_DIR))
-    except ValueError:
-        descriptor = entity_descriptor_from_relative_path(output)
-    asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
-    entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
-    entity_type = _entity_type_for_asset_kind(asset_kind)
-    if entity_type in {"cast", "prop"} and _entity_reference_is_locked(PROJECT_DIR, entity_type, entity_id, output):
-        return {
-            "success": True,
-            "path": str(output),
-            "seed": req.seed,
-            "prediction_id": "",
-            "model": "existing-locked-reference",
-            "upscaled": False,
-            "locked_reference": True,
-        }
-
-    handler = get_handler(
-        "cast_image",
-        replicate_token=REPLICATE_API_TOKEN,
-        xai_key=XAI_API_KEY,
-        http_client=http_client,
+    return await _sidecar_internal_generation.generate_image(
+        req,
+        deps=_internal_generation_handler_deps(),
     )
-    temp_output_dir = _temp_handler_output_dir(PROJECT_DIR, entity_type, entity_id)
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await handler.generate(CastImageInput(
-                cast_id=cast_id,
-                prompt=req.prompt,
-                media_style=req.media_style or "",
-                output_dir=temp_output_dir,
-                seed=req.seed,
-                run_id=req.run_id,
-                phase=req.phase,
-            ))
-    finally:
-        await handler.close()
-
-    if not result.success:
-        shutil.rmtree(temp_output_dir, ignore_errors=True)
-        emit_event(
-            PROJECT_DIR,
-            event="asset_generation_failed",
-            level="ERROR",
-            run_id=req.run_id or "",
-            phase=req.phase,
-            asset_id=cast_id,
-            handler="cast_image",
-            details={"error": result.error, "model": result.model_used},
-        )
-        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
-        raise HTTPException(status_code=502, detail=error_detail)
-
-    if entity_type in {"cast", "prop"} and _entity_reference_is_locked(PROJECT_DIR, entity_type, entity_id, output):
-        shutil.rmtree(temp_output_dir, ignore_errors=True)
-        return {
-            "success": True,
-            "path": str(output),
-            "seed": req.seed,
-            "prediction_id": "",
-            "model": "existing-locked-reference",
-            "upscaled": False,
-            "locked_reference": True,
-        }
-
-    _publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
-    shutil.rmtree(temp_output_dir, ignore_errors=True)
-
-    emit_event(
-        PROJECT_DIR,
-        event="asset_generated",
-        run_id=req.run_id or "",
-        phase=req.phase,
-        asset_id=cast_id,
-        handler="cast_image",
-        details={"path": str(output), "model": result.model_used, "upscaled": result.upscaled},
-    )
-    return {
-        "success": True,
-        "path": str(output),
-        "seed": req.seed,
-        "prediction_id": "",
-        "model": result.model_used,
-        "upscaled": result.upscaled,
-    }
 
 
 # ---------------------------------------------------------------------------

@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from core.telemetry import activate_run_context
 from media.paths import (
     cast_id_from_composite_path,
+    entity_descriptor_from_relative_path,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
 )
@@ -35,6 +36,7 @@ class InternalGenerationHandlerDependencies:
     replicate_api_token: Callable[[], str]
     xai_api_key: Callable[[], str]
     resolve_output: Callable[[str], Path]
+    entity_type_for_asset_kind: Callable[[str], str]
     entity_reference_is_locked: Callable[[Path, str, str, Path], bool]
     temp_handler_output_dir: Callable[[Path, str, str], Path]
     publish_handler_output: Callable[..., Path]
@@ -99,6 +101,99 @@ async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDepen
         else:
             results["skipped"] += 1
     return results
+
+
+async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    cast_id = req.cast_id or cast_id_from_composite_path(output)
+    descriptor = None
+    try:
+        descriptor = entity_descriptor_from_relative_path(output.relative_to(project_dir))
+    except ValueError:
+        descriptor = entity_descriptor_from_relative_path(output)
+    asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
+    entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
+    entity_type = deps.entity_type_for_asset_kind(asset_kind)
+    if entity_type in {"cast", "prop"} and deps.entity_reference_is_locked(project_dir, entity_type, entity_id, output):
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
+
+    handler = deps.handler_factory(
+        "cast_image",
+        replicate_token=deps.replicate_api_token(),
+        xai_key=deps.xai_api_key(),
+        http_client=deps.get_http_client(),
+    )
+    temp_output_dir = deps.temp_handler_output_dir(project_dir, entity_type, entity_id)
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await handler.generate(CastImageInput(
+                cast_id=cast_id,
+                prompt=req.prompt,
+                media_style=req.media_style or "",
+                output_dir=temp_output_dir,
+                seed=req.seed,
+                run_id=req.run_id,
+                phase=req.phase,
+            ))
+    finally:
+        await handler.close()
+
+    if not result.success:
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        deps.emit_event(
+            project_dir,
+            event="asset_generation_failed",
+            level="ERROR",
+            run_id=req.run_id or "",
+            phase=req.phase,
+            asset_id=cast_id,
+            handler="cast_image",
+            details={"error": result.error, "model": result.model_used},
+        )
+        error_detail = result.error_detail or {"error": result.error, "failure_type": "MODEL_ERROR"}
+        raise HTTPException(status_code=502, detail=error_detail)
+
+    if entity_type in {"cast", "prop"} and deps.entity_reference_is_locked(project_dir, entity_type, entity_id, output):
+        shutil.rmtree(temp_output_dir, ignore_errors=True)
+        return {
+            "success": True,
+            "path": str(output),
+            "seed": req.seed,
+            "prediction_id": "",
+            "model": "existing-locked-reference",
+            "upscaled": False,
+            "locked_reference": True,
+        }
+
+    deps.publish_handler_output(result.image_path, output, handler="cast_image", asset_id=cast_id)
+    shutil.rmtree(temp_output_dir, ignore_errors=True)
+
+    deps.emit_event(
+        project_dir,
+        event="asset_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        asset_id=cast_id,
+        handler="cast_image",
+        details={"path": str(output), "model": result.model_used, "upscaled": result.upscaled},
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "seed": req.seed,
+        "prediction_id": "",
+        "model": result.model_used,
+        "upscaled": result.upscaled,
+    }
 
 
 async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:

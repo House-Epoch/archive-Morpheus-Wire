@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T19:47:32.670043+00:00`
+- Generated at: `2026-05-14T19:49:36.289204+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `495`
 - Internal dependency edges: `1021`
@@ -32,15 +32,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.api` -> `7` internal imports
 - `pipeline.graph.validators.continuity` -> `7` internal imports
 - `pipeline.handlers` -> `7` internal imports
-- `web.workspace_phase_status` -> `6` internal imports
+- `web.admin_console.trials` -> `6` internal imports
 
 ## Highest Fan-In Modules
 
 - `media.paths` <- `33` internal dependents
 - `web.workspace_api` <- `32` internal dependents
 - `pipeline.graph.schema` <- `29` internal dependents
-- `persistence` <- `25` internal dependents
 - `pipeline.graph.store` <- `25` internal dependents
+- `persistence` <- `25` internal dependents
 - `pipeline.graph.api` <- `20` internal dependents
 - `pipeline` <- `18` internal dependents
 - `web.workspace_state` <- `17` internal dependents
@@ -52,10 +52,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `core.logging` <- `11` internal dependents
 - `web.gateway_app` <- `11` internal dependents
 - `web.workspace_utils` <- `11` internal dependents
-- `core.screenwire_contracts` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
-- `persistence.runtime` <- `10` internal dependents
 - `pipeline.graph.parser` <- `10` internal dependents
+- `persistence.runtime` <- `10` internal dependents
+- `core.screenwire_contracts` <- `10` internal dependents
 
 ## Standard Library Modules
 

@@ -15,6 +15,7 @@ from web.sidecar_internal_generation import (
     batch_generate_image,
     batch_generate_location_grid,
     batch_generate_video,
+    generate_image,
     generate_location_grid,
     refine_video_prompts,
     upload_to_replicate,
@@ -194,6 +195,11 @@ def _location_deps(
         replicate_api_token=lambda: "rep-token",
         xai_api_key=lambda: "xai-key",
         resolve_output=lambda output_path: project_dir / output_path,
+        entity_type_for_asset_kind=lambda asset_kind: {
+            "cast_asset": "cast",
+            "prop_asset": "prop",
+            "location_asset": "location",
+        }.get(asset_kind, asset_kind),
         entity_reference_is_locked=entity_locked,
         temp_handler_output_dir=lambda _project_dir, category, entity_id: project_dir / "tmp" / category / entity_id,
         publish_handler_output=publish,
@@ -406,6 +412,125 @@ async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_p
             },
         ],
     }
+
+
+@pytest.mark.asyncio
+async def test_generate_image_returns_locked_cast_reference_without_handler(tmp_path: Path) -> None:
+    result = await generate_image(
+        SimpleNamespace(
+            output_path="cast/composites/cast_nova_ref.png",
+            cast_id=None,
+            seed=123,
+        ),
+        deps=_location_deps(tmp_path, locked=True),
+    )
+
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "cast/composites/cast_nova_ref.png"),
+        "seed": 123,
+        "prediction_id": "",
+        "model": "existing-locked-reference",
+        "upscaled": False,
+        "locked_reference": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_image_publishes_success_and_emits_event(tmp_path: Path) -> None:
+    generated = tmp_path / "tmp/cast/cast_nova/generated.png"
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=generated,
+            model_used="p-image",
+            upscaled=True,
+            error="",
+            error_detail=None,
+        )
+    )
+    publish_calls: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    result = await generate_image(
+        SimpleNamespace(
+            output_path="cast/composites/cast_nova_ref.png",
+            cast_id=None,
+            prompt="cast reference",
+            media_style="cinematic",
+            seed=123,
+            run_id="run_1",
+            phase="phase_4",
+        ),
+        deps=_location_deps(
+            tmp_path,
+            handler=handler,
+            expected_handler="cast_image",
+            publish_calls=publish_calls,
+            events=events,
+        ),
+    )
+
+    assert handler.closed is True
+    assert handler.inputs[0].cast_id == "cast_nova"
+    assert handler.inputs[0].output_dir == tmp_path / "tmp/cast/cast_nova"
+    assert publish_calls == [
+        {
+            "generated_path": generated,
+            "requested_output": tmp_path / "cast/composites/cast_nova_ref.png",
+            "handler": "cast_image",
+            "asset_id": "cast_nova",
+        }
+    ]
+    assert events[0]["event"] == "asset_generated"
+    assert events[0]["details"]["upscaled"] is True
+    assert result == {
+        "success": True,
+        "path": str(tmp_path / "cast/composites/cast_nova_ref.png"),
+        "seed": 123,
+        "prediction_id": "",
+        "model": "p-image",
+        "upscaled": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_generate_image_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=False,
+            image_path=None,
+            model_used="p-image",
+            upscaled=False,
+            error="blocked",
+            error_detail={"error": "blocked", "failure_type": "MODEL_ERROR"},
+        )
+    )
+    events: list[dict[str, Any]] = []
+
+    with pytest.raises(HTTPException) as exc_info:
+        await generate_image(
+            SimpleNamespace(
+                output_path="cast/composites/cast_nova_ref.png",
+                cast_id=None,
+                prompt="cast reference",
+                media_style="cinematic",
+                seed=123,
+                run_id="run_1",
+                phase="phase_4",
+            ),
+            deps=_location_deps(
+                tmp_path,
+                handler=handler,
+                expected_handler="cast_image",
+                events=events,
+            ),
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == {"error": "blocked", "failure_type": "MODEL_ERROR"}
+    assert handler.closed is True
+    assert events[0]["event"] == "asset_generation_failed"
 
 
 @pytest.mark.asyncio
