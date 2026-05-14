@@ -24,10 +24,10 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
 from web import sidecar_approval_gates as _sidecar_approval_gates
+from web import sidecar_asset_runtime as _sidecar_asset_runtime
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
 from web import sidecar_chat_context as _sidecar_chat_context
@@ -50,7 +50,6 @@ from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_state_runtime as _sidecar_state_runtime
 from web import sidecar_timeline_runtime as _sidecar_timeline_runtime
 from web import sidecar_ui_jobs as _sidecar_ui_jobs
-from web import sidecar_upload_helpers as _sidecar_upload_helpers
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.llm.morpheus_agent import MorpheusAgent, extract_approval_plan, extract_visual_references
@@ -198,12 +197,6 @@ from web.sidecar_project_context import (
     sanitize_project_id as _context_sanitize_project_id,
     set_project_context as _context_set_project_context,
 )
-from web.sidecar_project_files import (
-    ProjectFileResponseDependencies,
-    project_file_response as _sidecar_project_file_response,
-    thumbnail_response as _sidecar_thumbnail_response,
-)
-
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -927,42 +920,14 @@ _set_timeline_dialogue_override = _timeline_runtime.set_timeline_dialogue_overri
 _redistribute_dialogue_frames = _timeline_runtime.redistribute_dialogue_frames
 
 
-_VERSIONED_ASSET_SUFFIXES = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".gif",
-    ".bmp",
-    ".svg",
-    ".mp4",
-    ".mov",
-    ".webm",
-}
-
-
-def _project_file_url(rel_path: str | Path | None) -> str | None:
-    if not rel_path:
-        return None
-    rel = Path(rel_path).as_posix().lstrip("./")
-    if not rel:
-        return None
-    project_id = PROJECT_DIR.name
-    url = f"/api/projects/{project_id}/file/{rel}"
-    target = (PROJECT_DIR / rel).resolve()
-    if target.exists() and target.is_file() and target.suffix.lower() in _VERSIONED_ASSET_SUFFIXES:
-        stat = target.stat()
-        return f"{url}?v={stat.st_mtime_ns}"
-    return url
-
-
-def _asset_persistence_deps() -> _sidecar_upload_helpers.AssetPersistenceDependencies:
-    return _sidecar_upload_helpers.AssetPersistenceDependencies(
-        get_assets_persistence=get_assets_persistence,
-        http_client=http_client,
-        should_persist_rel_path=should_persist_rel_path,
-        log_exception=log_exception_with_context,
-    )
+_asset_runtime = _sidecar_asset_runtime.SidecarAssetRuntime(
+    project_dir=_current_project_dir,
+    get_assets_persistence=get_assets_persistence,
+    get_http_client=lambda: http_client,
+    should_persist_rel_path=should_persist_rel_path,
+    log_exception=log_exception_with_context,
+)
+_project_file_url = _asset_runtime.project_file_url
 
 
 def _save_entity_upload_as_png(
@@ -971,37 +936,23 @@ def _save_entity_upload_as_png(
     entity_type: str,
     raw_bytes: bytes,
 ) -> tuple[Path, list[str]]:
-    return _sidecar_upload_helpers.save_entity_upload_as_png(
-        project_dir,
-        entity_id,
-        entity_type,
-        raw_bytes,
-        log_exception=log_exception_with_context,
-    )
+    return _asset_runtime.save_entity_upload_as_png(project_dir, entity_id, entity_type, raw_bytes)
 
 
 def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
-    return _sidecar_upload_helpers.save_cover_upload_as_png(project_dir, raw_bytes)
+    return _asset_runtime.save_cover_upload_as_png(project_dir, raw_bytes)
 
 
 def _record_cover_upload_meta(project_dir: Path) -> None:
-    _sidecar_upload_helpers.record_cover_upload_meta(project_dir)
+    _asset_runtime.record_cover_upload_meta(project_dir)
 
 
 async def _delete_stale_project_assets_if_needed(project_dir: Path, rel_paths: list[str]) -> None:
-    await _sidecar_upload_helpers.delete_stale_project_assets_if_needed(
-        project_dir,
-        rel_paths,
-        deps=_asset_persistence_deps(),
-    )
+    await _asset_runtime.delete_stale_project_assets_if_needed(project_dir, rel_paths)
 
 
 async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> dict[str, Any] | None:
-    return await _sidecar_upload_helpers.sync_project_asset_if_needed(
-        project_dir,
-        rel_path,
-        deps=_asset_persistence_deps(),
-    )
+    return await _asset_runtime.sync_project_asset_if_needed(project_dir, rel_path)
 
 
 _state_runtime = _sidecar_state_runtime.SidecarStateRuntime(
@@ -1036,16 +987,7 @@ _sync_changed_chat_coordination_files = _state_runtime.sync_changed_chat_coordin
 
 
 async def _project_file_response(project_dir: Path, requested_path: str):
-    return await _sidecar_project_file_response(
-        project_dir,
-        requested_path,
-        deps=ProjectFileResponseDependencies(
-            get_assets_persistence=get_assets_persistence,
-            http_client=http_client,
-            should_persist_rel_path=should_persist_rel_path,
-            log_exception=log_exception_with_context,
-        ),
-    )
+    return await _asset_runtime.project_file_response(project_dir, requested_path)
 
 
 def _thumbnail_response(
@@ -1057,8 +999,8 @@ def _thumbnail_response(
     fit: str,
     fmt: str,
     quality: int | None = None,
-) -> FileResponse:
-    return _sidecar_thumbnail_response(
+) -> Any:
+    return _asset_runtime.thumbnail_response(
         project_dir,
         requested_path,
         width=width,
