@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:52:25.239684+00:00`
+- Generated at: `2026-05-14T05:55:08.777946+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `752`
-- Text files embedded: `722`
+- Included files: `754`
+- Text files embedded: `724`
 - Binary files summarized: `30`
-- Total bytes scanned: `13225710`
+- Total bytes scanned: `13227160`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190238,6 +190238,44 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert signature == ""
 ```
 
+## `tests/test_workspace_assets.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from web.workspace_assets import entity_upload_path, frame_upload_path, project_file_url
+
+
+def test_project_file_url_versions_existing_media(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_1"
+    image_path = project_dir / "frames" / "composed" / "f_001.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"image")
+
+    url = project_file_url(project_dir, "frames/composed/f_001.png")
+
+    assert url is not None
+    assert url.startswith("/api/projects/project_1/file/frames/composed/f_001.png?v=")
+
+
+def test_project_file_url_handles_missing_and_empty_paths(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_1"
+
+    assert project_file_url(project_dir, "") is None
+    assert project_file_url(project_dir, "missing.txt") == "/api/projects/project_1/file/missing.txt"
+
+
+def test_upload_paths_normalize_extensions(tmp_path: Path) -> None:
+    assert entity_upload_path(tmp_path, "cast_ava", "cast", "portrait.JPG").as_posix().endswith(
+        "/cast/composites/cast_ava_ref.jpg"
+    )
+    assert frame_upload_path(tmp_path, "f_001", ".webp").as_posix().endswith(
+        "/frames/composed/f_001_gen.webp"
+    )
+```
+
 ## `tests/test_workspace_frame_dialogue.py`
 
 ```python
@@ -212545,7 +212583,6 @@ from media.paths import (
     cast_composite_path,
     cast_composites_dir,
     entity_image_candidates,
-    entity_upload_media_path,
     frame_composed_dir,
     frame_image_candidates,
     frame_image_path,
@@ -212584,6 +212621,11 @@ from web.workspace_state import (
     ui_event_log_path,
     ui_phase_report_path,
     workspace_state_path,
+)
+from web.workspace_assets import (
+    entity_upload_path,
+    frame_upload_path,
+    project_file_url as _project_file_url,
 )
 
 
@@ -213294,35 +213336,6 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
         "propStates": frame_prop_states,
         "locationStates": frame_location_states,
     }
-
-
-_VERSIONED_ASSET_SUFFIXES = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".gif",
-    ".bmp",
-    ".svg",
-    ".mp4",
-    ".mov",
-    ".webm",
-}
-
-
-def _project_file_url(project_dir: Path, rel_path: str | Path | None) -> str | None:
-    if not rel_path:
-        return None
-    rel = Path(rel_path).as_posix().lstrip("./")
-    if not rel:
-        return None
-    project_id = project_dir.name
-    url = f"/api/projects/{project_id}/file/{rel}"
-    target = (project_dir / rel).resolve()
-    if target.exists() and target.is_file() and target.suffix.lower() in _VERSIONED_ASSET_SUFFIXES:
-        stat = target.stat()
-        return f"{url}?v={stat.st_mtime_ns}"
-    return url
 
 
 def _safe_int(value: Any, fallback: int = 0) -> int:
@@ -217553,6 +217566,45 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
             )
 
     return snapshot
+```
+
+## `web/workspace_assets.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+
+from media.paths import entity_upload_media_path, frame_image_path
+
+
+_VERSIONED_ASSET_SUFFIXES = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".bmp",
+    ".svg",
+    ".mp4",
+    ".mov",
+    ".webm",
+}
+
+
+def project_file_url(project_dir: Path, rel_path: str | Path | None) -> str | None:
+    if not rel_path:
+        return None
+    rel = Path(rel_path).as_posix().lstrip("./")
+    if not rel:
+        return None
+    project_id = project_dir.name
+    url = f"/api/projects/{project_id}/file/{rel}"
+    target = (project_dir / rel).resolve()
+    if target.exists() and target.is_file() and target.suffix.lower() in _VERSIONED_ASSET_SUFFIXES:
+        stat = target.stat()
+        return f"{url}?v={stat.st_mtime_ns}"
+    return url
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:

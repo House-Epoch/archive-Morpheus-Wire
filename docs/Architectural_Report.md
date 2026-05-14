@@ -1,13 +1,13 @@
 # Architectural Report
 
-- Generated at: `2026-05-14T05:52:25.268156+00:00`
+- Generated at: `2026-05-14T05:55:08.805888+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `752`
-- Text files embedded in snapshot: `722`
+- Files scanned: `754`
+- Text files embedded in snapshot: `724`
 - Binary files summarized in snapshot: `30`
-- Python modules indexed: `382`
-- Internal dependency edges: `745`
+- Python modules indexed: `384`
+- Internal dependency edges: `748`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 

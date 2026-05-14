@@ -18,7 +18,6 @@ from media.paths import (
     cast_composite_path,
     cast_composites_dir,
     entity_image_candidates,
-    entity_upload_media_path,
     frame_composed_dir,
     frame_image_candidates,
     frame_image_path,
@@ -57,6 +56,11 @@ from web.workspace_state import (
     ui_event_log_path,
     ui_phase_report_path,
     workspace_state_path,
+)
+from web.workspace_assets import (
+    entity_upload_path,
+    frame_upload_path,
+    project_file_url as _project_file_url,
 )
 
 
@@ -767,35 +771,6 @@ def build_frame_context(project_dir: Path, frame_id: str) -> dict[str, Any] | No
         "propStates": frame_prop_states,
         "locationStates": frame_location_states,
     }
-
-
-_VERSIONED_ASSET_SUFFIXES = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".gif",
-    ".bmp",
-    ".svg",
-    ".mp4",
-    ".mov",
-    ".webm",
-}
-
-
-def _project_file_url(project_dir: Path, rel_path: str | Path | None) -> str | None:
-    if not rel_path:
-        return None
-    rel = Path(rel_path).as_posix().lstrip("./")
-    if not rel:
-        return None
-    project_id = project_dir.name
-    url = f"/api/projects/{project_id}/file/{rel}"
-    target = (project_dir / rel).resolve()
-    if target.exists() and target.is_file() and target.suffix.lower() in _VERSIONED_ASSET_SUFFIXES:
-        stat = target.stat()
-        return f"{url}?v={stat.st_mtime_ns}"
-    return url
 
 
 def _safe_int(value: Any, fallback: int = 0) -> int:
@@ -5026,17 +5001,3 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
             )
 
     return snapshot
-
-
-def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
-    raw = str(filename_suffix or "").strip()
-    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
-    ext = ext or ".png"
-    return project_dir / entity_upload_media_path(entity_type, entity_id, ext)
-
-
-def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) -> Path:
-    raw = str(filename_suffix or "").strip()
-    ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
-    ext = ext or ".png"
-    return project_dir / frame_image_path(frame_id, ext)
