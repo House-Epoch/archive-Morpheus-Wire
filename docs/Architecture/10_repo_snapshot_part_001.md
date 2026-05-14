@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:25:23.283558+00:00`
+- Generated at: `2026-05-14T18:31:51.061881+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `842`
-- Text files embedded: `812`
+- Included files: `844`
+- Text files embedded: `814`
 - Binary files summarized: `30`
-- Total bytes scanned: `13377480`
+- Total bytes scanned: `13383255`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -186873,6 +186873,121 @@ def test_sidecar_audit_middleware_binds_context_and_records_ui_event(tmp_path: P
     assert resets == [("cid-in", "web")]
 ```
 
+## `tests/test_sidecar_chat_context.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_chat_context import (
+    ChatContextDependencies,
+    focus_summary,
+    focus_target_context_summary,
+    stage_context_summary,
+)
+
+
+def _deps(
+    project_dir: Path,
+    *,
+    frame_context: dict[str, Any] | None = None,
+    manifest: dict[str, Any] | None = None,
+    state: dict[str, Any] | None = None,
+    status: tuple[str, int | None] = ("timeline_review", 75),
+) -> ChatContextDependencies:
+    def build_frame_context(_project_dir: Path, _frame_id: str) -> dict[str, Any] | None:
+        return frame_context
+
+    def load_json(_path: Path, _default: Any) -> Any:
+        return manifest if manifest is not None else {}
+
+    return ChatContextDependencies(
+        project_dir=project_dir,
+        build_frame_context=build_frame_context,
+        frame_image_path=lambda frame_id: f"frames/composed/{frame_id}_gen.png",
+        frame_video_path=lambda frame_id: f"video/clips/{frame_id}.mp4",
+        load_json=load_json,
+        workspace_state=lambda: state or {},
+        status_from_phase_files=lambda _project_dir, _manifest: status,
+    )
+
+
+def test_focus_target_context_summary_handles_outline_edit_context(tmp_path: Path) -> None:
+    summary = focus_target_context_summary(
+        {
+            "id": "cast_ava",
+            "context": "Make Ava less formal",
+            "editSectionType": "cast",
+            "editEntityId": "cast_ava",
+        },
+        _deps(tmp_path),
+    )
+
+    assert "Outline focus context: Make Ava less formal" in summary
+    assert "edit_skeleton_section(section_type='cast', entity_id='cast_ava'" in summary
+
+
+def test_focus_target_context_summary_includes_frame_asset_context(tmp_path: Path) -> None:
+    summary = focus_target_context_summary(
+        {"type": "frame", "id": "f_001"},
+        _deps(
+            tmp_path,
+            frame_context={
+                "frame": {
+                    "beat_id": "beat_1",
+                    "dialogue_ids": ["d_1", "d_2"],
+                    "action_summary": "Ava crosses the room.",
+                }
+            },
+        ),
+    )
+
+    assert "Focused frame asset context for f_001" in summary
+    assert "image_path=frames/composed/f_001_gen.png" in summary
+    assert "video_path=video/clips/f_001.mp4" in summary
+    assert "beat_id=beat_1" in summary
+    assert "dialogue_ids=d_1, d_2" in summary
+
+
+def test_focus_summary_prefers_multi_focus_context(tmp_path: Path) -> None:
+    summary = focus_summary(
+        None,
+        [{"type": "frame", "id": "f_001", "name": "Frame 1"}, {"type": "prop", "id": "prop_radio"}],
+        _deps(tmp_path, frame_context={"frame": {"action_summary": "Signal"}}),
+    )
+
+    assert "Current focus selection: frame::f_001 (Frame 1); prop::prop_radio (None)" in summary
+    assert "Focused frame asset context for f_001" in summary
+
+
+def test_stage_context_summary_includes_status_approvals_and_latest_change(tmp_path: Path) -> None:
+    summary = stage_context_summary(
+        _deps(
+            tmp_path,
+            manifest={
+                "status": "generating_frames",
+                "phases": {
+                    "phase_4": {"status": "complete"},
+                    "phase_5": {"status": "running"},
+                },
+            },
+            state={
+                "approvals": {"referencesApprovedAt": "2026-05-01T00:00:00Z"},
+                "changeRequests": [{"gate": "timeline", "timestamp": "2026-05-02T00:00:00Z"}],
+            },
+            status=("timeline_review", 72),
+        )
+    )
+
+    assert "Current project pipeline status: generating_frames." in summary
+    assert "Derived workflow status: timeline_review (72% complete)." in summary
+    assert "Phase 4 (Reference Image Populate): complete." in summary
+    assert "Reference images approved at 2026-05-01T00:00:00Z." in summary
+    assert "Latest review change request: timeline at 2026-05-02T00:00:00Z." in summary
+```
+
 ## `tests/test_sidecar_chat_coordination.py`
 
 ```python
@@ -205063,6 +205178,7 @@ from web import sidecar_agent_process as _sidecar_agent_process
 from web import sidecar_approval_gates as _sidecar_approval_gates
 from web import sidecar_asset_overlay as _sidecar_asset_overlay
 from web import sidecar_asset_events as _sidecar_asset_events
+from web import sidecar_chat_context as _sidecar_chat_context
 from web import sidecar_generation_helpers as _sidecar_generation_helpers
 from web import sidecar_manifest_reconciler as _sidecar_manifest_reconciler
 from web import sidecar_pipeline_gates as _sidecar_pipeline_gates
@@ -208095,64 +208211,11 @@ async def _finalize_entity_edits_before_phase5(job: dict[str, Any] | None = None
 
 
 def _focus_target_context_summary(target: dict[str, Any]) -> str:
-    target_type = str(target.get("type") or "").strip().lower()
-    target_id = str(target.get("id") or "").strip()
-    outline_context = str(target.get("context") or target.get("focusContext") or "").strip()
-    edit_section_type = str(target.get("editSectionType") or target.get("edit_section_type") or "").strip()
-    edit_entity_id = str(target.get("editEntityId") or target.get("edit_entity_id") or "").strip()
-    if outline_context or edit_section_type or edit_entity_id:
-        edit_hint = ""
-        if edit_section_type and edit_entity_id:
-            edit_hint = (
-                f" For execute-mode outline edits, prefer edit_skeleton_section("
-                f"section_type={edit_section_type!r}, entity_id={edit_entity_id!r}, new_content=...)."
-            )
-        return f" Outline focus context: {outline_context or target_id}.{edit_hint}"
-    if target_type not in {"frame", "storyboard"} or not target_id:
-        return ""
-    try:
-        context = build_frame_context(PROJECT_DIR, target_id)
-    except Exception:
-        context = None
-    if not context:
-        return ""
-
-    frame = context.get("frame") or {}
-    image_path = str(frame.get("composed_image_path") or frame_image_path(target_id))
-    video_path = str(frame.get("video_path") or frame_video_path(target_id))
-    beat_id = str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
-    dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
-    action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
-    if len(action_summary) > 220:
-        action_summary = action_summary[:220].rstrip() + "..."
-    return (
-        f" Focused frame asset context for {target_id}: "
-        f"image_path={image_path}; video_path={video_path}; "
-        f"image_prompt=frames/prompts/{target_id}_image.json; "
-        f"video_prompt=video/prompts/{target_id}_video.json; "
-        f"beat_id={beat_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
-        f"action_summary={action_summary or 'n/a'}."
-    )
+    return _sidecar_chat_context.focus_target_context_summary(target, _chat_context_deps())
 
 
 def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict[str, Any]] | None = None) -> str:
-    focus_targets = [item for item in (focus_targets or []) if isinstance(item, dict) and item.get("id")]
-    if focus_targets:
-        ordered = [f"{item.get('type')}::{item.get('id')} ({item.get('name')})" for item in focus_targets]
-        frame_context = ""
-        for item in focus_targets:
-            context_summary = _focus_target_context_summary(item)
-            if context_summary:
-                frame_context = context_summary
-                break
-        return " Current focus selection: " + "; ".join(ordered) + ". Prioritize these items together." + frame_context
-    if focus_target:
-        return (
-            f" Current focus target: {focus_target.get('type')}::{focus_target.get('id')} "
-            f"({focus_target.get('name')}). Prioritize that context."
-            f"{_focus_target_context_summary(focus_target)}"
-        )
-    return ""
+    return _sidecar_chat_context.focus_summary(focus_target, focus_targets, _chat_context_deps())
 
 
 def _approval_key(gate: str) -> str:
@@ -208311,88 +208374,24 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     return await _workspace_snapshot_async(project_id)
 
 
-_PHASE_NAMES = {
-    0: "Onboard",
-    1: "Creative Outline",
-    2: "Creative Writer Parallel (REP)",
-    3: "Story Assembly",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
-}
-_USER_FACING_PROJECT_STATUSES = {
-    "draft",
-    "onboarding",
-    "skeleton_review",
-    "generating_assets",
-    "entity_review",
-    "generating_references",
-    "reference_review",
-    "generating_frames",
-    "timeline_review",
-    "generating_video",
-    "complete",
-}
+_PHASE_NAMES = _sidecar_chat_context.PHASE_NAMES
+_USER_FACING_PROJECT_STATUSES = _sidecar_chat_context.USER_FACING_PROJECT_STATUSES
+
+
+def _chat_context_deps() -> _sidecar_chat_context.ChatContextDependencies:
+    return _sidecar_chat_context.ChatContextDependencies(
+        project_dir=PROJECT_DIR,
+        build_frame_context=build_frame_context,
+        frame_image_path=frame_image_path,
+        frame_video_path=frame_video_path,
+        load_json=load_json,
+        workspace_state=_workspace_state,
+        status_from_phase_files=_status_from_phase_files,
+    )
 
 
 def _stage_context_summary() -> str:
-    """Return current pipeline state for the Morpheus chat system prompt."""
-    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    state = _workspace_state()
-    manifest_status = str(manifest.get("status") or "").strip()
-    try:
-        derived_status, derived_progress = _status_from_phase_files(PROJECT_DIR, manifest)
-    except Exception:
-        derived_status = manifest_status or "unknown"
-        derived_progress = None
-    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
-
-    if manifest_status in _USER_FACING_PROJECT_STATUSES:
-        status_line = f"Current project pipeline status: {manifest_status}."
-        if derived_status != manifest_status and derived_progress is not None:
-            status_line += f" Derived workflow status: {derived_status} ({derived_progress}% complete)."
-    else:
-        status_line = f"Current project pipeline status: {derived_status}."
-        if derived_progress is not None:
-            status_line = f"Current project pipeline status: {derived_status} ({derived_progress}% complete)."
-    lines = ["", "", status_line]
-    for phase_num in range(8):
-        phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
-        if not isinstance(phase, dict):
-            continue
-        phase_status = str(phase.get("status") or "pending")
-        if phase_status == "pending":
-            continue
-        lines.append(f"Phase {phase_num} ({_PHASE_NAMES.get(phase_num, 'Unknown')}): {phase_status}.")
-
-    approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
-    approval_labels = {
-        "skeletonApprovedAt": "Creative outline",
-        "preAssetsApprovedAt": "Script review",
-        "referencesApprovedAt": "Reference images",
-        "timelineApprovedAt": "Frames",
-        "videoApprovedAt": "Video",
-    }
-    for key, label in approval_labels.items():
-        value = approvals.get(key) if isinstance(approvals, dict) else None
-        if value:
-            lines.append(f"{label} approved at {value}.")
-
-    change_requests = state.get("changeRequests")
-    if isinstance(change_requests, list) and change_requests:
-        latest = change_requests[-1]
-        if isinstance(latest, dict):
-            lines.append(
-                "Latest review change request: "
-                f"{latest.get('gate') or 'unknown gate'} at {latest.get('timestamp') or 'unknown time'}."
-            )
-
-    lines.append(
-        "Use this stage context when answering operational questions. "
-        "Do not announce it proactively unless the user asks."
-    )
-    return "\n".join(lines)
+    return _sidecar_chat_context.stage_context_summary(_chat_context_deps())
 
 
 def _run_morpheus_chat(
@@ -210969,6 +210968,178 @@ def create_ui_route_audit_middleware(deps: SidecarAuditMiddlewareDependencies):
         return response
 
     return ui_route_audit_middleware
+```
+
+## `web/sidecar_chat_context.py`
+
+```python
+"""Morpheus chat context summary helpers for the sidecar app."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ChatContextDependencies:
+    project_dir: Path
+    build_frame_context: Callable[[Path, str], dict[str, Any] | None]
+    frame_image_path: Callable[[str], str]
+    frame_video_path: Callable[[str], str]
+    load_json: Callable[[Path, Any], Any]
+    workspace_state: Callable[[], dict[str, Any]]
+    status_from_phase_files: Callable[[Path, dict[str, Any]], tuple[str, Any]]
+
+
+PHASE_NAMES = {
+    0: "Onboard",
+    1: "Creative Outline",
+    2: "Creative Writer Parallel (REP)",
+    3: "Story Assembly",
+    4: "Reference Image Populate",
+    5: "Frame Generation",
+    6: "Video Generation",
+    7: "Video Export",
+}
+
+USER_FACING_PROJECT_STATUSES = {
+    "draft",
+    "onboarding",
+    "skeleton_review",
+    "generating_assets",
+    "entity_review",
+    "generating_references",
+    "reference_review",
+    "generating_frames",
+    "timeline_review",
+    "generating_video",
+    "complete",
+}
+
+
+def focus_target_context_summary(target: dict[str, Any], deps: ChatContextDependencies) -> str:
+    target_type = str(target.get("type") or "").strip().lower()
+    target_id = str(target.get("id") or "").strip()
+    outline_context = str(target.get("context") or target.get("focusContext") or "").strip()
+    edit_section_type = str(target.get("editSectionType") or target.get("edit_section_type") or "").strip()
+    edit_entity_id = str(target.get("editEntityId") or target.get("edit_entity_id") or "").strip()
+    if outline_context or edit_section_type or edit_entity_id:
+        edit_hint = ""
+        if edit_section_type and edit_entity_id:
+            edit_hint = (
+                f" For execute-mode outline edits, prefer edit_skeleton_section("
+                f"section_type={edit_section_type!r}, entity_id={edit_entity_id!r}, new_content=...)."
+            )
+        return f" Outline focus context: {outline_context or target_id}.{edit_hint}"
+    if target_type not in {"frame", "storyboard"} or not target_id:
+        return ""
+    try:
+        context = deps.build_frame_context(deps.project_dir, target_id)
+    except Exception:
+        context = None
+    if not context:
+        return ""
+
+    frame = context.get("frame") or {}
+    image_path = str(frame.get("composed_image_path") or deps.frame_image_path(target_id))
+    video_path = str(frame.get("video_path") or deps.frame_video_path(target_id))
+    beat_id = str(frame.get("beat_id") or frame.get("parent_beat_id") or frame.get("scene_id") or "")
+    dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
+    action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
+    if len(action_summary) > 220:
+        action_summary = action_summary[:220].rstrip() + "..."
+    return (
+        f" Focused frame asset context for {target_id}: "
+        f"image_path={image_path}; video_path={video_path}; "
+        f"image_prompt=frames/prompts/{target_id}_image.json; "
+        f"video_prompt=video/prompts/{target_id}_video.json; "
+        f"beat_id={beat_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
+        f"action_summary={action_summary or 'n/a'}."
+    )
+
+
+def focus_summary(
+    focus_target: dict[str, Any] | None,
+    focus_targets: list[dict[str, Any]] | None,
+    deps: ChatContextDependencies,
+) -> str:
+    focus_targets = [item for item in (focus_targets or []) if isinstance(item, dict) and item.get("id")]
+    if focus_targets:
+        ordered = [f"{item.get('type')}::{item.get('id')} ({item.get('name')})" for item in focus_targets]
+        frame_context = ""
+        for item in focus_targets:
+            context_summary = focus_target_context_summary(item, deps)
+            if context_summary:
+                frame_context = context_summary
+                break
+        return " Current focus selection: " + "; ".join(ordered) + ". Prioritize these items together." + frame_context
+    if focus_target:
+        return (
+            f" Current focus target: {focus_target.get('type')}::{focus_target.get('id')} "
+            f"({focus_target.get('name')}). Prioritize that context."
+            f"{focus_target_context_summary(focus_target, deps)}"
+        )
+    return ""
+
+
+def stage_context_summary(deps: ChatContextDependencies) -> str:
+    manifest = deps.load_json(deps.project_dir / "project_manifest.json", {})
+    state = deps.workspace_state()
+    manifest_status = str(manifest.get("status") or "").strip()
+    try:
+        derived_status, derived_progress = deps.status_from_phase_files(deps.project_dir, manifest)
+    except Exception:
+        derived_status = manifest_status or "unknown"
+        derived_progress = None
+    phases = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+
+    if manifest_status in USER_FACING_PROJECT_STATUSES:
+        status_line = f"Current project pipeline status: {manifest_status}."
+        if derived_status != manifest_status and derived_progress is not None:
+            status_line += f" Derived workflow status: {derived_status} ({derived_progress}% complete)."
+    else:
+        status_line = f"Current project pipeline status: {derived_status}."
+        if derived_progress is not None:
+            status_line = f"Current project pipeline status: {derived_status} ({derived_progress}% complete)."
+    lines = ["", "", status_line]
+    for phase_num in range(8):
+        phase = phases.get(f"phase_{phase_num}") if isinstance(phases, dict) else None
+        if not isinstance(phase, dict):
+            continue
+        phase_status = str(phase.get("status") or "pending")
+        if phase_status == "pending":
+            continue
+        lines.append(f"Phase {phase_num} ({PHASE_NAMES.get(phase_num, 'Unknown')}): {phase_status}.")
+
+    approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
+    approval_labels = {
+        "skeletonApprovedAt": "Creative outline",
+        "preAssetsApprovedAt": "Script review",
+        "referencesApprovedAt": "Reference images",
+        "timelineApprovedAt": "Frames",
+        "videoApprovedAt": "Video",
+    }
+    for key, label in approval_labels.items():
+        value = approvals.get(key) if isinstance(approvals, dict) else None
+        if value:
+            lines.append(f"{label} approved at {value}.")
+
+    change_requests = state.get("changeRequests")
+    if isinstance(change_requests, list) and change_requests:
+        latest = change_requests[-1]
+        if isinstance(latest, dict):
+            lines.append(
+                "Latest review change request: "
+                f"{latest.get('gate') or 'unknown gate'} at {latest.get('timestamp') or 'unknown time'}."
+            )
+
+    lines.append(
+        "Use this stage context when answering operational questions. "
+        "Do not announce it proactively unless the user asks."
+    )
+    return "\n".join(lines)
 ```
 
 ## `web/sidecar_chat_coordination.py`

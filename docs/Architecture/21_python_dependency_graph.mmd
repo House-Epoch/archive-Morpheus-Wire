@@ -299,6 +299,7 @@ graph TD
     tests_test_sidecar_asset_events["tests.test_sidecar_asset_events"]
     tests_test_sidecar_asset_overlay["tests.test_sidecar_asset_overlay"]
     tests_test_sidecar_audit_middleware["tests.test_sidecar_audit_middleware"]
+    tests_test_sidecar_chat_context["tests.test_sidecar_chat_context"]
     tests_test_sidecar_chat_coordination["tests.test_sidecar_chat_coordination"]
     tests_test_sidecar_chat_route["tests.test_sidecar_chat_route"]
     tests_test_sidecar_chat_state["tests.test_sidecar_chat_state"]
@@ -430,6 +431,7 @@ graph TD
     web_sidecar_asset_events["web.sidecar_asset_events"]
     web_sidecar_asset_overlay["web.sidecar_asset_overlay"]
     web_sidecar_audit_middleware["web.sidecar_audit_middleware"]
+    web_sidecar_chat_context["web.sidecar_chat_context"]
     web_sidecar_chat_coordination["web.sidecar_chat_coordination"]
     web_sidecar_chat_state["web.sidecar_chat_state"]
     web_sidecar_generation_helpers["web.sidecar_generation_helpers"]
@@ -1053,6 +1055,7 @@ graph TD
     tests_test_sidecar_asset_events --> web_sidecar_asset_events
     tests_test_sidecar_asset_overlay --> web_sidecar_asset_overlay
     tests_test_sidecar_audit_middleware --> web_sidecar_audit_middleware
+    tests_test_sidecar_chat_context --> web_sidecar_chat_context
     tests_test_sidecar_chat_coordination --> web_sidecar_chat_coordination
     tests_test_sidecar_chat_route --> web_routes_chat
     tests_test_sidecar_chat_state --> web_sidecar_chat_state
@@ -1312,6 +1315,7 @@ graph TD
     web_sidecar_app --> web_sidecar_asset_events
     web_sidecar_app --> web_sidecar_asset_overlay
     web_sidecar_app --> web_sidecar_audit_middleware
+    web_sidecar_app --> web_sidecar_chat_context
     web_sidecar_app --> web_sidecar_chat_coordination
     web_sidecar_app --> web_sidecar_chat_state
     web_sidecar_app --> web_sidecar_generation_helpers
