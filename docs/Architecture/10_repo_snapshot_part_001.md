@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:12:09.812369+00:00`
+- Generated at: `2026-05-14T05:14:28.314524+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `739`
-- Text files embedded: `709`
+- Included files: `740`
+- Text files embedded: `710`
 - Binary files summarized: `30`
-- Total bytes scanned: `13200208`
+- Total bytes scanned: `13201407`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -172010,6 +172010,7 @@ def test_web_gateway_registers_split_auth_routes() -> None:
     assert "/auth/bootstrap" in paths
     assert "/auth/trial-invite/redeem" in paths
     assert "/api/news-more/posts" in paths
+    assert "/bridge/projects" in paths
     assert "/bridge/backend-state" in paths
     assert "/bridge/return-to-projects" in paths
     assert "/bridge/projects/{project_id}/lease/claim" in paths
@@ -190576,6 +190577,7 @@ from web.routes import gateway_bridge_covers as _gateway_bridge_covers
 from web.routes import gateway_bridge_jobs as _gateway_bridge_jobs
 from web.routes import gateway_bridge_leases as _gateway_bridge_leases
 from web.routes import gateway_bridge_media as _gateway_bridge_media
+from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_public as _gateway_public
@@ -192924,6 +192926,19 @@ def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridge
     )
 
 
+def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBridgeProjectDependencies:
+    return _gateway_bridge_projects.GatewayBridgeProjectDependencies(
+        require_authenticated_user=require_authenticated_user,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        user_project_dir=user_project_dir,
+        hydrate_project_assets_for_replica=_hydrate_project_assets_for_replica,
+        build_project_summary_scoped=build_project_summary_scoped,
+        touch_user_project_row=touch_user_project_row,
+        current_gate_for_status=current_gate_for_status,
+        gateway_log=gateway_log,
+    )
+
+
 def _gateway_bridge_media_dependencies() -> _gateway_bridge_media.GatewayBridgeMediaDependencies:
     return _gateway_bridge_media.GatewayBridgeMediaDependencies(
         require_authenticated_user=require_authenticated_user,
@@ -192962,6 +192977,7 @@ _gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge
 _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job_dependencies)
 _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge_cover_dependencies)
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
+_gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -193058,152 +193074,25 @@ async def _probe_supabase_readiness() -> str:
 _gateway_health.register_gateway_health_routes(app, _gateway_health_dependencies)
 
 
-@app.get("/bridge/projects")
+
 async def bridge_list_projects(
     request: Request,
     limit: int = 20,
     offset: int = 0,
 ) -> dict[str, Any]:
-    """List only the authenticated user's projects, paginated.
-
-    Source of truth is the public.user_projects Postgres table (survives
-    redeploys and supports horizontal scale). Filesystem under
-    PROJECTS_ROOT/{owner_user_id}/{project_id} provides the live summary
-    (status, progress) when it exists; falls back to the persisted
-    manifest_summary when the Railway Volume hasn't synced yet.
-
-    Response: { items: [...], total, limit, offset, nextOffset } — the
-    frontend paginates via offset/limit and gets a reliable next pointer
-    without having to count items client-side.
-    """
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    limit = max(1, min(int(limit), 100))
-    offset = max(0, int(offset))
-
-    try:
-        all_rows = await fetch_user_projects_rows(owner_user_id)
-    except HTTPException as exc:
-        gateway_log(
-            logging.WARNING,
-            "bridge_list_projects_cloud_lookup_failed",
-            owner_user_id=owner_user_id,
-            status_code=exc.status_code,
-            error=str(exc.detail),
-        )
-        raise
-
-    total = len(all_rows)
-    page_rows = all_rows[offset : offset + limit]
-
-    # Trigger scaffold-only hydrate for every project in the page so
-    # project_dir + the manifest it reads from both exist when we build
-    # summaries. Without this, cold replicas fall through to
-    # _summary_from_row whose status comes straight from the stale
-    # user_projects.status column — which was never back-filled when
-    # pipeline phases completed, so every old project renders as
-    # "onboarding" forever. The hydrate is debounced per project
-    # (_HYDRATE_TTL_SECONDS) so repeated list calls don't spam.
-    hydrate_targets = [
-        (str(row.get("id") or ""), user_project_dir(owner_user_id, str(row.get("id") or "")))
-        for row in page_rows
-        if row.get("id")
-    ]
-    if hydrate_targets:
-        import asyncio as _asyncio
-        await _asyncio.gather(
-            *(
-                _hydrate_project_assets_for_replica(project_id, owner_user_id, project_dir, force=False)
-                for project_id, project_dir in hydrate_targets
-            ),
-            return_exceptions=True,
-        )
-
-    summaries: list[dict[str, Any]] = []
-    for row in page_rows:
-        project_id = str(row.get("id") or "")
-        if not project_id:
-            continue
-        project_dir = user_project_dir(owner_user_id, project_id)
-        if project_dir.exists() and project_dir.is_dir():
-            try:
-                summary = build_project_summary_scoped(owner_user_id, project_id, user_project_row=row)
-            except HTTPException:
-                summary = _summary_from_row(row)
-        else:
-            summary = _summary_from_row(row)
-        summaries.append(summary)
-        if project_dir.exists() and project_dir.is_dir():
-            try:
-                await touch_user_project_row(
-                    owner_user_id,
-                    project_id,
-                    description=str(summary.get("description") or ""),
-                    status=str(summary.get("status") or "onboarding"),
-                    progress=int(summary.get("progress") or 0),
-                    current_gate=summary.get("currentGate"),
-                    manifest_summary={
-                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
-                        "description": str(summary.get("description") or ""),
-                        "coverSummary": summary.get("coverSummary"),
-                    },
-                )
-            except Exception as exc:
-                gateway_log(
-                    logging.WARNING,
-                    "user_project_checkpoint_summary_patch_failed",
-                    project_id=project_id,
-                    error=str(exc)[:300],
-                )
-
-    next_offset = offset + limit if offset + limit < total else None
-    return {
-        "items": summaries,
-        "total": total,
-        "limit": limit,
-        "offset": offset,
-        "nextOffset": next_offset,
-    }
+    return await _gateway_bridge_projects.bridge_list_projects(
+        request,
+        limit=limit,
+        offset=offset,
+        deps=_gateway_bridge_project_dependencies(),
+    )
 
 
 def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
-    """Synthesize a project summary from the Postgres row when the on-disk
-    artifacts aren't present on this replica (e.g. cold start, different
-    Railway instance, pre-volume migration)."""
-    summary = row.get("manifest_summary") or {}
-    project_id = str(row.get("id") or "")
-    # user_projects.cover_image_url is null for historical projects
-    # (the column was added later and never back-filled). Prefer that
-    # when populated; otherwise hand out the bridge cover URL so the
-    # home-screen card still gets a real cover — the /bridge/cover
-    # endpoint falls through to a Supabase-signed CDN URL when the
-    # file isn't on local disk (post-volume-detach default). Without
-    # this fallback, every card renders the PROJECT_COVERS mock
-    # placeholders on cold replicas.
-    cover_image_url = row.get("cover_image_url")
-    if not cover_image_url and project_id:
-        cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
-    manifest_summary = summary if isinstance(summary, dict) else {}
-    return {
-        "id": project_id or row.get("id"),
-        "name": row.get("name") or row.get("id"),
-        "description": (
-            manifest_summary.get("description")
-            or manifest_summary.get("worldDescription")
-            or row.get("description")
-            or ""
-        ),
-        "status": row.get("status") or "onboarding",
-        "createdAt": row.get("created_at"),
-        "updatedAt": row.get("updated_at"),
-        "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
-        "generationMode": "assisted",
-        "progress": int(row.get("progress") or 0),
-        "currentGate": row.get("current_gate") or current_gate_for_status(str(row.get("status") or "")),
-        "coverImageUrl": cover_image_url,
-        "coverSummary": manifest_summary.get("coverSummary"),
-    }
-
+    return _gateway_bridge_projects.summary_from_row(
+        row,
+        deps=_gateway_bridge_project_dependencies(),
+    )
 
 async def bridge_backend_state(request: Request) -> dict[str, Any]:
     return await _gateway_bridge_state.bridge_backend_state(
@@ -196652,6 +196541,181 @@ def register_gateway_bridge_media_routes(
             resize=resize,
             quality=quality,
             format=format,
+            deps=deps_factory(),
+        )
+```
+
+## `web/routes/gateway_bridge_projects.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, HTTPException, Request
+
+
+@dataclass(frozen=True)
+class GatewayBridgeProjectDependencies:
+    require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
+    fetch_user_projects_rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    user_project_dir: Callable[[str, str], Path]
+    hydrate_project_assets_for_replica: Callable[..., Awaitable[None]]
+    build_project_summary_scoped: Callable[..., dict[str, Any]]
+    touch_user_project_row: Callable[..., Awaitable[None]]
+    current_gate_for_status: Callable[[str], str | None]
+    gateway_log: Callable[..., None]
+
+
+def summary_from_row(
+    row: dict[str, Any],
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Synthesize a project summary when on-disk artifacts are unavailable."""
+    summary = row.get("manifest_summary") or {}
+    project_id = str(row.get("id") or "")
+    cover_image_url = row.get("cover_image_url")
+    if not cover_image_url and project_id:
+        cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
+    manifest_summary = summary if isinstance(summary, dict) else {}
+    return {
+        "id": project_id or row.get("id"),
+        "name": row.get("name") or row.get("id"),
+        "description": (
+            manifest_summary.get("description")
+            or manifest_summary.get("worldDescription")
+            or row.get("description")
+            or ""
+        ),
+        "status": row.get("status") or "onboarding",
+        "createdAt": row.get("created_at"),
+        "updatedAt": row.get("updated_at"),
+        "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
+        "generationMode": "assisted",
+        "progress": int(row.get("progress") or 0),
+        "currentGate": row.get("current_gate") or deps.current_gate_for_status(str(row.get("status") or "")),
+        "coverImageUrl": cover_image_url,
+        "coverSummary": manifest_summary.get("coverSummary"),
+    }
+
+
+async def bridge_list_projects(
+    request: Request,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """List only the authenticated user's projects, paginated."""
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, int(offset))
+
+    try:
+        all_rows = await deps.fetch_user_projects_rows(owner_user_id)
+    except HTTPException as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_list_projects_cloud_lookup_failed",
+            owner_user_id=owner_user_id,
+            status_code=exc.status_code,
+            error=str(exc.detail),
+        )
+        raise
+
+    total = len(all_rows)
+    page_rows = all_rows[offset : offset + limit]
+
+    hydrate_targets = [
+        (str(row.get("id") or ""), deps.user_project_dir(owner_user_id, str(row.get("id") or "")))
+        for row in page_rows
+        if row.get("id")
+    ]
+    if hydrate_targets:
+        await asyncio.gather(
+            *(
+                deps.hydrate_project_assets_for_replica(
+                    project_id,
+                    owner_user_id,
+                    project_dir,
+                    force=False,
+                )
+                for project_id, project_dir in hydrate_targets
+            ),
+            return_exceptions=True,
+        )
+
+    summaries: list[dict[str, Any]] = []
+    for row in page_rows:
+        project_id = str(row.get("id") or "")
+        if not project_id:
+            continue
+        project_dir = deps.user_project_dir(owner_user_id, project_id)
+        if project_dir.exists() and project_dir.is_dir():
+            try:
+                summary = deps.build_project_summary_scoped(
+                    owner_user_id,
+                    project_id,
+                    user_project_row=row,
+                )
+            except HTTPException:
+                summary = summary_from_row(row, deps=deps)
+        else:
+            summary = summary_from_row(row, deps=deps)
+        summaries.append(summary)
+        if project_dir.exists() and project_dir.is_dir():
+            try:
+                await deps.touch_user_project_row(
+                    owner_user_id,
+                    project_id,
+                    description=str(summary.get("description") or ""),
+                    status=str(summary.get("status") or "onboarding"),
+                    progress=int(summary.get("progress") or 0),
+                    current_gate=summary.get("currentGate"),
+                    manifest_summary={
+                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
+                        "description": str(summary.get("description") or ""),
+                        "coverSummary": summary.get("coverSummary"),
+                    },
+                )
+            except Exception as exc:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "user_project_checkpoint_summary_patch_failed",
+                    project_id=project_id,
+                    error=str(exc)[:300],
+                )
+
+    next_offset = offset + limit if offset + limit < total else None
+    return {
+        "items": summaries,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "nextOffset": next_offset,
+    }
+
+
+def register_gateway_bridge_project_routes(
+    app: FastAPI,
+    deps_factory: Callable[[], GatewayBridgeProjectDependencies],
+) -> None:
+    @app.get("/bridge/projects")
+    async def bridge_list_projects_route(
+        request: Request,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        return await bridge_list_projects(
+            request,
+            limit=limit,
+            offset=offset,
             deps=deps_factory(),
         )
 ```
