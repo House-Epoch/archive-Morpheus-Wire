@@ -88,7 +88,6 @@ from web.workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
-    _build_source_documents,
     _status_from_phase_files,
     pipeline_runtime_progress,
     load_timeline_overrides,
@@ -99,7 +98,6 @@ from web.workspace_api import (
     pipeline_artifact_progress,
     rewind_manifest_phases,
     attach_entity_image,
-    _read_source_document_text,
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
@@ -108,6 +106,7 @@ from web.workspace_api import (
     write_context_review_from_graph,
     write_ui_phase_report,
 )
+from web.workspace_sources import _build_source_documents, _read_source_document_text
 from persistence import (
     get_assets_persistence,
     get_graph_snapshots_persistence,

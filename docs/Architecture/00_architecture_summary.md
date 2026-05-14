@@ -1,12 +1,12 @@
 # Architecture Summary
 
-- Generated at: `2026-05-14T06:04:51.851072+00:00`
+- Generated at: `2026-05-14T06:07:56.621671+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `756`
-- Python modules indexed: `386`
-- Internal dependency edges: `753`
+- Files scanned: `758`
+- Python modules indexed: `388`
+- Internal dependency edges: `758`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
@@ -14,9 +14,9 @@
 
 - `apps`: `217` files, `7122332` bytes
 - `pipeline`: `154` files, `2695488` bytes
-- `tests`: `148` files, `766345` bytes
+- `tests`: `149` files, `767954` bytes
 - `supabase`: `69` files, `253976` bytes
-- `web`: `53` files, `1089031` bytes
+- `web`: `54` files, `1089284` bytes
 - `agent_prompts`: `27` files, `324143` bytes
 - `scripts`: `19` files, `262479` bytes
 - `persistence`: `16` files, `180569` bytes
@@ -38,7 +38,7 @@
 - `apps/morpheus-studio/output/playwright/manual-ui-walkthrough.png`: `1296865` bytes
 - `apps/morpheus-studio/playwright-report/index.html`: `526308` bytes
 - `apps/morpheus-studio/package-lock.json`: `336115` bytes
-- `web/sidecar_app.py`: `315509` bytes
+- `web/sidecar_app.py`: `315534` bytes
 - `apps/morpheus-studio/public/media-styles/live_retro_grain.jpg`: `272179` bytes
 - `pipeline/legacy_runner.py`: `264482` bytes
 - `apps/morpheus-studio/src/App.css`: `260939` bytes
@@ -48,7 +48,7 @@
 - `apps/morpheus-studio/public/media-styles/new_digital_anime.jpg`: `207252` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_anime.jpg`: `206917` bytes
 - `apps/morpheus-studio/public/media-styles/black_ink_anime.jpg`: `200780` bytes
-- `web/workspace_api.py`: `199933` bytes
+- `web/workspace_api.py`: `197124` bytes
 - `apps/morpheus-studio/public/media-styles/chiaroscuro_live.jpg`: `188187` bytes
 - `pipeline/graph/phase2_node_rep.py`: `179089` bytes
 - `apps/morpheus-studio/public/media-styles/live_clear.jpg`: `177213` bytes
@@ -58,11 +58,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260514T060450Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260514T060450Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260514T060450Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260514T060450Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260514T060450Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260514T060755Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260514T060755Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260514T060755Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260514T060755Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260514T060755Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

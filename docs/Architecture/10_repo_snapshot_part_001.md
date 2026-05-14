@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T06:04:51.829337+00:00`
+- Generated at: `2026-05-14T06:07:56.600375+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `756`
-- Text files embedded: `726`
+- Included files: `758`
+- Text files embedded: `728`
 - Binary files summarized: `30`
-- Total bytes scanned: `13229773`
+- Total bytes scanned: `13231635`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -190468,6 +190468,56 @@ def test_workspace_api_reexports_workspace_graph_helpers() -> None:
     assert workspace_api.attach_entity_image is workspace_graph.attach_entity_image
 ```
 
+## `tests/test_workspace_sources.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import web.workspace_api as workspace_api
+import web.workspace_sources as workspace_sources
+
+
+def test_build_source_documents_prefers_declared_user_uploads(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir()
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"sourceFiles": ["pitch.md", "notes.md"]}),
+        encoding="utf-8",
+    )
+    (source_dir / "pitch.md").write_text("Pitch text", encoding="utf-8")
+    (source_dir / "notes.md").write_text("Story notes", encoding="utf-8")
+    (source_dir / "context_review.md").write_text("system", encoding="utf-8")
+    (source_dir / "image.png").write_bytes(b"not text")
+
+    documents = workspace_sources._build_source_documents(tmp_path)
+
+    assert documents == [
+        {
+            "name": "notes.md",
+            "path": "source_files/notes.md",
+            "size": len("Story notes"),
+            "text": "Story notes",
+            "truncated": False,
+        },
+    ]
+
+
+def test_read_source_document_text_replaces_invalid_utf8(tmp_path: Path) -> None:
+    source = tmp_path / "source_files" / "notes.txt"
+    source.parent.mkdir()
+    source.write_bytes(b"ok\xfftext")
+
+    assert workspace_sources._read_source_document_text(source) == "ok\ufffdtext"
+
+
+def test_workspace_api_reexports_workspace_source_helpers() -> None:
+    assert workspace_api._build_source_documents is workspace_sources._build_source_documents
+    assert workspace_api._read_source_document_text is workspace_sources._read_source_document_text
+```
+
 ## `tests/test_workspace_state.py`
 
 ```python
@@ -199986,7 +200036,6 @@ from web.workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
-    _build_source_documents,
     _status_from_phase_files,
     pipeline_runtime_progress,
     load_timeline_overrides,
@@ -199997,7 +200046,6 @@ from web.workspace_api import (
     pipeline_artifact_progress,
     rewind_manifest_phases,
     attach_entity_image,
-    _read_source_document_text,
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
@@ -200006,6 +200054,7 @@ from web.workspace_api import (
     write_context_review_from_graph,
     write_ui_phase_report,
 )
+from web.workspace_sources import _build_source_documents, _read_source_document_text
 from persistence import (
     get_assets_persistence,
     get_graph_snapshots_persistence,
@@ -212701,6 +212750,10 @@ from web.workspace_state import (
     ui_phase_report_path,
     workspace_state_path,
 )
+from web.workspace_sources import (
+    _build_source_documents,
+    _read_source_document_text,
+)
 from web.workspace_assets import (
     entity_upload_path,
     frame_upload_path,
@@ -212725,19 +212778,6 @@ from web.workspace_graph import (
 _PROJECT_COVER_IMAGE_REL = "reports/project_cover.png"
 _PROJECT_COVER_SUMMARY_REL = "reports/project_cover_summary.md"
 _PROJECT_COVER_META_REL = "reports/project_cover_meta.json"
-_SOURCE_DOCUMENT_PREVIEW_CHARS = 120_000
-_SOURCE_DOCUMENT_TEXT_EXTENSIONS = {
-    ".txt",
-    ".md",
-    ".markdown",
-    ".json",
-    ".csv",
-    ".tsv",
-    ".srt",
-    ".vtt",
-    ".pdf",
-    ".docx",
-}
 
 
 def _context_review_field(value: Any) -> str:
@@ -214413,76 +214453,6 @@ def _build_creative_concept(
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
     }
-
-
-def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
-    source_dir = project_dir / "source_files"
-    if not source_dir.is_dir():
-        return []
-
-    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md"}
-    onboarding = load_json(source_dir / "onboarding_config.json", {})
-    declared_paths: list[Path] = []
-    seen_declared: set[Path] = set()
-    for item in (onboarding.get("sourceFiles") or []) if isinstance(onboarding, dict) else []:
-        if not isinstance(item, str) or not item.strip():
-            continue
-        raw_path = Path(item.strip())
-        candidates = [project_dir / raw_path]
-        if not raw_path.is_absolute():
-            candidates.append(source_dir / raw_path)
-        for candidate in candidates:
-            if candidate in seen_declared:
-                continue
-            if candidate.is_file():
-                declared_paths.append(candidate)
-                seen_declared.add(candidate)
-                break
-
-    declared_user_uploads = [path for path in declared_paths if path.name != "pitch.md"]
-    candidate_paths = declared_user_uploads or declared_paths or sorted(source_dir.iterdir(), key=lambda item: item.name.lower())
-    documents: list[dict[str, Any]] = []
-    for path in candidate_paths:
-        if not path.is_file() or path.name in system_names:
-            continue
-        suffix = path.suffix.lower()
-        if suffix not in _SOURCE_DOCUMENT_TEXT_EXTENSIONS:
-            continue
-        try:
-            text = _read_source_document_text(path)
-            size = path.stat().st_size
-        except OSError:
-            continue
-        if not text.strip():
-            continue
-        truncated = len(text) > _SOURCE_DOCUMENT_PREVIEW_CHARS
-        documents.append({
-            "name": path.name,
-            "path": str(path.relative_to(project_dir)),
-            "size": size,
-            "text": text[:_SOURCE_DOCUMENT_PREVIEW_CHARS],
-            "truncated": truncated,
-        })
-    return documents
-
-
-def _read_source_document_text(path: Path) -> str:
-    suffix = path.suffix.lower()
-    if suffix == ".pdf":
-        try:
-            from pypdf import PdfReader
-            reader = PdfReader(str(path))
-            return "\n\n".join((page.extract_text() or "").strip() for page in reader.pages).strip()
-        except Exception:
-            return ""
-    if suffix == ".docx":
-        try:
-            from docx import Document
-            document = Document(str(path))
-            return "\n".join(paragraph.text for paragraph in document.paragraphs).strip()
-        except Exception:
-            return ""
-    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _graph_data(project_dir: Path) -> dict[str, Any]:
@@ -217715,6 +217685,102 @@ def attach_entity_image(
             clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     return updated
+```
+
+## `web/workspace_sources.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from web.workspace_state import load_json
+
+
+_SOURCE_DOCUMENT_PREVIEW_CHARS = 120_000
+_SOURCE_DOCUMENT_TEXT_EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".csv",
+    ".tsv",
+    ".srt",
+    ".vtt",
+    ".pdf",
+    ".docx",
+}
+
+
+def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
+    source_dir = project_dir / "source_files"
+    if not source_dir.is_dir():
+        return []
+
+    system_names = {"onboarding_config.json", "scene_map.json", "context_review.md"}
+    onboarding = load_json(source_dir / "onboarding_config.json", {})
+    declared_paths: list[Path] = []
+    seen_declared: set[Path] = set()
+    for item in (onboarding.get("sourceFiles") or []) if isinstance(onboarding, dict) else []:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        raw_path = Path(item.strip())
+        candidates = [project_dir / raw_path]
+        if not raw_path.is_absolute():
+            candidates.append(source_dir / raw_path)
+        for candidate in candidates:
+            if candidate in seen_declared:
+                continue
+            if candidate.is_file():
+                declared_paths.append(candidate)
+                seen_declared.add(candidate)
+                break
+
+    declared_user_uploads = [path for path in declared_paths if path.name != "pitch.md"]
+    candidate_paths = declared_user_uploads or declared_paths or sorted(source_dir.iterdir(), key=lambda item: item.name.lower())
+    documents: list[dict[str, Any]] = []
+    for path in candidate_paths:
+        if not path.is_file() or path.name in system_names:
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in _SOURCE_DOCUMENT_TEXT_EXTENSIONS:
+            continue
+        try:
+            text = _read_source_document_text(path)
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if not text.strip():
+            continue
+        truncated = len(text) > _SOURCE_DOCUMENT_PREVIEW_CHARS
+        documents.append({
+            "name": path.name,
+            "path": str(path.relative_to(project_dir)),
+            "size": size,
+            "text": text[:_SOURCE_DOCUMENT_PREVIEW_CHARS],
+            "truncated": truncated,
+        })
+    return documents
+
+
+def _read_source_document_text(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(str(path))
+            return "\n\n".join((page.extract_text() or "").strip() for page in reader.pages).strip()
+        except Exception:
+            return ""
+    if suffix == ".docx":
+        try:
+            from docx import Document
+            document = Document(str(path))
+            return "\n".join(paragraph.text for paragraph in document.paragraphs).strip()
+        except Exception:
+            return ""
+    return path.read_text(encoding="utf-8", errors="replace")
 ```
 
 ## `web/workspace_state.py`
