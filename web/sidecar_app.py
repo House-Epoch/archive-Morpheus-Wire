@@ -181,6 +181,12 @@ from web.sidecar_identity_context import (
     current_request_user,
     current_request_user_ctx,
 )
+from web.sidecar_logging import (
+    SidecarLoggingDependencies,
+    create_sidecar_log_helpers,
+    replicate_trace_fields as _replicate_trace_fields,
+    tail_text as _tail_text,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -355,112 +361,25 @@ ALLOWED_ORIGINS = _parse_allowed_origins()
 ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
 
 
-# Pillar 1.3 — shadow the bare `log_event` / `log_exception` imports so
-# direct-call sites in this module (there are ~26 of them) automatically pick
-# up correlation_id / service_origin / timestamp_utc without a mass migration.
-# The `log()` / `log_exception_with_context()` helpers above keep their own
-# injection because they build request_id/project_id first.
+# Pillar 1.3: shadow the bare `log_event` / `log_exception` imports so direct
+# call sites in this module automatically pick up correlation_id,
+# service_origin, and timestamp_utc without a mass migration.
 _raw_log_event = log_event
 _raw_log_exception = log_exception
-
-
-def _inject_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    """Pillar 1.3 — stamp every structured event with the canonical trace
-    bundle (correlation_id, service_origin, timestamp_utc) so pipeline_events
-    rows are usable as index cards into Railway stdout. Caller-supplied
-    values win — the middleware-bound correlation_id only fills gaps. When
-    no request is bound (startup, background tasks), service_origin defaults
-    to "web" since this module is only imported by the web gateway.
-    """
-    bundle = _trace_fields()
-    for key, value in bundle.items():
-        if fields.get(key) in (None, "") and value:
-            fields[key] = value
-    if not fields.get("service_origin"):
-        fields["service_origin"] = "web"
-    if not fields.get("timestamp_utc"):
-        fields["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
-    return fields
-
-
-def log_event(logger, level, event, /, **fields):  # type: ignore[no-redef]
-    _raw_log_event(logger, level, event, **_inject_trace_fields(dict(fields)))
-
-
-def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # type: ignore[no-redef]
-    _raw_log_exception(logger, event, exc, level=level, **_inject_trace_fields(dict(fields)))
-
-
-def log(module: str, message: str, **fields: Any) -> None:
-    logger = logging.getLogger(module)
-    request_id = fields.pop("request_id", None) or _request_id_var.get()
-    project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
-    fields = _inject_trace_fields(fields)
-    log_event(
-        logger,
-        logging.INFO,
-        module,
-        message=message,
-        request_id=request_id,
-        project_id=project_id,
-        **fields,
+_sidecar_log_helpers = create_sidecar_log_helpers(
+    SidecarLoggingDependencies(
+        request_id_var=_request_id_var,
+        project_dir_var=_project_dir_var,
+        trace_fields=_trace_fields,
+        raw_log_event=_raw_log_event,
+        raw_log_exception=_raw_log_exception,
     )
-
-
-def log_exception_with_context(
-    module: str,
-    event: str,
-    exc: BaseException,
-    *,
-    level: int = logging.ERROR,
-    **fields: Any,
-) -> None:
-    logger = logging.getLogger(module)
-    request_id = fields.pop("request_id", None) or _request_id_var.get()
-    project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
-    fields = _inject_trace_fields(fields)
-    log_exception(
-        logger,
-        event,
-        exc,
-        level=level,
-        request_id=request_id,
-        project_id=project_id,
-        **fields,
-    )
-
-
-def _tail_text(value: str | bytes | None, *, max_lines: int = 40, max_chars: int = 4000) -> str:
-    if value is None:
-        return ""
-    text = value.decode(errors="ignore") if isinstance(value, bytes) else str(value)
-    text = text.strip()
-    if not text:
-        return ""
-    lines = text.splitlines()
-    if len(lines) > max_lines:
-        text = "\n".join(lines[-max_lines:])
-    if len(text) > max_chars:
-        text = f"...<truncated {len(text) - max_chars} chars>\n{text[-max_chars:]}"
-    return text
-
-
-def _replicate_trace_fields(headers: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
-    payload = dict(fields)
-    headers = headers or {}
-    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
-    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
-    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
-    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
-    if run_id:
-        payload["run_id"] = run_id
-    if phase:
-        payload["phase"] = phase
-    if frame_id:
-        payload["frame_id"] = frame_id
-    if asset_id:
-        payload["asset_id"] = asset_id
-    return payload
+)
+_inject_trace_fields = _sidecar_log_helpers.inject_trace_fields
+log_event = _sidecar_log_helpers.log_event
+log_exception = _sidecar_log_helpers.log_exception
+log = _sidecar_log_helpers.log
+log_exception_with_context = _sidecar_log_helpers.log_exception_with_context
 
 
 async def _ensure_project_dir_async(project_id: str) -> Path:

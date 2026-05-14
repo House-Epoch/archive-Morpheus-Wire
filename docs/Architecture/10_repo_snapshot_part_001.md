@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T05:37:20.098449+00:00`
+- Generated at: `2026-05-14T05:39:52.868093+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `746`
-- Text files embedded: `716`
+- Included files: `748`
+- Text files embedded: `718`
 - Binary files summarized: `30`
-- Total bytes scanned: `13214895`
+- Total bytes scanned: `13219361`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -187326,6 +187326,99 @@ def test_internal_batch_routes_preserve_concurrency_validation() -> None:
     assert response.status_code == 422
 ```
 
+## `tests/test_sidecar_logging.py`
+
+```python
+from __future__ import annotations
+
+import contextvars
+import logging
+from pathlib import Path
+from typing import Any
+
+from web.sidecar_logging import (
+    SidecarLoggingDependencies,
+    create_sidecar_log_helpers,
+    replicate_trace_fields,
+    tail_text,
+)
+
+
+def _helpers(calls: list[tuple[str, dict[str, Any]]]):
+    request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
+    project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("project_dir", default=None)
+
+    def raw_log_event(_logger, _level, event, **fields):  # type: ignore[no-untyped-def]
+        calls.append((event, fields))
+
+    def raw_log_exception(_logger, event, _exc, *, level=logging.ERROR, **fields):  # type: ignore[no-untyped-def]
+        fields["level"] = level
+        calls.append((event, fields))
+
+    helpers = create_sidecar_log_helpers(
+        SidecarLoggingDependencies(
+            request_id_var=request_id_var,
+            project_dir_var=project_dir_var,
+            trace_fields=lambda: {"correlation_id": "cid-1", "service_origin": "worker"},
+            raw_log_event=raw_log_event,
+            raw_log_exception=raw_log_exception,
+        )
+    )
+    return helpers, request_id_var, project_dir_var
+
+
+def test_sidecar_log_event_injects_trace_defaults() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    helpers, _request_id_var, _project_dir_var = _helpers(calls)
+
+    helpers.log_event(logging.getLogger("test"), logging.INFO, "event_name", service_origin="")
+
+    assert calls[0][0] == "event_name"
+    assert calls[0][1]["correlation_id"] == "cid-1"
+    assert calls[0][1]["service_origin"] == "worker"
+    assert calls[0][1]["timestamp_utc"]
+
+
+def test_log_binds_request_and_project_context() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    helpers, request_id_var, project_dir_var = _helpers(calls)
+    request_token = request_id_var.set("req-1")
+    project_token = project_dir_var.set(Path("/tmp/project_1"))
+    try:
+        helpers.log("HTTP", "handled")
+    finally:
+        project_dir_var.reset(project_token)
+        request_id_var.reset(request_token)
+
+    assert calls[0][0] == "HTTP"
+    assert calls[0][1]["message"] == "handled"
+    assert calls[0][1]["request_id"] == "req-1"
+    assert calls[0][1]["project_id"] == "project_1"
+
+
+def test_tail_text_and_replicate_trace_fields() -> None:
+    assert tail_text("a\nb\nc", max_lines=2) == "b\nc"
+    assert tail_text("abcdef", max_chars=3).endswith("\ndef")
+
+    fields = replicate_trace_fields(
+        {
+            "X-ScreenWire-Run-Id": " run-1 ",
+            "X-ScreenWire-Phase": "5",
+            "X-ScreenWire-Frame-Id": " f1 ",
+            "X-ScreenWire-Asset-Id": " asset1 ",
+        },
+        existing=True,
+    )
+
+    assert fields == {
+        "existing": True,
+        "run_id": "run-1",
+        "phase": "5",
+        "frame_id": "f1",
+        "asset_id": "asset1",
+    }
+```
+
 ## `tests/test_sidecar_project_file_routes.py`
 
 ```python
@@ -199698,6 +199791,12 @@ from web.sidecar_identity_context import (
     current_request_user,
     current_request_user_ctx,
 )
+from web.sidecar_logging import (
+    SidecarLoggingDependencies,
+    create_sidecar_log_helpers,
+    replicate_trace_fields as _replicate_trace_fields,
+    tail_text as _tail_text,
+)
 
 from pipeline.handlers import (
     get_handler,
@@ -199872,112 +199971,25 @@ ALLOWED_ORIGINS = _parse_allowed_origins()
 ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
 
 
-# Pillar 1.3 — shadow the bare `log_event` / `log_exception` imports so
-# direct-call sites in this module (there are ~26 of them) automatically pick
-# up correlation_id / service_origin / timestamp_utc without a mass migration.
-# The `log()` / `log_exception_with_context()` helpers above keep their own
-# injection because they build request_id/project_id first.
+# Pillar 1.3: shadow the bare `log_event` / `log_exception` imports so direct
+# call sites in this module automatically pick up correlation_id,
+# service_origin, and timestamp_utc without a mass migration.
 _raw_log_event = log_event
 _raw_log_exception = log_exception
-
-
-def _inject_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    """Pillar 1.3 — stamp every structured event with the canonical trace
-    bundle (correlation_id, service_origin, timestamp_utc) so pipeline_events
-    rows are usable as index cards into Railway stdout. Caller-supplied
-    values win — the middleware-bound correlation_id only fills gaps. When
-    no request is bound (startup, background tasks), service_origin defaults
-    to "web" since this module is only imported by the web gateway.
-    """
-    bundle = _trace_fields()
-    for key, value in bundle.items():
-        if fields.get(key) in (None, "") and value:
-            fields[key] = value
-    if not fields.get("service_origin"):
-        fields["service_origin"] = "web"
-    if not fields.get("timestamp_utc"):
-        fields["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
-    return fields
-
-
-def log_event(logger, level, event, /, **fields):  # type: ignore[no-redef]
-    _raw_log_event(logger, level, event, **_inject_trace_fields(dict(fields)))
-
-
-def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # type: ignore[no-redef]
-    _raw_log_exception(logger, event, exc, level=level, **_inject_trace_fields(dict(fields)))
-
-
-def log(module: str, message: str, **fields: Any) -> None:
-    logger = logging.getLogger(module)
-    request_id = fields.pop("request_id", None) or _request_id_var.get()
-    project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
-    fields = _inject_trace_fields(fields)
-    log_event(
-        logger,
-        logging.INFO,
-        module,
-        message=message,
-        request_id=request_id,
-        project_id=project_id,
-        **fields,
+_sidecar_log_helpers = create_sidecar_log_helpers(
+    SidecarLoggingDependencies(
+        request_id_var=_request_id_var,
+        project_dir_var=_project_dir_var,
+        trace_fields=_trace_fields,
+        raw_log_event=_raw_log_event,
+        raw_log_exception=_raw_log_exception,
     )
-
-
-def log_exception_with_context(
-    module: str,
-    event: str,
-    exc: BaseException,
-    *,
-    level: int = logging.ERROR,
-    **fields: Any,
-) -> None:
-    logger = logging.getLogger(module)
-    request_id = fields.pop("request_id", None) or _request_id_var.get()
-    project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
-    fields = _inject_trace_fields(fields)
-    log_exception(
-        logger,
-        event,
-        exc,
-        level=level,
-        request_id=request_id,
-        project_id=project_id,
-        **fields,
-    )
-
-
-def _tail_text(value: str | bytes | None, *, max_lines: int = 40, max_chars: int = 4000) -> str:
-    if value is None:
-        return ""
-    text = value.decode(errors="ignore") if isinstance(value, bytes) else str(value)
-    text = text.strip()
-    if not text:
-        return ""
-    lines = text.splitlines()
-    if len(lines) > max_lines:
-        text = "\n".join(lines[-max_lines:])
-    if len(text) > max_chars:
-        text = f"...<truncated {len(text) - max_chars} chars>\n{text[-max_chars:]}"
-    return text
-
-
-def _replicate_trace_fields(headers: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
-    payload = dict(fields)
-    headers = headers or {}
-    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
-    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
-    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
-    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
-    if run_id:
-        payload["run_id"] = run_id
-    if phase:
-        payload["phase"] = phase
-    if frame_id:
-        payload["frame_id"] = frame_id
-    if asset_id:
-        payload["asset_id"] = asset_id
-    return payload
+)
+_inject_trace_fields = _sidecar_log_helpers.inject_trace_fields
+log_event = _sidecar_log_helpers.log_event
+log_exception = _sidecar_log_helpers.log_exception
+log = _sidecar_log_helpers.log
+log_exception_with_context = _sidecar_log_helpers.log_exception_with_context
 
 
 async def _ensure_project_dir_async(project_id: str) -> Path:
@@ -207717,6 +207729,142 @@ def current_request_user(request: Request | WebSocket) -> dict[str, str]:
     if not user_id and _SPAWN_OWNER_USER_ID:
         user_id = _SPAWN_OWNER_USER_ID
     return {"id": user_id, "email": email}
+```
+
+## `web/sidecar_logging.py`
+
+```python
+from __future__ import annotations
+
+import contextvars
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+@dataclass(frozen=True)
+class SidecarLoggingDependencies:
+    request_id_var: contextvars.ContextVar[str | None]
+    project_dir_var: contextvars.ContextVar[Path | None]
+    trace_fields: Callable[[], dict[str, Any]]
+    raw_log_event: Callable[..., None]
+    raw_log_exception: Callable[..., None]
+
+
+@dataclass(frozen=True)
+class SidecarLogHelpers:
+    inject_trace_fields: Callable[[dict[str, Any]], dict[str, Any]]
+    log_event: Callable[..., None]
+    log_exception: Callable[..., None]
+    log: Callable[..., None]
+    log_exception_with_context: Callable[..., None]
+
+
+def create_sidecar_log_helpers(deps: SidecarLoggingDependencies) -> SidecarLogHelpers:
+    def inject_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
+        bundle = deps.trace_fields()
+        for key, value in bundle.items():
+            if fields.get(key) in (None, "") and value:
+                fields[key] = value
+        if not fields.get("service_origin"):
+            fields["service_origin"] = "web"
+        if not fields.get("timestamp_utc"):
+            fields["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
+        return fields
+
+    def sidecar_log_event(logger, level, event, /, **fields):  # type: ignore[no-untyped-def]
+        deps.raw_log_event(logger, level, event, **inject_trace_fields(dict(fields)))
+
+    def sidecar_log_exception(
+        logger,
+        event,
+        exc,
+        /,
+        *,
+        level: int = logging.ERROR,
+        **fields,
+    ):  # type: ignore[no-untyped-def]
+        deps.raw_log_exception(logger, event, exc, level=level, **inject_trace_fields(dict(fields)))
+
+    def log(module: str, message: str, **fields: Any) -> None:
+        logger = logging.getLogger(module)
+        request_id = fields.pop("request_id", None) or deps.request_id_var.get()
+        project_dir = deps.project_dir_var.get()
+        project_id = fields.pop("project_id", None) or (project_dir.name if project_dir else None)
+        sidecar_log_event(
+            logger,
+            logging.INFO,
+            module,
+            message=message,
+            request_id=request_id,
+            project_id=project_id,
+            **fields,
+        )
+
+    def log_exception_with_context(
+        module: str,
+        event: str,
+        exc: BaseException,
+        *,
+        level: int = logging.ERROR,
+        **fields: Any,
+    ) -> None:
+        logger = logging.getLogger(module)
+        request_id = fields.pop("request_id", None) or deps.request_id_var.get()
+        project_dir = deps.project_dir_var.get()
+        project_id = fields.pop("project_id", None) or (project_dir.name if project_dir else None)
+        sidecar_log_exception(
+            logger,
+            event,
+            exc,
+            level=level,
+            request_id=request_id,
+            project_id=project_id,
+            **fields,
+        )
+
+    return SidecarLogHelpers(
+        inject_trace_fields=inject_trace_fields,
+        log_event=sidecar_log_event,
+        log_exception=sidecar_log_exception,
+        log=log,
+        log_exception_with_context=log_exception_with_context,
+    )
+
+
+def tail_text(value: str | bytes | None, *, max_lines: int = 40, max_chars: int = 4000) -> str:
+    if value is None:
+        return ""
+    text = value.decode(errors="ignore") if isinstance(value, bytes) else str(value)
+    text = text.strip()
+    if not text:
+        return ""
+    lines = text.splitlines()
+    if len(lines) > max_lines:
+        text = "\n".join(lines[-max_lines:])
+    if len(text) > max_chars:
+        text = f"...<truncated {len(text) - max_chars} chars>\n{text[-max_chars:]}"
+    return text
+
+
+def replicate_trace_fields(headers: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+    payload = dict(fields)
+    headers = headers or {}
+    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    if run_id:
+        payload["run_id"] = run_id
+    if phase:
+        payload["phase"] = phase
+    if frame_id:
+        payload["frame_id"] = frame_id
+    if asset_id:
+        payload["asset_id"] = asset_id
+    return payload
 ```
 
 ## `web/team_console_api.py`
