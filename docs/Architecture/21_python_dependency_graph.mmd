@@ -120,6 +120,7 @@ graph TD
     pipeline_llm_xai_client["pipeline.llm.xai_client"]
     pipeline_manifest_language["pipeline.manifest_language"]
     pipeline_orchestrator["pipeline.orchestrator"]
+    pipeline_phase1_blueprints["pipeline.phase1_blueprints"]
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
     pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
     pipeline_phase2_rep_layer["pipeline.phase2_rep_layer"]
@@ -606,6 +607,7 @@ graph TD
     pipeline_legacy_runner --> pipeline_llm_xai_client
     pipeline_legacy_runner --> pipeline_manifest_language
     pipeline_legacy_runner --> pipeline_orchestrator
+    pipeline_legacy_runner --> pipeline_phase1_blueprints
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
     pipeline_legacy_runner --> pipeline_phase2_graph_healer
     pipeline_legacy_runner --> pipeline_phase2_rep_layer
@@ -662,6 +664,11 @@ graph TD
     pipeline_manifest_language --> pipeline_llm_xai_client
     pipeline_manifest_language --> pipeline_project_runtime_config
     pipeline_manifest_language --> pipeline_reporting
+    pipeline_phase1_blueprints --> core_screenwire_contracts
+    pipeline_phase1_blueprints --> pipeline
+    pipeline_phase1_blueprints --> pipeline_cast_identity_quality
+    pipeline_phase1_blueprints --> pipeline_llm_xai_client
+    pipeline_phase1_blueprints --> pipeline_project_runtime_config
     pipeline_phase2_graph_healer --> pipeline
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
     pipeline_phase2_rep_layer --> pipeline_graph_entity_rep
@@ -842,7 +849,7 @@ graph TD
     tests_test_persistence_usage --> persistence
     tests_test_persistence_usage --> persistence_usage
     tests_test_phase1_frame_blueprint_normalization --> pipeline
-    tests_test_phase1_frame_blueprint_normalization --> pipeline_legacy_runner
+    tests_test_phase1_frame_blueprint_normalization --> pipeline_phase1_blueprints
     tests_test_phase2_graph_healer --> pipeline_graph_prose_schema_counterwave
     tests_test_phase2_graph_healer --> pipeline_phase2_contract_healer
     tests_test_phase2_graph_healer_orchestration --> pipeline_phase2_graph_healer

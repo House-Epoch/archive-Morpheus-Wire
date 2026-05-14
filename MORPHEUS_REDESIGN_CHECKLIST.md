@@ -304,6 +304,7 @@
   - Extracted project cover summary/generation/manifest stamping to `pipeline.project_cover`; Phase 3/4 now pass explicit cover contexts, and the cover script/tests no longer import `pipeline.legacy_runner`.
   - Extracted manifest-language normalization, contract gates, cleanup, repair, and stitching helpers to `pipeline.manifest_language`; manifest tests now target the extracted module, and Phase 3 quality-gate logic lives in `pipeline.quality_gates`.
   - Extracted phase prerequisite healing, phase reuse checks, and Phase 1 reuse/scan helpers to `pipeline.phase_reuse`; prerequisite/reuse tests now target the extracted module.
+  - Extracted Phase 1 frame blueprint normalization, validation, scene-map repair, and healer patch application to `pipeline.phase1_blueprints`; normal tests no longer import `pipeline.legacy_runner`.
 
 ### Web/API Splits
 - [~] **5.7** Split `server.py` → `web/sidecar.py` + route modules
