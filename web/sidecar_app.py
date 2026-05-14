@@ -38,6 +38,7 @@ from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
+from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
@@ -1699,35 +1700,16 @@ async def _clear_invalid_video_generation_state(
     source: str,
     preserve_approval: bool = False,
 ) -> None:
-    message = str(reason or "").strip() or "Video generation is blocked by invalid timeline data."
-    if preserve_approval:
-        mark_pipeline_invalidation(
-            PROJECT_DIR,
-            6,
-            "video_generation_preflight_failed",
-            source=source,
-            subject_type="timeline",
-            subject_id="",
-            clear_approvals=(),
-        )
-    else:
-        await _mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
-
-    job = ui_pipeline_jobs.get("video_generation")
-    if job is not None:
-        proc = job.get("process")
-        if proc is not None and proc.returncode is None:
-            proc.terminate()
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
-        job["process"] = None
-        job["status"] = "error"
-        job["progress"] = 100
-        job["message"] = f"Video Generation blocked: {message}"
-    log("UIJob", f"Cleared invalid video generation approval: {message}")
+    await _sidecar_ui_jobs.clear_invalid_video_generation_state(
+        reason,
+        project_dir=PROJECT_DIR,
+        ui_pipeline_jobs=ui_pipeline_jobs,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        mark_timeline_video_dirty=_mark_timeline_video_dirty,
+        log=log,
+        source=source,
+        preserve_approval=preserve_approval,
+    )
 
 
 def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
@@ -1736,17 +1718,7 @@ def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, 
 
 
 async def _terminate_job_process(job: dict[str, Any]) -> None:
-    proc = job.get("process")
-    if proc is None or proc.returncode is not None:
-        return
-    proc.terminate()
-    try:
-        await asyncio.wait_for(proc.wait(), timeout=5)
-    except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
-    finally:
-        job["process"] = None
+    await _sidecar_ui_jobs.terminate_job_process(job)
 
 
 async def _cancel_ui_pipeline_job(
@@ -1755,44 +1727,24 @@ async def _cancel_ui_pipeline_job(
     reason: str = "Stopped by user",
     invalidate: bool = True,
 ) -> None:
-    job["cancelRequested"] = True
-    await _terminate_job_process(job)
-
-    task = job.get("task")
-    if task is not None and task is not asyncio.current_task() and not task.done():
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        except Exception as exc:
-            log("UIJob", f"Cancellation cleanup for {job.get('id')} raised {type(exc).__name__}: {exc}")
-
-    stop_state = _job_stop_phase_and_approvals(job) if invalidate else None
-    if stop_state is not None:
-        start_phase, clear_approvals = stop_state
-        mark_pipeline_invalidation(
-            PROJECT_DIR,
-            start_phase,
-            "stopped_by_user",
-            source=str(job.get("id") or "ui_stop"),
-            subject_type="workflow",
-            subject_id=str(job.get("id") or ""),
-            clear_approvals=clear_approvals,
-        )
-
-    job["status"] = "error"
-    job["message"] = reason
-    _schedule_job_sync(job)
-    ui_pipeline_jobs.pop(str(job.get("id") or ""), None)
+    await _sidecar_ui_jobs.cancel_ui_pipeline_job(
+        job,
+        project_dir=PROJECT_DIR,
+        ui_pipeline_jobs=ui_pipeline_jobs,
+        schedule_job_sync=_schedule_job_sync,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+        log=log,
+        reason=reason,
+        invalidate=invalidate,
+    )
 
 
 def _running_cancellable_jobs() -> list[dict[str, Any]]:
-    return [
-        job
-        for job in ui_pipeline_jobs.values()
-        if job.get("status") == "running" and _job_stop_phase_and_approvals(job) is not None
-    ]
+    return _sidecar_ui_jobs.running_cancellable_jobs(
+        ui_pipeline_jobs,
+        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+    )
 
 
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:

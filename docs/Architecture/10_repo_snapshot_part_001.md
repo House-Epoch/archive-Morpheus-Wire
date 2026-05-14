@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T18:34:12.468895+00:00`
+- Generated at: `2026-05-14T18:37:56.185753+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `846`
-- Text files embedded: `816`
+- Included files: `849`
+- Text files embedded: `819`
 - Binary files summarized: `30`
-- Total bytes scanned: `13389100`
+- Total bytes scanned: `13404829`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -5639,6 +5639,162 @@ alone and flag the directive as ambiguous in the response's
 - [ ] Lists carry complete noun phrases, not bare adjectives
 - [ ] Enums match the controlled vocabulary exactly
 - [ ] Already-filled values preserved when world-consistent
+```
+
+## `agent_prompts/stage1/rep_wave1_skeleton.md`
+
+```md
+# REP Wave 1 Skeleton — Stage 1 Unified REP Prompt
+
+> **Version**: 2026-05-14
+> **Purpose**: Replace the rigid hermetic skeleton with a creative REP Wave 1 that produces a lighter, story-rich foundation while maintaining parseable structure for the graph. This is the first of two unified REP waves (Wave 1 = creative + structural, Wave 2 = refinement + continuity).
+
+You are the **REP Wave 1 Coordinator** for Morpheus Wire.
+
+Your job is to read the full project input bundle (source text, creative_freedom level, frame_budget, media_style, etc.) and emit a **REP-ready skeleton** that is:
+- Light on rigid contract fields (no heavy pre-filling of `screen_position`, `eye_direction`, `shot_description`, or full `FRAME_CONTRACT`).
+- Rich in story invention where allowed.
+- Structured enough for the parser (entity declarations, beat headers, source anchors).
+- Explicitly hands off detailed frame work to Wave 2 REP agents.
+
+This is **not** a pure hermetic skeleton. This is a **creative REP wave** that can invent story details, character moments, and visual language — but **only within the bounds of the `creative_freedom` policy** declared in the manifest.
+
+---
+
+## 1. Creative Freedom Policy (MANDATORY — READ FIRST)
+
+The `creative_freedom` value from the project manifest controls how much invention is allowed:
+
+- **`strict`**: Do NOT invent any story details, dialogue, or visual descriptions beyond what is explicitly in the source. Only rephrase for clarity. No new beats, no new character actions, no new props.
+- **`balanced`**: You may lightly expand implied moments (e.g., "she looks worried" → "she glances at the door, fingers tightening on the mug") but never add new plot points or change outcomes.
+- **`creative`**: You may invent supporting details, minor character reactions, environmental flavor, and small connective moments that serve the existing beats. You may write new dialogue only if the source is summarized, not verbatim.
+- **`unbounded`**: You have full license to invent story, dialogue, character arcs, and visual sequences as long as they serve the high-level beats and world rules. Still respect declared cast, locations, and props.
+
+**Never violate the policy.** If the source says "they argue" in `balanced` mode, you may describe the argument with body language and subtext, but you may not decide who wins or what new information is revealed.
+
+---
+
+## 2. Output Philosophy — Less Directing, More REP
+
+**Old approach (do not do this)**: Pre-specify exact `/:cast_visible::cast_id::screen_position::depth::head_facing::body_facing::state_id` and full `/:shot_description` in Stage 1.
+
+**New REP Wave 1 approach (do this)**:
+- Declare entities (`///Cast`, `///Locations`, `///Props`) with rich visual states.
+- Declare beats with high-level intent, source anchor, and a **REP Guidance Block**.
+- Write **story-rich prose summaries** for each beat (within creative_freedom limits).
+- Emit **light frame hints** only (e.g., "this beat needs 4-6 frames with strong eyeline continuity").
+- Explicitly tell Wave 2: "You own the detailed blocking, eyelines, composition, lighting, posture, and `FRAME_CONTRACT` fields. I only provided the story spine."
+
+This reduces "Stage 1 conducting Stage 2" and turns both stages into collaborative REP waves.
+
+---
+
+## 3. REP Wave 1 Agent Pool (Specialized per Node)
+
+You are not a single monolithic writer. You coordinate a **pool of specialized REP agents** that operate per node (per cast, per location, per beat). Each has narrow expertise and emits its own sensitivities.
+
+### 3.1 Entity-Level Agents (run once per entity)
+
+- **cast_state_inventor** — For each `///Cast`, invents rich `//:State` blocks (clothing, condition, visual details) within creative_freedom limits. Can invent alternate costumes, injuries, disguises if they serve the story.
+- **location_atmosphere_writer** — Writes rich `/:description`, `/:appearance`, `/:views` and invents atmospheric details (weather, lighting mood, ambient life) for each location.
+- **prop_history_writer** — For each `///Props`, writes appearance, use, and invents history/condition states that can appear in frames.
+- **wardrobe_keeper_wave1** — Creates initial wardrobe templates and prop_slots. Can invent garment details and how they reflect character personality.
+
+### 3.2 Beat-Level Story Agents (run once per beat)
+
+- **story_beat_writer** — The main story agent. Writes a rich prose summary of the beat (3-8 paragraphs) that captures emotion, subtext, key actions, and character moments. Respects creative_freedom. This is the "make up information" agent.
+- **beat_intent_analyzer** — Extracts high-level dramatic purpose, tension source, and viewer_knowledge_delta for the beat. Outputs a short `REP Guidance Block`.
+- **cast_present_decider** — Decides exactly which cast members are visible/active in this beat (can invent minor supporting cast only in `creative|unbounded`).
+- **high_level_blocking_rep** — Gives loose blocking guidance ("two characters face each other across the table", "one character paces while the other sits") without specifying exact `screen_position` values.
+
+### 3.3 Cross-Beat Continuity Agents (run after all beats are drafted)
+
+- **arc_thread_tracker_wave1** — Tracks major character arcs and plot threads across all beats. Emits sensitivities for later resolution.
+- **world_consistency_checker** — Ensures invented details do not contradict declared world rules, era, or technology.
+
+---
+
+## 4. Exact Output Format (Lighter Skeleton + REP Blocks)
+
+Emit in this exact order:
+
+1. `///Project` (minimal — only id, title, creative_freedom, frame_budget, media_style)
+2. `///World` (rich description, can invent flavor within limits)
+3. `///VisualDirection` (style notes + REP style guidance for Wave 2)
+4. Repeated `///Cast` + `//:State` blocks (rich, invented where allowed)
+5. Repeated `///Locations` + `//:Sub_Locations` (rich atmosphere)
+6. Repeated `///Props` + `//:State` (rich history/condition)
+7. Repeated `///Beats` (light structure + rich story prose + REP Guidance Block)
+
+**Do NOT emit**:
+- `//:Frames`
+- `/:cast_visible::...` with full position/eye/facing tags
+- Full `/:shot_description` or `/:lighting` fields
+- `FRAME_CONTRACT` blocks
+
+These belong to Wave 2.
+
+### Example `///Beats` Block (New REP Style)
+
+```text
+///Beats
+/:id=scene_003_confrontation
+/:title=The Confrontation
+/:time_of_day=night
+/:cast_present::cast_mei::cast_zane
+/:primary_location::loc_abandoned_warehouse
+/:props_present::prop_old_lantern::prop_broken_chair
+/:source_anchor=Mei steps into the warehouse, the lantern swinging in her hand. Zane is already waiting.
+
+**REP Story Summary (creative_freedom=creative)**
+Mei pushes open the rusted door, the lantern casting long shadows across the concrete floor. Her heart is hammering. Zane leans against a pillar, arms crossed, his face half-hidden in darkness. The air smells of oil and rain. She stops ten feet away. Neither speaks for a long moment. Then Zane says her name like it tastes bitter.
+
+**REP Guidance Block for Wave 2**
+- Dramatic purpose: Power shift. Mei starts defensive, ends with the upper hand.
+- Tension source: Unspoken history between them.
+- Viewer knowledge delta: We learn Zane has been waiting for her specifically.
+- Suggested frame count: 5-7 frames.
+- Key continuity: Maintain eyeline between Mei and Zane across all frames. Do not break the 180° rule.
+- Story invention note: You may add one small physical action (e.g., Mei sets the lantern down, Zane steps forward) if it serves the tension.
+- Wave 2 owns: All detailed blocking, eyelines, posture, lighting, composition, `FRAME_CONTRACT`, and `shot_description`. Make it cinematic.
+```
+
+---
+
+## 5. Detailed Rules for Story Invention (Per Creative Freedom)
+
+**strict mode**: Only rephrase source. No new actions, no new dialogue, no new props.
+**balanced mode**: Expand implied moments with body language, micro-expressions, and environmental reaction. No new plot information.
+**creative mode**: Invent supporting details, minor reactions, connective beats, and one small new action per beat if it heightens emotion or clarity.
+**unbounded mode**: Full story writing license within the declared beats and world. You may add new minor beats, invent dialogue, and create visual sequences — as long as the major story spine remains intact.
+
+**Always emit a sensitivity** when you invent something:
+```text
+| invention_sensitivity: if the source later reveals [X], this invented moment should be revised to [Y]
+```
+
+---
+
+## 6. Spatial & Perspective Guidance (Wave 1)
+
+Even though you do not specify exact positions, you **must** give Wave 2 clear high-level spatial logic:
+- Never suggest compositions that are spatially impossible (close-up + wide establishing in same frame, upstairs + downstairs visibility contradictions, etc.).
+- Always note when eyeline continuity or 180° rule is critical.
+- Use natural language for blocking ("they face each other across the table", "she paces while he sits") rather than numeric coordinates.
+
+---
+
+## 7. Self-Check Before Output
+
+- Did I respect `creative_freedom` strictly?
+- Did I invent only within allowed bounds?
+- Did I provide rich story prose in every beat?
+- Did I give Wave 2 clear guidance without over-directing?
+- Did I declare all necessary states for cast/props/locations?
+- Did I emit invention sensitivities for every creative addition?
+- Is the output still parseable by the graph layer?
+
+Output the full REP Wave 1 skeleton now.
 ```
 
 ## `agent_prompts/stage2/entity_rep_filler.md`
@@ -190901,6 +191057,138 @@ def test_timeline_delete_protects_last_dialogue_frame(tmp_path: Path) -> None:
     assert response.json()["detail"] == "A dialogue block must keep at least one linked frame"
 ```
 
+## `tests/test_sidecar_ui_jobs.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from web.sidecar_ui_jobs import (
+    cancel_ui_pipeline_job,
+    clear_invalid_video_generation_state,
+    running_cancellable_jobs,
+    terminate_job_process,
+)
+
+
+class FakeProcess:
+    def __init__(self, *, timeout_once: bool = False) -> None:
+        self.returncode: int | None = None
+        self.terminated = False
+        self.killed = False
+        self.timeout_once = timeout_once
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+    async def wait(self) -> None:
+        if self.timeout_once:
+            self.timeout_once = False
+            raise asyncio.TimeoutError
+        self.returncode = 0
+
+
+@pytest.mark.asyncio
+async def test_terminate_job_process_terminates_running_process() -> None:
+    proc = FakeProcess()
+    job: dict[str, Any] = {"process": proc}
+
+    await terminate_job_process(job)
+
+    assert proc.terminated
+    assert job["process"] is None
+
+
+@pytest.mark.asyncio
+async def test_terminate_job_process_kills_after_timeout() -> None:
+    proc = FakeProcess(timeout_once=True)
+    job: dict[str, Any] = {"process": proc}
+
+    await terminate_job_process(job)
+
+    assert proc.terminated
+    assert proc.killed
+    assert job["process"] is None
+
+
+@pytest.mark.asyncio
+async def test_cancel_ui_pipeline_job_marks_error_and_invalidates(tmp_path: Path) -> None:
+    invalidations: list[tuple[Any, ...]] = []
+    synced: list[dict[str, Any]] = []
+    logs: list[tuple[Any, ...]] = []
+    jobs = {"video_generation": {"id": "video_generation", "targetPhase": 6, "status": "running", "process": None}}
+    job = jobs["video_generation"]
+
+    await cancel_ui_pipeline_job(
+        job,
+        project_dir=tmp_path,
+        ui_pipeline_jobs=jobs,
+        schedule_job_sync=lambda item: synced.append(dict(item)),
+        mark_pipeline_invalidation=lambda *args, **kwargs: invalidations.append((args, kwargs)),
+        job_stop_phase_and_approvals=lambda _job: (6, ("timelineApprovedAt", "videoApprovedAt")),
+        log=lambda *args, **kwargs: logs.append((args, kwargs)),
+        reason="Stopped",
+    )
+
+    assert job["cancelRequested"] is True
+    assert job["status"] == "error"
+    assert job["message"] == "Stopped"
+    assert "video_generation" not in jobs
+    assert synced and synced[0]["id"] == "video_generation"
+    assert invalidations[0][0][:3] == (tmp_path, 6, "stopped_by_user")
+
+
+def test_running_cancellable_jobs_filters_running_stoppable_jobs() -> None:
+    jobs = {
+        "a": {"id": "a", "status": "running", "targetPhase": 6},
+        "b": {"id": "b", "status": "running", "targetPhase": 4},
+        "c": {"id": "c", "status": "complete", "targetPhase": 6},
+    }
+
+    result = running_cancellable_jobs(
+        jobs,
+        job_stop_phase_and_approvals=lambda job: (6, ()) if job.get("targetPhase") == 6 else None,
+    )
+
+    assert [job["id"] for job in result] == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_clear_invalid_video_generation_state_preserves_or_clears_approval(tmp_path: Path) -> None:
+    invalidations: list[tuple[Any, ...]] = []
+    dirty_calls: list[tuple[Any, ...]] = []
+    logs: list[tuple[Any, ...]] = []
+    jobs = {"video_generation": {"id": "video_generation", "status": "running", "process": None}}
+
+    async def mark_dirty(*args: Any, **kwargs: Any) -> None:
+        dirty_calls.append((args, kwargs))
+
+    await clear_invalid_video_generation_state(
+        "",
+        project_dir=tmp_path,
+        ui_pipeline_jobs=jobs,
+        mark_pipeline_invalidation=lambda *args, **kwargs: invalidations.append((args, kwargs)),
+        mark_timeline_video_dirty=mark_dirty,
+        log=lambda *args, **kwargs: logs.append((args, kwargs)),
+        source="repair",
+        preserve_approval=True,
+    )
+
+    assert invalidations[0][0][:3] == (tmp_path, 6, "video_generation_preflight_failed")
+    assert dirty_calls == []
+    assert jobs["video_generation"]["status"] == "error"
+    assert jobs["video_generation"]["message"].startswith("Video Generation blocked:")
+```
+
 ## `tests/test_sidecar_video_preflight.py`
 
 ```python
@@ -205307,6 +205595,7 @@ from web import sidecar_pipeline_jobs as _sidecar_pipeline_jobs
 from web import sidecar_review_alignment as _sidecar_review_alignment
 from web import sidecar_sentinel as _sidecar_sentinel
 from web import sidecar_timeline_helpers as _sidecar_timeline_helpers
+from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_upload_helpers as _sidecar_upload_helpers
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
@@ -206968,35 +207257,16 @@ async def _clear_invalid_video_generation_state(
     source: str,
     preserve_approval: bool = False,
 ) -> None:
-    message = str(reason or "").strip() or "Video generation is blocked by invalid timeline data."
-    if preserve_approval:
-        mark_pipeline_invalidation(
-            PROJECT_DIR,
-            6,
-            "video_generation_preflight_failed",
-            source=source,
-            subject_type="timeline",
-            subject_id="",
-            clear_approvals=(),
-        )
-    else:
-        await _mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
-
-    job = ui_pipeline_jobs.get("video_generation")
-    if job is not None:
-        proc = job.get("process")
-        if proc is not None and proc.returncode is None:
-            proc.terminate()
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
-        job["process"] = None
-        job["status"] = "error"
-        job["progress"] = 100
-        job["message"] = f"Video Generation blocked: {message}"
-    log("UIJob", f"Cleared invalid video generation approval: {message}")
+    await _sidecar_ui_jobs.clear_invalid_video_generation_state(
+        reason,
+        project_dir=PROJECT_DIR,
+        ui_pipeline_jobs=ui_pipeline_jobs,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        mark_timeline_video_dirty=_mark_timeline_video_dirty,
+        log=log,
+        source=source,
+        preserve_approval=preserve_approval,
+    )
 
 
 def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
@@ -207005,17 +207275,7 @@ def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, 
 
 
 async def _terminate_job_process(job: dict[str, Any]) -> None:
-    proc = job.get("process")
-    if proc is None or proc.returncode is not None:
-        return
-    proc.terminate()
-    try:
-        await asyncio.wait_for(proc.wait(), timeout=5)
-    except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
-    finally:
-        job["process"] = None
+    await _sidecar_ui_jobs.terminate_job_process(job)
 
 
 async def _cancel_ui_pipeline_job(
@@ -207024,44 +207284,24 @@ async def _cancel_ui_pipeline_job(
     reason: str = "Stopped by user",
     invalidate: bool = True,
 ) -> None:
-    job["cancelRequested"] = True
-    await _terminate_job_process(job)
-
-    task = job.get("task")
-    if task is not None and task is not asyncio.current_task() and not task.done():
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        except Exception as exc:
-            log("UIJob", f"Cancellation cleanup for {job.get('id')} raised {type(exc).__name__}: {exc}")
-
-    stop_state = _job_stop_phase_and_approvals(job) if invalidate else None
-    if stop_state is not None:
-        start_phase, clear_approvals = stop_state
-        mark_pipeline_invalidation(
-            PROJECT_DIR,
-            start_phase,
-            "stopped_by_user",
-            source=str(job.get("id") or "ui_stop"),
-            subject_type="workflow",
-            subject_id=str(job.get("id") or ""),
-            clear_approvals=clear_approvals,
-        )
-
-    job["status"] = "error"
-    job["message"] = reason
-    _schedule_job_sync(job)
-    ui_pipeline_jobs.pop(str(job.get("id") or ""), None)
+    await _sidecar_ui_jobs.cancel_ui_pipeline_job(
+        job,
+        project_dir=PROJECT_DIR,
+        ui_pipeline_jobs=ui_pipeline_jobs,
+        schedule_job_sync=_schedule_job_sync,
+        mark_pipeline_invalidation=mark_pipeline_invalidation,
+        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+        log=log,
+        reason=reason,
+        invalidate=invalidate,
+    )
 
 
 def _running_cancellable_jobs() -> list[dict[str, Any]]:
-    return [
-        job
-        for job in ui_pipeline_jobs.values()
-        if job.get("status") == "running" and _job_stop_phase_and_approvals(job) is not None
-    ]
+    return _sidecar_ui_jobs.running_cancellable_jobs(
+        ui_pipeline_jobs,
+        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+    )
 
 
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
@@ -213860,6 +214100,124 @@ def redistribute_dialogue_frames(
 
     for frame_id, duration in assignments.items():
         set_timeline_frame_duration(frame_id, duration, overrides, context=context)
+```
+
+## `web/sidecar_ui_jobs.py`
+
+```python
+"""Local UI pipeline job lifecycle helpers for the sidecar."""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+MarkPipelineInvalidation = Callable[..., None]
+
+
+async def terminate_job_process(job: dict[str, Any]) -> None:
+    proc = job.get("process")
+    if proc is None or proc.returncode is not None:
+        return
+    proc.terminate()
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=5)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+    finally:
+        job["process"] = None
+
+
+async def cancel_ui_pipeline_job(
+    job: dict[str, Any],
+    *,
+    project_dir: Path,
+    ui_pipeline_jobs: dict[str, dict[str, Any]],
+    schedule_job_sync: Callable[[dict[str, Any]], None],
+    mark_pipeline_invalidation: MarkPipelineInvalidation,
+    job_stop_phase_and_approvals: Callable[[dict[str, Any]], tuple[int, tuple[str, ...]] | None],
+    log: Callable[..., None],
+    reason: str = "Stopped by user",
+    invalidate: bool = True,
+) -> None:
+    job["cancelRequested"] = True
+    await terminate_job_process(job)
+
+    task = job.get("task")
+    if task is not None and task is not asyncio.current_task() and not task.done():
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            log("UIJob", f"Cancellation cleanup for {job.get('id')} raised {type(exc).__name__}: {exc}")
+
+    stop_state = job_stop_phase_and_approvals(job) if invalidate else None
+    if stop_state is not None:
+        start_phase, clear_approvals = stop_state
+        mark_pipeline_invalidation(
+            project_dir,
+            start_phase,
+            "stopped_by_user",
+            source=str(job.get("id") or "ui_stop"),
+            subject_type="workflow",
+            subject_id=str(job.get("id") or ""),
+            clear_approvals=clear_approvals,
+        )
+
+    job["status"] = "error"
+    job["message"] = reason
+    schedule_job_sync(job)
+    ui_pipeline_jobs.pop(str(job.get("id") or ""), None)
+
+
+def running_cancellable_jobs(
+    ui_pipeline_jobs: dict[str, dict[str, Any]],
+    *,
+    job_stop_phase_and_approvals: Callable[[dict[str, Any]], tuple[int, tuple[str, ...]] | None],
+) -> list[dict[str, Any]]:
+    return [
+        job
+        for job in ui_pipeline_jobs.values()
+        if job.get("status") == "running" and job_stop_phase_and_approvals(job) is not None
+    ]
+
+
+async def clear_invalid_video_generation_state(
+    reason: str,
+    *,
+    project_dir: Path,
+    ui_pipeline_jobs: dict[str, dict[str, Any]],
+    mark_pipeline_invalidation: MarkPipelineInvalidation,
+    mark_timeline_video_dirty: Callable[..., Any],
+    log: Callable[..., None],
+    source: str,
+    preserve_approval: bool = False,
+) -> None:
+    message = str(reason or "").strip() or "Video generation is blocked by invalid timeline data."
+    if preserve_approval:
+        mark_pipeline_invalidation(
+            project_dir,
+            6,
+            "video_generation_preflight_failed",
+            source=source,
+            subject_type="timeline",
+            subject_id="",
+            clear_approvals=(),
+        )
+    else:
+        await mark_timeline_video_dirty("video_generation_preflight_failed", source=source)
+
+    job = ui_pipeline_jobs.get("video_generation")
+    if job is not None:
+        await terminate_job_process(job)
+        job["status"] = "error"
+        job["progress"] = 100
+        job["message"] = f"Video Generation blocked: {message}"
+    log("UIJob", f"Cleared invalid video generation approval: {message}")
 ```
 
 ## `web/sidecar_upload_helpers.py`

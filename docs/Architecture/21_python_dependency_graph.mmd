@@ -333,6 +333,7 @@ graph TD
     tests_test_sidecar_static_route["tests.test_sidecar_static_route"]
     tests_test_sidecar_timeline_helpers["tests.test_sidecar_timeline_helpers"]
     tests_test_sidecar_timeline_route["tests.test_sidecar_timeline_route"]
+    tests_test_sidecar_ui_jobs["tests.test_sidecar_ui_jobs"]
     tests_test_sidecar_video_preflight["tests.test_sidecar_video_preflight"]
     tests_test_sidecar_workers_route["tests.test_sidecar_workers_route"]
     tests_test_sidecar_workspace_route["tests.test_sidecar_workspace_route"]
@@ -447,6 +448,7 @@ graph TD
     web_sidecar_review_alignment["web.sidecar_review_alignment"]
     web_sidecar_sentinel["web.sidecar_sentinel"]
     web_sidecar_timeline_helpers["web.sidecar_timeline_helpers"]
+    web_sidecar_ui_jobs["web.sidecar_ui_jobs"]
     web_sidecar_upload_helpers["web.sidecar_upload_helpers"]
     web_sidecar_video_preflight["web.sidecar_video_preflight"]
     web_sidecar_worker_payloads["web.sidecar_worker_payloads"]
@@ -1095,6 +1097,7 @@ graph TD
     tests_test_sidecar_static_route --> web_routes_static
     tests_test_sidecar_timeline_helpers --> web_sidecar_timeline_helpers
     tests_test_sidecar_timeline_route --> web_routes_timeline
+    tests_test_sidecar_ui_jobs --> web_sidecar_ui_jobs
     tests_test_sidecar_video_preflight --> web_sidecar_video_preflight
     tests_test_sidecar_workers_route --> web_routes_workers
     tests_test_sidecar_workspace_route --> web_routes_workspace
@@ -1333,6 +1336,7 @@ graph TD
     web_sidecar_app --> web_sidecar_review_alignment
     web_sidecar_app --> web_sidecar_sentinel
     web_sidecar_app --> web_sidecar_timeline_helpers
+    web_sidecar_app --> web_sidecar_ui_jobs
     web_sidecar_app --> web_sidecar_upload_helpers
     web_sidecar_app --> web_sidecar_video_preflight
     web_sidecar_app --> web_sidecar_worker_payloads
