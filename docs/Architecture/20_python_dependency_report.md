@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-05-14T03:55:01.016197+00:00`
+- Generated at: `2026-05-14T03:59:23.981504+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Python modules indexed: `361`
-- Internal dependency edges: `705`
+- Internal dependency edges: `706`
 - Standard-library modules referenced: `52`
 - Third-party packages referenced: `20`
 
@@ -13,55 +13,55 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Highest Fan-Out Modules
 
-- `pipeline.legacy_runner` -> `65` internal imports
+- `pipeline.legacy_runner` -> `66` internal imports
 - `web.sidecar_app` -> `45` internal imports
 - `web.gateway_app` -> `37` internal imports
 - `workers.supabase_pipeline_worker` -> `13` internal imports
 - `persistence` -> `12` internal imports
 - `persistence.runtime` -> `12` internal imports
-- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.llm.project_tools` -> `9` internal imports
-- `pipeline.handlers.base` -> `8` internal imports
+- `tests.test_entity_media_canonicalization` -> `9` internal imports
 - `pipeline.graph.prompt_assembler.core` -> `8` internal imports
+- `pipeline.handlers.base` -> `8` internal imports
 - `tests.test_manifest_language_parser` -> `8` internal imports
-- `pipeline.handlers` -> `7` internal imports
-- `pipeline.graph.validators.continuity` -> `7` internal imports
-- `web.team_console_api` -> `7` internal imports
 - `pipeline.graph.api` -> `7` internal imports
-- `web.workspace_api` -> `6` internal imports
-- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `web.team_console_api` -> `7` internal imports
+- `pipeline.graph.validators.continuity` -> `7` internal imports
+- `pipeline.handlers` -> `7` internal imports
 - `pipeline.graph.video_bundle_planner` -> `6` internal imports
-- `tests.test_rep_video_prompt` -> `5` internal imports
-- `pipeline.graph.materializer` -> `5` internal imports
+- `tests.test_morpheus_agent_tools` -> `6` internal imports
+- `web.workspace_api` -> `6` internal imports
+- `tests.test_video_bundle_planner` -> `5` internal imports
+- `tests.test_frame_owned_dialogue` -> `5` internal imports
 
 ## Highest Fan-In Modules
 
 - `pipeline.graph.schema` <- `29` internal dependents
 - `persistence` <- `24` internal dependents
-- `pipeline.graph.store` <- `22` internal dependents
 - `media.paths` <- `22` internal dependents
+- `pipeline.graph.store` <- `22` internal dependents
 - `pipeline` <- `21` internal dependents
 - `pipeline.graph.api` <- `19` internal dependents
 - `pipeline.legacy_runner` <- `15` internal dependents
-- `web.workspace_api` <- `14` internal dependents
 - `pipeline.llm.xai_client` <- `14` internal dependents
+- `web.workspace_api` <- `14` internal dependents
 - `pipeline.graph.prompt_assembler` <- `13` internal dependents
-- `core.project_paths` <- `11` internal dependents
 - `core.usage_tracking` <- `11` internal dependents
-- `pipeline.graph.parser` <- `10` internal dependents
+- `core.project_paths` <- `11` internal dependents
 - `core.logging` <- `10` internal dependents
+- `pipeline.graph.parser` <- `10` internal dependents
 - `pipeline.graph.frame_dialogue` <- `10` internal dependents
 - `core.screenwire_contracts` <- `9` internal dependents
 - `persistence.runtime` <- `9` internal dependents
-- `pipeline.handlers.models` <- `7` internal dependents
 - `pipeline.graph.field_provenance` <- `7` internal dependents
-- `core.telemetry` <- `7` internal dependents
+- `web.sidecar_app` <- `7` internal dependents
+- `pipeline.video_prompt_projection` <- `7` internal dependents
 
 ## Standard Library Modules
 
 - `__future__` referenced `300` time(s)
+- `typing` referenced `206` time(s)
 - `pathlib` referenced `206` time(s)
-- `typing` referenced `205` time(s)
 - `json` referenced `109` time(s)
 - `dataclasses` referenced `91` time(s)
 - `os` referenced `79` time(s)
@@ -106,7 +106,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `httpx` referenced `25` time(s)
 - `PIL` referenced `22` time(s)
 - `pydantic` referenced `20` time(s)
-- `pytest` referenced `19` time(s)
+- `pytest` referenced `20` time(s)
 - `starlette` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
 - `opentelemetry` referenced `7` time(s)
@@ -730,6 +730,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.legacy_runner` -> `pipeline.graph.validators.continuity`
 - `pipeline.legacy_runner` -> `pipeline.graph.video_bundle_planner`
 - `pipeline.legacy_runner` -> `pipeline.llm.xai_client`
+- `pipeline.legacy_runner` -> `pipeline.orchestrator`
 - `pipeline.legacy_runner` -> `pipeline.phase2_contract_healer`
 - `pipeline.legacy_runner` -> `pipeline.phase2_graph_healer`
 - `pipeline.legacy_runner` -> `pipeline.phase2_rep_layer`

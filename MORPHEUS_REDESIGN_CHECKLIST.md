@@ -293,7 +293,8 @@
   - `pipeline.phases.phase_6_video` now owns populated Phase 6 dispatch through `Phase6VideoDriverContext`; `legacy_runner.py` only wires callbacks and runtime dependencies.
 - [x] **5.6i** Extract `phase_7_export.py`
   - `pipeline.phases.phase_7_export` owns deterministic ffmpeg export, verification, dialogue timing refresh, manifest closure, and reporting.
-- [ ] **5.6j** Wire orchestrator to dispatch to phase modules
+- [~] **5.6j** Wire orchestrator to dispatch to phase modules
+  - `pipeline.orchestrator` now owns the phase dispatch table, and `legacy_runner.py` calls it from the phase execution loop; CLI lifecycle and phase context construction remain in the legacy runner until the deletion slice.
 - [ ] **5.6k** Delete `run_pipeline.py`
 
 ### Web/API Splits

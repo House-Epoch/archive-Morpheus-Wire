@@ -10405,24 +10405,23 @@ def main() -> None:
                     f"Re-running phase {n} to heal incomplete artifacts: "
                     + "; ".join(issues[:3])
                 )
-            match n:
-                case 0: phase_0_verify(dry_run)
-                case 1: phase_1_creative_outline(dry_run, phase_timers)
-                case 2: phase_2_creative_writer_rep(dry_run, phase_timers)
-                case 3: phase_3_graphing(dry_run, phase_timers)
-                case 4: phase_4_reference_image_populate(dry_run, phase_timers)
-                case 5: phase_5_frame_generation(dry_run, phase_timers)
-                case 6: phase_6_video_generation(dry_run, phase_timers)
-                case 7:
-                    result = phase_7_video_export(dry_run, phase_timers)
-                    emit_event(
-                        PROJECT_DIR,
-                        event="phase_completed",
-                        run_id=PIPELINE_RUN_ID,
-                        phase=phase_label,
-                        details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
-                    )
-                    return result
+            from pipeline import orchestrator as _pipeline_orchestrator
+
+            result = _pipeline_orchestrator.dispatch_phase(
+                sys.modules[__name__],
+                n,
+                dry_run=dry_run,
+                phase_timers=phase_timers,
+            )
+            if n == 7:
+                emit_event(
+                    PROJECT_DIR,
+                    event="phase_completed",
+                    run_id=PIPELINE_RUN_ID,
+                    phase=phase_label,
+                    details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
+                )
+                return result
         except Exception as exc:
             emit_event(
                 PROJECT_DIR,

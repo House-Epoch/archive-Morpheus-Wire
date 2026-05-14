@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-05-14T03:55:00.996481+00:00`
+- Generated at: `2026-05-14T03:59:23.961264+00:00`
 - Repo root: `/home/nikoles16/Documents/Morpheus-Wire-IO`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `731`
 - Text files embedded: `701`
 - Binary files summarized: `30`
-- Total bytes scanned: `13182262`
+- Total bytes scanned: `13184732`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -1055,7 +1055,8 @@ CMD ["/app/bin/start-service.sh"]
   - `pipeline.phases.phase_6_video` now owns populated Phase 6 dispatch through `Phase6VideoDriverContext`; `legacy_runner.py` only wires callbacks and runtime dependencies.
 - [x] **5.6i** Extract `phase_7_export.py`
   - `pipeline.phases.phase_7_export` owns deterministic ffmpeg export, verification, dialogue timing refresh, manifest closure, and reporting.
-- [ ] **5.6j** Wire orchestrator to dispatch to phase modules
+- [~] **5.6j** Wire orchestrator to dispatch to phase modules
+  - `pipeline.orchestrator` now owns the phase dispatch table, and `legacy_runner.py` calls it from the phase execution loop; CLI lifecycle and phase context construction remain in the legacy runner until the deletion slice.
 - [ ] **5.6k** Delete `run_pipeline.py`
 
 ### Web/API Splits
@@ -142492,24 +142493,23 @@ def main() -> None:
                     f"Re-running phase {n} to heal incomplete artifacts: "
                     + "; ".join(issues[:3])
                 )
-            match n:
-                case 0: phase_0_verify(dry_run)
-                case 1: phase_1_creative_outline(dry_run, phase_timers)
-                case 2: phase_2_creative_writer_rep(dry_run, phase_timers)
-                case 3: phase_3_graphing(dry_run, phase_timers)
-                case 4: phase_4_reference_image_populate(dry_run, phase_timers)
-                case 5: phase_5_frame_generation(dry_run, phase_timers)
-                case 6: phase_6_video_generation(dry_run, phase_timers)
-                case 7:
-                    result = phase_7_video_export(dry_run, phase_timers)
-                    emit_event(
-                        PROJECT_DIR,
-                        event="phase_completed",
-                        run_id=PIPELINE_RUN_ID,
-                        phase=phase_label,
-                        details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
-                    )
-                    return result
+            from pipeline import orchestrator as _pipeline_orchestrator
+
+            result = _pipeline_orchestrator.dispatch_phase(
+                sys.modules[__name__],
+                n,
+                dry_run=dry_run,
+                phase_timers=phase_timers,
+            )
+            if n == 7:
+                emit_event(
+                    PROJECT_DIR,
+                    event="phase_completed",
+                    run_id=PIPELINE_RUN_ID,
+                    phase=phase_label,
+                    details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
+                )
+                return result
         except Exception as exc:
             emit_event(
                 PROJECT_DIR,
@@ -147236,8 +147236,8 @@ class SyncXAIClient(_BaseXAIClient):
 """Pipeline orchestration entrypoint.
 
 This shell is the stable package entrypoint for the pipeline while the legacy
-runner is split into phase modules. Until those phase modules own dispatch
-directly, the shell delegates to `pipeline.legacy_runner`.
+runner is split into phase modules. It owns the phase dispatch table, while the
+legacy runner still owns CLI lifecycle and phase context construction.
 """
 
 from __future__ import annotations
@@ -147247,11 +147247,22 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ORCHESTRATOR_PATH = Path(__file__).resolve()
 LEGACY_RUNNER_MODULE = "pipeline.legacy_runner"
 LEGACY_RUNNER_PATH = REPO_ROOT / "pipeline" / "legacy_runner.py"
+PHASE_DISPATCH: dict[int, str] = {
+    0: "phase_0_verify",
+    1: "phase_1_creative_outline",
+    2: "phase_2_creative_writer_rep",
+    3: "phase_3_graphing",
+    4: "phase_4_reference_image_populate",
+    5: "phase_5_frame_generation",
+    6: "phase_6_video_generation",
+    7: "phase_7_video_export",
+}
 
 
 def _load_legacy_runner() -> ModuleType:
@@ -147260,6 +147271,24 @@ def _load_legacy_runner() -> ModuleType:
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
     return importlib.import_module(LEGACY_RUNNER_MODULE)
+
+
+def dispatch_phase(
+    runner: Any,
+    phase_number: int,
+    *,
+    dry_run: bool,
+    phase_timers: dict[str, Any],
+) -> str | None:
+    """Dispatch one pipeline phase through the current runner dependency provider."""
+    function_name = PHASE_DISPATCH.get(phase_number)
+    if function_name is None:
+        raise ValueError(f"Unsupported pipeline phase: {phase_number}")
+    phase_fn = getattr(runner, function_name)
+    if phase_number == 0:
+        phase_fn(dry_run)
+        return None
+    return phase_fn(dry_run, phase_timers)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -147281,7 +147310,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.argv = original_argv
 
 
-__all__ = ["LEGACY_RUNNER_MODULE", "LEGACY_RUNNER_PATH", "ORCHESTRATOR_PATH", "REPO_ROOT", "main"]
+__all__ = [
+    "LEGACY_RUNNER_MODULE",
+    "LEGACY_RUNNER_PATH",
+    "ORCHESTRATOR_PATH",
+    "PHASE_DISPATCH",
+    "REPO_ROOT",
+    "dispatch_phase",
+    "main",
+]
 
 
 if __name__ == "__main__":
@@ -182430,6 +182467,8 @@ from __future__ import annotations
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from pipeline import orchestrator
 
 
@@ -182451,6 +182490,47 @@ def test_orchestrator_delegates_explicit_argv(monkeypatch) -> None:
 
     assert calls == [[str(orchestrator.ORCHESTRATOR_PATH), "--project", "project-test", "--phase", "3"]]
     assert sys.argv == original_argv
+
+
+def test_dispatch_phase_zero_uses_verify_signature() -> None:
+    calls: list[tuple[str, bool]] = []
+
+    def phase_0_verify(dry_run: bool) -> None:
+        calls.append(("phase_0_verify", dry_run))
+
+    runner = SimpleNamespace(phase_0_verify=phase_0_verify)
+
+    assert orchestrator.dispatch_phase(runner, 0, dry_run=True, phase_timers={}) is None
+    assert calls == [("phase_0_verify", True)]
+
+
+def test_dispatch_phase_passes_timers_to_phase_callable() -> None:
+    phase_timers = {"phase_6": 12.5}
+    calls: list[tuple[str, bool, dict[str, float]]] = []
+
+    def phase_6_video_generation(dry_run: bool, timers: dict[str, float]) -> None:
+        calls.append(("phase_6_video_generation", dry_run, timers))
+
+    runner = SimpleNamespace(phase_6_video_generation=phase_6_video_generation)
+
+    assert orchestrator.dispatch_phase(runner, 6, dry_run=False, phase_timers=phase_timers) is None
+    assert calls == [("phase_6_video_generation", False, phase_timers)]
+
+
+def test_dispatch_phase_returns_phase_result() -> None:
+    def phase_7_video_export(dry_run: bool, timers: dict[str, object]) -> str:
+        assert dry_run is False
+        assert timers == {}
+        return "exports/final.mp4"
+
+    runner = SimpleNamespace(phase_7_video_export=phase_7_video_export)
+
+    assert orchestrator.dispatch_phase(runner, 7, dry_run=False, phase_timers={}) == "exports/final.mp4"
+
+
+def test_dispatch_phase_rejects_unknown_phase() -> None:
+    with pytest.raises(ValueError, match="Unsupported pipeline phase: 99"):
+        orchestrator.dispatch_phase(SimpleNamespace(), 99, dry_run=False, phase_timers={})
 ```
 
 ## `tests/test_pipeline_reporting.py`
