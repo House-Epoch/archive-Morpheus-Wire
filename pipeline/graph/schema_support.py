@@ -74,18 +74,23 @@ class PropStateVariant(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 class CastVoice(BaseModel):
-    """Voice and delivery profile for generated dialogue.
-    Used as a performance hint for native-audio video generation."""
+    """DEPRECATED — Voice and delivery profile.
 
-    voice_description: str = ""
-    quality_prefix: str = ""
-    tone: Optional[str] = None
-    pitch: Optional[str] = None
-    accent: Optional[str] = None
-    delivery_style: Optional[str] = None
-    tempo: Optional[str] = None
-    emotional_range: Optional[str] = None
-    vocal_style: Optional[str] = None       # from Lucid Lines EntityFields
+    Per user directive: cast voice work is no longer performed by the REP
+    overlay or production pipeline. Class kept for backward-compat with
+    downstream code that still imports it (prompt_assembler/core.py);
+    no fields tracked; all fields default-empty.
+    """
+
+    voice_description: str = Field(default="", exclude=True)
+    quality_prefix: str = Field(default="", exclude=True)
+    tone: Optional[str] = Field(default=None, exclude=True)
+    pitch: Optional[str] = Field(default=None, exclude=True)
+    accent: Optional[str] = Field(default=None, exclude=True)
+    delivery_style: Optional[str] = Field(default=None, exclude=True)
+    tempo: Optional[str] = Field(default=None, exclude=True)
+    emotional_range: Optional[str] = Field(default=None, exclude=True)
+    vocal_style: Optional[str] = Field(default=None, exclude=True)
 
 class FrameCastVisible(BaseModel):
     """One visible cast member as authored on a `/:cast_visible` line."""

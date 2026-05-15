@@ -91,7 +91,18 @@ GRAPH_SCHEMA_VERSION = 3
 
 class WorldContext(BaseModel):
     """Global world parameters. One per project.
-    Sourced from Lucid Lines 25-field world synthesis."""
+
+    ACTIVE FIELDS (REP-overlay tracks + agents fulfill):
+      era, culture, technology_level, world_description, architecture_style,
+      principles
+    DEPRECATED (excluded from operational schema; not tracked by REP overlay;
+    kept here for backward-compat with downstream code):
+      current_period, calendar_system, clothing_norms, traditions, social_norms,
+      governance, laws, social_structure, biome, regions, climate,
+      technology_items, infrastructure, central_conflict, conflict_factions,
+      conflict_stakes, genre, mood, themes, species, species_traits,
+      color_palette, lighting_style, flora_desc
+    """
 
     # Calendar / Era
     era: Optional[str] = None
@@ -212,8 +223,17 @@ class ProjectNode(BaseModel):
 # ─── Cast ────────────────────────────────────────────────────────────────────
 
 class CastIdentity(BaseModel):
-    """Static identity fields — physical appearance, baseline wardrobe.
-    Sourced from Lucid Lines EntityFields + ScreenWire cast profiles."""
+    """Static identity fields — physical appearance.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      age_descriptor, gender, ethnicity, build, skin, hair_length,
+      hair_style, hair_color, physical_description, era, cultural_grounding,
+      head, eyes, hair, face, stature, upperbody, lowerbody
+    DEPRECATED (excluded from operational schema):
+      clothing, clothing_style, clothing_fabric, clothing_fit, footwear,
+      accessories, wardrobe_description (wardrobe baseline now lives in
+      CastStateVariant per-context; no separate baseline)
+    """
 
     # Physical (from Lucid Lines EntityFields)
     age_descriptor: Optional[str] = None    # "30s", "early 20s", "50-year-old"
@@ -232,7 +252,7 @@ class CastIdentity(BaseModel):
     hair_style: Optional[str] = None
     hair_color: Optional[str] = None
 
-    # Wardrobe baseline
+    # DEPRECATED — Wardrobe baseline moved to CastStateVariant per appearance.
     clothing: list[str] = Field(default_factory=list, exclude=True)
     clothing_style: Optional[str] = Field(default=None, exclude=True)
     clothing_fabric: Optional[str] = Field(default=None, exclude=True)
@@ -242,6 +262,7 @@ class CastIdentity(BaseModel):
 
     # Full text description (for image generation prompts)
     physical_description: str = Field(default="", exclude=True)
+    # DEPRECATED — wardrobe_description moved to CastStateVariant per appearance.
     wardrobe_description: str = Field(default="", exclude=True)
 
     # World-lock fields (AUDIT-2 from 2026-05-02 audit) — Phase 2
@@ -255,7 +276,17 @@ class CastIdentity(BaseModel):
 
 
 class CastNode(BaseModel):
-    """A character in the story."""
+    """A character in the story.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      cast_id, name, display_name, source_name, entity_type,
+      identity (→ CastIdentity), state_variants (→ CastStateVariant)
+    DEPRECATED (excluded from operational schema, kept for back-compat):
+      voice (→ CastVoice — cast voice no longer done),
+      personality, role, arc_summary, story_summary, voice_notes,
+      relationships, importance_score, dialogue_line_count, scene_count,
+      first_appearance, scenes_present
+    """
 
     cast_id: str
     name: str
@@ -264,18 +295,20 @@ class CastNode(BaseModel):
     entity_type: EntityType = EntityType.CAST
 
     identity: CastIdentity = Field(default_factory=CastIdentity)
+
+    # DEPRECATED — CastVoice work no longer performed by REP overlay.
     voice: CastVoice = Field(default_factory=CastVoice, exclude=True)
 
-    # Narrative
-    personality: str = ""
-    role: str = "supporting"
+    # DEPRECATED — Narrative fields not tracked by REP overlay.
+    personality: str = Field(default="", exclude=True)
+    role: str = Field(default="supporting", exclude=True)
     arc_summary: str = Field(default="", exclude=True)
-    story_summary: str = ""
+    story_summary: str = Field(default="", exclude=True)
     voice_notes: str = Field(default="", exclude=True)
     relationships: list[dict] = Field(default_factory=list, exclude=True)
 
-    # Legacy/derived graph metrics. Kept readable on old graph instances but
-    # excluded from the forward operational schema.
+    # DEPRECATED — Legacy/derived graph metrics. Kept readable on old graph
+    # instances but excluded from the forward operational schema.
     importance_score: float = Field(default=0.0, exclude=True)
     dialogue_line_count: int = Field(default=0, exclude=True)
     scene_count: int = Field(default=0, exclude=True)
@@ -317,9 +350,20 @@ class CastNode(BaseModel):
 
 
 class LocationNode(BaseModel):
-    """A root location in the story. Child areas live in SubLocationNode.
-    This is the BASE description as first established. Per-frame location
-    mutations live on FrameNode background/location fields."""
+    """A root location in the story.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      location_id, name, entity_type, description, size, structures,
+      appearance, northfacing, southfacing, eastfacing, westfacing,
+      exterior_view, era, culture, technology_level, world_description,
+      architecture_style, principles
+    DEPRECATED (excluded from operational schema):
+      atmosphere, narrative_purpose, story_summary, mood_per_scene,
+      material_palette, architecture_keywords, flora, time_of_day_variants,
+      location_type
+    Per-frame location mutations live on FrameNode background/location
+    fields, not here.
+    """
 
     location_id: str
     name: str
@@ -335,12 +379,13 @@ class LocationNode(BaseModel):
     eastfacing: str = ""
     westfacing: str = ""
     exterior_view: str = ""
+    # DEPRECATED
     atmosphere: str = Field(default="", exclude=True)
     narrative_purpose: str = Field(default="", exclude=True)
-    story_summary: str = ""
+    story_summary: str = Field(default="", exclude=True)
 
-    # Visual
-    material_palette: list[str] = Field(default_factory=list, exclude=True)  # Legacy texture anchors.
+    # DEPRECATED — Visual / mood metadata moved to Frame-Atmosphere-REP per frame.
+    material_palette: list[str] = Field(default_factory=list, exclude=True)
     architecture_keywords: list[str] = Field(default_factory=list, exclude=True)
     flora: Optional[str] = Field(default=None, exclude=True)
     location_type: Optional[str] = Field(default="exterior", exclude=True)
@@ -415,7 +460,16 @@ class SubLocationNode(BaseModel):
 
 class PropNode(BaseModel):
     """A narratively significant object. BASE description — pristine state.
-    Per-frame prop placement and active variant references live on FrameNode."""
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      prop_id, name, entity_type, description, appearance, use, states,
+      story_summary, material_context, state_variants, era, culture,
+      associated_cast, scenes_used, introduction_frame
+    DEPRECATED (excluded from operational schema):
+      narrative_significance, technology_level, world_description,
+      architecture_style, principles
+    Per-frame prop placement lives on FrameNode/FramePropVisible, not here.
+    """
 
     prop_id: str
     name: str
@@ -425,21 +479,20 @@ class PropNode(BaseModel):
     appearance: str = ""
     use: str = ""
     states: list[str] = Field(default_factory=list)
+    # DEPRECATED
     narrative_significance: str = Field(default="", exclude=True)
     story_summary: str = ""
     material_context: list[str] = Field(default_factory=list, exclude=True)
     state_variants: dict[str, PropStateVariant] = Field(default_factory=dict)
 
-    # World fields inherited from the single ///World node. Stage 1 writes
-    # these once at the top level; graph construction copies them here so
-    # prop prompts and UI data stay era/culture/technology aware without
-    # asking the manifest agent to repeat per-entity world fields.
+    # World fields — era + culture lifted from world_lock deterministically.
     era: str = ""
     culture: str = ""
-    technology_level: str = ""
-    world_description: str = ""
-    architecture_style: str = ""
-    principles: str = ""
+    # DEPRECATED — props no longer carry their own copies of world-level fields.
+    technology_level: str = Field(default="", exclude=True)
+    world_description: str = Field(default="", exclude=True)
+    architecture_style: str = Field(default="", exclude=True)
+    principles: str = Field(default="", exclude=True)
 
     # Ownership tracking (temporal)
     associated_cast: list[str] = Field(default_factory=list, exclude=True)   # cast_ids
@@ -672,28 +725,29 @@ class FrameNode(BaseModel):
     is_dialogue: bool = False
     dialogue_ids: list[str] = Field(default_factory=list)
 
-    # Narrative flow
-    emotional_arc: Optional[EmotionalArc] = None
-    tension_delta: Optional[float] = None
-    visual_flow_element: Optional[str] = None
+    # DEPRECATED — Narrative flow (excluded from operational schema)
+    emotional_arc: Optional[EmotionalArc] = Field(default=None, exclude=True)
+    tension_delta: Optional[float] = Field(default=None, exclude=True)
+    visual_flow_element: Optional[str] = Field(default=None, exclude=True)
 
-    # Video direction — Morpheus sets these for downstream video generation
-    suggested_duration: Optional[int] = None
-    action_summary: str = ""
-    video_optimized_prompt_block: str = ""
+    # Video direction — Morpheus sets these for downstream video generation.
+    # Several legacy timing/duration fields below are DEPRECATED.
+    suggested_duration: Optional[int] = Field(default=None, exclude=True)
+    action_summary: str = Field(default="", exclude=True)
+    video_optimized_prompt_block: str = Field(default="", exclude=True)
     rep_video_prompt: str = ""
-    estimated_dialogue_duration_sec: Optional[float] = None
-    primary_clip_duration_sec: Optional[float] = None
+    estimated_dialogue_duration_sec: Optional[float] = Field(default=None, exclude=True)
+    primary_clip_duration_sec: Optional[float] = Field(default=None, exclude=True)
     video_extension_required: bool = False
     video_extension_count: int = 0
     video_extension_total_duration_sec: float = 0.0
     video_extension_paths: list[str] = Field(default_factory=list)
     video_extension_prompts: list[str] = Field(default_factory=list)
 
-    # Continuity
-    continuity_chain: bool = False
-    previous_frame_id: Optional[str] = None
-    next_frame_id: Optional[str] = None
+    # DEPRECATED — Continuity wiring (next/prev are derived from frame_order)
+    continuity_chain: bool = Field(default=False, exclude=True)
+    previous_frame_id: Optional[str] = Field(default=None, exclude=True)
+    next_frame_id: Optional[str] = Field(default=None, exclude=True)
 
     # Generation tracking
     composed_image_path: Optional[str] = None
