@@ -5172,8 +5172,17 @@ def main() -> None:
         DEFAULT_MODEL = args.model
         log(f"Model override: {DEFAULT_MODEL}")
 
-    # Resolve project directory
-    PROJECT_DIR = PROJECTS_DIR / args.project
+    # Resolve project directory.
+    # The hosted worker layout puts each project under <root>/<user_uuid>/<project_id>,
+    # and the supervising worker stamps the absolute path on PROJECT_DIR. Honour
+    # that env when present so multi-user local-dev / hosted runs land on the
+    # same path the gateway/sidecar wrote, and only fall back to <root>/<project_id>
+    # when no caller has staged a full path (CLI / scripted runs).
+    project_dir_env = (os.environ.get("PROJECT_DIR") or "").strip()
+    if project_dir_env:
+        PROJECT_DIR = Path(project_dir_env).resolve()
+    else:
+        PROJECT_DIR = PROJECTS_DIR / args.project
     if not PROJECT_DIR.exists():
         fail(f"Project not found: {PROJECT_DIR}\n"
              f"Create one with: python3 scripts/create_project.py --name 'My Story' --id {args.project}")

@@ -63,7 +63,7 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
     prompt_pair_result = context.stream_subprocess(
         [
             context.python_executable,
-            str(context.app_dir / "graph" / "prompt_pair_validator.py"),
+            str(context.app_dir / "pipeline" / "graph" / "prompt_pair_validator.py"),
             "--project-dir",
             str(project_dir),
         ],

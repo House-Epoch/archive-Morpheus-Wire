@@ -106,9 +106,6 @@ from core.logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
 
-_HYDRATE_LOCKS_MAX_SIZE = 200
-_HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
-
 # Sentinel project_id for system-scoped events (boot failures, auth errors,
 # gateway-wide issues) so they remain queryable in screenwire_pipeline_events
 # instead of being silently dropped by the sink drain.

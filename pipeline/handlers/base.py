@@ -626,6 +626,8 @@ class BaseHandler(ABC):
             resp.raise_for_status()
             return resp.json()
 
+        from pipeline.llm import _prompt_trace
+
         try:
             payload = (
                 await _REPLICATE_BREAKER.guard(_do_call)
@@ -642,6 +644,12 @@ class BaseHandler(ABC):
                 status=str(payload.get("status") or ""),
                 **_trace_fields(extra_headers),
             )
+            _prompt_trace.record_replicate_call(
+                model=model,
+                pred_input=pred_input,
+                response=payload,
+                extra_headers=extra_headers,
+            )
             return payload
         except Exception as exc:
             await _maybe_modulate_replicate_breaker()
@@ -655,6 +663,13 @@ class BaseHandler(ABC):
                 status_code=response.status_code if response is not None else None,
                 response_preview=_tail_text(response.text if response is not None else ""),
                 **_trace_fields(extra_headers),
+            )
+            _prompt_trace.record_replicate_call(
+                model=model,
+                pred_input=pred_input,
+                response=None,
+                extra_headers=extra_headers,
+                error=f"{type(exc).__name__}: {exc}",
             )
             raise
 

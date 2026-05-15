@@ -34,6 +34,9 @@ LOGGER = configure_logging("screenwire-runtime")
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
 
+_HYDRATE_LOCKS_MAX_SIZE = 200
+_HYDRATE_LOCKS_TTL_SECONDS = 120.0
+
 # Pillar 1.2 C — asset mirror cache integrity.
 # Max retry attempts for mirror_remote_asset_to_cache when checksum
 # validation fails in flight. First failure wipes the entry and retries

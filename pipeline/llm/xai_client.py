@@ -371,6 +371,8 @@ class XAIClient(_BaseXAIClient):
     def __init__(self, api_key: str | None = None):
         super().__init__(api_key=api_key)
         self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+        from pipeline.llm._prompt_trace import install_xai_trace
+        install_xai_trace(self.client, is_async=True)
 
     async def _chat_create(self, **request: Any) -> Any:
         """Single chokepoint for all chat-completion calls.
@@ -560,6 +562,8 @@ class SyncXAIClient(_BaseXAIClient):
     def __init__(self, api_key: str | None = None):
         super().__init__(api_key=api_key)
         self.client = OpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+        from pipeline.llm._prompt_trace import install_xai_trace
+        install_xai_trace(self.client, is_async=False)
 
     def generate_text(
         self,
