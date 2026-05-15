@@ -55,6 +55,9 @@ docs/Architecture/*
 tests/projects/
 .test-artifacts/
 .test_artifacts/
+
+# Experimenting harness (REP-overlay prototyping with real API calls)
+experimenting/
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
 # Windows shell-expansion accident
