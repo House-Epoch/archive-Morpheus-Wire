@@ -93,7 +93,23 @@ class CastVoice(BaseModel):
     vocal_style: Optional[str] = Field(default=None, exclude=True)
 
 class FrameCastVisible(BaseModel):
-    """One visible cast member as authored on a `/:cast_visible` line."""
+    """One visible cast member as authored on a `/:cast_visible` line.
+
+    ACTIVE FIELDS (REP-overlay tracks):
+      cast_id, frame_id, position, depth, head_facing, body_facing, state,
+      interaction_document, action, movement, acting_cue, posture,
+      eye_direction, clothing_state, clothing_current, injury, hair_state,
+      active_state_tag, props_held, props_interacted, prop_relations
+    DEPRECATED (excluded from operational schema, kept aliased for back-compat
+    via the validator below):
+      frame_role, voice_quality (→ tone_delivery on FrameNode),
+      facing_direction (→ head_facing + body_facing),
+      spatial_position (→ depth + position),
+      screen_position (→ position),
+      looking_at (→ eye_direction),
+      emotion (→ frame-level emotion on FrameNode),
+      emotion_intensity (not tracked)
+    """
 
     cast_id: str
     frame_id: str = ""
@@ -105,21 +121,27 @@ class FrameCastVisible(BaseModel):
     interaction_document: str = ""
     media_path: Optional[str] = None
 
-    # Per-frame cast facts live on the frame-owned visible record. These
-    # fields replace the former per-entity sidecar snapshot.
-    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
+    # DEPRECATED — frame_role no longer authored.
+    frame_role: CastFrameRole = Field(default=CastFrameRole.BACKGROUND, exclude=True)
     action: str = ""
     movement: str = ""
     acting_cue: str = ""
-    voice_quality: str = ""
+    # DEPRECATED — voice authoring moved to FrameNode.tone_delivery.
+    voice_quality: str = Field(default="", exclude=True)
     posture: Optional[Posture] = None
-    facing_direction: str = ""
-    spatial_position: str = ""
+    # DEPRECATED — covered by head_facing + body_facing.
+    facing_direction: str = Field(default="", exclude=True)
+    # DEPRECATED — covered by depth + position.
+    spatial_position: str = Field(default="", exclude=True)
     eye_direction: str = ""
-    screen_position: str = ""
-    looking_at: str = ""
-    emotion: str = ""
-    emotion_intensity: Optional[float] = None
+    # DEPRECATED — covered by position.
+    screen_position: str = Field(default="", exclude=True)
+    # DEPRECATED — covered by eye_direction.
+    looking_at: str = Field(default="", exclude=True)
+    # DEPRECATED — frame-level emotion lives on FrameNode.emotion.
+    emotion: str = Field(default="", exclude=True)
+    # DEPRECATED — not tracked.
+    emotion_intensity: Optional[float] = Field(default=None, exclude=True)
     clothing_state: str = "base"
     clothing_current: list[str] = Field(default_factory=list)
     injury: str = ""

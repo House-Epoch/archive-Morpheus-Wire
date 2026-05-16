@@ -399,7 +399,8 @@ class LocationNode(BaseModel):
     technology_level: str = ""
     world_description: str = ""
     architecture_style: str = ""
-    principles: str = ""
+    # DEPRECATED — `principles` removed from LocationNode (kept on world only).
+    principles: str = Field(default="", exclude=True)
 
     # Per-scene mood
     mood_per_scene: dict[str, str] = Field(default_factory=dict, exclude=True)
