@@ -37,6 +37,7 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Architectural_Report.md
 !docs/Pipeline_Quality_Finding.md
+!docs/ripple_protocol.md
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/00_architecture_summary.md
