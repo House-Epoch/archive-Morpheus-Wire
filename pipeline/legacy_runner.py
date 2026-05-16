@@ -85,7 +85,7 @@ from pipeline import phase6_video_stitching as _phase6_video_stitching
 from pipeline import phase6_video_transcription as _phase6_video_transcription
 from pipeline import phase2_contract_healer as _phase2_contract_healer
 from pipeline import phase2_graph_healer as _phase2_graph_healer
-from pipeline import phase2_rep_layer as _phase2_rep_layer
+from pipeline.ripple_protocol import runtime as _ripple_protocol_runtime
 from pipeline import phase2_round_snapshot as _phase2_round_snapshot
 from pipeline import phase2_schema_auto_coerce as _phase2_schema_auto_coerce
 from pipeline import phase_reuse as _phase_reuse
@@ -3655,7 +3655,9 @@ async def _run_phase_2_rep_layer(
     api_key: str,
     world_lock: dict[str, Any],
 ) -> None:
-    await _phase2_rep_layer.run_phase2_rep_layer(
+    """Phase-2 enrichment: runs the Ripple Protocol (replaces the legacy
+    Representation Enrichment Pass / phase2_rep_layer)."""
+    await _ripple_protocol_runtime.run_ripple_protocol(
         project_dir,
         api_key=api_key,
         world_lock=world_lock,
