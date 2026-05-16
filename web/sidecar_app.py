@@ -510,7 +510,7 @@ async def lifespan(app: FastAPI):
         from persistence.runtime import install_pipeline_event_sink
 
         install_pipeline_event_sink()
-    except Exception:  # pragma: no cover - defensive, should never block boot
+    except Exception:  # pragma: no cover - defensive, should never block boot  # noqa: bare-except-ok
         pass
 
     # Team Console usage tracker: drains usage_jobs + token_usage writes
@@ -520,7 +520,7 @@ async def lifespan(app: FastAPI):
         from core.usage_tracking import install_usage_tracker
 
         install_usage_tracker()
-    except Exception:  # pragma: no cover - tracking is advisory
+    except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
         pass
 
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -857,7 +857,7 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
     if pitch_path.exists():
         try:
             pitch_md = pitch_path.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pitch_md = ""
 
     source_summary = onboarding.get("extraDetails") or pitch_md.strip()
@@ -1910,6 +1910,32 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 5,
                 reason="phase_4_artifact_complete_reference_gate",
             )
+            # Asset-index overlay self-heal (Phase C1 parity).  The catch-up
+            # function runs _overlay_asset_index_onto_local_graph when the
+            # manifest says Phase 4 is complete but phase_completion_state(4)
+            # disagrees (missing storage_object_path on entity nodes).
+            # Without the same heal here, a references-gate approval that
+            # lands inside the catch-up debounce window sees stale graph
+            # pointers, evaluates phase4_ready_for_frames=False, and loops
+            # the user back to reference_review by re-spawning Phase 4.
+            if _manifest_phase_complete(manifest, 4) and not _phase_complete(manifest, 4):
+                persistence = get_assets_persistence(http_client)
+                if persistence is not None:
+                    try:
+                        await _overlay_asset_index_onto_local_graph(
+                            project_id,
+                            persistence,
+                            PROJECTS_ROOT,
+                        )
+                        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+                    except Exception as exc:
+                        log_exception_with_context(
+                            "WorkflowGate",
+                            "reference_gate_asset_overlay_failed",
+                            exc,
+                            level=logging.WARNING,
+                            project_id=project_id,
+                        )
         existing_approvals = state.get("approvals") or {}
         phase4_ready_for_frames = _phase_ready_for_downstream(manifest, 4)
         # References gate (post-Phase-4 review): the user has reviewed the
@@ -2231,7 +2257,7 @@ async def _spawn_pipeline_phase_job(
                     )
                 except asyncio.CancelledError:
                     raise
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     await persistence.update_pipeline_job(
                         project_id=project_id,
                         job_key=job_name,
