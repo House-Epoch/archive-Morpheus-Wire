@@ -15,7 +15,7 @@ const MEMBER_PERMISSION_OPTIONS = [
   { id: 'view_beta_news', label: 'Beta access and news' },
 ];
 
-export function MembersTab({ teamId, accessToken, isSuperAdmin }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
+export function MembersTab({ teamId, accessToken, isSuperAdmin: _isSuperAdmin }: { teamId: string; accessToken: string; isSuperAdmin?: boolean }) {
   const [members, setMembers] = useState<ExternalMember[]>([]);
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(false);
