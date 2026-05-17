@@ -88,12 +88,15 @@ def extend_dialogue_clip_from_remaining_text(
     audit_rows: list[dict[str, Any]] = []
     last_result: subprocess.CompletedProcess | None = None
     extensions_attempted = 0
+    accumulated_transcript = ""
 
     while extensions_attempted <= max_segments:
-        transcript = context.transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
+        segment_transcript = context.transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
+        if segment_transcript.strip():
+            accumulated_transcript = (accumulated_transcript + " " + segment_transcript).strip()
         completion = context.dialogue_completion_after_transcript(
             authored_dialogue,
-            transcript,
+            accumulated_transcript,
             ending_phrase=ending_phrase,
         )
         remaining = str(completion.get("remaining_dialogue") or "")
@@ -106,7 +109,8 @@ def extend_dialogue_clip_from_remaining_text(
             {
                 "segment_index": extensions_attempted,
                 "source_video": source_video,
-                "transcript": transcript,
+                "transcript": segment_transcript,
+                "accumulated_transcript": accumulated_transcript,
                 "remaining_dialogue": remaining,
                 "completion": completion,
             }
@@ -126,7 +130,7 @@ def extend_dialogue_clip_from_remaining_text(
             extension_plan,
             remaining or authored_dialogue,
             fallback_prompt=fallback_prompt,
-            transcript=transcript,
+            transcript=accumulated_transcript,
         )
         next_segment_index = extensions_attempted + 1
         is_last_allowed_segment = next_segment_index >= max_segments

@@ -93,7 +93,7 @@ def test_extend_dialogue_clip_extends_until_green_and_copies_last_segment(tmp_pa
         return transcripts.pop(0)
 
     def completion(dialogue, transcript, *, ending_phrase):
-        if transcript == "complete transcript":
+        if "complete transcript" in transcript:
             return {"is_green": True, "status": "green:full_dialogue", "remaining_dialogue": ""}
         return {"is_green": False, "status": "needs_extension", "remaining_dialogue": "final words"}
 
