@@ -5,7 +5,6 @@ from pathlib import Path
 
 from pipeline.phase6_video_refine import (
     VideoRefineContext,
-    neighbor_frame_image,
     refine_phase6_video_item,
 )
 from pipeline.video_prompt_projection import build_video_request_projection
@@ -41,18 +40,6 @@ def _item(tmp_path, prompt_data: dict, *, fid: str = "f_001"):
     return (1, fid, image_path, prompt_data, prompt_file, out_path, [fid])
 
 
-def test_neighbor_frame_image_returns_adjacent_existing_paths(tmp_path) -> None:
-    images = {
-        "f_001": tmp_path / "f_001.png",
-        "f_002": tmp_path / "f_002.png",
-        "f_003": tmp_path / "f_003.png",
-    }
-
-    assert neighbor_frame_image("f_002", -1, frame_ids=["f_001", "f_002", "f_003"], image_paths_by_fid=images) == images["f_001"]
-    assert neighbor_frame_image("f_002", 1, frame_ids=["f_001", "f_002", "f_003"], image_paths_by_fid=images) == images["f_003"]
-    assert neighbor_frame_image("f_001", -1, frame_ids=["f_001", "f_002", "f_003"], image_paths_by_fid=images) is None
-
-
 def test_refine_phase6_video_item_reuses_checkpoint_and_writes_prompt_state(tmp_path) -> None:
     logs: list[str] = []
     item = _item(
@@ -81,35 +68,35 @@ def test_refine_phase6_video_item_reuses_checkpoint_and_writes_prompt_state(tmp_
     assert logs == ["  [1/1] f_001: REP video prompt checkpoint current -- reusing"]
 
 
-def test_refine_phase6_video_item_refines_and_uses_bundle_duration(tmp_path) -> None:
+def test_refine_phase6_video_item_refines_with_rolling_window(tmp_path) -> None:
     calls: list[dict] = []
-    previous_image = tmp_path / "frames" / "f_000.png"
-    next_image = tmp_path / "frames" / "f_002.png"
+    for fid in ("f_000", "f_001", "f_002"):
+        img = tmp_path / "frames" / f"{fid}.png"
+        img.parent.mkdir(parents=True, exist_ok=True)
+        img.write_bytes(b"image")
     item = _item(
         tmp_path,
         {
             "prompt": "fallback",
             "duration": 3,
-            "video_bundle_frame_ids": ["f_000", "f_001"],
-            "video_bundle_compiled_context": {
-                "frames": [{"suggested_duration": 2.2}, {"suggested_duration": 3.4}],
-            },
+            "rep_duration": 7,
             "reference_images": ["ref.png"],
         },
     )
 
-    def refine(prompt_state, project_dir, *, manifest_context, previous_image_path, next_image_path):
+    def refine(prompt_state, project_dir, *, manifest_context, window_image_paths, window_frame_ids, target_index):
         calls.append(
             {
                 "manifest_context": manifest_context,
-                "previous_image_path": previous_image_path,
-                "next_image_path": next_image_path,
+                "window_frame_ids": window_frame_ids,
+                "target_index": target_index,
             }
         )
         return {
             **prompt_state,
             "refined_by": "rep-video",
             "rep_video_prompt": "refined motion",
+            "rep_duration": 7,
         }
 
     result = refine_phase6_video_item(
@@ -117,7 +104,11 @@ def test_refine_phase6_video_item_refines_and_uses_bundle_duration(tmp_path) -> 
         context=_context(
             tmp_path,
             frame_ids=["f_000", "f_001", "f_002"],
-            image_paths_by_fid={"f_000": previous_image, "f_001": item[2], "f_002": next_image},
+            image_paths_by_fid={
+                "f_000": tmp_path / "frames" / "f_000.png",
+                "f_001": item[2],
+                "f_002": tmp_path / "frames" / "f_002.png",
+            },
             manifest_context="manifest text",
             refine_enabled=True,
             refine_rep_video_prompt=refine,
@@ -128,13 +119,13 @@ def test_refine_phase6_video_item_refines_and_uses_bundle_duration(tmp_path) -> 
     assert result.stats_key == "refined"
     assert result.rep_prompt_text == "refined motion"
     assert result.generation_item[3] == "refined motion"
-    assert result.generation_item[5] == 6
+    assert result.generation_item[5] == 7
     assert result.generation_item[9] == ["ref.png"]
     assert calls == [
         {
             "manifest_context": "manifest text",
-            "previous_image_path": previous_image,
-            "next_image_path": next_image,
+            "window_frame_ids": ["f_000", "f_001", "f_002"],
+            "target_index": 1,
         }
     ]
 

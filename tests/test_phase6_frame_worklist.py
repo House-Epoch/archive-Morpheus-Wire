@@ -20,7 +20,6 @@ class FakeGraph:
 def _context(**overrides) -> FrameWorklistContext:
     values = {
         "assemble_video_prompt": lambda graph, fid, *, project_dir: {},
-        "apply_video_bundle_to_prompt": lambda prompt, bundle: {**prompt, "bundle_id": bundle.get("bundle_id")},
         "validate_video_prompt_node": lambda value: {"validated": value},
         "first_dialogue_extension_plan": lambda prompt_state: None,
         "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),
@@ -45,9 +44,6 @@ def test_build_worklist_raises_when_prompt_json_missing_without_graph(tmp_path) 
             project_dir=tmp_path,
             video_prompt_dir=tmp_path / "video" / "prompts",
             clips_dir=tmp_path / "video" / "clips",
-            bundle_by_frame={},
-            bundle_anchor_by_id={},
-            bundle_clip_rel_by_id={},
             context=_context(),
             dry_run=True,
         )
@@ -73,9 +69,6 @@ def test_build_worklist_reuses_existing_clip_and_records_video_update(tmp_path) 
         project_dir=tmp_path,
         video_prompt_dir=prompt_dir,
         clips_dir=clip_path.parent,
-        bundle_by_frame={},
-        bundle_anchor_by_id={},
-        bundle_clip_rel_by_id={},
         context=_context(log=logs.append),
         dry_run=False,
     )
@@ -106,9 +99,6 @@ def test_build_worklist_marks_current_rep_prompt_checkpoint_with_graph(tmp_path)
         project_dir=tmp_path,
         video_prompt_dir=prompt_dir,
         clips_dir=tmp_path / "video" / "clips",
-        bundle_by_frame={},
-        bundle_anchor_by_id={},
-        bundle_clip_rel_by_id={},
         context=_context(
             assemble_video_prompt=lambda graph, fid, *, project_dir: {
                 "input_image_path": "frames/f_002.png",
@@ -126,7 +116,7 @@ def test_build_worklist_marks_current_rep_prompt_checkpoint_with_graph(tmp_path)
     assert result.video_prompt_nodes_updated is True
 
 
-def test_build_worklist_writes_non_anchor_bundle_prompt_and_queues_anchor(tmp_path) -> None:
+def test_build_worklist_queues_each_frame_independently(tmp_path) -> None:
     graph = FakeGraph()
     for fid in ("f_003", "f_004"):
         _write_image(tmp_path / "frames" / f"{fid}.png")
@@ -134,7 +124,6 @@ def test_build_worklist_writes_non_anchor_bundle_prompt_and_queues_anchor(tmp_pa
     prompt_dir.mkdir(parents=True)
     (prompt_dir / "f_003_video.json").write_text("{}", encoding="utf-8")
     (prompt_dir / "f_004_video.json").write_text("{}", encoding="utf-8")
-    bundle = {"bundle_id": "bundle_001", "frame_ids": ["f_003", "f_004"]}
 
     result = build_phase6_frame_worklist(
         ["f_003", "f_004"],
@@ -142,9 +131,6 @@ def test_build_worklist_writes_non_anchor_bundle_prompt_and_queues_anchor(tmp_pa
         project_dir=tmp_path,
         video_prompt_dir=prompt_dir,
         clips_dir=tmp_path / "video" / "clips",
-        bundle_by_frame={"f_003": bundle, "f_004": bundle},
-        bundle_anchor_by_id={"bundle_001": "f_003"},
-        bundle_clip_rel_by_id={"bundle_001": "video/clips/bundles/bundle_001.mp4"},
         context=_context(
             assemble_video_prompt=lambda graph, fid, *, project_dir: {
                 "input_image_path": f"frames/{fid}.png",
@@ -154,8 +140,7 @@ def test_build_worklist_writes_non_anchor_bundle_prompt_and_queues_anchor(tmp_pa
         dry_run=False,
     )
 
-    assert [(item[1], item[5].as_posix(), item[6]) for item in result.frame_items] == [
-        ("f_003", (tmp_path / "video" / "clips" / "bundles" / "bundle_001.mp4").as_posix(), ["f_003", "f_004"])
+    assert [(item[1], item[6]) for item in result.frame_items] == [
+        ("f_003", ["f_003"]),
+        ("f_004", ["f_004"]),
     ]
-    non_anchor_prompt = json.loads((prompt_dir / "f_004_video.json").read_text(encoding="utf-8"))
-    assert non_anchor_prompt["video_bundle_output_path"] == "video/clips/bundles/bundle_001.mp4"

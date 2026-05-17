@@ -839,19 +839,18 @@ class VideoPromptNode(BaseModel):
     """Prompt-facing video packet built directly from FrameNode fields.
 
     The composition order intentionally mirrors the Phase 6 handoff:
-    dialogue/tone/speaker first, then the REP-authored bundle prompt, then
-    frame-authored visual/audio/camera fields.
+    dialogue/tone/speaker first, then the per-frame REP video prompt,
+    then frame-authored visual/audio/camera fields.
     """
 
     video_prompt_id: str
     frame_id: str = ""
-    frame_ids: list[str] = Field(default_factory=list)
-    bundle_id: str = ""
-    bundle_type: str = ""
     dialogue_turns: list[VideoPromptDialogueTurn] = Field(default_factory=list)
     dialogue_text: str = ""
     dialogue_performance_prompt: str = ""
-    video_bundle_prompt: str = ""
+    rep_duration: int = 5
+    rep_duration_reason: str = ""
+    rep_sensitivities: str = ""
     background_visual_description: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
@@ -862,7 +861,6 @@ class VideoPromptNode(BaseModel):
         "dialogue",
         "tone_delivery",
         "speaker_id",
-        "video_bundle_prompt",
         "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",

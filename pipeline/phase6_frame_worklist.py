@@ -14,7 +14,6 @@ FrameWorkItem = tuple[int, str, Path, dict[str, Any], Path, Path, list[str]]
 @dataclass(frozen=True)
 class FrameWorklistContext:
     assemble_video_prompt: Callable[..., dict[str, Any]]
-    apply_video_bundle_to_prompt: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
     validate_video_prompt_node: Callable[[Any], Any]
     first_dialogue_extension_plan: Callable[[dict[str, Any]], dict[str, Any] | None]
     project_relative_path: Callable[[Path, Path], str]
@@ -40,9 +39,6 @@ def build_phase6_frame_worklist(
     project_dir: Path,
     video_prompt_dir: Path,
     clips_dir: Path,
-    bundle_by_frame: dict[str, dict[str, Any]],
-    bundle_anchor_by_id: dict[str, str],
-    bundle_clip_rel_by_id: dict[str, str],
     context: FrameWorklistContext,
     dry_run: bool,
 ) -> FrameWorklistResult:
@@ -52,7 +48,6 @@ def build_phase6_frame_worklist(
     existing_clip_skips = 0
     video_updates: dict[str, str] = {}
     video_prompt_nodes_updated = False
-    queued_video_pushes: set[str] = set()
     total = len(frame_ids)
 
     for i, fid in enumerate(frame_ids, 1):
@@ -60,9 +55,6 @@ def build_phase6_frame_worklist(
         existing_prompt_data: dict[str, Any] = {}
         if graph is not None:
             prompt_data = context.assemble_video_prompt(graph, fid, project_dir=project_dir)
-            bundle = bundle_by_frame.get(fid)
-            if bundle is not None:
-                prompt_data = context.apply_video_bundle_to_prompt(prompt_data, bundle)
             video_prompt_node = prompt_data.get("video_prompt_node")
             if video_prompt_node:
                 try:
@@ -91,35 +83,6 @@ def build_phase6_frame_worklist(
             continue
         image_paths_by_fid[fid] = image_path
         update_frame_ids = [fid]
-        bundle = bundle_by_frame.get(fid)
-        bundle_id = str((bundle or {}).get("bundle_id") or "").strip()
-        push_key = fid
-        multi_frame_bundle = False
-        if bundle_id:
-            bundle_frame_ids = [
-                str(frame_id)
-                for frame_id in (bundle or {}).get("frame_ids") or []
-                if str(frame_id).strip()
-            ]
-            update_frame_ids = bundle_frame_ids or [fid]
-            multi_frame_bundle = len(update_frame_ids) > 1
-            if multi_frame_bundle:
-                push_key = bundle_id
-                out_rel = bundle_clip_rel_by_id.get(bundle_id) or f"video/clips/bundles/{bundle_id}.mp4"
-                out_path = project_dir / out_rel
-                prompt_data["video_bundle_output_path"] = out_rel
-                if not dry_run:
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                if fid != bundle_anchor_by_id.get(bundle_id, fid):
-                    if not dry_run:
-                        video_prompt_file.write_text(
-                            json.dumps(prompt_data, indent=2, ensure_ascii=False),
-                            encoding="utf-8",
-                        )
-                    continue
-                if push_key in queued_video_pushes:
-                    continue
-                queued_video_pushes.add(push_key)
         existing_rep_prompt = str(existing_prompt_data.get("rep_video_prompt") or "").strip()
         rep_prompt_too_long = len(existing_rep_prompt) > 1000
         if existing_rep_prompt and video_prompt_file.stat().st_mtime >= image_path.stat().st_mtime and not rep_prompt_too_long:
@@ -128,8 +91,7 @@ def build_phase6_frame_worklist(
                 existing_prompt_data.get("rep_video_prompt_status") or "checkpoint_reused"
             )
             prompt_data["_rep_video_prompt_checkpoint_current"] = True
-        if not multi_frame_bundle:
-            out_path = clips_dir / f"{fid}.mp4"
+        out_path = clips_dir / f"{fid}.mp4"
         extension_plan = context.first_dialogue_extension_plan(prompt_data)
         extended_out_path = out_path.with_name(f"{out_path.stem}_extended{out_path.suffix}")
         if out_path.exists() and out_path.stat().st_size > 5000:

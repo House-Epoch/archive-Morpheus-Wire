@@ -35,7 +35,7 @@ from pipeline.graph.api import get_frame_cast_records
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
-except Exception:  # pragma: no cover
+except Exception:  # pragma: no cover  # noqa: bare-except-ok
     _parse_manifest_v3 = None
 from pipeline.graph.schema import (
     NarrativeGraph,
@@ -137,7 +137,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
     """
     try:
         from pipeline.graph.field_provenance import stamp_field_provenance
-    except Exception:  # pragma: no cover - import path safety
+    except Exception:  # pragma: no cover - import path safety  # noqa: bare-except-ok
         return
     tag_id = (fields_map or {}).get("id") or ""
     tag_kind = type(node).__name__.replace("Node", "").upper()
@@ -185,7 +185,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
                 writer="cc_parser",
                 source_path=source_path,
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     # Stamp canonical nested identity fields explicitly so provenance
     # remains useful without touching removed per-entity world-lock or
@@ -213,7 +213,7 @@ def _stamp_initial_fields(node: Any, raw_tag: str, fields_map: dict[str, Any]) -
                 writer="cc_parser",
                 source_path=source_path,
             )
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
 
 
@@ -1269,7 +1269,7 @@ def _manifest_contract_duration(dialogue_lines: list[str]) -> int:
 def _manifest_doc_nodes(text: str) -> list[dict[str, Any]]:
     try:
         return list((_parse_manifest_document(text).get("nodes") or []))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return []
 
 
@@ -4165,7 +4165,7 @@ def _apply_frame_contracts(
                 return
             try:
                 setattr(obj, attr, enum_cls(cleaned))
-            except Exception:
+            except Exception:  # noqa: bare-except-ok
                 warnings.append(
                     f"WARN: frame {frame.frame_id}: invalid {attr} value '{cleaned}' in FRAME_CONTRACT"
                 )
@@ -4550,23 +4550,14 @@ def _dialogue_extension_fields(
             "video_extension_prompt": "",
         }
 
-    total_extension = math.ceil(overflow)
-    extension_count = max(1, math.ceil(total_extension / _DIALOGUE_EXTENSION_SEGMENT_SEC))
-    segment_duration = min(_DIALOGUE_EXTENSION_SEGMENT_SEC, max(2, total_extension))
-    clean_line = re.sub(r"\s+", " ", raw_line or "").strip()
-    prompt = (
-        f"Continue the same shot and performance for {speaker}. "
-        f"Keep the same camera angle, blocking, lighting, and cast continuity. "
-        f"Continue only this spoken turn: {clean_line}"
-    ).strip()
     return {
         "estimated_duration_sec": round(float(estimated_duration), 2),
         "primary_clip_duration_sec": round(float(primary_duration), 2),
         "video_extension_required": True,
-        "video_extension_count": extension_count,
-        "video_extension_total_duration_sec": float(total_extension),
-        "video_extension_segment_duration_sec": int(segment_duration),
-        "video_extension_prompt": prompt,
+        "video_extension_count": 0,
+        "video_extension_total_duration_sec": 0.0,
+        "video_extension_segment_duration_sec": 0,
+        "video_extension_prompt": "",
     }
 
 
@@ -5499,7 +5490,7 @@ def parse_cc_output(
                         warnings.extend(f"MANIFEST_SYNTAX: {e}" for e in doc_v3.errors)
                     if doc_v3.warnings:
                         warnings.extend(f"MANIFEST_WARNING: {w}" for w in doc_v3.warnings)
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     pass  # validation is best-effort; never block parsing
             project_node = _manifest_apply_project_fields(project_node, manifest_text)
             visual_direction = _manifest_visual_direction_from_document(manifest_text, project_node)
@@ -5658,14 +5649,14 @@ def parse_cc_output(
     # of data already in the graph. No LLM ask, no Replicate cost.
     try:
         _derive_post_parse_fields(graph, warnings)
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         warnings.append(
             f"WARN: post-parse derivation skipped: {type(exc).__name__}: {exc}"
         )
 
     try:
         _populate_simplified_graph_contract(graph, warnings)
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok
         warnings.append(
             f"WARN: simplified graph contract projection skipped: {type(exc).__name__}: {exc}"
         )

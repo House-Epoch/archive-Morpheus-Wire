@@ -22,7 +22,6 @@ from pipeline.graph.schema import (
     ProjectNode,
     Provenance,
 )
-from pipeline.graph.video_bundle_planner import plan_video_prompt_bundles
 
 
 def _frame_dialogue_graph() -> NarrativeGraph:
@@ -272,12 +271,3 @@ def test_dialogue_ordering_accepts_frame_owned_dialogue() -> None:
     graph = _frame_dialogue_graph()
 
     assert check_dialogue_ordering(graph) == []
-
-
-def test_video_bundle_planner_carries_frame_owned_dialogue_ids(tmp_path) -> None:
-    graph = _frame_dialogue_graph()
-
-    bundles = plan_video_prompt_bundles(graph, tmp_path, dry_run=True)
-
-    assert bundles[0]["dialogue_ids"] == ["dlg_f_001_01"]
-    assert bundles[0]["compiled_context"]["dialogue_turns"][0]["dialogue_id"] == "dlg_f_001_01"

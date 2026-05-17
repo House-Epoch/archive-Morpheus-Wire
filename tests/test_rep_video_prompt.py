@@ -2,10 +2,36 @@ import asyncio
 import json
 
 from pipeline.graph.prompt_assembler import refiner as frame_prompt_refiner
-from pipeline.graph.prompt_assembler.refiner import refine_rep_video_prompt
+from pipeline.graph.prompt_assembler.refiner import (
+    _parse_rep_video_response,
+    refine_rep_video_prompt,
+)
 from pipeline.graph.materializer import materialize_manifest
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 from pipeline.video_prompt_projection import build_video_request_projection
+
+
+def test_parse_rep_video_response_extracts_duration():
+    prompt_text = "A cinematic motion prompt describing the frame action.\n///DURATION: 7"
+    text, duration = _parse_rep_video_response(prompt_text)
+    assert duration == 7
+    assert "///DURATION" not in text
+    assert text == "A cinematic motion prompt describing the frame action."
+
+
+def test_parse_rep_video_response_defaults_to_5_without_tag():
+    prompt_text = "A cinematic motion prompt without any duration tag."
+    text, duration = _parse_rep_video_response(prompt_text)
+    assert duration == 5
+    assert text == prompt_text
+
+
+def test_parse_rep_video_response_clamps_duration_range():
+    text_low, dur_low = _parse_rep_video_response("prompt text\n///DURATION: 0")
+    assert dur_low == 1
+
+    text_high, dur_high = _parse_rep_video_response("prompt text\n///DURATION: 15")
+    assert dur_high == 10
 
 
 def test_video_projection_prefers_rep_video_prompt():

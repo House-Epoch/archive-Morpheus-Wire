@@ -77,7 +77,6 @@ def test_finalize_applies_graph_updates_reports_and_advances(tmp_path, monkeypat
         clips_dir=clips_dir,
         graph=graph,
         store="store",
-        video_bundles=[{"bundle_id": "bundle_001"}],
         frame_ids=["f_001", "f_002"],
         rep_prompt_updates={"f_001": "refined prompt"},
         video_updates={"f_002": "video/clips/f_001.mp4"},
@@ -122,7 +121,6 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
         enforce_phase6_video_clip_gate(
             project_dir=tmp_path,
             clips_dir=tmp_path / "video" / "clips",
-            video_bundles=[],
             frame_ids=["f_001", "f_002"],
             stats=_stats(gen_failed=2, refine_failed=1, extension_failed=3),
             dry_run=False,
@@ -172,7 +170,6 @@ def test_finalize_dry_run_skips_outputs_and_advances(tmp_path) -> None:
         clips_dir=tmp_path / "video" / "clips",
         graph=FakeGraph(),
         store="store",
-        video_bundles=[],
         frame_ids=["f_001"],
         rep_prompt_updates={"f_001": "dry run prompt"},
         video_updates={"f_001": "video/clips/f_001.mp4"},

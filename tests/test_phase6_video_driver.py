@@ -9,7 +9,6 @@ from pipeline.phase6_video_driver import (
     Phase6VideoDriverContext,
     run_phase6_video_generation_pipeline,
 )
-from pipeline.phase6_video_planning import VideoBundlePlanningResult
 from pipeline.phase6_video_queue import Phase6VideoQueueResult
 
 
@@ -52,7 +51,6 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "timer_factory": FakeTimer,
         "graph_store_factory": lambda *args, **kwargs: FakeStore(FakeGraph(["f_001"])),
         "load_rep_manifest_context": lambda *args, **kwargs: "manifest context",
-        "plan_phase6_video_bundles": lambda *args, **kwargs: VideoBundlePlanningResult([], {}, {}, {}, {}),
         "build_phase6_frame_worklist": lambda *args, **kwargs: FrameWorklistResult(
             frame_items=[],
             image_paths_by_fid={},
@@ -78,14 +76,7 @@ def _context(tmp_path: Path, calls: list[Any], **overrides) -> Phase6VideoDriver
         "finalize_phase6_video_generation": lambda **kwargs: calls.append(("finalize", kwargs)),
         "safe_int": lambda value, fallback: int(value or fallback),
         "run_async": lambda value: value,
-        "build_video_push_judge_contexts": lambda *args, **kwargs: [],
-        "judge_rep_video_push_boundaries": lambda *args, **kwargs: {},
-        "plan_video_prompt_bundles": lambda *args, **kwargs: [],
-        "merge_existing_video_bundle_prompts": lambda *args, **kwargs: 0,
-        "refine_rep_video_bundle_prompt": lambda *args, **kwargs: {},
-        "write_video_prompt_bundles": lambda *args, **kwargs: None,
         "assemble_video_prompt": lambda *args, **kwargs: {},
-        "apply_video_bundle_to_prompt": lambda prompt, bundle: prompt,
         "validate_video_prompt_node": lambda value: value,
         "first_dialogue_extension_plan": lambda prompt_state: None,
         "project_relative_path": lambda project_dir, path: path.relative_to(project_dir).as_posix(),

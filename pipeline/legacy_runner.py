@@ -689,7 +689,7 @@ def _server_already_running() -> bool:
         import urllib.request
         urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
         return True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
 
@@ -711,7 +711,7 @@ def wait_for_server(dry_run: bool) -> None:
             urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
             log_ok("Server is ready")
             return
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             time.sleep(SERVER_POLL_INTERVAL)
 
     # Dump the server log tail for diagnosis
@@ -962,7 +962,7 @@ def build_context_seed(project_dir: Path) -> str:
                         f"- **Agent** `{agent.get('name', 'unknown')}` on `{agent.get('runsOn', 'unknown')}`"
                     )
             sections.append("\n")
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass  # Config is already embedded as raw JSON above
 
     # 3. Outline skeleton
@@ -1389,7 +1389,7 @@ def quality_gate_phase_1(base: Path) -> list[str]:
                 for name in ("staging_sequence.json", "scene_contract.json", "summary.json", "dialogue_by_speaker.json"):
                     if not (scene_dir / name).exists():
                         issues.append(f"{scene_dir.relative_to(base).as_posix()}/{name} missing")
-        except Exception as exc:
+        except Exception as exc:  # noqa: bare-except-ok
             issues.append(f"scene_packs/manifest.json parse error: {exc}")
     return _dedupe_issues(issues)
 
@@ -1514,7 +1514,7 @@ def quality_gate_phase_2(base: Path) -> list[str]:
                 )
 
                 issues.extend(counter_signals_to_issues(collect_phase2_schema_counter_signals(base)))
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 issues.append(f"Phase 2 schema counterwave check failed: {exc}")
 
     skeleton = base / "creative_output" / "outline_skeleton.md"
@@ -2040,7 +2040,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                 beat_id = str(beat["id"])
                 try:
                     frame_outputs[beat_id] = future.result()
-                except Exception as exc:
+                except Exception as exc:  # noqa: bare-except-ok
                     failures.append(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc})")
                     continue
                 count = _manifest_frame_block_count(frame_outputs[beat_id])
@@ -2081,7 +2081,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict) -> None:
                     beat_id = str(beat["id"])
                     try:
                         frame_outputs[beat_id] = future.result()
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: bare-except-ok
                         failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
                         continue
                     count = _manifest_frame_block_count(frame_outputs[beat_id])
@@ -3454,7 +3454,7 @@ def _phase_2_creative_writer_rep_legacy(dry_run: bool, phase_timers: dict) -> No
                         "adjustments": coerced[:32],
                     })
                     write_manifest(manifest)
-                except Exception as _exc:
+                except Exception as _exc:  # noqa: bare-except-ok
                     pass
                 # Skip the "REP did not converge" fail — we're aligned
                 # with schema now.
@@ -4480,7 +4480,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             try:
                 worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
                 _handle_worker_completion(i, frame_id, worker_result, None)
-            except Exception as exc:
+            except Exception as exc:  # noqa: bare-except-ok
                 _handle_worker_completion(i, frame_id, None, exc)
             if graph_dirty:
                 save_graph_projection(graph, PROJECT_DIR, store=store)
@@ -4530,7 +4530,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                     try:
                         worker_result = future.result()
                         _handle_worker_completion(job_idx, job_frame_id, worker_result, None)
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: bare-except-ok
                         _handle_worker_completion(job_idx, job_frame_id, None, exc)
                     _submit_next()
 
@@ -4886,21 +4886,12 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
     import asyncio as _aio
 
     from pipeline.graph.prompt_assembler.refiner import (
-        judge_rep_video_push_boundaries,
-        refine_rep_video_bundle_prompt,
         refine_rep_video_prompt,
     )
     from pipeline.graph.prompt_assembler import assemble_video_prompt
     from pipeline.graph.runtime_state import mark_frame_video, project_relative_path, save_graph_projection
     from pipeline.graph.schema import VideoPromptNode
     from pipeline.graph.store import GraphStore
-    from pipeline.graph.video_bundle_planner import (
-        apply_video_bundle_to_prompt,
-        build_video_push_judge_contexts,
-        merge_existing_video_bundle_prompts,
-        plan_video_prompt_bundles,
-        write_video_prompt_bundles,
-    )
 
     dialogue_extension_context = _phase6_dialogue_extension_context()
 
@@ -4944,20 +4935,12 @@ def _phase_6_video_driver_context(phase_timers: dict) -> Phase6VideoDriverContex
         timer_factory=Timer,
         graph_store_factory=GraphStore,
         load_rep_manifest_context=_phase6_video_driver.phase6_video_planning.load_rep_manifest_context,
-        plan_phase6_video_bundles=_phase6_video_driver.phase6_video_planning.plan_phase6_video_bundles,
         build_phase6_frame_worklist=_phase6_video_driver.phase6_frame_worklist.build_phase6_frame_worklist,
         run_phase6_refine_generate_queue=_phase6_video_driver.phase6_video_queue.run_phase6_refine_generate_queue,
         finalize_phase6_video_generation=_phase6_video_driver.phase6_video_finalize.finalize_phase6_video_generation,
         safe_int=_safe_int,
         run_async=_aio.run,
-        build_video_push_judge_contexts=build_video_push_judge_contexts,
-        judge_rep_video_push_boundaries=judge_rep_video_push_boundaries,
-        plan_video_prompt_bundles=plan_video_prompt_bundles,
-        merge_existing_video_bundle_prompts=merge_existing_video_bundle_prompts,
-        refine_rep_video_bundle_prompt=refine_rep_video_bundle_prompt,
-        write_video_prompt_bundles=write_video_prompt_bundles,
         assemble_video_prompt=assemble_video_prompt,
-        apply_video_bundle_to_prompt=apply_video_bundle_to_prompt,
         validate_video_prompt_node=VideoPromptNode.model_validate,
         first_dialogue_extension_plan=(
             _phase6_dialogue_extension.first_dialogue_extension_plan

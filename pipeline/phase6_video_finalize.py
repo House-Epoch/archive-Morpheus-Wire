@@ -34,7 +34,6 @@ def finalize_phase6_video_generation(
     clips_dir: Path,
     graph: Any,
     store: Any,
-    video_bundles: list[dict[str, Any]] | tuple[dict[str, Any], ...],
     frame_ids: list[str],
     rep_prompt_updates: dict[str, str],
     video_updates: dict[str, str],
@@ -76,7 +75,6 @@ def finalize_phase6_video_generation(
     enforce_phase6_video_clip_gate(
         project_dir=project_dir,
         clips_dir=clips_dir,
-        video_bundles=video_bundles,
         frame_ids=frame_ids,
         stats=stats,
         dry_run=dry_run,
@@ -90,7 +88,6 @@ def enforce_phase6_video_clip_gate(
     *,
     project_dir: Path,
     clips_dir: Path,
-    video_bundles: list[dict[str, Any]] | tuple[dict[str, Any], ...],
     frame_ids: list[str],
     stats: dict[str, int],
     dry_run: bool,
@@ -99,7 +96,7 @@ def enforce_phase6_video_clip_gate(
     if dry_run:
         return
     try:
-        expected_clip_count = len(video_bundles) if video_bundles else len(frame_ids)
+        expected_clip_count = len(frame_ids)
         produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
         if expected_clip_count > 0 and produced_clip_count == 0:
             blocked_details = {

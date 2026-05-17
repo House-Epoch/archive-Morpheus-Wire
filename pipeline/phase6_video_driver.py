@@ -9,7 +9,6 @@ from typing import Any, Callable, NoReturn
 
 from pipeline import phase6_frame_worklist
 from pipeline import phase6_video_finalize
-from pipeline import phase6_video_planning
 from pipeline import phase6_video_queue
 
 
@@ -30,20 +29,12 @@ class Phase6VideoDriverContext:
     timer_factory: Callable[[], Any]
     graph_store_factory: Callable[..., Any]
     load_rep_manifest_context: Callable[..., str]
-    plan_phase6_video_bundles: Callable[..., Any]
     build_phase6_frame_worklist: Callable[..., Any]
     run_phase6_refine_generate_queue: Callable[..., Any]
     finalize_phase6_video_generation: Callable[..., None]
     safe_int: Callable[[Any, int], int]
     run_async: Callable[[Any], Any]
-    build_video_push_judge_contexts: Callable[..., list[dict[str, Any]]]
-    judge_rep_video_push_boundaries: Callable[..., Any]
-    plan_video_prompt_bundles: Callable[..., list[dict[str, Any]]]
-    merge_existing_video_bundle_prompts: Callable[..., int]
-    refine_rep_video_bundle_prompt: Callable[..., Any]
-    write_video_prompt_bundles: Callable[..., Any]
     assemble_video_prompt: Callable[..., dict[str, Any]]
-    apply_video_bundle_to_prompt: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
     validate_video_prompt_node: Callable[[Any], Any]
     first_dialogue_extension_plan: Callable[[dict[str, Any]], dict[str, Any] | None]
     project_relative_path: Callable[[Path, Path], str]
@@ -127,43 +118,14 @@ def run_phase6_video_generation_pipeline(
         max_context_chars=context.safe_int(os.getenv("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS"), 60000),
         log_warn=context.log_warn,
     )
-    judge_enabled = (
-        os.getenv("MORPHEUSWIRE_REP_VIDEO_PUSH_JUDGE", "1").strip().lower()
-        not in {"0", "false", "off", "no"}
-    )
-    bundle_plan = context.plan_phase6_video_bundles(
-        graph,
-        base,
-        frame_ids,
-        context=phase6_video_planning.VideoBundlePlanningContext(
-            build_video_push_judge_contexts=context.build_video_push_judge_contexts,
-            judge_rep_video_push_boundaries=context.judge_rep_video_push_boundaries,
-            plan_video_prompt_bundles=context.plan_video_prompt_bundles,
-            merge_existing_video_bundle_prompts=context.merge_existing_video_bundle_prompts,
-            refine_rep_video_bundle_prompt=context.refine_rep_video_bundle_prompt,
-            write_video_prompt_bundles=context.write_video_prompt_bundles,
-            run_async=context.run_async,
-            log=context.log,
-            log_warn=context.log_warn,
-        ),
-        refine_enabled=refine_enabled,
-        judge_enabled=judge_enabled,
-        dry_run=dry_run,
-    )
-    video_bundles = bundle_plan.video_bundles
-
     worklist_result = context.build_phase6_frame_worklist(
         frame_ids,
         graph=graph,
         project_dir=base,
         video_prompt_dir=video_prompt_dir,
         clips_dir=clips_dir,
-        bundle_by_frame=bundle_plan.bundle_by_frame,
-        bundle_anchor_by_id=bundle_plan.bundle_anchor_by_id,
-        bundle_clip_rel_by_id=bundle_plan.bundle_clip_rel_by_id,
         context=phase6_frame_worklist.FrameWorklistContext(
             assemble_video_prompt=context.assemble_video_prompt,
-            apply_video_bundle_to_prompt=context.apply_video_bundle_to_prompt,
             validate_video_prompt_node=context.validate_video_prompt_node,
             first_dialogue_extension_plan=context.first_dialogue_extension_plan,
             project_relative_path=context.project_relative_path,
@@ -217,7 +179,6 @@ def run_phase6_video_generation_pipeline(
         clips_dir=clips_dir,
         graph=graph,
         store=store,
-        video_bundles=video_bundles,
         frame_ids=frame_ids,
         rep_prompt_updates=queue_result.rep_prompt_updates,
         video_updates=video_updates,
