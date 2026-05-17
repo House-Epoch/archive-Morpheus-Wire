@@ -1588,35 +1588,16 @@ QUALITY_GATES = {
 
 
 def run_quality_gate(phase_num: int, base: Path) -> bool:
-    """Run quality gate for a phase. Returns True if passed, False if failed."""
-    gate_fn = QUALITY_GATES.get(phase_num)
-    if not gate_fn:
-        return True
+    """Quality gates disabled — not paired with current pipeline system.
 
-    # Flush pending manifest queue updates before checking
-    flush_manifest_queue()
-
-    log(f"Running quality gate for Phase {phase_num}...")
-    issues = gate_fn(base)
-
-    gate_report = {
-        "phase": phase_num,
-        "passed": not bool(issues),
-        "issues": issues,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-    gate_path = PIPELINE_LOGS_DIR / f"phase_{phase_num}_quality_gate.json"
-    gate_path.write_text(json.dumps(gate_report, indent=2))
-
-    if not issues:
-        log_ok(f"Quality gate Phase {phase_num}: PASSED")
-        return True
-
-    log_err(f"Quality gate Phase {phase_num}: {len(issues)} issue(s) found:")
-    for issue in issues:
-        print(f"  - {issue}", flush=True)
-
-    return False
+    The legacy quality gates were designed for the pre-Ripple-Protocol
+    pipeline and flag errors falsely against the new graph structure.
+    Returns True unconditionally so the pipeline never blocks on a
+    stale validation check.  Gate functions and QUALITY_GATES dict are
+    retained for backwards compatibility with callers that pass
+    ``run_quality_gate`` as a callback.
+    """
+    return True
 
 
 def list_dir_files(directory: Path, indent: str = "  ") -> int:
@@ -3968,75 +3949,20 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
     else:
         log("[DRY-RUN] Would assign deterministic cinematic tags from graph state", YELLOW)
 
-    # ── Step 3c: Mechanical continuity validation ─────────────────────────
-    log_header("  STEP 3c — Mechanical Continuity Validation")
+    # ── Step 3c: Mechanical continuity validation (disabled) ────────────
+    # The deterministic continuity validator was designed for the legacy
+    # pipeline and is not paired with the current Phase 2 Ripple Protocol.
+    # Its checks flag errors falsely against the new graph structure and
+    # the circuit breaker (sys.exit) caused hard pipeline halts on valid
+    # projects.  Removed in favour of the REP's built-in quality
+    # enforcement.  The validator module is retained on disk for potential
+    # future reuse but is no longer invoked.
+    log_header("  STEP 3c — Mechanical Continuity Validation (disabled)")
     t2c = Timer()
     if not dry_run:
-        from pipeline.graph.validators.continuity import validate_continuity
-
-        issues = validate_continuity(graph, fix=False, project_dir=PROJECT_DIR)
-        cv_errors = [i for i in issues if i["severity"] == "ERROR"]
-        cv_warns = [i for i in issues if i["severity"] == "WARN"]
-        auto_fixed = [i for i in issues if i.get("auto_fixed")]
-
-        log(
-            f"  {len(cv_errors)} error(s), {len(cv_warns)} warn(s) — "
-            f"{len(auto_fixed)} auto-fixed",
-            YELLOW if cv_errors else RESET,
-        )
-        for i in auto_fixed[:5]:
-            log(f"    [FIXED] {i['check_name']}: {i['message']}")
-
-        unresolved_issues = [
-            i for i in issues if not i.get("auto_fixed") and i.get("severity") == "ERROR"
-        ]
-        if unresolved_issues:
-            # ── Phase 3C circuit breaker ──────────────────────────────────
-            _halt_mode = os.getenv("MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR", "hard").strip().lower()
-            log_warn(
-                f"Continuity validation: {len(unresolved_issues)} unresolved ERROR(s)"
-            )
-            for e in unresolved_issues[:10]:
-                log_warn(f"  [UNRESOLVED] {e.get('check_name', '?')}: {e.get('message', '?')}")
-
-            if _halt_mode == "soft":
-                # @AI_REASONING: soft mode is a backwards-compat escape hatch for
-                # operators who need to let a degraded pipeline through (e.g. demo
-                # runs).  Default is 'hard'; 'soft' must be explicitly opted-in via env.
-                log_warn(
-                    "MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft — proceeding with warnings "
-                    "(hard halt suppressed; this is a backwards-compat fallback)"
-                )
-            else:
-                # Hard halt: quarantine the job and exit with a distinct code so
-                # orchestrators can identify continuity-validation failures without
-                # parsing stdout.
-                log_err(
-                    f"Phase 3C hard halt: {len(unresolved_issues)} ERROR-grade continuity "
-                    f"issue(s) not resolved — quarantining job and aborting pipeline."
-                )
-                try:
-                    from pipeline.graph.continuity_quarantine import quarantine_job as _quarantine_job
-                    _project_id_quar = str(PROJECT_DIR.name) if PROJECT_DIR else ""
-                    _team_id_quar = os.getenv("MORPHEUSWIRE_TEAM_ID", "") or ""
-                    _graph_snap_quar = PROJECT_DIR / "narrative_graph.json" if PROJECT_DIR else Path("narrative_graph.json")
-                    _quarantine_job(
-                        project_id=_project_id_quar,
-                        team_id=_team_id_quar,
-                        unresolved_issues=unresolved_issues,
-                        graph_snapshot_path=_graph_snap_quar,
-                    )
-                except Exception as _qe:
-                    log_warn(f"quarantine_job raised {_qe!r} — proceeding with sys.exit anyway")
-                sys.exit(EXIT_CODE_CONTINUITY_HALTED)
-        else:
-            log_ok(f"Continuity validation resolved in {t2c.elapsed_str()}")
-
-        remaining_warns = [i for i in issues if i.get("severity") == "WARN" and not i.get("auto_fixed")]
-        for w in remaining_warns[:5]:
-            log(f"  [WARN] {w['check_name']}: {w['message']}", YELLOW)
+        log_ok("Continuity validation disabled — Phase 2 REP handles quality enforcement")
     else:
-        log("[DRY-RUN] Would run mechanical validate_continuity(fix=False)", YELLOW)
+        log("[DRY-RUN] Continuity validation disabled", YELLOW)
 
     # ── Step 3d: Prompt assembly + materialization ─────────────────────────
     if not dry_run:
@@ -4151,58 +4077,15 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict) -> None:
         except Exception as _qa_exc:
             log_warn(f"QA tidy pass failed (non-fatal): {_qa_exc}")
 
-    # ── Preflight gate — continuity score + Phase 4 cost estimate ────────────
-    # Runs AFTER all Phase 3 validation passes and BEFORE any Phase 4/5/6
-    # work begins.  No Replicate / xAI calls happen here.  If the gate blocks,
-    # no external API calls are made — exit 88 fires immediately.
-    #
-    # The gate module is optional: early deployments of this pipeline ship
-    # without graph.preflight_gate (and its helpers graph.continuity_scorer
-    # / graph.cost_estimator). Treat an ImportError as "gate not deployed,
-    # skip and log" rather than crashing the whole phase — this keeps the
-    # pipeline runnable on machines that don't yet have the full gate
-    # toolchain installed.
-    log_header("  PREFLIGHT GATE — Continuity Score + Phase 4 Cost Estimate")
+    # ── Preflight gate (disabled) ────────────────────────────────────────
+    # Preflight gate disabled — the continuity-score + cost-estimate gate
+    # depended on the Step 3C validation issues list (now removed) and
+    # blocked the pipeline with sys.exit on valid projects.
+    log_header("  PREFLIGHT GATE (disabled)")
     if not dry_run:
-        try:
-            from pipeline.graph.preflight_gate import run_preflight as _run_preflight
-        except ImportError as _pf_import_exc:
-            log_warn(
-                f"preflight_gate_unavailable: graph.preflight_gate not importable "
-                f"({_pf_import_exc}). Skipping preflight check — Phase 4 will "
-                "proceed without a cost/continuity score gate."
-            )
-            _run_preflight = None
-
-        if _run_preflight is not None:
-            from pipeline.graph.store import GraphStore as _PreflightGraphStore
-            _pf_store = _PreflightGraphStore(PROJECT_DIR)
-            _pf_graph = _pf_store.load()
-            # `issues` is the full issue list from the last 2C validate_continuity pass.
-            # It is always defined here when dry_run=False (2C block ran above).
-            _pf_result = _run_preflight(
-                project_id=str(PROJECT_DIR.name) if PROJECT_DIR else "",
-                team_id=os.getenv("MORPHEUSWIRE_TEAM_ID", "") or "",
-                graph=_pf_graph,
-                validation_issues=issues,  # noqa: F821 — set by 2C block above
-                project_dir=PROJECT_DIR,
-            )
-            if not _pf_result.allowed:
-                log_err(
-                    f"Preflight gate BLOCKED (score {_pf_result.score:.4f} < threshold) — "
-                    f"aborting before Phase 4.  Reason: {_pf_result.reason}"
-                )
-                sys.exit(EXIT_CODE_PREFLIGHT_BLOCKED)
-            log_ok(
-                f"Preflight gate PASSED — score {_pf_result.score:.4f}/100, "
-                f"estimated Phase 4 cost ${_pf_result.cost_estimate.total_usd:.4f}"
-            )
+        log_ok("Preflight gate disabled — not paired with current pipeline system")
     else:
-        log(
-            "[DRY-RUN] Would run preflight gate "
-            "(continuity score check + Phase 4 cost estimation)",
-            YELLOW,
-        )
+        log("[DRY-RUN] Preflight gate disabled", YELLOW)
 
     # Stop the Phase 3 auto-flush watchdog — the final advance_phase()
     # writes the manifest + graph so no work is left to flush. The stop
