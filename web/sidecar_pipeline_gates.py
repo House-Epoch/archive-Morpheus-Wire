@@ -20,7 +20,11 @@ def phase_ready_for_downstream(
     *,
     phase_complete: PhaseComplete,
 ) -> bool:
-    return manifest_phase_complete(manifest, phase_number) and phase_complete(manifest, phase_number)
+    # Trust the manifest as the authoritative completion signal.
+    # The previous dual-check (manifest AND artifact evidence) caused
+    # approval-gate loops when storage pointers lagged the manifest
+    # (observed on references gate and frame-generation gate).
+    return manifest_phase_complete(manifest, phase_number)
 
 
 def phases_complete_through(
@@ -29,7 +33,12 @@ def phases_complete_through(
     *,
     phase_complete: PhaseComplete,
 ) -> bool:
-    return all(phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
+    # Trust manifest completion for routing decisions.  The artifact-
+    # evidence check (phase_complete callback) caused catchup loops
+    # when composed-frame or clip counts lagged the manifest on cold
+    # web pods.  The manifest is stamped by the worker at phase end
+    # and is the authoritative record.
+    return all(manifest_phase_complete(manifest, phase_number) for phase_number in range(target_phase + 1))
 
 
 def phase_blocked(manifest: dict[str, Any], phase_number: int) -> bool:
@@ -109,22 +118,14 @@ def next_pipeline_target(
             return ("reference_build", 4)
         return None
 
-    expected_frames = int((artifact_progress or {}).get("expectedFrameCount") or 0)
-    composed_frames = int((artifact_progress or {}).get("composedFrameCount") or 0)
-    clip_count = int((artifact_progress or {}).get("clipCount") or 0)
-    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-    clips_incomplete = expected_frames > 0 and clip_count < expected_frames
-
     if references_gate_approved and (
         5 in dirty_phases
         or not phases_complete_through(manifest, 5, phase_complete=phase_complete)
-        or frames_incomplete
     ):
         return ("frame_generation", 5)
     if timeline_gate_approved and (
         6 in dirty_phases
         or not phases_complete_through(manifest, 6, phase_complete=phase_complete)
-        or clips_incomplete
     ):
         return ("video_generation", 6)
     return None

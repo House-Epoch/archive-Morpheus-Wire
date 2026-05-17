@@ -42,8 +42,16 @@ def test_manifest_phase_helpers() -> None:
     assert phase_blocked(manifest, 2)
     assert dirty_phases_from_invalidations({"phase_4": {}, "other": {}, "phase_x": {}}) == {4}
     assert phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete({1}))
-    assert not phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete(set()))
-    assert phases_complete_through(manifest, 2, phase_complete=_phase_complete({0, 1, 2}))
+    # phase_ready_for_downstream now trusts manifest only — artifact
+    # evidence (phase_complete callback) is no longer required.
+    assert phase_ready_for_downstream(manifest, 1, phase_complete=_phase_complete(set()))
+    assert not phase_ready_for_downstream(manifest, 2, phase_complete=_phase_complete({2}))
+    # phases_complete_through checks manifest for all phases 0..target.
+    # The test manifest only has phase_1 complete, so through-1 is False
+    # (phase_0 is not in the manifest).
+    assert not phases_complete_through(manifest, 1, phase_complete=_phase_complete({0, 1}))
+    both_complete = _manifest_with_complete_phases(0, 1)
+    assert phases_complete_through(both_complete, 1, phase_complete=_phase_complete(set()))
 
 
 def test_next_pipeline_target_respects_blocked_phase(tmp_path: Path) -> None:
@@ -96,21 +104,31 @@ def test_next_pipeline_target_routes_pre_asset_gate_to_references(tmp_path: Path
     ) == ("reference_build", 4)
 
 
-def test_next_pipeline_target_routes_missing_frames_and_clips(tmp_path: Path) -> None:
-    manifest = _manifest_with_complete_phases(1, 2, 3, 4)
+def test_next_pipeline_target_routes_frame_and_video_by_manifest(tmp_path: Path) -> None:
+    # With manifest phases 0-4 complete but NOT 5, frame generation is needed
+    manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4)
 
     assert next_pipeline_target(
         tmp_path,
         manifest,
         {"referencesApprovedAt": "now"},
-        {"expectedFrameCount": 3, "composedFrameCount": 1, "clipCount": 0},
-        phase_complete=_phase_complete({1, 2, 3, 4}),
+        phase_complete=_phase_complete({0, 1, 2, 3, 4}),
     ) == ("frame_generation", 5)
+
+    # With manifest phases 0-5 complete but NOT 6, video generation is needed
     video_ready_manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4, 5)
     assert next_pipeline_target(
         tmp_path,
         video_ready_manifest,
         {"timelineApprovedAt": "now"},
-        {"expectedFrameCount": 3, "composedFrameCount": 3, "clipCount": 2},
         phase_complete=_phase_complete({0, 1, 2, 3, 4, 5}),
     ) == ("video_generation", 6)
+
+    # With all manifest phases complete, no target needed
+    all_complete = _manifest_with_complete_phases(0, 1, 2, 3, 4, 5, 6)
+    assert next_pipeline_target(
+        tmp_path,
+        all_complete,
+        {"timelineApprovedAt": "now"},
+        phase_complete=_phase_complete({0, 1, 2, 3, 4, 5, 6}),
+    ) is None

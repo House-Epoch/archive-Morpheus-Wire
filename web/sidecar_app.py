@@ -1910,54 +1910,15 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 5,
                 reason="phase_4_artifact_complete_reference_gate",
             )
-            # Asset-index overlay self-heal (Phase C1 parity).  The catch-up
-            # function runs _overlay_asset_index_onto_local_graph when the
-            # manifest says Phase 4 is complete but phase_completion_state(4)
-            # disagrees (missing storage_object_path on entity nodes).
-            # Without the same heal here, a references-gate approval that
-            # lands inside the catch-up debounce window sees stale graph
-            # pointers, evaluates phase4_ready_for_frames=False, and loops
-            # the user back to reference_review by re-spawning Phase 4.
-            if _manifest_phase_complete(manifest, 4) and not _phase_complete(manifest, 4):
-                persistence = get_assets_persistence(http_client)
-                if persistence is not None:
-                    try:
-                        await _overlay_asset_index_onto_local_graph(
-                            project_id,
-                            persistence,
-                            PROJECTS_ROOT,
-                        )
-                        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-                    except Exception as exc:
-                        log_exception_with_context(
-                            "WorkflowGate",
-                            "reference_gate_asset_overlay_failed",
-                            exc,
-                            level=logging.WARNING,
-                            project_id=project_id,
-                        )
         existing_approvals = state.get("approvals") or {}
-        phase4_ready_for_frames = _phase_ready_for_downstream(manifest, 4)
-        # References gate (post-Phase-4 review): the user has reviewed the
-        # generated cast/locations/props and is approving them. Only move to
-        # Phase 5 when Phase 4 is complete in both the manifest and artifact
-        # evidence; run_pipeline.py --phase 5 enforces the manifest prerequisite.
-        #
-        # The graph desync that originally motivated this branch (Phase 4
-        # worker writing `storage_object_path` for cast composites but not
-        # for location/prop primary images) is fixed at two layers now:
-        #   - sync_project_tree always patches every entity's storage
-        #     pointer post-upload (persistence assets Phase A).
-        #   - _ensure_pipeline_catchup runs the asset-index overlay as a
-        #     self-heal whenever phase_4 manifest-complete diverges from
-        #     phase_completion_state(4) (catchup Phase C1).
-        # This branch is retained as belt-and-suspenders for the residual
-        # race where the user POSTs the references gate inside the catchup
-        # debounce window before the self-heal lands, AND for any future
-        # desync class we haven't anticipated. Pre-asset gate keeps the legacy
-        # spawn behavior because that gate signals the *start* of asset gen, not
-        # its completion.
-        if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_ready_for_frames:
+        phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
+        # References gate: trust the manifest as the authoritative Phase 4
+        # completion signal.  The previous dual-check (manifest AND artifact
+        # evidence via _phase_ready_for_downstream) caused approval-gate
+        # loops when storage pointers lagged the manifest on cold web pods.
+        # Pre-asset gate keeps the legacy spawn behavior because that gate
+        # signals the *start* of asset gen, not its completion.
+        if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
             approvals = _apply_gate_approval(state, gate)
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
             await _spawn_pipeline_phase_job(
@@ -1966,7 +1927,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 display_name="Frame Generation",
                 **_pipeline_spawn_kwargs("frame_generation", 5),
             )
-        elif pre_asset_gate or not phase4_ready_for_frames:
+        elif pre_asset_gate or not phase4_manifest_complete:
             approvals = dict(existing_approvals)
             approvals["preAssetsApprovedAt"] = datetime.now(timezone.utc).isoformat()
             if references_gate:
