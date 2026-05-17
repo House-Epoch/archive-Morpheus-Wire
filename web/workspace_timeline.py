@@ -77,6 +77,8 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
         if isinstance(graph_frame, dict):
             if not materialized.get("generatedImagePath") and graph_frame.get("composed_image_path"):
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
+            if not materialized.get("videoPath") and graph_frame.get("video_path"):
+                materialized["videoPath"] = graph_frame.get("video_path")
             for key in (
                 "storage_object_path",
                 "storage_bucket",
@@ -122,6 +124,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "atmosphericSoundDescription": frame.get("atmospheric_sound_description") or "",
                 "lighting": frame.get("lighting") or "",
                 "generatedImagePath": frame.get("composed_image_path"),
+                "videoPath": frame.get("video_path"),
                 "storage_object_path": frame.get("storage_object_path"),
                 "storage_bucket": frame.get("storage_bucket"),
                 "video_storage_object_path": frame.get("video_storage_object_path"),

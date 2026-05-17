@@ -405,7 +405,7 @@ Returns a video file URL (MP4) with synchronized audio.
 ## Model Notes
 
 - **Three modes**: text-to-video, image-to-video, and video editing
-- **Extension workflow**: Phase 5 seeds extension from the last 3 seconds of the prior clip, then stitches only the generated continuation after the original clip so the overlap is not duplicated.
+- **Extension workflow**: Phase 5 seeds extension from the last 3 seconds of the prior clip. The pipeline trims the leading 3-second overlap from each returned extension segment (via `_trim_extension_overlap` in `phase6_dialogue_extension.py`) before concatenation, producing seamless playback without repeated frames.
 - Native audio generation — background music, sound effects, and ambient audio are generated and synced automatically
 - Supports character animation with potential lip-sync capabilities
 - Prompt structure recommendation: "Subject + Action + Setting + Camera + Lighting/Mood" in natural sentences

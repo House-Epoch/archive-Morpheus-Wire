@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import subprocess
+from unittest.mock import patch
 
 from pipeline import whisper_check
 from pipeline.phase6_dialogue_extension import (
     DialogueExtensionContext,
+    _EXTENSION_OVERLAP_SECONDS,
+    _trim_extension_overlap,
     extend_dialogue_clip_from_remaining_text,
 )
 from pipeline.whisper_check import (
@@ -108,6 +111,49 @@ def test_replicate_model_reference_parts_supports_owner_name_version() -> None:
     assert version == "3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
 
 
+def test_trim_extension_overlap_removes_leading_seconds(tmp_path) -> None:
+    """Verify that _trim_extension_overlap invokes ffmpeg to strip the overlap."""
+    segment = tmp_path / "seg01.mp4"
+    segment.write_bytes(b"fake video data")
+    trimmed_path = segment.with_suffix(".trimmed.mp4")
+    log_messages: list[str] = []
+
+    def mock_run(cmd, **kwargs):
+        if cmd[0] == "ffprobe":
+            return subprocess.CompletedProcess(cmd, 0, stdout="7.5\n", stderr="")
+        if cmd[0] == "ffmpeg":
+            assert "-ss" in cmd
+            ss_idx = cmd.index("-ss")
+            assert cmd[ss_idx + 1] == str(_EXTENSION_OVERLAP_SECONDS)
+            # Simulate ffmpeg writing the trimmed file
+            trimmed_path.write_bytes(b"trimmed video")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    with patch("pipeline.phase6_dialogue_extension.subprocess.run", side_effect=mock_run):
+        _trim_extension_overlap(segment, lambda msg: log_messages.append(msg))
+
+    assert len(log_messages) == 1
+    assert "trimmed" in log_messages[0]
+
+
+def test_trim_extension_overlap_skips_short_segment(tmp_path) -> None:
+    """Segments shorter than _EXTENSION_OVERLAP_SECONDS should not be trimmed."""
+    segment = tmp_path / "seg_short.mp4"
+    segment.write_bytes(b"tiny")
+    log_messages: list[str] = []
+
+    def mock_run(cmd, **kwargs):
+        if cmd[0] == "ffprobe":
+            return subprocess.CompletedProcess(cmd, 0, stdout="2.5\n", stderr="")
+        raise AssertionError("ffmpeg should not be called for short segments")
+
+    with patch("pipeline.phase6_dialogue_extension.subprocess.run", side_effect=mock_run):
+        _trim_extension_overlap(segment, lambda msg: log_messages.append(msg))
+
+    assert len(log_messages) == 0
+
+
 def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -> None:
     source = tmp_path / "f_001.mp4"
     source.write_bytes(b"primary video")
@@ -138,23 +184,25 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
         project_relative_path=lambda project_dir, path: str(path.relative_to(project_dir)),
     )
 
-    result = extend_dialogue_clip_from_remaining_text(
-        "f_001",
-        source,
-        {
-            "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-            "extension_count": 1,
-            "extension_segment_duration_sec": 4,
-            "ending_phrase": "the dry cleaning",
-        },
-        context=context,
-        fallback_prompt="Continue the shot.",
-        original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-        duration=4,
-        out_path=out_path,
-        max_segments_cap=2,
-        dry_run=False,
-    )
+    # Patch _trim_extension_overlap so the test does not require real ffmpeg
+    with patch("pipeline.phase6_dialogue_extension._trim_extension_overlap"):
+        result = extend_dialogue_clip_from_remaining_text(
+            "f_001",
+            source,
+            {
+                "dialogue_text": "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+                "extension_count": 1,
+                "extension_segment_duration_sec": 4,
+                "ending_phrase": "the dry cleaning",
+            },
+            context=context,
+            fallback_prompt="Continue the shot.",
+            original_dialogue_text="Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
+            duration=4,
+            out_path=out_path,
+            max_segments_cap=2,
+            dry_run=False,
+        )
 
     assert result is not None
     assert result.returncode == 0
