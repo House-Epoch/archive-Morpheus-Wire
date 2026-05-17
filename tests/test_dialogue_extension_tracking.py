@@ -115,8 +115,8 @@ def test_dialogue_extension_continues_past_planned_count_until_green(tmp_path) -
     prompts: list[str] = []
     transcripts = {
         "f_001.mp4": "Yeah ma I just got off work",
-        "f_001_extended_seg01.mp4": "I will pick up",
-        "f_001_extended.mp4": "the dry cleaning",
+        "f_001_extended_seg01.mp4": "Yeah ma I just got off work I will pick up",
+        "f_001_extended.mp4": "Yeah ma I just got off work I will pick up the dry cleaning",
     }
 
     def fake_transcribe(_frame_id, source_video_path, *, dry_run=False):

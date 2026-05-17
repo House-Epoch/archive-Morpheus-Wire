@@ -89,11 +89,23 @@ def extend_dialogue_clip_from_remaining_text(
     last_result: subprocess.CompletedProcess | None = None
     extensions_attempted = 0
     accumulated_transcript = ""
+    last_continuation_path: Path | None = None
 
     while extensions_attempted <= max_segments:
-        segment_transcript = context.transcribe_video_audio(frame_id, current_source, dry_run=dry_run)
-        if segment_transcript.strip():
-            accumulated_transcript = (accumulated_transcript + " " + segment_transcript).strip()
+        if last_continuation_path is not None and last_continuation_path.exists():
+            segment_transcript = context.transcribe_video_audio(
+                frame_id, last_continuation_path, dry_run=dry_run,
+            )
+            if segment_transcript.strip():
+                accumulated_transcript = (
+                    accumulated_transcript + " " + segment_transcript
+                ).strip()
+        else:
+            segment_transcript = context.transcribe_video_audio(
+                frame_id, current_source, dry_run=dry_run,
+            )
+            if segment_transcript.strip():
+                accumulated_transcript = segment_transcript.strip()
         completion = context.dialogue_completion_after_transcript(
             authored_dialogue,
             accumulated_transcript,
@@ -152,6 +164,9 @@ def extend_dialogue_clip_from_remaining_text(
             return last_result
         extensions_attempted += 1
         current_source = segment_out
+        last_continuation_path = segment_out.with_name(
+            f"{segment_out.stem}_continuation_only{segment_out.suffix}"
+        )
 
     if current_source.exists() and current_source.resolve() != out_path.resolve() and not dry_run:
         out_path.parent.mkdir(parents=True, exist_ok=True)
