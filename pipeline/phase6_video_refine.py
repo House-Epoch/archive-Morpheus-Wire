@@ -77,19 +77,11 @@ def refine_phase6_video_item(
     prompt_state = dict(prompt_data)
     prompt_state["refined_by"] = ""
     checkpoint_current = bool(prompt_state.pop("_rep_video_prompt_checkpoint_current", False))
-    bundle_prompt_ready = bool(str(prompt_state.get("video_bundle_prompt") or "").strip())
     stats_key = "refine_failed"
 
     if context.dry_run:
         prompt_state["refined_by"] = "skipped:dry_run"
         stats_key = "refine_skipped"
-    elif bundle_prompt_ready:
-        prompt_state["refined_by"] = "skipped:video_bundle_prompt"
-        prompt_state["rep_video_prompt_status"] = str(
-            prompt_state.get("rep_video_prompt_status") or "skipped:video_bundle_prompt"
-        )
-        stats_key = "refine_skipped"
-        context.log(f"  [{idx}/{total}] {fid}: video bundle prompt ready -- skipping per-frame REP prompt")
     elif checkpoint_current and str(prompt_state.get("rep_video_prompt") or "").strip():
         prompt_state["refined_by"] = "skipped:rep_video_prompt_checkpoint"
         prompt_state["rep_video_prompt_status"] = str(
@@ -102,24 +94,32 @@ def refine_phase6_video_item(
         stats_key = "refine_skipped"
         context.log_warn(f"  [{idx}/{total}] {fid}: REP video prompt skipped (no_api_key) -- using graph prompt")
     else:
+        # Build rolling-5 window for this frame
+        frame_positions = {frame_id: pos for pos, frame_id in enumerate(context.frame_ids)}
+        center = frame_positions.get(fid, 0)
+        n = len(context.frame_ids)
+        win_start = max(0, center - 2)
+        win_end = min(n - 1, center + 2)
+        target_in_window = center - win_start
+
+        window_image_paths = [
+            context.image_paths_by_fid.get(context.frame_ids[j])
+            for j in range(win_start, win_end + 1)
+        ]
+        window_frame_ids = [
+            context.frame_ids[j]
+            for j in range(win_start, win_end + 1)
+        ]
+
         try:
             prompt_state = context.run_async(
                 context.refine_rep_video_prompt(
                     prompt_state,
                     context.project_dir,
                     manifest_context=context.manifest_context,
-                    previous_image_path=neighbor_frame_image(
-                        fid,
-                        -1,
-                        frame_ids=context.frame_ids,
-                        image_paths_by_fid=context.image_paths_by_fid,
-                    ),
-                    next_image_path=neighbor_frame_image(
-                        fid,
-                        1,
-                        frame_ids=context.frame_ids,
-                        image_paths_by_fid=context.image_paths_by_fid,
-                    ),
+                    window_image_paths=window_image_paths,
+                    window_frame_ids=window_frame_ids,
+                    target_index=target_in_window,
                 )
             )
         except Exception as exc:
@@ -147,18 +147,7 @@ def refine_phase6_video_item(
     video_prompt = projected_payload.get("motion_prompt", "") or prompt_state.get("prompt", "")
     dialogue_text = projected_payload.get("dialogue_text", "")
     rep_prompt_text = str(prompt_state.get("rep_video_prompt") or "").strip()
-    bundle_context = prompt_state.get("video_bundle_compiled_context") or {}
-    bundle_frames = bundle_context.get("frames") or []
-    bundle_duration = 0.0
-    if len(prompt_state.get("video_bundle_frame_ids") or []) > 1:
-        for frame_payload in bundle_frames:
-            try:
-                bundle_duration += float(frame_payload.get("suggested_duration") or 0)
-            except (TypeError, ValueError):
-                continue
-        if bundle_duration <= 0:
-            bundle_duration = float(prompt_state.get("duration", 5)) * len(prompt_state.get("video_bundle_frame_ids") or [])
-    dur = max(2, min(10, math.ceil(float(bundle_duration or prompt_state.get("duration", 5)))))
+    dur = max(2, min(10, math.ceil(float(prompt_state.get("rep_duration") or prompt_state.get("duration", 5)))))
     prompt_state["duration"] = dur
     if not context.dry_run:
         video_prompt_file.write_text(

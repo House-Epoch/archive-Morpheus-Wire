@@ -30,7 +30,8 @@ import os
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+import re
+from typing import Any
 
 from pipeline.llm.xai_client import XAIClient, build_prompt_cache_key
 
@@ -51,7 +52,6 @@ def _env_int(name: str, default: int) -> int:
 # Max tokens for the refined prompt response body.
 MAX_REFINE_TOKENS = 1200
 MAX_REP_VIDEO_PROMPT_TOKENS = 1600
-MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS = 2000
 DEFAULT_MANIFEST_CONTEXT_CHARS = _env_int("MORPHEUSWIRE_REP_VIDEO_MANIFEST_CONTEXT_CHARS", 60000)
 
 
@@ -98,7 +98,7 @@ def _load_manifest_context(project_dir: Path, max_chars: int = DEFAULT_MANIFEST_
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         text = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         text = manifest_path.read_text(encoding="utf-8", errors="replace")
     return _clip_text(text, max_chars)
 
@@ -178,115 +178,40 @@ repair, summarize, or mutate stage 1, stage 2, stage 3, the graph, the
 manifest, image prompts, asset prompts, retired storyboard artifacts, or final-frame
 image outputs.
 
-You receive the full project manifest context, one frame's parsed fields,
-the deterministic graph video prompt, the current frame image, and sometimes
-the previous/next frame images. Apply REP internally:
-- Decision: write the single best rep_video_prompt for this frame.
-- Sensitivities: notice how the decision should change if visual anchoring,
-  dialogue timing, speaker identity, tone_delivery, or neighbor continuity
-  would shift.
-- Aggregation: fold those sensitivities into one stable final prompt.
+You receive a rolling window of up to 5 frame images labeled
+[i-2, i-1, i(target), i+1, i+2] plus the target frame's full context and
+neighbor frame facts (action_summary, dialogue presence, cinematic_tag family,
+visual_flow_element).
 
-Output only one unstructured plain-text prompt. Do not output JSON, markdown,
-field names, section headers, labels, bullets, analysis, or sensitivity notes.
+Apply REP internally with these sensitivity factors:
+1. Importance — narrative weight of the target frame (climax, reveal, b-roll)
+2. B-roll classification — atmospheric/filler frames should be shorter (2-4s)
+3. Action complexity — complex physical action needs more time
+4. Neighboring shots' role & action — how left/right neighbors affect pacing
+5. Dialogue presence — dialogue frames auto-extend; if dialogue present, floor at 5s
+
+Output TWO things:
+1. A plain-text rep_video_prompt (max 1000 chars) — the cinematic motion/action
+   prompt for the target frame only.
+2. On the LAST line, a duration tag: ///DURATION: N  (N = integer 1–10)
 
 Rules for the prompt:
-- Treat the current frame image as the visual anchor for composition, identity,
+- Treat the target frame image as the visual anchor for composition, identity,
   pose, wardrobe, props, lighting, and location.
-- Use previous and next images as continuity anchors when provided, preserving
-  spatial logic and visual flow between frames.
+- Use neighbor images as continuity anchors, preserving spatial logic and
+  visual flow between frames.
 - Preserve the story intent from the manifest and deterministic prompt.
 - Preserve spoken dialogue exactly when provided. Include speaker identity and
   tone_delivery as natural prose, not as a formatted field.
 - Never add subtitles, captions, visible text, UI overlays, labels, watermarks,
   posters, or typography unless the frame image and manifest require them.
-- Keep the prompt under 1000 characters including spaces.
+- Keep the prompt text under 1000 characters including spaces.
+- The ///DURATION tag must be the very last line.
 """
 
 REP_VIDEO_CACHE_KEY = build_prompt_cache_key("rep-video-prompt-refiner", REP_VIDEO_SYSTEM_PROMPT)
 
-
-REP_VIDEO_BUNDLE_SYSTEM_PROMPT = """\
-You are the Phase 6 REP video-prompt director for a cinematic generation pipeline.
-You are also a SENSITIVE AGENT tasked with keeping your output within a tight character budget.
-
-You receive:
-- Up to 3 frame images in sequence order
-- Up to 4 cast reference images for identity lock
-- Context from FramePromptNode (world, cast states, location, props)
-
-Your job: write ONE continuous cinematic prompt in camera shot-list format.
-
-CHARACTER BUDGET (self-enforced, no truncation allowed):
-- Target: ~2500 characters
-- Hard ceiling: 3000 characters
-- You must monitor your own length as you write. If you near the ceiling, compress camera descriptions into tighter verbs, collapse redundant acting notes, and merge ambient sound with SFX into single phrases.
-- Do not rely on downstream truncation. Your output is used verbatim.
-
-Required elements (all in a single flowing prompt):
-1. Camera / Shot — shot type, angle, lens, movement
-2. Motion Between Frames — how action flows from frame N to frame N+1
-3. Acting — what each visible cast member is doing
-4. Cast Coming Onscreen — entrances: who enters, from where, how
-5. Transitions — use /cut to: and /fade to: between actions
-6. Ambient Sound — background atmosphere (wind, rain, crowd hum)
-7. SFX — specific sound effects (door slam, glass break, footsteps)
-
-Self-regulation heuristics:
-- Lead with the camera move and the primary actor's action in one sentence.
-- Secondary cast get one clause each; merge their motion with their entrance if simultaneous.
-- Ambient + SFX share one line unless they contrast sharply.
-- /cut to: and /fade to: each cost ~20 chars; use them only when the transition carries narrative weight.
-
-Rules:
-- This is Phase 6 only. Do not rewrite the graph, manifest, or frame outputs.
-- Use the provided frame images as visual truth for composition, identity, pose, wardrobe, props, lighting, and location.
-- Use cast reference images to keep faces consistent.
-- Preserve the story intent from the FramePromptNode context.
-- Do NOT write dialogue lines, speaker lines, subtitles, captions, or lip-sync text. Those are supplied separately as Part A.
-- Output ONLY the final unstructured video_bundle_prompt text. No JSON, markdown, field names, or analysis.
-"""
-
-REP_VIDEO_BUNDLE_CACHE_KEY = build_prompt_cache_key(
-    "rep-video-bundle-prompt-refiner",
-    REP_VIDEO_BUNDLE_SYSTEM_PROMPT,
-)
-
-
-REP_VIDEO_PUSH_SYSTEM_PROMPT = """\
-You are the Phase 6 REP video-push continuity judge for a cinematic generation
-pipeline. You receive adjacent rendered frame images plus parsed frame facts.
-
-Run a multi-agent REP internally:
-- Visual continuity agent: same location, lighting family, subject identity,
-  wardrobe, prop state, and screen geography.
-- Motion continuity agent: whether the action can be one continuous video take
-  with /pan, /cut, /fade, camera move, or actor motion language.
-- Dialogue exception agent: dialogue boundaries are hard exceptions. Frames
-  sharing the same continuous dialogue can be one push; different dialogue
-  sets or dialogue-to-non-dialogue boundaries should not be merged.
-- Sensitivity aggregator: mark same_video_push only when that decision remains
-  stable if one visual cue is ambiguous.
-
-Return JSON only. No markdown, commentary, or prose outside JSON.
-Schema:
-{
-  "decisions": [
-    {
-      "left_frame_id": "f_001",
-      "right_frame_id": "f_002",
-      "same_video_push": true,
-      "confidence": 0.0,
-      "reason": "short reason"
-    }
-  ]
-}
-"""
-
-REP_VIDEO_PUSH_CACHE_KEY = build_prompt_cache_key(
-    "rep-video-push-continuity-judge",
-    REP_VIDEO_PUSH_SYSTEM_PROMPT,
-)
+_DURATION_RE = re.compile(r"///DURATION:\s*(\d+)")
 
 
 # ---------------------------------------------------------------------------
@@ -379,39 +304,59 @@ def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str)
 
 async def _call_rep_video_prompt_agent(
     *,
-    current_image_path: Path,
-    previous_image_path: Path | None = None,
-    next_image_path: Path | None = None,
-    context_text: str,
+    target_frame_index: int,
+    window_image_paths: list[Path],
+    window_frame_ids: list[str],
+    window_context: list[dict[str, Any]],
+    target_context_text: str,
     api_key: str = "",
-) -> str:
-    """Send neighboring visual anchors + manifest context to the REP video agent."""
+) -> tuple[str, int]:
+    """Send rolling-5 visual window + manifest context to the REP video agent.
+
+    Returns (rep_video_prompt, duration) where duration is 1–10.
+    """
     key = api_key or XAI_API_KEY
     if not key:
         raise RuntimeError("XAI_API_KEY not set — required for REP video prompt generation")
 
     content: list[dict[str, Any]] = []
-    image_order: list[str] = []
-    for label, image_path in (
-        ("previous frame image", previous_image_path),
-        ("current frame image", current_image_path),
-        ("next frame image", next_image_path),
-    ):
-        if image_path and image_path.exists():
-            image_order.append(label)
-            content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+    image_labels: list[str] = []
+    for i, image_path in enumerate(window_image_paths):
+        if not image_path.exists():
+            continue
+        label = f"frame {window_frame_ids[i]}" if i < len(window_frame_ids) else f"frame {i}"
+        if i == target_frame_index:
+            label += " (TARGET)"
+        image_labels.append(label)
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
+
+    neighbor_facts_lines: list[str] = []
+    for ctx in window_context:
+        fid = str(ctx.get("frame_id") or "")
+        parts = [f"frame_id={fid}"]
+        if ctx.get("action_summary"):
+            parts.append(f"action={ctx['action_summary']}")
+        parts.append(f"dialogue={'yes' if ctx.get('dialogue_present') else 'no'}")
+        if ctx.get("cinematic_tag"):
+            parts.append(f"cinematic_tag={ctx['cinematic_tag']}")
+        if ctx.get("visual_flow_element"):
+            parts.append(f"visual_flow={ctx['visual_flow_element']}")
+        neighbor_facts_lines.append("; ".join(parts))
+
     content.append({
         "type": "text",
         "text": (
-            "Images are provided in this order: "
-            + (", ".join(image_order) if image_order else "current frame image only")
-            + ". The current frame image is the primary visual truth.\n\n"
-            + context_text
+            "Images in order: "
+            + (", ".join(image_labels) if image_labels else "target frame only")
+            + "\n\nNeighbor frame facts:\n"
+            + "\n".join(neighbor_facts_lines)
+            + "\n\n"
+            + target_context_text
         ),
     })
 
     client = XAIClient(api_key=key)
-    return await client.generate_text(
+    raw = await client.generate_text(
         messages=[
             {"role": "system", "content": REP_VIDEO_SYSTEM_PROMPT},
             {"role": "user", "content": content},
@@ -423,336 +368,23 @@ async def _call_rep_video_prompt_agent(
         cache_key=REP_VIDEO_CACHE_KEY,
     )
 
-
-async def _call_rep_video_bundle_prompt_agent(
-    *,
-    bundle: dict[str, Any],
-    project_dir: Path,
-    api_key: str = "",
-) -> str:
-    """Send bundle context + frame images + cast refs + FramePromptNode context to the REP bundle agent."""
-    key = api_key or XAI_API_KEY
-    if not key:
-        raise RuntimeError("XAI_API_KEY not set — required for REP video bundle prompt generation")
-
-    compiled_context = bundle.get("compiled_context") or {}
-    frame_media_paths = compiled_context.get("frame_media_paths") or {}
-
-    # Frame images (up to 3, in sequence order)
-    content: list[dict[str, Any]] = []
-    image_labels: list[str] = []
-    seen_images: set[str] = set()
-
-    for frame_id, raw_value in list(frame_media_paths.items())[:3]:
-        image_path = _resolve_project_path(project_dir, raw_value)
-        if not image_path or not image_path.exists():
-            continue
-        key_path = str(image_path.resolve())
-        if key_path in seen_images:
-            continue
-        seen_images.add(key_path)
-        image_labels.append(f"frame:{frame_id}")
-        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
-
-    # Cast reference images (up to 4)
-    cast_refs = list(compiled_context.get("bundle_cast_reference_images") or [])
-    if not cast_refs:
-        cast_ref = str(compiled_context.get("bundle_cast_reference_image") or "").strip()
-        if cast_ref:
-            cast_refs = [cast_ref]
-
-    for raw_value in cast_refs[:4]:
-        image_path = _resolve_project_path(project_dir, raw_value)
-        if not image_path or not image_path.exists():
-            continue
-        key_path = str(image_path.resolve())
-        if key_path in seen_images:
-            continue
-        seen_images.add(key_path)
-        image_labels.append(f"cast_ref:{raw_value}")
-        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
-
-    # FramePromptNode context
-    frame_prompt_nodes = compiled_context.get("frame_prompt_nodes") or {}
-    context_parts: list[str] = []
-    if frame_prompt_nodes:
-        context_parts.append("FramePromptNode context:")
-        for frame_id, fp_node in list(frame_prompt_nodes.items())[:3]:
-            context_parts.append(f"Frame {frame_id}:")
-            context_parts.append(json.dumps(fp_node, ensure_ascii=False, separators=(",", ":")))
-
-    # Lightweight bundle metadata
-    bundle_context = {
-        "bundle_id": bundle.get("bundle_id"),
-        "bundle_type": bundle.get("bundle_type"),
-        "frame_ids": bundle.get("frame_ids"),
-        "dialogue_ids": bundle.get("dialogue_ids"),
-    }
-    context_parts.append("Bundle metadata:")
-    context_parts.append(json.dumps(bundle_context, ensure_ascii=False, separators=(",", ":")))
-
-    content.append({
-        "type": "text",
-        "text": (
-            "Images are provided in this order: "
-            + (", ".join(image_labels) if image_labels else "none")
-            + "\n\n"
-            + "\n".join(context_parts)
-            + "\n\nReturn only the final video_bundle_prompt."
-        ),
-    })
-
-    client = XAIClient(api_key=key)
-    return await client.generate_text(
-        messages=[
-            {"role": "system", "content": REP_VIDEO_BUNDLE_SYSTEM_PROMPT},
-            {"role": "user", "content": content},
-        ],
-        model=GROK_VISION_MODEL,
-        task_hint="rep_video_bundle_prompt_generation",
-        temperature=0.35,
-        max_tokens=MAX_REP_VIDEO_BUNDLE_PROMPT_TOKENS,
-        cache_key=REP_VIDEO_BUNDLE_CACHE_KEY,
-    )
+    return _parse_rep_video_response(raw)
 
 
-def _extract_json_payload(text: str) -> dict[str, Any]:
-    payload = (text or "").strip()
-    if not payload:
-        return {}
-    try:
-        parsed = json.loads(payload)
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        pass
-    start = payload.find("{")
-    end = payload.rfind("}")
-    if start < 0 or end <= start:
-        return {}
-    try:
-        parsed = json.loads(payload[start:end + 1])
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        return {}
-
-
-def _dialogue_ids_for_context(frame_context: dict[str, Any]) -> set[str]:
-    return {
-        str(value).strip()
-        for value in frame_context.get("dialogue_ids") or []
-        if str(value).strip()
-    }
-
-
-def _valid_video_push_decisions(
-    raw: dict[str, Any],
-    frame_contexts: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    valid_pairs = {
-        (
-            str(frame_contexts[index].get("frame_id") or ""),
-            str(frame_contexts[index + 1].get("frame_id") or ""),
-        )
-        for index in range(len(frame_contexts) - 1)
-    }
-    dialogue_by_frame = {
-        str(context.get("frame_id") or ""): _dialogue_ids_for_context(context)
-        for context in frame_contexts
-    }
-    decisions: list[dict[str, Any]] = []
-    for item in raw.get("decisions") or []:
-        if not isinstance(item, dict):
-            continue
-        left = str(item.get("left_frame_id") or "").strip()
-        right = str(item.get("right_frame_id") or "").strip()
-        if (left, right) not in valid_pairs:
-            continue
-        same = bool(item.get("same_video_push"))
-        left_dialogue = dialogue_by_frame.get(left, set())
-        right_dialogue = dialogue_by_frame.get(right, set())
-        if same and (left_dialogue or right_dialogue) and left_dialogue != right_dialogue:
-            same = False
+def _parse_rep_video_response(raw: str) -> tuple[str, int]:
+    """Parse REP agent response into (prompt_text, duration)."""
+    text = (raw or "").strip()
+    duration = 5
+    match = _DURATION_RE.search(text)
+    if match:
         try:
-            confidence = float(item.get("confidence") or 0.0)
+            duration = max(1, min(10, int(match.group(1))))
         except (TypeError, ValueError):
-            confidence = 0.0
-        decisions.append({
-            "left_frame_id": left,
-            "right_frame_id": right,
-            "same_video_push": same,
-            "confidence": max(0.0, min(1.0, confidence)),
-            "reason": _clip_text(str(item.get("reason") or "").strip(), 280),
-        })
-    return decisions
-
-
-async def _call_rep_video_push_judge(
-    *,
-    frame_contexts: list[dict[str, Any]],
-    project_dir: Path,
-    api_key: str = "",
-) -> list[dict[str, Any]]:
-    key = api_key or XAI_API_KEY
-    if not key:
-        raise RuntimeError("XAI_API_KEY not set — required for REP video-push judging")
-
-    content: list[dict[str, Any]] = []
-    image_labels: list[str] = []
-    for context in frame_contexts:
-        image_path = _resolve_project_path(project_dir, context.get("image_path"))
-        if not image_path or not image_path.exists():
-            continue
-        image_labels.append(str(context.get("frame_id") or "unknown"))
-        content.append({"type": "image_url", "image_url": {"url": _image_to_data_url(image_path)}})
-
-    adjacency = [
-        {
-            "left_frame_id": str(frame_contexts[index].get("frame_id") or ""),
-            "right_frame_id": str(frame_contexts[index + 1].get("frame_id") or ""),
-        }
-        for index in range(len(frame_contexts) - 1)
-    ]
-    facts = {
-        "frames": frame_contexts,
-        "adjacent_pairs_to_judge": adjacency,
-        "dialogue_exception_rule": (
-            "Do not mark same_video_push across different dialogue id sets or "
-            "dialogue-to-non-dialogue boundaries. Continuous shared dialogue "
-            "can be the same push."
-        ),
-    }
-    content.append({
-        "type": "text",
-        "text": (
-            "Images are in this frame-id order: "
-            + (", ".join(image_labels) if image_labels else "none")
-            + "\n\nFrame facts and pairs:\n"
-            + json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
-            + "\n\nReturn the JSON decisions only."
-        ),
-    })
-
-    client = XAIClient(api_key=key)
-    text = await client.generate_text(
-        messages=[
-            {"role": "system", "content": REP_VIDEO_PUSH_SYSTEM_PROMPT},
-            {"role": "user", "content": content},
-        ],
-        model=GROK_VISION_MODEL,
-        task_hint="rep_video_push_continuity_judge",
-        temperature=0.2,
-        max_tokens=900,
-        cache_key=REP_VIDEO_PUSH_CACHE_KEY,
-    )
-    return _valid_video_push_decisions(_extract_json_payload(text), frame_contexts)
-
-
-async def judge_rep_video_push_boundaries(
-    frame_contexts: list[dict[str, Any]],
-    project_dir: Path,
-    *,
-    api_key: str = "",
-    max_frames_per_call: int | None = None,
-) -> dict[str, Any]:
-    """Judge adjacent visual continuity boundaries using rendered images.
-
-    The returned decisions are advisory. The planner still validates adjacency
-    and enforces dialogue exceptions before using them.
-    """
-    if len(frame_contexts) < 2:
-        return {"status": "skipped:not_enough_frames", "decisions": []}
-    if not (api_key or XAI_API_KEY):
-        return {"status": "skipped:no_api_key", "decisions": []}
-
-    max_frames = max(2, min(8, max_frames_per_call or _env_int("MORPHEUSWIRE_REP_VIDEO_PUSH_MAX_FRAMES", 6)))
-    all_decisions: list[dict[str, Any]] = []
-    started = time.monotonic()
-    try:
-        index = 0
-        while index < len(frame_contexts) - 1:
-            chunk = frame_contexts[index:index + max_frames]
-            if len(chunk) < 2:
-                break
-            all_decisions.extend(await _call_rep_video_push_judge(
-                frame_contexts=chunk,
-                project_dir=project_dir,
-                api_key=api_key,
-            ))
-            index += max_frames - 1
-    except Exception as exc:
-        return {
-            "status": f"failed:{type(exc).__name__}",
-            "decisions": all_decisions,
-            "error": str(exc),
-            "model": GROK_VISION_MODEL,
-        }
-
-    deduped: dict[tuple[str, str], dict[str, Any]] = {}
-    for decision in all_decisions:
-        key = (decision["left_frame_id"], decision["right_frame_id"])
-        existing = deduped.get(key)
-        if existing is None or float(decision.get("confidence") or 0) >= float(existing.get("confidence") or 0):
-            deduped[key] = decision
-    return {
-        "status": "complete",
-        "model": GROK_VISION_MODEL,
-        "elapsed_s": round(time.monotonic() - started, 1),
-        "decisions": list(deduped.values()),
-    }
-
-
-async def refine_rep_video_bundle_prompt(
-    bundle: dict[str, Any],
-    project_dir: Path,
-    *,
-    api_key: str = "",
-) -> dict[str, Any]:
-    """Generate a phase-6-only REP prompt for a video bundle."""
-    updated = dict(bundle)
-    bundle_id = str(updated.get("bundle_id") or "unknown")
-    existing = str(updated.get("video_bundle_prompt") or "").strip()
-    if existing and str(updated.get("video_bundle_prompt_status") or "").strip():
-        return updated
-    if not (api_key or XAI_API_KEY):
-        updated["video_bundle_prompt_status"] = "skipped:no_api_key"
-        return updated
-
-    compiled_context = updated.get("compiled_context") or {}
-    media_values = list((compiled_context.get("frame_media_paths") or {}).values())
-    if compiled_context.get("bundle_cast_reference_image"):
-        media_values.append(compiled_context.get("bundle_cast_reference_image"))
-    has_image = any(
-        path is not None and path.exists()
-        for path in (_resolve_project_path(project_dir, value) for value in media_values)
-    )
-    if not has_image:
-        updated["video_bundle_prompt_status"] = "skipped:no_images"
-        return updated
-
-    _log(bundle_id, f"Generating REP video bundle prompt via {GROK_VISION_MODEL}")
-    started = time.monotonic()
-    try:
-        prompt = await _call_rep_video_bundle_prompt_agent(
-            bundle=updated,
-            project_dir=project_dir,
-            api_key=api_key,
-        )
-    except Exception as exc:
-        updated["video_bundle_prompt_status"] = f"failed:{type(exc).__name__}"
-        _log(bundle_id, f"REP video bundle prompt failed: {exc}")
-        return updated
-
-    text = (prompt or "").strip()
-    if len(text) < 60:
-        updated["video_bundle_prompt_status"] = "skipped:bundle_prompt_too_short"
-        return updated
-
-    updated["video_bundle_prompt"] = text
-    updated["video_bundle_prompt_status"] = "complete"
-    updated["video_bundle_prompt_model"] = GROK_VISION_MODEL
-    updated["video_bundle_prompt_elapsed_s"] = round(time.monotonic() - started, 1)
-    _log(bundle_id, f"REP video bundle prompt: {len(text)} chars")
-    return updated
+            duration = 5
+        text = text[:match.start()].rstrip()
+    if len(text) < 80:
+        return (text, duration)
+    return (text, duration)
 
 
 # ---------------------------------------------------------------------------
@@ -838,15 +470,20 @@ async def refine_rep_video_prompt(
     project_dir: Path,
     *,
     manifest_context: str = "",
-    previous_image_path: str | Path | None = None,
-    next_image_path: str | Path | None = None,
+    window_prompts: list[dict[str, Any]] | None = None,
+    window_image_paths: list[Path | None] | None = None,
+    window_frame_ids: list[str] | None = None,
+    target_index: int = 2,
     api_key: str = "",
 ) -> dict[str, Any]:
     """Generate a phase-6-only plain-text REP video prompt for one frame.
 
-    This pass writes only `rep_video_prompt` and related phase-6 metadata.
-    It intentionally leaves `prompt`, manifest/graph fields, and stage 1-3
-    outputs untouched.
+    Uses a rolling-5 window of neighboring frame images and context for
+    continuity-aware prompt generation with ///DURATION consensus.
+
+    This pass writes ``rep_video_prompt``, ``rep_duration``, and related
+    phase-6 metadata.  It intentionally leaves ``prompt``, manifest/graph
+    fields, and stage 1-3 outputs untouched.
     """
     frame_id = str(video_prompt.get("frame_id") or "unknown")
     image_path = _resolve_project_path(project_dir, video_prompt.get("input_image_path"))
@@ -863,25 +500,56 @@ async def refine_rep_video_prompt(
         video_prompt["rep_video_prompt_status"] = "skipped:no_api_key"
         return video_prompt
 
-    previous_path = _resolve_project_path(project_dir, previous_image_path)
-    next_path = _resolve_project_path(project_dir, next_image_path)
     if not manifest_context:
         manifest_context = _load_manifest_context(project_dir)
+
+    # Build window context from neighbor prompts
+    window_context: list[dict[str, Any]] = []
+    for wp in (window_prompts or []):
+        dialogue_present = bool(
+            str(wp.get("dialogue_line") or wp.get("dialogue") or "").strip()
+            or wp.get("dialogue_turns")
+        )
+        window_context.append({
+            "frame_id": str(wp.get("frame_id") or ""),
+            "action_summary": str(wp.get("action_summary") or wp.get("shot_description") or "").strip(),
+            "dialogue_present": dialogue_present,
+            "cinematic_tag": str(wp.get("cinematic_tag") or wp.get("cinematic_tag_family") or "").strip(),
+            "visual_flow_element": str(wp.get("visual_flow_element") or "").strip(),
+        })
+
+    # Filter window images to only existing files, adjust target_index
+    valid_paths: list[Path] = []
+    valid_ids: list[str] = []
+    adjusted_target = target_index
+    raw_paths = window_image_paths or []
+    raw_ids = window_frame_ids or []
+    for i, raw_path in enumerate(raw_paths):
+        if raw_path is not None and Path(raw_path).exists():
+            valid_paths.append(Path(raw_path))
+            valid_ids.append(raw_ids[i] if i < len(raw_ids) else str(i))
+        elif i < target_index:
+            adjusted_target -= 1
+    if not valid_paths:
+        valid_paths = [image_path]
+        valid_ids = [frame_id]
+        adjusted_target = 0
 
     context_text = _rep_video_context_text(video_prompt, manifest_context)
     _log(
         frame_id,
-        "Generating REP video prompt via "
-        f"{GROK_VISION_MODEL} ({len(context_text)} context chars)",
+        f"Generating REP video prompt via {GROK_VISION_MODEL} "
+        f"(window={len(valid_paths)} images, {len(context_text)} context chars)",
     )
 
     t0 = time.monotonic()
     try:
-        rep_prompt = await _call_rep_video_prompt_agent(
-            current_image_path=image_path,
-            previous_image_path=previous_path if previous_path and previous_path.exists() else None,
-            next_image_path=next_path if next_path and next_path.exists() else None,
-            context_text=context_text,
+        rep_text, duration = await _call_rep_video_prompt_agent(
+            target_frame_index=adjusted_target,
+            window_image_paths=valid_paths,
+            window_frame_ids=valid_ids,
+            window_context=window_context,
+            target_context_text=context_text,
             api_key=api_key,
         )
     except Exception as e:
@@ -891,23 +559,24 @@ async def refine_rep_video_prompt(
         return video_prompt
 
     elapsed = round(time.monotonic() - t0, 1)
-    rep_text = (rep_prompt or "").strip()
+    rep_text = (rep_text or "").strip()
     if len(rep_text) < 80:
         _log(frame_id, f"REP video prompt returned only {len(rep_text)} chars — keeping graph prompt")
         video_prompt["refined_by"] = "skipped:rep_prompt_too_short"
         video_prompt["rep_video_prompt_status"] = "skipped:rep_prompt_too_short"
         return video_prompt
 
-    # Hard cap at 1000 characters including spaces to stay well under R2V's
-    # 4096-character prompt limit after dialogue prefix is prepended.
     if len(rep_text) > 1000:
         rep_text = rep_text[:1000].rstrip()
     video_prompt["rep_video_prompt"] = rep_text
+    video_prompt["rep_duration"] = duration
+    video_prompt["rep_duration_reason"] = "rep_consensus"
     video_prompt["rep_video_prompt_model"] = GROK_VISION_MODEL
     video_prompt["rep_video_prompt_elapsed_s"] = elapsed
     video_prompt["rep_video_prompt_status"] = "complete"
+    video_prompt["duration"] = duration
     video_prompt["refined_by"] = "rep-video"
-    _log(frame_id, f"REP video prompt: {len(rep_text)} chars ({elapsed}s)")
+    _log(frame_id, f"REP video prompt: {len(rep_text)} chars, duration={duration}s ({elapsed}s)")
     return video_prompt
 
 
@@ -921,18 +590,14 @@ async def refine_all_video_prompts(
     api_key: str = "",
     concurrency: int = 3,
 ) -> dict:
-    """Refine all video prompt JSONs under project_dir/video/prompts/.
+    """Run per-frame REP wave with rolling-5 window over all video prompts.
 
-    Reads each *_video.json, calls Grok vision, writes the refined version
-    back. The original graph prompt is preserved in 'original_graph_prompt'.
-
-    Args:
-        project_dir: Project root directory
-        api_key: Optional XAI API key override
-        concurrency: Max parallel Grok vision calls (rate-limit friendly)
+    Reads each ``*_video.json`` from ``video/prompts/`` in frame order,
+    builds a rolling-5 image window per frame, dispatches REP agents in
+    parallel (bounded by *concurrency*), and writes updated JSONs back.
 
     Returns:
-        Summary dict with counts
+        Summary dict with counts.
     """
     prompt_dir = project_dir / "video" / "prompts"
     if not prompt_dir.exists():
@@ -942,25 +607,55 @@ async def refine_all_video_prompts(
     if not json_files:
         return {"refined": 0, "skipped": 0, "failed": 0}
 
+    # Load all prompts in frame order
+    all_prompts: list[tuple[Path, dict[str, Any]]] = []
+    for json_path in json_files:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        all_prompts.append((json_path, data))
+
+    manifest_context = _load_manifest_context(project_dir)
     sem = asyncio.Semaphore(concurrency)
     results = {"refined": 0, "skipped": 0, "failed": 0}
 
-    async def _process_one(json_path: Path):
+    async def _process_one(idx: int):
         async with sem:
-            data = json.loads(json_path.read_text(encoding="utf-8"))
+            json_path, data = all_prompts[idx]
+            n = len(all_prompts)
 
-            # Skip already-refined prompts
-            if data.get("refined_by") == "grok-vision":
-                results["skipped"] += 1
-                return
+            # Build rolling-5 window: [max(0, i-2) .. min(n-1, i+2)]
+            win_start = max(0, idx - 2)
+            win_end = min(n - 1, idx + 2)
+            target_in_window = idx - win_start
 
-            refined = await refine_video_prompt(
-                data, project_dir, api_key=api_key
+            window_prompts = [all_prompts[j][1] for j in range(win_start, win_end + 1)]
+            window_image_paths: list[Path | None] = []
+            window_frame_ids: list[str] = []
+            for j in range(win_start, win_end + 1):
+                wp = all_prompts[j][1]
+                fid = str(wp.get("frame_id") or "")
+                window_frame_ids.append(fid)
+                img_rel = wp.get("input_image_path", "")
+                if img_rel:
+                    img_path = _resolve_project_path(project_dir, img_rel)
+                    window_image_paths.append(img_path)
+                else:
+                    window_image_paths.append(None)
+
+            refined = await refine_rep_video_prompt(
+                data,
+                project_dir,
+                manifest_context=manifest_context,
+                window_prompts=window_prompts,
+                window_image_paths=window_image_paths,
+                window_frame_ids=window_frame_ids,
+                target_index=target_in_window,
+                api_key=api_key,
             )
 
-            if refined.get("refined_by") == "grok-vision":
+            refined_by = str(refined.get("refined_by") or "")
+            if refined_by == "rep-video":
                 results["refined"] += 1
-            elif "failed" in refined.get("refined_by", ""):
+            elif "failed" in refined_by:
                 results["failed"] += 1
             else:
                 results["skipped"] += 1
@@ -970,7 +665,7 @@ async def refine_all_video_prompts(
                 encoding="utf-8",
             )
 
-    await asyncio.gather(*[_process_one(f) for f in json_files])
+    await asyncio.gather(*[_process_one(i) for i in range(len(all_prompts))])
 
     _log("Batch", f"Done: {results['refined']} refined, "
          f"{results['skipped']} skipped, {results['failed']} failed")
