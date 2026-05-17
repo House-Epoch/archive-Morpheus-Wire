@@ -9,6 +9,7 @@ from typing import Any, Callable, NoReturn
 
 from pipeline import phase6_frame_worklist
 from pipeline import phase6_video_finalize
+from pipeline import phase6_video_planning  # noqa: F401 — accessed via module attr in legacy_runner
 from pipeline import phase6_video_queue
 
 
