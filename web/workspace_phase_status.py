@@ -57,13 +57,14 @@ def pipeline_artifact_progress(
             storage_object_path=frame.get("storage_object_path"),
         ):
             composed_frame_count += 1
+        video_path_declared = frame.get("videoPath")
         clip_rel = _resolve_frame_video_rel(
             project_dir,
             frame_id,
-            frame.get("videoPath"),
+            video_path_declared,
             storage_object_path=frame.get("video_storage_object_path"),
         )
-        if clip_rel:
+        if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
     return {
