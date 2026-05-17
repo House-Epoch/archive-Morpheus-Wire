@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 from pipeline import whisper_check
 
+_EXTENSION_OVERLAP_SECONDS = 3
+
 
 @dataclass(frozen=True)
 class DialogueExtensionContext:
@@ -162,6 +164,14 @@ def extend_dialogue_clip_from_remaining_text(
         if last_result is not None and last_result.returncode != 0:
             write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
             return last_result
+
+        # Trim the leading overlap from the extension segment. The
+        # xai/grok-imagine-video-extension model seeds from the last
+        # 3 seconds of the input clip and includes those seconds at the
+        # start of the returned segment.
+        if not dry_run and segment_out.exists():
+            _trim_extension_overlap(segment_out, context.log_ok)
+
         extensions_attempted += 1
         current_source = segment_out
         last_continuation_path = segment_out.with_name(
@@ -174,6 +184,51 @@ def extend_dialogue_clip_from_remaining_text(
 
     write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
     return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
+
+
+def _trim_extension_overlap(
+    segment_path: Path,
+    log_ok: Callable[[str], None],
+) -> None:
+    """Remove the leading overlap seconds from an extension segment.
+
+    The xai/grok-imagine-video-extension model re-renders the last
+    ``_EXTENSION_OVERLAP_SECONDS`` of the source clip at the start of
+    each returned segment.  Trimming prevents visible repetition when
+    the segment is later concatenated with the original clip.
+    """
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(segment_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        duration = float(probe.stdout.strip()) if probe.stdout.strip() else 0.0
+    except (ValueError, FileNotFoundError):
+        duration = 0.0
+
+    if duration <= _EXTENSION_OVERLAP_SECONDS:
+        return
+
+    trimmed = segment_path.with_suffix(".trimmed.mp4")
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-ss", str(_EXTENSION_OVERLAP_SECONDS),
+            "-i", str(segment_path),
+            "-c", "copy",
+            str(trimmed),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    trimmed.replace(segment_path)
+    log_ok(f"  trimmed {_EXTENSION_OVERLAP_SECONDS}s overlap from {segment_path.name}")
 
 
 def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:
