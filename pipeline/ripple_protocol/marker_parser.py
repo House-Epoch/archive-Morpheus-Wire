@@ -57,42 +57,46 @@ class WorkerSchema:
 
 # Markers map node-type-name (case-insensitive) to where the new dict lands.
 
+# Canonical marker case: lowercase. Schema dict keys MUST be lowercase.
+# `parse_marker_output` normalizes incoming marker names to lowercase before
+# lookup so the parser tolerates UPPER, TitleCase, and mixed-case variants
+# from the model (common LLM error mode) without losing the lookup.
 WORKER_SCHEMAS: dict[str, WorkerSchema] = {
     "entity_rep": WorkerSchema(
         main={
-            "CAST": _NodeSlot("decisions", "list_of_obj"),
+            "cast": _NodeSlot("decisions", "list_of_obj"),
         },
         embedded={
-            "Identity": _NodeSlot("identity", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "identity": _NodeSlot("identity", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
         list_fields={"relationships"},
     ),
     "physical_detail_rep": WorkerSchema(
-        main={"CAST": _NodeSlot("decisions", "list_of_obj")},
+        main={"cast": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Fields": _NodeSlot("fields", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "fields": _NodeSlot("fields", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "state_variant_rep": WorkerSchema(
-        main={"STATEVARIANT": _NodeSlot("decisions", "list_of_obj")},
+        main={"statevariant": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Fields": _NodeSlot("fields", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "fields": _NodeSlot("fields", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "frame_position_rep": WorkerSchema(
-        main={"FRAMECAST": _NodeSlot("decisions", "list_of_obj")},
+        main={"framecast": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Blocking": _NodeSlot("blocking_preferences", "object"),
-            "Position_Sensitivity": _NodeSlot("blocking_preferences.position_sensitivities", "list_of_obj"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
-            "Blocking_Break": _NodeSlot("blocking_break", "object"),
+            "blocking": _NodeSlot("blocking_preferences", "object"),
+            "position_sensitivity": _NodeSlot("blocking_preferences.position_sensitivities", "list_of_obj"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
+            "blocking_break": _NodeSlot("blocking_break", "object"),
         },
         list_fields={
             "clothing_current", "props_held", "props_interacted",
@@ -100,66 +104,66 @@ WORKER_SCHEMAS: dict[str, WorkerSchema] = {
         },
     ),
     "shot_composition": WorkerSchema(
-        main={"FRAMESHOT": _NodeSlot("decisions", "list_of_obj")},
+        main={"frameshot": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Composition": _NodeSlot("composition", "object"),
-            "Depth": _NodeSlot("composition.depth", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "composition": _NodeSlot("composition", "object"),
+            "depth": _NodeSlot("composition.depth", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "frame_atmosphere_rep": WorkerSchema(
-        main={"FRAMEATM": _NodeSlot("decisions", "list_of_obj")},
+        main={"frameatm": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Fields": _NodeSlot("fields", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "fields": _NodeSlot("fields", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "location_description_rep": WorkerSchema(
-        main={"LOCATION": _NodeSlot("decisions", "list_of_obj")},
+        main={"location": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Fields": _NodeSlot("fields", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "fields": _NodeSlot("fields", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "prop_description_rep": WorkerSchema(
-        main={"PROP": _NodeSlot("decisions", "list_of_obj")},
+        main={"prop": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Fields": _NodeSlot("fields", "object"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "fields": _NodeSlot("fields", "object"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "cast_continuity": WorkerSchema(
-        main={"CONTINUITY": _NodeSlot("decisions", "list_of_obj")},
+        main={"continuity": _NodeSlot("decisions", "list_of_obj")},
         embedded={
-            "Observation": _NodeSlot("observations", "list_of_obj"),
-            "Correction": _NodeSlot("continuity_corrections", "list_of_obj"),
-            "Sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "observation": _NodeSlot("observations", "list_of_obj"),
+            "correction": _NodeSlot("continuity_corrections", "list_of_obj"),
+            "sensitivity": _NodeSlot("sensitivities", "list_of_obj"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "rational_logic": WorkerSchema(
-        main={"FINDING": _NodeSlot("findings", "list_of_obj")},
+        main={"finding": _NodeSlot("findings", "list_of_obj")},
         embedded={
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
     ),
     "socratic_probe": WorkerSchema(
-        main={"PROBE": _NodeSlot("findings", "list_of_obj")},
+        main={"probe": _NodeSlot("findings", "list_of_obj")},
         embedded={
-            "Tension": _NodeSlot("physical_tensions", "text_list"),
+            "tension": _NodeSlot("physical_tensions", "text_list"),
         },
         list_fields={"candidate_resolutions"},
     ),
     "aggregator": WorkerSchema(
         main={
-            "THETA": _NodeSlot("_root", "object"),  # special: writes into the root output dict
+            "theta": _NodeSlot("_root", "object"),  # special: writes into the root output dict
         },
         embedded={
-            "Physics_State_Factor": _NodeSlot("physics_state_factors", "kv_object"),
+            "physics_state_factor": _NodeSlot("physics_state_factors", "kv_object"),
         },
         list_fields={
             "cross_entity_coherence_pressure", "continuity_pressures", "unresolved_tensions",
@@ -228,8 +232,8 @@ def parse_marker_output(text: str, worker_name: str) -> dict[str, Any]:
         return {"decisions": [], "sensitivities": [], "findings": [], "physical_tensions": []}
 
     result: dict[str, Any] = {b: ([] if b != "_root" else {}) for b in schema.bootstrap_buckets}
-    # Aggregator's THETA marker writes directly into the root, so seed it
-    if "THETA" in schema.main and schema.main["THETA"].output_path == "_root":
+    # Aggregator's `theta` marker writes directly into the root, so seed it
+    if "theta" in schema.main and schema.main["theta"].output_path == "_root":
         pass  # root is already the result dict
 
     current_main: dict | None = None
@@ -242,7 +246,11 @@ def parse_marker_output(text: str, worker_name: str) -> dict[str, Any]:
 
         m = _MAIN_RE.match(line)
         if m:
-            node_type = m.group(1)
+            # Canonical schema keys are lowercase; normalize the matched
+            # marker name so UPPER, TitleCase, and mixed-case variants all
+            # resolve to the same slot. This is the "helper variant"
+            # tolerance for common LLM case-error modes.
+            node_type = m.group(1).lower()
             header = m.group(2).strip()
             slot = schema.main.get(node_type)
             if slot is None:
@@ -266,9 +274,10 @@ def parse_marker_output(text: str, worker_name: str) -> dict[str, Any]:
 
         m = _EMBED_RE.match(line)
         if m:
-            node_type = m.group(1)
-            # tolerate camel/lower-case
-            slot = schema.embedded.get(node_type) or schema.embedded.get(node_type.capitalize())
+            # Canonical embedded keys are lowercase too; tolerate UPPER /
+            # TitleCase / mixed by normalizing.
+            node_type = m.group(1).lower()
+            slot = schema.embedded.get(node_type)
             if slot is None or current_main is None:
                 continue
             if slot.kind == "text_list":

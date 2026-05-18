@@ -72,6 +72,31 @@ def test_marker_parser_single_decision():
     assert sens["confidence"] == 0.8
 
 
+def test_marker_parser_marker_names_are_case_insensitive():
+    """LLM marker casing drift still resolves to the canonical schema slots."""
+    from pipeline.ripple_protocol.marker_parser import parse_marker_output
+
+    text = """
+///FrameCast cast_a @ f_001
+/:position=frame_left
+
+//:blocking
+/:preferred_position=frame_left
+
+//:POSITION_SENSITIVITY
+/:field_path=cast_a@f_001.position
+/:confidence=0.7
+"""
+    result = parse_marker_output(text, "frame_position_rep")
+    assert len(result["decisions"]) == 1
+    decision = result["decisions"][0]
+    assert decision["cast_id"] == "cast_a"
+    assert decision["blocking_preferences"]["preferred_position"] == "frame_left"
+    sensitivity = decision["blocking_preferences"]["position_sensitivities"][0]
+    assert sensitivity["field_path"] == "cast_a@f_001.position"
+    assert sensitivity["confidence"] == 0.7
+
+
 def test_marker_parser_multiple_decisions():
     """Multiple ///FRAMECAST blocks produce multiple decisions."""
     from pipeline.ripple_protocol.marker_parser import parse_marker_output
