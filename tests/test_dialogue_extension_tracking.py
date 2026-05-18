@@ -13,7 +13,9 @@ from pipeline.phase6_dialogue_extension import (
 from pipeline.whisper_check import (
     build_transcript_dialogue_extension_plan,
     clean_dialogue_for_tracking,
+    covered_dialogue_prefix,
     dialogue_completion_after_transcript,
+    matched_dialogue_prefix_word_count,
     dialogue_transcription_can_track,
     remaining_dialogue_after_transcript,
     replicate_model_reference_parts,
@@ -47,16 +49,58 @@ def test_remaining_dialogue_after_empty_transcript_keeps_original_line() -> None
     )
 
 
-def test_dialogue_completion_accepts_ending_phrase_green() -> None:
+def test_dialogue_progress_does_not_skip_unsaid_words_on_repeated_transcript() -> None:
+    original = "I do hold the balloon in the air"
+    transcript = "I do hold the balloon hold the balloon done"
+
+    matched = matched_dialogue_prefix_word_count(original, transcript)
+    result = dialogue_completion_after_transcript(
+        original,
+        transcript,
+        ending_phrase="in the air",
+    )
+
+    assert matched == 5
+    assert covered_dialogue_prefix(original, matched) == "I do hold the balloon"
+    assert result["covered_dialogue"] == "I do hold the balloon"
+    assert result["remaining_dialogue"] == "in the air"
+    assert result["is_green"] is False
+
+
+def test_dialogue_completion_accepts_ending_phrase_after_prefix_covered() -> None:
     result = dialogue_completion_after_transcript(
         "Sarah: Yeah ma, I just got off work, I will pick up the dry cleaning.",
-        "I will pick up the dry cleaning",
+        "Yeah ma I just got off work I will pick up the dry cleaning",
         ending_phrase="pick up the dry cleaning",
     )
 
     assert result["is_green"] is True
-    assert result["status"] == "green:ending_phrase"
+    assert result["status"] == "green:full_dialogue"
     assert result["remaining_dialogue"] == ""
+
+
+def test_dialogue_completion_rejects_ending_phrase_without_prefix_coverage() -> None:
+    original = (
+        "They're early. I steady my hands, lift the red balloon higher, and keep "
+        "smiling because everyone is watching, but I need one quiet breath before "
+        "I tell them the truth about tonight and why I almost left home today alone."
+    )
+    transcript = (
+        "They're early. I say my heneth bask is my nink before I tell them the "
+        "truth about tonight and why I almost left home today alone."
+    )
+
+    result = dialogue_completion_after_transcript(
+        original,
+        transcript,
+        ending_phrase="left home today alone",
+    )
+
+    assert result["ending_phrase_completed"] is True
+    assert result["is_green"] is False
+    assert result["status"] == "needs_extension:ending_phrase_without_prefix"
+    assert result["matched_word_count"] == 3
+    assert result["remaining_dialogue"].startswith("steady my hands")
 
 
 def test_transcript_extension_plan_derives_ending_phrase() -> None:

@@ -53,22 +53,30 @@ PRESERVED_ARCHITECTURE_FILES = {
     "run_architecture_reports.bat",
 }
 EXCLUDED_TOP_LEVEL_DIR_NAMES = {
-    "docs",
+    "experimenting",
     "output",
 }
 EXCLUDED_DIR_NAMES = {
     ".codex-runtime",
+    ".cache",
     ".git",
     ".idea",
     ".playwright-cli",
     ".pytest_cache",
     ".qodo",
+    ".temp",
     ".test-artifacts",
+    ".test_artifacts",
+    ".turbo",
     ".venv",
+    ".vite",
     "__pycache__",
+    "build",
+    "coverage",
     "dist",
     "node_modules",
     "projects",
+    "release",
     "venv",
 }
 MANUAL_SECTION_BEGIN_MARKER = (
@@ -77,6 +85,9 @@ MANUAL_SECTION_BEGIN_MARKER = (
 MANUAL_SECTION_END_MARKER = "<!-- END MANUALLY MAINTAINED SECTION -->"
 EXCLUDED_FILE_NAMES = {
     ".env",
+}
+EXCLUDED_RELATIVE_PATHS = {
+    "docs/Architectural_Report.md",
 }
 EXCLUDED_RELATIVE_PREFIXES = (
     "audio/",
@@ -91,6 +102,8 @@ EXCLUDED_RELATIVE_PREFIXES = (
     f"{prop_generated_dir()}/",
     "reports/",
     "storyboard/",
+    "supabase/.temp/",
+    "tests/projects/",
     "video/assembled/",
     f"{video_clips_dir()}/",
     "video/export/",
@@ -247,6 +260,8 @@ def collect_repo_files(root: Path, *, output_dir: Path) -> list[FileEntry]:
                 relative_path = path.as_posix()
             if file_name in EXCLUDED_FILE_NAMES or file_name.startswith(".env."):
                 continue
+            if relative_path in EXCLUDED_RELATIVE_PATHS:
+                continue
             if is_within(path, output_dir):
                 continue
             if should_exclude_dir(path.parent, root=root, output_dir=output_dir):
@@ -279,6 +294,11 @@ def sanitize_text_for_snapshot(path: Path, text: str) -> str:
     for pattern in GENERIC_SECRET_PATTERNS:
         sanitized = pattern.sub(r"\1[REDACTED]", sanitized)
     return sanitized
+
+
+def normalize_snapshot_text(text: str) -> str:
+    """Normalize embedded snapshot text without changing the source file."""
+    return "\n".join(line.rstrip() for line in text.splitlines()).rstrip()
 
 
 def sha256_hex(path: Path) -> str:
@@ -555,7 +575,7 @@ def _snapshot_sections_for_entry(entry: FileEntry, max_body_bytes: int) -> list[
 
     lang = _fence_lang(entry.path)
     fence = f"```{lang}" if lang else "```"
-    text = sanitize_text_for_snapshot(entry.path, read_text_file(entry.path)).rstrip()
+    text = normalize_snapshot_text(sanitize_text_for_snapshot(entry.path, read_text_file(entry.path)))
     full_section = f"{heading}{fence}\n{text}\n```\n\n"
     if _utf8_len(full_section) <= max_body_bytes:
         return [full_section]

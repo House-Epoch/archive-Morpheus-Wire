@@ -90,7 +90,9 @@ def extend_dialogue_clip_from_remaining_text(
     audit_rows: list[dict[str, Any]] = []
     last_result: subprocess.CompletedProcess | None = None
     extensions_attempted = 0
-    accumulated_transcript = ""
+    raw_transcript_accumulator = ""
+    covered_dialogue = ""
+    last_matched_word_count = 0
     last_continuation_path: Path | None = None
 
     while extensions_attempted <= max_segments:
@@ -98,22 +100,25 @@ def extend_dialogue_clip_from_remaining_text(
             segment_transcript = context.transcribe_video_audio(
                 frame_id, last_continuation_path, dry_run=dry_run,
             )
-            if segment_transcript.strip():
-                accumulated_transcript = (
-                    accumulated_transcript + " " + segment_transcript
-                ).strip()
         else:
             segment_transcript = context.transcribe_video_audio(
                 frame_id, current_source, dry_run=dry_run,
             )
-            if segment_transcript.strip():
-                accumulated_transcript = segment_transcript.strip()
+        if segment_transcript.strip():
+            raw_transcript_accumulator = (
+                raw_transcript_accumulator + " " + segment_transcript
+            ).strip()
         completion = context.dialogue_completion_after_transcript(
             authored_dialogue,
-            accumulated_transcript,
+            raw_transcript_accumulator,
             ending_phrase=ending_phrase,
         )
         remaining = str(completion.get("remaining_dialogue") or "")
+        covered_dialogue = str(completion.get("covered_dialogue") or covered_dialogue).strip()
+        try:
+            matched_word_count = int(completion.get("matched_word_count") or 0)
+        except (TypeError, ValueError):
+            matched_word_count = 0
         source_video = (
             context.project_relative_path(context.project_dir, current_source)
             if context.project_dir
@@ -124,7 +129,8 @@ def extend_dialogue_clip_from_remaining_text(
                 "segment_index": extensions_attempted,
                 "source_video": source_video,
                 "transcript": segment_transcript,
-                "accumulated_transcript": accumulated_transcript,
+                "accumulated_transcript": raw_transcript_accumulator,
+                "covered_dialogue": covered_dialogue,
                 "remaining_dialogue": remaining,
                 "completion": completion,
             }
@@ -133,19 +139,29 @@ def extend_dialogue_clip_from_remaining_text(
         if completion.get("is_green"):
             context.log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
             break
+        if extensions_attempted > 0 and matched_word_count <= last_matched_word_count:
+            audit_rows[-1]["no_progress"] = True
+            context.log_warn(
+                f"  {frame_id}: dialogue extension stopped after no new transcript progress "
+                f"(matched {matched_word_count}/{completion.get('total_word_count')}); "
+                f"status={completion.get('status')}"
+            )
+            break
         if extensions_attempted >= max_segments:
             context.log_warn(
                 f"  {frame_id}: dialogue extension stopped at max segment cap "
                 f"({max_segments_cap}); status={completion.get('status')}"
             )
             break
+        last_matched_word_count = matched_word_count
 
         prompt = dialogue_extension_prompt(
             extension_plan,
             remaining or authored_dialogue,
             fallback_prompt=fallback_prompt,
-            transcript=accumulated_transcript,
+            transcript=covered_dialogue or raw_transcript_accumulator,
         )
+        audit_rows[-1]["next_prompt"] = prompt
         next_segment_index = extensions_attempted + 1
         is_last_allowed_segment = next_segment_index >= max_segments
         segment_out = (
@@ -164,13 +180,6 @@ def extend_dialogue_clip_from_remaining_text(
         if last_result is not None and last_result.returncode != 0:
             write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
             return last_result
-
-        # Trim the leading overlap from the extension segment. The
-        # xai/grok-imagine-video-extension model seeds from the last
-        # 3 seconds of the input clip and includes those seconds at the
-        # start of the returned segment.
-        if not dry_run and segment_out.exists():
-            _trim_extension_overlap(segment_out, context.log_ok)
 
         extensions_attempted += 1
         current_source = segment_out

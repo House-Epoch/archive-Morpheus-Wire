@@ -6,6 +6,7 @@ Priority 0 onboarding for agents working on the Morpheus Wire web-deployed pipel
 
 After major code changes or architectural decisions, refresh the mandatory repo snapshot entrypoint by running `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS. The generated stable entrypoint is `docs/Architectural_Report.md`.
 The snapshot must include representative codebase and instruction material while excluding secrets, generated runtime artifacts such as `.test-artifacts/`, generated media, and local project outputs.
+Ignored experimentation trees such as `experimenting/` and local service temp directories such as `supabase/.temp/` are excluded from the generated snapshot.
 
 ## Read Order
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context

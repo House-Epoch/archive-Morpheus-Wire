@@ -79,12 +79,20 @@ def matched_dialogue_prefix_word_count(original: str, transcript: str) -> int:
             break
         if spoken == original_words[consumed]:
             consumed += 1
-            continue
-        lookahead = original_words[consumed + 1 : consumed + 5]
-        if spoken in lookahead:
-            consumed += lookahead.index(spoken) + 2
 
     return consumed
+
+
+def covered_dialogue_prefix(original_dialogue: str, matched_word_count: int) -> str:
+    """Return the authored dialogue prefix covered by the matched word count."""
+    original = clean_dialogue_for_tracking(original_dialogue)
+    if matched_word_count <= 0 or not original:
+        return ""
+    original_matches = dialogue_word_matches(original)
+    if not original_matches:
+        return ""
+    end_index = min(matched_word_count, len(original_matches)) - 1
+    return original[: original_matches[end_index].end()].strip(" \t\n\r,.;:!?-")
 
 
 def default_dialogue_ending_phrase(original_dialogue: str) -> str:
@@ -139,9 +147,15 @@ def dialogue_completion_after_transcript(
     match_ratio = (consumed / total_words) if total_words else 1.0
     resolved_ending_phrase = (ending_phrase or default_dialogue_ending_phrase(original)).strip()
     ending_phrase_completed = dialogue_phrase_in_transcript(resolved_ending_phrase, transcript)
+    ending_phrase_word_count = len(dialogue_word_keys(resolved_ending_phrase))
     full_line_green = bool(total_words and consumed >= total_words)
     threshold_green = bool(total_words and match_ratio >= threshold and ending_phrase_completed)
-    is_green = full_line_green or threshold_green or ending_phrase_completed
+    ending_phrase_green = bool(
+        ending_phrase_completed
+        and total_words
+        and consumed >= max(total_words - ending_phrase_word_count, 0)
+    )
+    is_green = full_line_green or threshold_green or ending_phrase_green
 
     if is_green:
         remaining = ""
@@ -149,11 +163,14 @@ def dialogue_completion_after_transcript(
         remaining = original
     else:
         remaining = original[original_matches[min(consumed, total_words - 1)].start() :].lstrip(" \t\n\r,.;:!?-")
+    covered_dialogue = covered_dialogue_prefix(original, consumed)
 
     if full_line_green:
         status = "green:full_dialogue"
-    elif ending_phrase_completed:
+    elif ending_phrase_green:
         status = "green:ending_phrase"
+    elif ending_phrase_completed:
+        status = "needs_extension:ending_phrase_without_prefix"
     elif transcript and transcript.strip():
         status = "needs_extension"
     else:
@@ -166,6 +183,7 @@ def dialogue_completion_after_transcript(
         "match_ratio": round(match_ratio, 4),
         "matched_word_count": consumed,
         "total_word_count": total_words,
+        "covered_dialogue": covered_dialogue,
         "ending_phrase": resolved_ending_phrase,
         "ending_phrase_completed": ending_phrase_completed,
     }

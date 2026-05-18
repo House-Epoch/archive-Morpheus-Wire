@@ -61,3 +61,5 @@ Whisper selectable through `SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_PROVIDER`.
 It subtracts transcribed spoken words from the authored line, extends from the
 last three seconds of the current clip, and repeats until the line or ending
 phrase is complete, capped by `SCREENWIRE_VIDEO_DIALOGUE_EXTENSION_MAX_SEGMENTS`.
+If a generated continuation produces no new matched authored words, the loop
+stops instead of issuing the same remaining-dialogue prompt again.

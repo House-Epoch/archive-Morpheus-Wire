@@ -62,11 +62,9 @@ graph TD
     pipeline_graph_coordinator["pipeline.graph.coordinator"]
     pipeline_graph_dialogue_validator["pipeline.graph.dialogue_validator"]
     pipeline_graph_entity_enricher["pipeline.graph.entity_enricher"]
-    pipeline_graph_entity_rep["pipeline.graph.entity_rep"]
     pipeline_graph_errors["pipeline.graph.errors"]
     pipeline_graph_field_provenance["pipeline.graph.field_provenance"]
     pipeline_graph_frame_dialogue["pipeline.graph.frame_dialogue"]
-    pipeline_graph_frame_position_rep["pipeline.graph.frame_position_rep"]
     pipeline_graph_frame_prompt_packet["pipeline.graph.frame_prompt_packet"]
     pipeline_graph_frame_prompt_refiner["pipeline.graph.frame_prompt_refiner"]
     pipeline_graph_guiding_agents["pipeline.graph.guiding_agents"]
@@ -95,13 +93,11 @@ graph TD
     pipeline_graph_schema_keeper_sensitivities["pipeline.graph.schema_keeper_sensitivities"]
     pipeline_graph_schema_migrations["pipeline.graph.schema_migrations"]
     pipeline_graph_schema_support["pipeline.graph.schema_support"]
-    pipeline_graph_state_variant_rep["pipeline.graph.state_variant_rep"]
     pipeline_graph_store["pipeline.graph.store"]
     pipeline_graph_validators["pipeline.graph.validators"]
     pipeline_graph_validators_continuity["pipeline.graph.validators.continuity"]
     pipeline_graph_validators_dialogue["pipeline.graph.validators.dialogue"]
     pipeline_graph_validators_prompt_pair["pipeline.graph.validators.prompt_pair"]
-    pipeline_graph_video_bundle_planner["pipeline.graph.video_bundle_planner"]
     pipeline_graph_video_prompt_node["pipeline.graph.video_prompt_node"]
     pipeline_handlers["pipeline.handlers"]
     pipeline_handlers__placeholders["pipeline.handlers._placeholders"]
@@ -115,6 +111,7 @@ graph TD
     pipeline_handlers_xai_image["pipeline.handlers.xai_image"]
     pipeline_legacy_runner["pipeline.legacy_runner"]
     pipeline_llm["pipeline.llm"]
+    pipeline_llm__prompt_trace["pipeline.llm._prompt_trace"]
     pipeline_llm_morpheus_agent["pipeline.llm.morpheus_agent"]
     pipeline_llm_project_tools["pipeline.llm.project_tools"]
     pipeline_llm_xai_client["pipeline.llm.xai_client"]
@@ -125,7 +122,6 @@ graph TD
     pipeline_phase1_blueprints["pipeline.phase1_blueprints"]
     pipeline_phase2_contract_healer["pipeline.phase2_contract_healer"]
     pipeline_phase2_graph_healer["pipeline.phase2_graph_healer"]
-    pipeline_phase2_rep_layer["pipeline.phase2_rep_layer"]
     pipeline_phase2_round_snapshot["pipeline.phase2_round_snapshot"]
     pipeline_phase2_schema_auto_coerce["pipeline.phase2_schema_auto_coerce"]
     pipeline_phase3_graph_builder["pipeline.phase3_graph_builder"]
@@ -164,6 +160,18 @@ graph TD
     pipeline_quality_gates["pipeline.quality_gates"]
     pipeline_rep_health_coordinator["pipeline.rep_health_coordinator"]
     pipeline_reporting["pipeline.reporting"]
+    pipeline_ripple_protocol["pipeline.ripple_protocol"]
+    pipeline_ripple_protocol_aggregator["pipeline.ripple_protocol.aggregator"]
+    pipeline_ripple_protocol_blocking["pipeline.ripple_protocol.blocking"]
+    pipeline_ripple_protocol_coordination_state["pipeline.ripple_protocol.coordination_state"]
+    pipeline_ripple_protocol_coordinator["pipeline.ripple_protocol.coordinator"]
+    pipeline_ripple_protocol_graph_writer["pipeline.ripple_protocol.graph_writer"]
+    pipeline_ripple_protocol_marker_parser["pipeline.ripple_protocol.marker_parser"]
+    pipeline_ripple_protocol_runtime["pipeline.ripple_protocol.runtime"]
+    pipeline_ripple_protocol_sensitivities["pipeline.ripple_protocol.sensitivities"]
+    pipeline_ripple_protocol_token_budget["pipeline.ripple_protocol.token_budget"]
+    pipeline_ripple_protocol_trace["pipeline.ripple_protocol.trace"]
+    pipeline_ripple_protocol_workers["pipeline.ripple_protocol.workers"]
     pipeline_schema_rep_rounds["pipeline.schema_rep_rounds"]
     pipeline_video_prompt_projection["pipeline.video_prompt_projection"]
     pipeline_whisper_check["pipeline.whisper_check"]
@@ -246,7 +254,6 @@ graph TD
     tests_test_phase2_graph_healer["tests.test_phase2_graph_healer"]
     tests_test_phase2_graph_healer_orchestration["tests.test_phase2_graph_healer_orchestration"]
     tests_test_phase2_node_rep["tests.test_phase2_node_rep"]
-    tests_test_phase2_rep_layer["tests.test_phase2_rep_layer"]
     tests_test_phase2_rep_round_budget["tests.test_phase2_rep_round_budget"]
     tests_test_phase2_round_snapshot["tests.test_phase2_round_snapshot"]
     tests_test_phase2_schema_auto_coerce["tests.test_phase2_schema_auto_coerce"]
@@ -288,6 +295,7 @@ graph TD
     tests_test_quality_gates["tests.test_quality_gates"]
     tests_test_queue_worker_origin["tests.test_queue_worker_origin"]
     tests_test_rep_video_prompt["tests.test_rep_video_prompt"]
+    tests_test_ripple_protocol["tests.test_ripple_protocol"]
     tests_test_run_pipeline_prerequisites["tests.test_run_pipeline_prerequisites"]
     tests_test_scene_beat_compatibility_allowlist["tests.test_scene_beat_compatibility_allowlist"]
     tests_test_schema_canonical_surface["tests.test_schema_canonical_surface"]
@@ -363,7 +371,6 @@ graph TD
     tests_test_team_console_split["tests.test_team_console_split"]
     tests_test_top_level_taxonomy["tests.test_top_level_taxonomy"]
     tests_test_validators_unit["tests.test_validators_unit"]
-    tests_test_video_bundle_planner["tests.test_video_bundle_planner"]
     tests_test_worker_claim_hardening["tests.test_worker_claim_hardening"]
     tests_test_worker_pipeline_command["tests.test_worker_pipeline_command"]
     tests_test_workspace_assets["tests.test_workspace_assets"]
@@ -587,11 +594,7 @@ graph TD
     pipeline_graph_dialogue_validator --> pipeline_graph_validators
     pipeline_graph_dialogue_validator --> pipeline_graph_validators_dialogue
     pipeline_graph_entity_enricher --> pipeline_llm_xai_client
-    pipeline_graph_entity_rep --> agent_prompts
-    pipeline_graph_entity_rep --> pipeline_graph_field_provenance
     pipeline_graph_frame_dialogue --> pipeline_graph_schema
-    pipeline_graph_frame_position_rep --> agent_prompts
-    pipeline_graph_frame_position_rep --> pipeline_graph_field_provenance
     pipeline_graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler
     pipeline_graph_frame_prompt_refiner --> pipeline_graph_prompt_assembler_refiner
     pipeline_graph_materializer --> pipeline_graph_api
@@ -656,8 +659,6 @@ graph TD
     pipeline_graph_schema_keeper_sensitivities --> pipeline_graph_prose_schema_counterwave
     pipeline_graph_schema_support --> pipeline_graph_field_provenance
     pipeline_graph_schema_support --> pipeline_graph_schema_enums
-    pipeline_graph_state_variant_rep --> agent_prompts
-    pipeline_graph_state_variant_rep --> pipeline_graph_field_provenance
     pipeline_graph_store --> persistence_runtime
     pipeline_graph_store --> pipeline_graph_errors
     pipeline_graph_store --> pipeline_graph_schema
@@ -679,12 +680,6 @@ graph TD
     pipeline_graph_validators_prompt_pair --> pipeline_graph_frame_prompt_packet
     pipeline_graph_validators_prompt_pair --> pipeline_graph_schema
     pipeline_graph_validators_prompt_pair --> pipeline_graph_store
-    pipeline_graph_video_bundle_planner --> media_paths
-    pipeline_graph_video_bundle_planner --> pipeline_graph_api
-    pipeline_graph_video_bundle_planner --> pipeline_graph_frame_dialogue
-    pipeline_graph_video_bundle_planner --> pipeline_graph_reference_collector
-    pipeline_graph_video_bundle_planner --> pipeline_graph_schema
-    pipeline_graph_video_bundle_planner --> pipeline_graph_video_prompt_node
     pipeline_graph_video_prompt_node --> pipeline_graph_schema
     pipeline_handlers --> pipeline_handlers_base
     pipeline_handlers --> pipeline_handlers_cast_image
@@ -700,6 +695,8 @@ graph TD
     pipeline_handlers_base --> persistence
     pipeline_handlers_base --> pipeline_handlers_models
     pipeline_handlers_base --> pipeline_handlers_xai_image
+    pipeline_handlers_base --> pipeline_llm
+    pipeline_handlers_base --> pipeline_llm__prompt_trace
     pipeline_handlers_base --> pipeline_rep_health_coordinator
     pipeline_handlers_cast_image --> media_paths
     pipeline_handlers_cast_image --> pipeline_handlers_base
@@ -732,7 +729,6 @@ graph TD
     pipeline_legacy_runner --> pipeline
     pipeline_legacy_runner --> pipeline_cast_identity_quality
     pipeline_legacy_runner --> pipeline_frame_continuity
-    pipeline_legacy_runner --> pipeline_graph
     pipeline_legacy_runner --> pipeline_graph_bible_builder
     pipeline_legacy_runner --> pipeline_graph_coordinator
     pipeline_legacy_runner --> pipeline_graph_entity_enricher
@@ -749,8 +745,6 @@ graph TD
     pipeline_legacy_runner --> pipeline_graph_schema
     pipeline_legacy_runner --> pipeline_graph_schema_keeper_sensitivities
     pipeline_legacy_runner --> pipeline_graph_store
-    pipeline_legacy_runner --> pipeline_graph_validators_continuity
-    pipeline_legacy_runner --> pipeline_graph_video_bundle_planner
     pipeline_legacy_runner --> pipeline_llm_xai_client
     pipeline_legacy_runner --> pipeline_manifest_language
     pipeline_legacy_runner --> pipeline_manifest_language_assembly
@@ -759,7 +753,6 @@ graph TD
     pipeline_legacy_runner --> pipeline_phase1_blueprints
     pipeline_legacy_runner --> pipeline_phase2_contract_healer
     pipeline_legacy_runner --> pipeline_phase2_graph_healer
-    pipeline_legacy_runner --> pipeline_phase2_rep_layer
     pipeline_legacy_runner --> pipeline_phase2_round_snapshot
     pipeline_legacy_runner --> pipeline_phase2_schema_auto_coerce
     pipeline_legacy_runner --> pipeline_phase3_graph_builder
@@ -788,6 +781,8 @@ graph TD
     pipeline_legacy_runner --> pipeline_project_runtime_config
     pipeline_legacy_runner --> pipeline_quality_gates
     pipeline_legacy_runner --> pipeline_reporting
+    pipeline_legacy_runner --> pipeline_ripple_protocol
+    pipeline_legacy_runner --> pipeline_ripple_protocol_runtime
     pipeline_legacy_runner --> pipeline_schema_rep_rounds
     pipeline_legacy_runner --> pipeline_video_prompt_projection
     pipeline_legacy_runner --> pipeline_whisper_check
@@ -808,6 +803,7 @@ graph TD
     pipeline_llm_project_tools --> web_workspace_api
     pipeline_llm_xai_client --> core_circuit_breaker
     pipeline_llm_xai_client --> core_usage_tracking
+    pipeline_llm_xai_client --> pipeline_llm__prompt_trace
     pipeline_manifest_language --> core_project_paths
     pipeline_manifest_language --> pipeline
     pipeline_manifest_language --> pipeline_llm_xai_client
@@ -822,11 +818,6 @@ graph TD
     pipeline_phase1_blueprints --> pipeline_project_runtime_config
     pipeline_phase2_graph_healer --> pipeline
     pipeline_phase2_graph_healer --> pipeline_phase2_contract_healer
-    pipeline_phase2_rep_layer --> pipeline_graph_entity_rep
-    pipeline_phase2_rep_layer --> pipeline_graph_frame_position_rep
-    pipeline_phase2_rep_layer --> pipeline_graph_state_variant_rep
-    pipeline_phase2_rep_layer --> pipeline_graph_store
-    pipeline_phase2_rep_layer --> pipeline_llm_xai_client
     pipeline_phase2_schema_auto_coerce --> pipeline_llm_project_tools
     pipeline_phase3_postprocessing --> pipeline_graph_api
     pipeline_phase3_postprocessing --> pipeline_graph_store
@@ -874,6 +865,27 @@ graph TD
     pipeline_quality_gates --> pipeline_graph_store
     pipeline_quality_gates --> pipeline_graph_validators_prompt_pair
     pipeline_quality_gates --> pipeline_project_runtime_config
+    pipeline_ripple_protocol_aggregator --> pipeline_llm_xai_client
+    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_blocking
+    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_coordination_state
+    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_token_budget
+    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_trace
+    pipeline_ripple_protocol_aggregator --> pipeline_ripple_protocol_workers
+    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_aggregator
+    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_coordination_state
+    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_token_budget
+    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_trace
+    pipeline_ripple_protocol_coordinator --> pipeline_ripple_protocol_workers
+    pipeline_ripple_protocol_graph_writer --> pipeline_graph_field_provenance
+    pipeline_ripple_protocol_graph_writer --> pipeline_graph_schema_support
+    pipeline_ripple_protocol_runtime --> pipeline_graph_store
+    pipeline_ripple_protocol_runtime --> pipeline_ripple_protocol_coordinator
+    pipeline_ripple_protocol_runtime --> pipeline_ripple_protocol_graph_writer
+    pipeline_ripple_protocol_workers --> pipeline_llm_xai_client
+    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_coordination_state
+    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_marker_parser
+    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_token_budget
+    pipeline_ripple_protocol_workers --> pipeline_ripple_protocol_trace
     scripts_audit_harness --> core_project_paths
     scripts_audit_harness --> pipeline_graph_guiding_agents
     scripts_audit_harness --> pipeline_phase2_round_snapshot
@@ -934,7 +946,6 @@ graph TD
     tests_test_frame_owned_dialogue --> pipeline_graph_materializer
     tests_test_frame_owned_dialogue --> pipeline_graph_prompt_assembler
     tests_test_frame_owned_dialogue --> pipeline_graph_schema
-    tests_test_frame_owned_dialogue --> pipeline_graph_video_bundle_planner
     tests_test_frame_prompt_cast_contract --> pipeline_graph_api
     tests_test_frame_prompt_cast_contract --> pipeline_graph_prompt_assembler
     tests_test_frame_prompt_cast_contract --> pipeline_graph_schema
@@ -1019,7 +1030,6 @@ graph TD
     tests_test_phase2_node_rep --> pipeline_graph_parser
     tests_test_phase2_node_rep --> pipeline_graph_phase2_node_rep
     tests_test_phase2_node_rep --> pipeline_graph_schema
-    tests_test_phase2_rep_layer --> pipeline_phase2_rep_layer
     tests_test_phase2_rep_round_budget --> pipeline_schema_rep_rounds
     tests_test_phase2_round_snapshot --> pipeline_phase2_round_snapshot
     tests_test_phase2_schema_auto_coerce --> pipeline_phase2_schema_auto_coerce
@@ -1031,13 +1041,13 @@ graph TD
     tests_test_phase4_asset_validation --> pipeline_phase4_asset_validation
     tests_test_phase5_frame_worker --> pipeline_phase5_frame_worker
     tests_test_phase6_dialogue_extension --> pipeline_phase6_dialogue_extension
+    tests_test_phase6_dialogue_extension --> pipeline_whisper_check
     tests_test_phase6_export_readiness --> pipeline_quality_gates
     tests_test_phase6_export_readiness --> web_workspace_api
     tests_test_phase6_frame_worklist --> pipeline_phase6_frame_worklist
     tests_test_phase6_video_clips --> pipeline_phase6_video_clips
     tests_test_phase6_video_driver --> pipeline_phase6_frame_worklist
     tests_test_phase6_video_driver --> pipeline_phase6_video_driver
-    tests_test_phase6_video_driver --> pipeline_phase6_video_planning
     tests_test_phase6_video_driver --> pipeline_phase6_video_queue
     tests_test_phase6_video_finalize --> pipeline_phase6_video_finalize
     tests_test_phase6_video_generation_worker --> pipeline_phase6_video_generation_worker
@@ -1082,6 +1092,19 @@ graph TD
     tests_test_rep_video_prompt --> pipeline_graph_prompt_assembler_refiner
     tests_test_rep_video_prompt --> pipeline_video_prompt_projection
     tests_test_rep_video_prompt --> tests_test_pipeline_smoke_e2e
+    tests_test_ripple_protocol --> pipeline_graph_store
+    tests_test_ripple_protocol --> pipeline_ripple_protocol
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_aggregator
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_blocking
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_coordination_state
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_coordinator
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_graph_writer
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_marker_parser
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_runtime
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_sensitivities
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_token_budget
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_trace
+    tests_test_ripple_protocol --> pipeline_ripple_protocol_workers
     tests_test_run_pipeline_prerequisites --> pipeline_phase_reuse
     tests_test_schema_canonical_surface --> pipeline_graph_schema
     tests_test_schema_roundtrip --> pipeline_graph_frame_prompt_packet
@@ -1184,11 +1207,6 @@ graph TD
     tests_test_validators_unit --> pipeline_graph_validators_continuity
     tests_test_validators_unit --> pipeline_graph_validators_dialogue
     tests_test_validators_unit --> pipeline_graph_validators_prompt_pair
-    tests_test_video_bundle_planner --> media_paths
-    tests_test_video_bundle_planner --> pipeline_graph_schema
-    tests_test_video_bundle_planner --> pipeline_graph_video_bundle_planner
-    tests_test_video_bundle_planner --> pipeline_video_prompt_projection
-    tests_test_video_bundle_planner --> tests_test_pipeline_smoke_e2e
     tests_test_worker_claim_hardening --> persistence
     tests_test_worker_claim_hardening --> web_workspace_api
     tests_test_worker_claim_hardening --> workers_supabase_pipeline_worker
